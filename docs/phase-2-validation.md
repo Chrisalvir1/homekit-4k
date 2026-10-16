@@ -3,6 +3,7 @@
 **Estado: NO COMPLETADA.** Revisión: 15 de octubre de 2026, Costa Rica.
 Versión 0.2.0, rama `phase/2-camera-ui-integration`. El estado aprobado de
 `main` y `v0.1.0` sigue en `5216d04239b7e41557b51cd897ae229005842d39`.
+Commit local de Fase 2: `393e9ad9714f9dba9918eb1fb7748014dd7de78d`.
 
 ## Límites y preparación
 
@@ -60,9 +61,11 @@ exportación usan `submit`; los formularios con `onSet` no presentan su toast de
 - IdentityStore creó `identity/identities.json` schemaVersion 1 con un mapa vacío,
   apropiado para el laboratorio de cero cámaras; permisos `0600`.
 - Los cinco experimental flags se muestran apagados, global y por cámara vacíos.
-- Exportación accionada desde el Admin. ZIP real de 2,388 bytes bajo el storage
-  privado del plugin; los siete nombres requeridos existen, `unzip -t` pasó y
-  todos los JSON parsean. Contiene 0 cámaras/sesiones y metadatos HAP con error.
+- Exportación accionada desde el Admin. ZIP final real de 2,386 bytes bajo el
+  storage privado del plugin; los siete nombres requeridos existen, `unzip -t`
+  pasó y todos los JSON parsean. El ZIP coincide con el commit arriba, registra
+  Camera.UI 2.3.0/Node 24.21.0, 0 cámaras/sesiones y el error HAP. Patrones de
+  credenciales RTSP, bearer, PIN y llave privada no aparecieron.
 - Logs estructurados aparecen en el host con error original `HAP_IMPORT_FAILED`
   y causa. El core registra startup completo aunque el inspector HAP falla.
 - El listener del host queda solo en `127.0.0.1:3543`; el plugin no abrió
