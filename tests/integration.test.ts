@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Subject, LightControl, LightCapability, API_EVENT } from '@camera.ui/sdk';
-import type { CameraDevice, SensorLike } from '@camera.ui/sdk';
+import type { CameraDevice, CameraDeviceSource, SensorLike } from '@camera.ui/sdk';
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
@@ -39,6 +39,52 @@ test('SDK observables update metadata without reattachment; replacement and rele
     adapter.release(camera.id); const released = events.length;
     connected.next(false); properties.next({ property: 'sources' }); detection.next({ type: 'end' });
     assert.equal(events.length, released); assert.deepEqual(adapter.snapshot(), []); adapter.clear(); adapter.clear();
+  } finally { await t.close(); }
+});
+
+test('Camera.UI SDK lookup resolves only the exact camera selector and attaches it for inspection', async () => {
+  const t = await temporary();
+  try {
+    const h = mockHost(t.root); const camera = mockCamera('lab-camera'); let requested = '';
+    Object.assign(h.api, { deviceManager: { getCamera: async (selector: string) => { requested = selector; return camera; } } });
+    const adapter = new CameraUiAdapter(h.api, h.logger);
+    assert.equal(await adapter.resolveCamera('  '), undefined);
+    assert.equal(requested, '');
+    const resolved = await adapter.resolveCamera('HOMEKIT 4K LAB CAMERA');
+    assert.equal(requested, 'HOMEKIT 4K LAB CAMERA');
+    assert.equal(resolved?.id, 'lab-camera');
+    assert.equal(adapter.snapshot().length, 1);
+    adapter.clear();
+  } finally { await t.close(); }
+});
+
+test('bounded media lab samples call the real SDK shape video-only and preserve UNKNOWN classification', async () => {
+  const t = await temporary();
+  try {
+    const h = mockHost(t.root); const adapter = new CameraUiAdapter(h.api, h.logger);
+    let rtpStopped = false; let fmp4Stopped = false;
+    const packets = new Subject<unknown>();
+    const base = { _id: 'lab-source', name: 'loopback', videoCodec: 'H264',
+      generateRTSPUrl: (options: unknown) => { assert.deepEqual(options, { video: true, audio: false }); return 'rtsp://127.0.0.1:18554/h264-720p'; } };
+    const source = Object.assign(base, {
+      createRtpSession: () => ({ onVideoRtp: packets, startStream: async (config: Record<string, unknown>) => {
+        assert.deepEqual(config, { video: { codec: 'h264' } });
+        packets.next({ header: { payloadType: 96, timestamp: 1234, sequenceNumber: 4, marker: true }, payload: Buffer.from([1, 2, 3]) });
+        packets.next({ header: { payloadType: 96, timestamp: 1234, sequenceNumber: 5, marker: false }, payload: Buffer.from([4, 5]) });
+      }, stop: async () => { rtpStopped = true; } }),
+      createFmp4Session: () => ({ initSegment: Promise.resolve(Buffer.from('init')), videoInfo: { codec: 'h264', codecString: 'avc1.64001f', width: 1280, height: 720, fps: 30 },
+        startStream: async (config: Record<string, unknown>) => { assert.deepEqual(config, { supportedVideoCodecs: ['h264'] }); },
+        streamBoxes: async function* () { yield Buffer.from('fragment'); }, stop: async () => { fmp4Stopped = true; } }),
+    }) as unknown as CameraDeviceSource;
+    adapter.attach({ id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', sources: [source] } as unknown as CameraDevice);
+    const rtp = await adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'RTP', 'h264', 500);
+    assert.equal(rtp.status, 'COMPLETE'); assert.equal(rtp.videoOnly, true); assert.equal(rtp.packetCount, 2);
+    assert.equal(rtp.markerPackets, 1); assert.deepEqual(rtp.payloadTypes, [96]); assert.equal(rtp.classification, 'UNKNOWN_NOT_VERIFIED');
+    assert.equal(rtp.pipelineTrace, 'NOT_EXPOSED_BY_CAMERA_UI'); assert.equal(rtpStopped, true);
+    const fmp4 = await adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'FMP4', 'h264', 500);
+    assert.equal(fmp4.status, 'COMPLETE'); assert.equal(fmp4.initSegmentBytes, 4); assert.equal(fmp4.fragmentCount, 1);
+    assert.equal(fmp4.videoInfo?.width, 1280); assert.equal(fmp4.classification, 'UNKNOWN_NOT_VERIFIED'); assert.equal(fmp4Stopped, true);
+    await assert.rejects(adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'RTP', 'h264', 100));
   } finally { await t.close(); }
 });
 
@@ -132,6 +178,50 @@ test('corrupt storage and invalid Admin actions preserve causes while plugin and
     const stop = h.events.listeners(API_EVENT.SHUTDOWN)[0]!();
     assert.ok(stop instanceof Promise); await stop;
     assert.equal(h.events.listenerCount(API_EVENT.SHUTDOWN), 0); await plugin.stop();
+  } finally { await t.close(); }
+});
+
+test('Admin settings switch persistently between Spanish and English with explanations for each selection', async () => {
+  const t = await temporary();
+  try {
+    const h = mockHost(t.root); const plugin = new HomeKit4K(h.logger, h.api, h.storage); await plugin.start();
+    const schema = plugin.storageSchema;
+    const field = (key: string) => schema.find(item => item.key === key);
+    const labels = (key: string) => {
+      const item = field(key);
+      return item && 'enumLabels' in item ? item.enumLabels : undefined;
+    };
+    assert.deepEqual(labels('adminLanguage'), { ES: 'Español', EN: 'English' });
+    assert.equal((field('adminLanguage') as { defaultValue?: string } | undefined)?.defaultValue, 'ES');
+    assert.equal(field('adminLanguage')?.title, 'Idioma');
+    assert.equal(field('admin.overview')?.title, 'RESUMEN');
+    assert.equal(field('diagnosticModeSelection')?.title, 'Modo de diagnóstico');
+    assert.match(field('diagnosticModeSelection')?.description ?? '', /APAGADO.*NORMAL.*DETALLADO.*RASTREO TEMPORAL/);
+    assert.deepEqual(labels('diagnosticModeSelection'), {
+      OFF: 'APAGADO — sin diagnóstico adicional', NORMAL: 'NORMAL — actividad habitual',
+      VERBOSE: 'DETALLADO — más contexto', TRACE: 'RASTREO TEMPORAL — máximo detalle, con expiración',
+    });
+    assert.equal(labels('videoRequestedRoute')?.WEBRTC, 'WebRTC — transporte WebRTC');
+    assert.match(field('videoRequestedRoute')?.description ?? '', /no inicia esa ruta ni determina passthrough/i);
+    for (const key of ['feature.audio.opusExperimental', 'feature.audio.classicTimestampFix',
+      'feature.video.multiTierExperimental', 'feature.video.hevcExperimental', 'feature.recording.cmafExperimental']) {
+      assert.match(field(key)?.description ?? '', /apagado/);
+    }
+    h.storage.values.adminLanguage = 'EN';
+    const english = plugin.storageSchema;
+    const englishField = (key: string) => english.find(item => item.key === key);
+    assert.equal(englishField('admin.overview')?.title, 'OVERVIEW');
+    assert.equal(englishField('adminLanguage')?.title, 'Language');
+    assert.equal(englishField('adminLanguage')?.group, 'PREFERENCES');
+    assert.match(englishField('adminLanguage')?.description ?? '', /^Choose the language/);
+    assert.equal(englishField('diagnosticModeSelection')?.title, 'Diagnostic mode');
+    assert.match(englishField('diagnosticModeSelection')?.description ?? '', /OFF.*NORMAL.*VERBOSE.*TRACE/);
+    assert.equal(englishField('videoRequestedRoute')?.title, 'Video route to evaluate');
+    assert.match(englishField('videoRequestedRoute')?.description ?? '', /does not start the route or determine passthrough/);
+    assert.equal(englishField('feature.video.hevcExperimental')?.title, 'Experimental HEVC video');
+    assert.match(englishField('feature.video.hevcExperimental')?.description ?? '', /must stay off during this phase/);
+    assert.equal((englishField('adminLanguage') as { enumLabels?: Record<string, string> } | undefined)?.enumLabels?.EN, 'English');
+    await plugin.stop();
   } finally { await t.close(); }
 });
 

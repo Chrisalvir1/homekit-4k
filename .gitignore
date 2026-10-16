@@ -40,3 +40,8 @@ diagnostic-bundles/
 
 # Local package manager cache
 .pnpm-store/
+
+# Phase 3B local media lab assets and tools (never commit camera/media data)
+.lab-fixtures/
+.lab-tools/
+.lab-server/

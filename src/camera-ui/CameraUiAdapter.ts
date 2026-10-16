@@ -1,5 +1,5 @@
 import { API_EVENT } from '@camera.ui/sdk';
-import type { CameraDevice, PluginAPI, LoggerService, SensorLike, Disposable } from '@camera.ui/sdk';
+import type { CameraDevice, PluginAPI, LoggerService, SensorLike, Disposable, RtpPacket } from '@camera.ui/sdk';
 import type { CameraDeviceSource, ProbeStream } from '@camera.ui/sdk';
 import type { LogInput, LogRecord } from '../types/diagnostics.ts';
 import type { StreamCapabilities, VideoSourceRole } from '../types/media.ts';
@@ -7,7 +7,17 @@ import { CapabilityResolver } from '../capabilities/CapabilityResolver.ts';
 import type { CameraCapabilityModel } from '../capabilities/CapabilityResolver.ts';
 import { ServiceMapper } from '../services/ServiceMapper.ts';
 import { withTimeout } from '../sessions/resilience.ts';
+import { randomUUID, createHash } from 'node:crypto';
+import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
 export interface CameraVideoSourceRef { sourceId: string; role: VideoSourceRole; roles: VideoSourceRole[]; declaredCodec?: string }
+export interface VideoMediaLabSample {
+  sessionId: string; cameraId: string; sourceId: string; format: 'RTP' | 'FMP4'; codec: 'h264' | 'hevc';
+  startedAt: string; durationMs: number; videoOnly: true; packetCount?: number; payloadTypes?: number[];
+  markerPackets?: number; timestampCount?: number; sequenceCount?: number; payloadBytes?: number; payloadDigest?: string;
+  initSegmentBytes?: number; initSegmentDigest?: string; fragmentCount?: number; fragmentBytes?: number;
+  fragmentDigests?: string[]; videoInfo?: { codec: string; codecString: string; width: number; height: number; fps: number };
+  pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI'; classification: 'UNKNOWN_NOT_VERIFIED'; status: 'COMPLETE' | 'FAILED'; error?: string;
+}
 export interface CameraView {
   id: string; name: string; connected: boolean; manufacturer?: string; model?: string;
   sources: StreamCapabilities[]; capabilities: CameraCapabilityModel;
@@ -23,6 +33,8 @@ export class CameraUiAdapter {
   private readonly cameraSubscriptions = new Map<string, Disposable[]>();
   private readonly sensorSubscriptions = new Map<string, Disposable[]>();
   private activeVideoProbes = 0;
+  private readonly activeMediaSamples = new Set<string>();
+  private readonly redactor = new SecretRedactor();
   private emit: (event: LogInput) => void = () => undefined;
   private readonly resolver = new CapabilityResolver();
   private readonly mapper = new ServiceMapper();
@@ -57,6 +69,15 @@ export class CameraUiAdapter {
       this.dispose(this.cameraSubscriptions, camera.id);
       this.emit({ severity: 'ERROR', message: 'Camera observation failed', component: 'camera-ui', stage: 'attach', cameraId: camera.id, details: error });
     }
+  }
+  /** Resolve only the explicitly selected host camera; never enumerate the host inventory. */
+  async resolveCamera(cameraIdOrName: string): Promise<CameraView | undefined> {
+    const selector = cameraIdOrName.trim();
+    if (!selector) return undefined;
+    const camera = await this.api.deviceManager.getCamera(selector);
+    if (!camera) return undefined;
+    this.attach(camera);
+    return this.snapshot().find(candidate => candidate.id === camera.id);
   }
   release(cameraId: string): void {
     this.dispose(this.cameraSubscriptions, cameraId);
@@ -128,6 +149,69 @@ export class CameraUiAdapter {
     const tracked = operation.finally(() => { this.activeVideoProbes--; });
     void tracked.catch(() => undefined);
     return await withTimeout(() => tracked, timeoutMs, options.signal);
+  }
+  /** Bounded video-only packet/box observation through the real Camera.UI SDK; never captures audio or media payloads. */
+  async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', codec: 'h264' | 'hevc', durationMs = 2_500): Promise<VideoMediaLabSample> {
+    if (!Number.isSafeInteger(durationMs) || durationMs < 500 || durationMs > 5_000) throw new RangeError('Media sample duration must be 500–5000 ms');
+    const camera = this.assigned.get(cameraId);
+    const source = camera?.sources.find(candidate => candidate._id === sourceId);
+    if (!source) throw new Error('Unknown camera source');
+    const key = `${cameraId}\0${sourceId}`;
+    if (this.activeMediaSamples.has(key)) throw new Error('A media sample is already running for this source');
+    this.activeMediaSamples.add(key);
+    const sessionId = `HK4K-MEDIA-${randomUUID()}`;
+    const startedAt = new Date().toISOString();
+    const sample: VideoMediaLabSample = { sessionId, cameraId, sourceId, format, codec, startedAt, durationMs,
+      videoOnly: true, pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI', classification: 'UNKNOWN_NOT_VERIFIED', status: 'FAILED' };
+    const url = source.generateRTSPUrl({ video: true, audio: false });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (format === 'RTP') {
+        const session = source.createRtpSession(url);
+        const payloadDigest = createHash('sha256');
+        const payloadTypes = new Set<number>(); const timestamps = new Set<number>(); const sequences = new Set<number>();
+        let packetCount = 0; let markerPackets = 0; let payloadBytes = 0;
+        const subscription = session.onVideoRtp.subscribe((packet: RtpPacket) => {
+          packetCount++; payloadBytes += packet.payload.byteLength; payloadDigest.update(packet.payload);
+          payloadTypes.add(packet.header.payloadType); timestamps.add(packet.header.timestamp); sequences.add(packet.header.sequenceNumber);
+          if (packet.header.marker) markerPackets++;
+        });
+        try {
+          await withTimeout(() => session.startStream({ video: { codec } }), 8_000);
+          await new Promise<void>(resolve => { timer = setTimeout(resolve, durationMs); });
+          sample.packetCount = packetCount; sample.payloadTypes = [...payloadTypes].sort((a, b) => a - b);
+          sample.markerPackets = markerPackets; sample.timestampCount = timestamps.size; sample.sequenceCount = sequences.size;
+          sample.payloadBytes = payloadBytes; sample.payloadDigest = payloadDigest.digest('hex'); sample.status = 'COMPLETE';
+        } finally { if (timer) clearTimeout(timer); subscription.dispose(); await session.stop(); }
+      } else {
+        const session = source.createFmp4Session(url);
+        const controller = new AbortController();
+        const initSegment = session.initSegment;
+        try {
+          await withTimeout(() => session.startStream({ supportedVideoCodecs: [codec] }), 15_000);
+          const init = await withTimeout(() => initSegment, 8_000);
+          sample.initSegmentBytes = init.byteLength; sample.initSegmentDigest = createHash('sha256').update(init).digest('hex');
+          if (session.videoInfo) sample.videoInfo = { ...session.videoInfo };
+          const iterator = session.streamBoxes(controller.signal);
+          const fragmentDigests: string[] = []; let fragmentBytes = 0;
+          const deadline = Date.now() + durationMs;
+          while (fragmentDigests.length < 8 && Date.now() < deadline) {
+            const next = await withTimeout(() => iterator.next(), Math.max(250, deadline - Date.now()));
+            if (next.done) break;
+            fragmentBytes += next.value.byteLength;
+            fragmentDigests.push(createHash('sha256').update(next.value).digest('hex'));
+          }
+          controller.abort(); await iterator.return?.();
+          sample.fragmentCount = fragmentDigests.length; sample.fragmentBytes = fragmentBytes;
+          sample.fragmentDigests = fragmentDigests; sample.status = fragmentDigests.length ? 'COMPLETE' : 'FAILED';
+          if (!fragmentDigests.length) sample.error = 'No FMP4 media fragments arrived within the sample window.';
+        } finally { controller.abort(); if (timer) clearTimeout(timer); await session.stop(); }
+      }
+      return sample;
+    } catch (error) {
+      sample.error = this.redactor.text(error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500);
+      return sample;
+    } finally { if (timer) clearTimeout(timer); this.activeMediaSamples.delete(key); }
   }
   snapshot(): CameraView[] {
     return [...this.assigned.values()].flatMap(camera => {

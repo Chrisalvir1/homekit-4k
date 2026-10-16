@@ -54,7 +54,7 @@ test('exports actual ZIP with all required files and redacts every input', async
     assert.deepEqual(Object.keys(entries).sort(), [...bundle.manifest.files].sort());
     assert.ok(entries['video-diagnostics.json']);
     const videoDiagnostics = strFromU8(entries['video-diagnostics.json']);
-    assert.deepEqual(JSON.parse(videoDiagnostics), { sources: [], plans: [], evidence: {} });
+    assert.deepEqual(JSON.parse(videoDiagnostics), { sources: [], plans: [], evidence: {}, mediaLabSamples: [] });
     for (const [name, bytes] of Object.entries(entries)) {
       const content = strFromU8(bytes);
       assert.ok(!content.includes('export-secret') && !content.includes('counter-secret'), name);

@@ -122,8 +122,17 @@ sesiones de medios ni construye servicios HAP. `VERIFIED_PASSTHROUGH` exige una
 traza de host correlacionada con la sesión y comparación de unidades comprimidas
 normalizadas; compatibilidad de códec sola sigue `UNKNOWN_NOT_VERIFIED`.
 
-La matriz automatizada contiene SDP sintético para H.264 720p/1080p/2K y HEVC
-1080p/2K/4K. Eso prueba extracción de metadata y política, no decodificación,
-transporte ni reproducción. El laboratorio no tiene cámara asignada ni `ffmpeg`
-disponible, así que no hay stream real ni sintético reproducido. Ver
-`docs/phase-3-validation.md` para la evidencia y límites.
+La matriz de archivos sintéticos H.264/HEVC se genera localmente con el FFmpeg
+que incluye Camera.UI y se valida con `ffprobe`; los videos no se versionan.
+En Camera.UI real del MacBook, la cámara temporal de loopback pasó una sonda
+H.264 720p y entregó paquetes RTP de video. Dos intentos FMP4 no produjeron
+segmentos; el segundo terminó con `Operation deadline exceeded`. No se ha
+probado la matriz completa ni existe evidencia suficiente para afirmar remux o
+passthrough: la clasificación se mantiene `UNKNOWN_NOT_VERIFIED`. Los ajustes ofrecen Español e English, con
+explicaciones para cada selección; hay que reabrir el panel tras cambiar el
+idioma. Evidencia y límites: `docs/phase-3-validation.md`
+y `docs/fixtures-manifest.json`.
+
+Los requisitos del usuario para una fase futura de pairing quedan registrados
+como pendientes; en esta fase no hay accesorios, QR, códigos de instalación ni
+enlaces Apple Home.

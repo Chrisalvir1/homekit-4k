@@ -1,151 +1,189 @@
-# Fase 3 — Native Video Engine
+# Fase 3 — motor nativo de video
 
-**Estado: implementación y validación parcial de laboratorio.** Versión de
-desarrollo 0.3.0, rama `phase/3-native-video-engine`, basada en `main`
-`de94e5652cb4f7666399d531a3ec9fb376e41426` / tag `v0.2.0`. No está mergeada,
-publicada, etiquetada ni liberada.
+**Estado: validación parcial de medios reales.** Versión 0.3.0, rama
+`phase/3-native-video-engine`, base `1b1e2d70c925e8dc65a0a5e9f9223c9faaff407a`.
+Este informe no cierra Fase 3 ni inicia Fase 4. Las pruebas se hicieron solo
+en el MacBook de desarrollo; no se tocó la Mac mini M4 ni una cámara real.
 
-## Entorno y límites
+## Entorno y limpieza
 
-La validación se realizó exclusivamente en el MacBook de desarrollo: Camera.UI
-Desktop 2.3.0, arm64, SDK efectivo 1.4.0, Electron 44.4.5 y Node v24.21.0. El
-runtime de trabajo es Node v24.19.0 y pnpm 11.25.0; son entornos separados. El
-Admin real muestra cero cámaras y cero sesiones. No se tocó la Mac mini M4, no
-se conectó ninguna cámara de producción, no se alteró configuración de cámaras
-ni HomeKit.
+- Camera.UI Desktop 2.3.0, arm64; SDK efectivo 1.4.0; Electron 44.4.5 / Node
+  24.21.0 para plugins.
+- Herramientas de desarrollo: Node 24.19.0 y pnpm 11.25.0.
+- El FFmpeg usado para los archivos de prueba es el binario incluido con
+  Camera.UI: FFmpeg 8.1-Jellyfin, arm64, con `h264_videotoolbox` y
+  `hevc_videotoolbox`. `ffprobe` n4.4.1 se ejecutó desde la herramienta local
+  instalada para el laboratorio.
+- Se creó un servidor temporal go2rtc 1.9.14-CUI, enlazado únicamente a
+  `127.0.0.1:18554`. No se instaló como servicio ni se agregó dependencia runtime
+  al plugin. La configuración de loopback está en `.lab-server/` y se ignora.
+- La copia previa de Camera.UI está preservada en
+  `~/Documents/HomeKit4K-Lab-Backups/camera-ui-before-media-lab-20261016T000000/`.
+  El archivo de respaldo no se modificó.
+- Cámara sintética temporal: `HOMEKIT 4K LAB CAMERA`, ID
+  `0109e0db-4411-4d8e-867b-31aaa09e791f`; source ID
+  `155afcd0-8cf1-4436-b5b1-d0bd8150681d`. Su RTSP es de loopback, sin audio.
+  No se alteró su hardware porque no existe: la fuente es un archivo sintético.
 
-## COMPROBADO EN CAMERA.UI REAL
+## REAL CAMERA.UI
 
-- Se instaló el bundle local 0.3.0 con el helper del paquete. Camera.UI lo
-  detectó; el plugin se habilitó, deshabilitó y volvió a habilitar desde el
-  Admin. Tras reinstalar el bundle final de esta revisión, Camera.UI volvió a
-  cargarlo correctamente; inicio del core registrado a
-  `2026-10-16T05:01:49.551Z`, sin excepción observada.
-- El Admin informó fase 3, `NATIVE_VIDEO_ENGINE`, Camera.UI 2.3.0, SDK 1.4.0,
-  Node 24.21.0, HAP `LOADED` y crypto `PORTABLE`. Mostró cero cámaras,
-  `activeSessions=0` y en VIDEO ENGINE `sources=[]`, `plans=[]`, `evidence={}`.
-  Feature flags experimentales siguieron OFF.
-- Se exportó desde Diagnostics el
-  `homekit4k-diagnostic-2026-10-16T04-51-18-745Z-81dab345.zip` (2,163 bytes,
-  SHA-256 `63bbd0b6f4224777631fbb71522e06cae28383d9fb5c4ccc344527a107e57879`).
-  ZIP válido; los ocho archivos requeridos/esperados estaban presentes,
-  incluidos `video-diagnostics.json`; todos los JSON se pudieron parsear y
-  reflejaban cero cámaras/sesiones y video vacío. El escaneo no encontró
-  marcadores RTSP, Bearer, setup URI, claves SRTP/SFrame, claves privadas ni PIN
-  HomeKit. El archivo quedó en el almacenamiento privado local de Camera.UI,
-  fuera del repositorio.
-- No se invocó `probeStream`, no se abrió un stream, no se creó ni publicó un
-  accesorio y no se anunció mDNS. Tampoco se verificó la app Apple Home.
+- El bundle local 0.3.0 se cargó mediante el helper de desarrollo que usa el
+  extractor y el instalador de dependencias del servidor Camera.UI 2.3.0. El
+  plugin arrancó con Node 24.21.0 y continuó activo luego de las muestras.
+- Camera.UI reportó la cámara sintética conectada y el plugin mostró
+  `homekitState: NOT_PUBLISHED`; no se creó ni anunció accesorio alguno.
+- La lista de descubrimiento de Camera.UI mostró otros 10 dispositivos de red;
+  ninguno fue adoptado, abierto, sondeado ni usado por HomeKit 4K. La única
+  cámara empleada en pruebas fue la sintética de loopback identificada arriba.
+- `probeStream` real terminó con `AVAILABLE`. La fuente se declaró H.264 y el
+  probe informó H.264, perfil High y nivel 3.1, sin advertencias. La verdad de
+  `ffprobe` para `h264-720p.mp4` es H.264 High, nivel 3.1, 1280×720, 30 fps,
+  `yuv420p`, 5 s. Codec/perfil/nivel coinciden. El probe del SDK disponible al
+  plugin no expuso ancho, alto ni fps en el resumen recibido; esos campos no se
+  deben completar por inferencia.
+- La interfaz real del Admin muestra grupos y campos de ajustes en español.
+  Los selects presentan etiquetas legibles y descripciones para cada opción;
+  sus valores internos (`DEFAULT`, `WEBRTC`, etc.) conservan compatibilidad con
+  el código del plugin.
+- El formulario ahora incluye el selector de idioma (`Idioma` o `Language`), Español por
+  defecto y English. En Camera.UI real se guardó English y, tras deshabilitar y
+  volver a habilitar el plugin, los grupos, campos, opciones y explicaciones de
+  Video Engine aparecieron en inglés. Luego se guardó Español y se volvió a
+  habilitar el plugin; el selector quedó en Español. La cobertura automatizada
+  comprueba las etiquetas y explicaciones de ambos idiomas.
+- La salida `video-diagnostics.json` y el Admin pueden guardar resúmenes
+  correlacionados por `sessionId`, cámara, fuente y formato. Solo se guardan
+  metadatos, contadores y hashes; no payloads, cuadros ni audio.
 
-## COMPROBADO CON SDK REAL / HARNESS
+## REAL MEDIA
 
-- `CameraDeviceSource.probeStream(config, refresh)` acepta `ProbeConfig` con
-  `video`, `audio` y `microphone`. El adaptador solicita solo video, limita dos
-  RPC concurrentes por fuente, permite timeout local y cancelación de espera.
-  El cupo no se libera hasta que se asienta el RPC subyacente, porque el SDK no
-  ofrece `AbortSignal` para cancelar la operación remota.
-- El host SDK real mantiene resultado cacheado salvo `refresh=true`. En el
-  Camera.UI server 2.3.0 inspeccionado, `probeStream(sourceId, _probeConfig,
-  refresh=false)` ignora `_probeConfig` y la probe fría usa `PRELOAD_KINDS`.
-  Así que el plugin solicita probe video-only pero no puede garantizar que el
-  server limite la operación a video. No se llamó a esta API en el host real.
-- El harness importa el SDK real; no prueba codecs de salida ni reproducción.
+El Admin implementa una captura local, de video solamente, de hasta 2,5 s.
+Solicita una URL RTSP con `video=true, audio=false`, omite configuración RTP de
+audio y lee únicamente eventos de video RTP o cajas FMP4. Las sesiones se paran
+en `finally`, y cada fuente admite una captura a la vez.
 
-## COMPROBADO CON MOCK / FIXTURES
+| Códec/fuente | Sonda Camera.UI | RTP real | FMP4 real | Pipeline | Clasificación |
+| --- | --- | --- | --- | --- | --- |
+| H.264, fixture 720p, loopback | Disponible; High / 3.1 | **Completado**: 1.579 paquetes en 2,5 s; PT 96; 76 marcadores; 76 timestamps RTP únicos; 1.825.412 bytes de payload | **Falló en dos intentos**: no se observó segmento init ni fragmento; el segundo se cerró con `TimeoutError: Operation deadline exceeded` durante la inicialización | Camera.UI → go2rtc → node-av; la sesión RTP es observable, pero la etapa de FMP4 no completó | `UNKNOWN_NOT_VERIFIED` |
+| H.264, fixture 1080p | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
+| H.264, fixture 2K | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
+| HEVC, fixture 1080p | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
+| HEVC, fixture 2K | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
+| HEVC, fixture 4K | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
 
-- `SourceInspector` separa `DECLARED` y `PROBED`, analiza solo la sección de
-  video de SDP y no conserva SDP ni URL. Valores desconocidos quedan ausentes.
-- Los SDP sintéticos cubren H.264 1280×720, 1920×1080, 2560×1440, y HEVC
-  1920×1080, 2560×1440, 3840×2160; la matriz se repite sobre CLASSIC_CAMERA,
-  MULTI_TIER_RTP, WEBRTC y SECURE_VIDEO. Son fixtures de metadata, no archivos de
-  video ni bitstreams. Toda compatibilidad de ruta permanece desconocida.
-- `SourceSelector` registra fuente solicitada, seleccionada, motivo y
-  alternativas; un fallback es explícito. Una fuente incompatible puede
-  recomendar transcodificación, pero `allowed=false` y no se ejecuta.
-- `VideoPolicy` no autoriza rutas no listas y devuelve
-  `UNKNOWN_NOT_VERIFIED` cuando falta evidencia. No asume compatibilidad por
-  codec o resolución.
-- `NativePassthroughVerifier` requiere evidencia correlacionada por sessionId:
-  traza de procesamiento más hashes iguales de access units normalizadas. Una
-  comparación de otra sesión nunca completa la evidencia. Ningún stream real ha
-  producido `VERIFIED_PASSTHROUGH`.
-- `VideoSessionManager` valida estados CREATED → PREPARING → READY → STREAMING,
-  falla/cierre, errores acotados y stop idempotente. Es un modelo de lifecycle;
-  no crea sesiones RTP/FMP4 activas.
-- El ZIP generado por tests incluye `video-diagnostics.json`; secretos
-  sintéticos no aparecen en el artefacto.
-- Las pruebas del adaptador cubren timeout, cancelación y concurrencia. El
-  timeout cancela la espera local, no el trabajo remoto del host.
+Las dos capturas RTP completadas dieron el mismo conteo y digest de payload,
+algo consistente con la repetición del fixture. Eso no prueba correspondencia
+de access units ni passthrough. El SDK entrega paquetes de salida, pero la
+prueba actual no los reconstruye contra las access units del archivo y tampoco
+expone una traza que confirme ausencia de decoder/encoder. El diagnóstico
+conserva la clasificación conservadora.
 
-## Implementado, sin prueba de medios real
+### Herramientas y archivos sintéticos
 
-Incluye `NativeVideoEngine`, `SourceInspector`, `SourceSelector`,
-`VideoCapabilityResolver`, `VideoPolicy`, `NativePassthroughVerifier`,
-`VideoEvidenceCollector` y `VideoSessionManager`; inspección explícita,
-selección/fallback, plan video-only, diagnóstico de fuentes/planes/evidencia y
-vista VIDEO ENGINE del Admin. La app real solo pudo mostrar estado vacío porque
-no tiene cámaras ni fuentes.
+`scripts/media-lab/generate-fixtures.mjs` crea seis MP4 sintéticos de cinco
+segundos, sin audio y con movimiento (`testsrc2`): H.264 720p/1080p/2K y HEVC
+1080p/2K/4K. Se utilizó VideoToolbox. La ruta de FFmpeg y ffprobe se puede
+indicar con las variables `HK4K_FFMPEG` y `HK4K_FFPROBE`; los archivos están en `.lab-fixtures/`,
+ignorados por Git. Cada archivo fue inspeccionado con `ffprobe` (se puede
+seleccionar otra ruta mediante `HK4K_FFPROBE`); detalles,
+versiones, metadata y SHA-256 están en `docs/fixtures-manifest.json`.
 
-No se generaron fixtures de video en archivo: el entorno no tiene `ffmpeg` ni
-`ffprobe` y no se instalaron herramientas. No hay decoder, encoder, remux,
-repacketization, salida RTP/FMP4 ni stream de video HAP implementados en esta
-fase. No se midió rendimiento ni aceleración hardware.
+Ground truth abreviada:
 
-## Inspección del pipeline Camera.UI / node-av
+| Fixture | Codec/perfil/nivel reportado por ffprobe | Resolución/fps |
+| --- | --- | --- |
+| `h264-720p` | H.264 High 3.1 | 1280×720 / 30 |
+| `h264-1080p` | H.264 High 4.0 | 1920×1080 / 30 |
+| `h264-2k` | H.264 High 5.1 | 2560×1440 / 30 |
+| `hevc-1080p` | HEVC Main, level idc 120 | 1920×1080 / 30 |
+| `hevc-2k` | HEVC Main, level idc 150 | 2560×1440 / 30 |
+| `hevc-4k` | HEVC Main, level idc 150 | 3840×2160 / 24 |
 
-Inspección de solo lectura de los módulos de Camera.UI 2.3.0:
+Los valores de level son lo que devolvió realmente este encoder; el manifiesto
+no los corrige para que coincidan con la intención solicitada. SHA-256 sirve
+para trazabilidad del archivo, nunca como evidencia de passthrough.
 
-- `@camera.ui/server/.../camera/streaming/rtp-session.js` pasa los codecs
-  solicitados a `RTPStream.create()`; el flujo se materializa al iniciar el
-  stream.
-- `node-av/dist/api/rtp-stream.js`: si el codec no está dentro de los
-  compatibles, crea decoder, filtros scale/fps cuando se solicita salida
-  diferente y encoder. El camino compatible evita ese bloque de decoder/encoder
-  para video, pero puede aplicar `dump_extra` a HEVC; la API inspeccionada no
-  expone traza de salida ni comparación de muestras.
-- `fmp4-session.js` pasa codecs aceptados a `FMP4Stream`. En `fmp4-stream.js`,
-  codecs no compatibles siguen decoder/filtros opcionales/encoder H.264. El
-  camino compatible muxea FMP4 y puede remuxear; metadata de entrada o codec
-  aceptado no prueba identidad de muestras.
-- `videoInfo` describe metadata observada por parser, no demuestra packet copy.
+## HARNESS / SDP SINTÉTICO
 
-Resultado: no se afirma passthrough por configuración, codec, dimensiones,
-reproducción o carga CPU. La instrumentación actual no aporta evidencia
-suficiente.
+Los fixtures SDP prueban extracción de metadata y política, no contienen
+bitstreams. `SourceInspector` separa `DECLARED` de `PROBED` y descarta SDP/URL
+sin procesar. `SourceSelector` deja explícita la selección y fallback.
+`VideoPolicy` niega rutas no validadas. `NativePassthroughVerifier` requiere
+evidencia por sesión: traza de procesamiento y comparación de access units
+normalizadas.
 
-## Estado de HAP y rutas
+La instrumentación real actual no expone operaciones de decoder, encoder, filtros
+o bitstream filters. Por ello, el modo de procesamiento y la identidad de
+access units siguen pendientes. Ninguna ruta convierte silenciosamente video.
 
-Se conserva HAP `2.2.3-homekit4k.1` y crypto portable. En las interfaces del
-fork auditadas, CameraController/RTP clásico declara H.264 (Baseline/Main/High;
-niveles 3.1, 3.2 y 4.0); hay componentes Secure Video/recording/DataStream, pero
-no una ruta lista de HEVC, Multi-Tier RTP o WebRTC. No se incorporó el fork
-upstream completo ni se creó un accesorio o servicio HAP.
+## FUERA DE ALCANCE Y PENDIENTES
 
-## NO VERIFICADO / BLOCKED BY LAB ENVIRONMENT
+No se probaron H.264 1080p/2K ni HEVC en Camera.UI. FMP4 falló en dos intentos:
+el segundo, correlacionado como `HK4K-MEDIA-d8e17c08-4424-4375-a76f-d69fee3feccd`,
+registró `TimeoutError: Operation deadline exceeded`; Camera.UI/Go2RTC cerró la
+conexión en ese momento. Esto confirma la secuencia temporal, pero no la causa
+interna del timeout. No se realizó parsing de
+Annex B/HVCC, reconstruction de RTP NAL/AU, parsing de samples `mdat`, matching
+de hashes de access units, clasificación demostrada de passthrough/remux, ni
+transcodificación controlada. No se midieron CPU o memoria. Esto impide cerrar
+los criterios de Fase 3; un probe y paquetes RTP reales no equivalen a demostrar
+passthrough.
 
-Sin una fuente real o fuente local oficialmente soportada asignada al MacBook,
-no es posible demostrar `probeStream` real, H.264/HEVC bitstream, perfil/level
-contra packets, salida RTP/FMP4, remux/repacketization, passthrough o streaming
-HAP. Los criterios que requieren esos datos quedan bloqueados por el laboratorio;
-los SDP sintéticos no sustituyen estas pruebas. El caso histórico de Tapo C120
-H.264 2K también sigue separado y sin demostrar.
+La inspección previa de código Camera.UI/node-av indica que la sesión RTP produce
+paquetes, mientras FMP4 prepara segmentos. Esa lectura de implementación no se
+considera traza de procesamiento para una sesión específica.
 
-## Validación automatizada
+### Idioma del Admin
 
-En esta revisión, `pnpm check` completó build, typecheck, lint y **51/51 tests**.
-Cobertura V8: **95.55% líneas, 86.50% ramas y 91.47% funciones**. El bundle
-oficial Camera.UI protocol 2 se generó correctamente (0.57 MB); su smoke test
-pasó en harness con SDK inyectado y HAP portable. El CLI avisó que `logo.png` no
-existe, recurso opcional, y continuó correctamente. Estos resultados no prueban
-media real. Comandos:
+El selector `Idioma` / `Language` ofrece `Español` y `English`, con Español como
+predeterminado. Camera.UI guarda la selección; al reabrir el panel, el getter
+`storageSchema` genera etiquetas, opciones y explicaciones en el idioma elegido.
+El cambio entre inglés y español se observó en Camera.UI después de recargar el
+plugin. Los datos JSON conservan nombres técnicos estables. La prueba
+automatizada cubre las dos variantes.
 
-```sh
-pnpm check
-pnpm test:coverage
-pnpm bundle:camera-ui
-pnpm smoke:bundle
-```
+### Requisito de pairing para una fase posterior (registrado, no implementado)
 
-La fase sigue parcialmente validada: carga/Admin/Diagnostics están comprobados
-en Camera.UI real, mientras que las pruebas que necesitan fuente de video
-permanecen bloqueadas y no pueden declararse pasantes por resultados de harness.
+El usuario requiere que cada cámara tenga un QR independiente con presentación
+visual tipo etiqueta HomeKit/MFi (incluida la casita amarilla) y un código manual
+único, ambos auditados y regenerados cuando se quite el emparejamiento. El Admin
+debe mostrar el estado vinculado/desvinculado en tiempo real. La acción de
+desenlazar debe retirar el accesorio de Casa en el iPhone; si el usuario elimina
+la cámara desde Casa, debe reaparecer con QR y código manual nuevos. Requiere
+diseño y pruebas de identidad por cámara, regeneración, estado, reintentos y
+limpieza antes de implementarse. No se generó QR, código de configuración, mDNS,
+pairing ni accesorio durante esta validación.
+
+### Requisito PTZ y seguimiento para una fase posterior (registrado, no implementado)
+
+El usuario solicita soporte por cámara para unidades PTZ que Camera.UI realmente
+exponga: control direccional tipo joystick; guardar hasta cinco zonas o
+posiciones, elegir la posición predeterminada de retorno y volver a ella; y
+seleccionar y persistir por cámara el seguimiento de personas, animales o
+vehículos. También solicita un único control PTZ por cámara para habilitarlo o
+deshabilitarlo desde Camera.UI y exponer su estado/acción por MQTT para Home
+Assistant. Se debe confirmar en el diseño qué controla exactamente ese
+interruptor (disponibilidad PTZ o seguimiento automático) y qué integración MQTT
+existente debe publicarlo.
+
+La implementación futura debe basarse en capacidades, comandos y eventos reales
+del SDK/proveedor; no inferir PTZ por fabricante/modelo ni ejecutar detección
+propia. Debe guardar límites y coordenadas de zona de forma validada por cámara,
+respetar controles de Camera.UI, y probar persistencia, recuperación tras
+desconexión, estados desconocidos y el flujo Camera.UI → MQTT → Home Assistant.
+En esta Fase 3 no se enviaron comandos PTZ, no se crearon zonas, no se cambió
+seguimiento y no se publicaron entidades MQTT/Home Assistant.
+
+## Pruebas automatizadas
+
+En esta revisión `pnpm check` pasó build, typecheck, lint y **54/54 tests**.
+Cobertura V8: **93,89% líneas, 86,42% ramas, 89,97% funciones**. El bundle
+Camera.UI protocol 2 se generó y `pnpm smoke:bundle` pasó. El smoke utiliza un
+SDK inyectado: no representa un host o medio real. Los resultados del harness
+no sustituyen los límites expuestos arriba.
+
+Limpieza confirmada en el MacBook: Camera.UI mostró `Camera removed successfully`
+para `HOMEKIT 4K LAB CAMERA`; el Admin final reportó `cameras: 0`,
+`activeSessions: 0` y muestras vacías. El proceso temporal go2rtc se detuvo y no
+hay listener TCP en `127.0.0.1:18554`. El respaldo previo se conserva con SHA-256
+`512ba2b84a74766c729cd92456b3d0313a3cd36908fe0c8978c00439718e7605`.
