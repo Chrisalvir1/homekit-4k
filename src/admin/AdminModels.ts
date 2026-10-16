@@ -52,6 +52,14 @@ export interface MediaLabAttempt {
   matchedAuCount?: number; mismatchedAuCount?: number; incompleteAuCount?: number; lostPacketCount?: number;
   consecutiveMatchCount?: number; matchDurationMs?: number; distinctMatchedAuCount?: number; hasAlignedKeyframe?: boolean;
   processingTraceState?: 'NOT_EXPOSED';
+  bitstreamEvidence?: NonNullable<import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample['bitstreamEvidence']>;
+  mediaEvidence?: Record<string, unknown>;
+  pipelineTrace?: 'NOT_EXPOSED_BY_CAMERA_UI';
+  sampleStatus?: 'COMPLETE' | 'FAILED';
+  failureStage?: string;
+  stageTimings?: import('../camera-ui/CameraUiAdapter.ts').MediaLabStageTiming[];
+  provenanceReconstruction?: { state: 'RETAINED_ARTIFACT_MATCHES_CANONICAL'; method: 'POST_HOC_FIXTURE_ID_AND_SHA256'; validatedAt: string };
+  sourceOutputState?: 'OBSERVED' | 'NOT_CAPTURED';
   failureReason?: string;
 }
 export interface AdminSnapshot {

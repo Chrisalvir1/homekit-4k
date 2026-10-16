@@ -27,7 +27,7 @@ function makeEvidence() {
     fixtureFilename: entry.filename, fixtureFileSha256: entry.sha256, fixtureManifestSha256: manifestSha,
     fixtureManifestGitBlobId: blobId, manifestCommit: commit, generatorVersion, generationRecipeDigest: entry.generationRecipeDigest,
     ffmpegVersion, sourceSequenceDigest: source.sourceSequenceDigest, sourceAuCount: source.sourceAuCount,
-    processingTraceState: 'NOT_EXPOSED' as const };
+    processingTraceState: 'NOT_EXPOSED' as const, sourceOutputState: 'NOT_CAPTURED' as const };
   const evidence: Phase3EvidenceDocument = { schemaVersion: 1, runId, manifestCommit: commit, fixtureManifestSha256: manifestSha,
     fixtureManifestGitBlobId: blobId, generatedAt: new Date().toISOString(), processingTraceState: 'NOT_EXPOSED',
     expectedMatrix: phase3ExpectedMatrix.map(([id, format]) => ({ fixtureId: id, format })), matrix: [], attempts: [attempt] };
@@ -73,6 +73,11 @@ test('machine evidence rejects duplicate attempts and positive classification wi
 
 test('machine evidence accepts a PASS only with fixed AU, keyframe, mismatch and trace criteria', () => {
   const valid = makeEvidence(); const attempt = valid.evidence.attempts[0]!;
+  attempt.sourceOutputState = 'OBSERVED';
+  attempt.bitstreamEvidence = { source: { kind: 'SOURCE_BITSTREAM', state: 'OBSERVED', fixtureId: attempt.fixtureId!, codec: 'h264',
+    auCount: 50, parameterSetTypes: [7, 8], sequenceDigest: attempt.sourceSequenceDigest! },
+  output: { kind: 'OUTPUT_RTP_BITSTREAM', state: 'OBSERVED', sessionId: attempt.sessionId!, fixtureId: attempt.fixtureId!, codec: 'h264',
+    auCount: 50, sequenceDigest: attempt.sourceSequenceDigest! }, comparison: 'MATCHED', processingTraceState: 'NOT_EXPOSED', reason: 'matched' };
   Object.assign(attempt, { result: 'PASS', classification: 'REMUX_REPACKETIZATION', outputSequenceDigest: attempt.sourceSequenceDigest,
     outputAuCount: 50, matchedAuCount: 50, mismatchedAuCount: 0, incompleteAuCount: 0, lostPacketCount: 0,
     consecutiveMatchCount: 50, matchDurationMs: 1_633, distinctMatchedAuCount: 50, hasAlignedKeyframe: true });
@@ -80,4 +85,14 @@ test('machine evidence accepts a PASS only with fixed AU, keyframe, mismatch and
   assert.equal(verifyPhase3Evidence(valid.evidence, valid.context).passCount, 1);
   attempt.consecutiveMatchCount = 29;
   assert.throws(() => verifyPhase3Evidence(valid.evidence, valid.context), /fixed source-to-output criteria/u);
+});
+
+test('machine evidence retains a failed preflight attempt from a separate run alongside the selected run', () => {
+  const value = makeEvidence(); value.evidence.runIds = [value.evidence.runId, 'HK4K-PHASE3E-PRIOR'];
+  value.evidence.attempts.push({ ...value.evidence.attempts[0]!, attemptId: 'preflight-failure', runId: 'HK4K-PHASE3E-PRIOR',
+    result: 'FAIL', classification: 'UNKNOWN_NOT_VERIFIED', provenanceState: 'FAILED', sourceOutputState: 'NOT_CAPTURED',
+    sessionId: undefined, provenanceReconstruction: { state: 'RETAINED_ARTIFACT_MATCHES_CANONICAL',
+      method: 'POST_HOC_FIXTURE_ID_AND_SHA256', validatedAt: new Date().toISOString() } });
+  const summary = verifyPhase3Evidence(value.evidence, value.context);
+  assert.equal(summary.attemptCount, 2); assert.deepEqual(summary.resultCounts, { UNKNOWN: 1, FAIL: 1 });
 });

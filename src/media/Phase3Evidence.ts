@@ -5,6 +5,7 @@ export interface Phase3EvidenceMatrixRow { fixtureId: string; format: 'RTP' | 'F
 export interface Phase3EvidenceDocument {
   schemaVersion: 1;
   runId: string;
+  runIds?: string[];
   manifestCommit: string;
   fixtureManifestSha256: string;
   fixtureManifestGitBlobId: string;
@@ -34,6 +35,8 @@ export function verifyPhase3Evidence(document: Phase3EvidenceDocument,
   const fail = (message: string) => errors.push(message);
   if (document.schemaVersion !== 1) fail('Unsupported evidence schema version.');
   if (!document.runId?.trim()) fail('runId is missing.');
+  const acceptedRunIds = new Set(document.runIds?.length ? document.runIds : [document.runId]);
+  if (!acceptedRunIds.has(document.runId)) fail('The selected matrix runId is not present in runIds.');
   if (!/^[a-f0-9]{40,64}$/iu.test(document.manifestCommit ?? '')) fail('manifestCommit must be a full Git commit ID.');
   if (document.processingTraceState !== 'NOT_EXPOSED') fail('processingTraceState must preserve the observed NOT_EXPOSED state.');
   const actualManifestSha = sha256(context.canonicalManifestBytes);
@@ -62,7 +65,7 @@ export function verifyPhase3Evidence(document: Phase3EvidenceDocument,
     if (!attempt.attemptId?.trim()) { fail('An attempt is missing attemptId.'); continue; }
     if (attemptsById.has(attempt.attemptId)) fail(`Duplicate attemptId: ${attempt.attemptId}.`);
     attemptsById.set(attempt.attemptId, attempt);
-    if (attempt.runId !== document.runId) fail(`Attempt ${attempt.attemptId} has a different runId.`);
+    if (!acceptedRunIds.has(attempt.runId)) fail(`Attempt ${attempt.attemptId} has an unlisted runId.`);
     if (!attempt.startedAt || attempt.result === 'RUNNING') fail(`Attempt ${attempt.attemptId} is not a terminal recorded attempt.`);
     resultCounts[attempt.result] = (resultCounts[attempt.result] ?? 0) + 1;
     const hasSession = Boolean(attempt.sessionId);
@@ -75,6 +78,24 @@ export function verifyPhase3Evidence(document: Phase3EvidenceDocument,
     }
     const entry = attempt.fixtureId ? fixtureEntries.get(attempt.fixtureId) : undefined;
     if (attempt.fixtureId && !entry && attempt.provenanceState === 'VERIFIED') fail(`Attempt ${attempt.attemptId} uses unknown fixtureId ${attempt.fixtureId}.`);
+    if (attempt.fixtureId && entry && attempt.provenanceReconstruction) {
+      const bytes = context.fixtureBytesById.get(attempt.fixtureId);
+      if (!bytes || sha256(bytes) !== entry.sha256 || attempt.fixtureFileSha256 !== entry.sha256 ||
+        attempt.fixtureFilename !== entry.filename || attempt.fixtureManifestSha256 !== actualManifestSha ||
+        attempt.fixtureManifestGitBlobId !== actualBlobId || attempt.sourceSequenceDigest !== entry.sourceBitstream.sourceSequenceDigest) {
+        fail(`Attempt ${attempt.attemptId} post-hoc fixture reconstruction does not match retained canonical bytes.`);
+      }
+    }
+    if (attempt.sourceOutputState === 'OBSERVED') {
+      const source = attempt.bitstreamEvidence?.source;
+      const output = attempt.bitstreamEvidence?.output;
+      if (!attempt.sessionId || !source || !output || output.sessionId !== attempt.sessionId || output.fixtureId !== attempt.fixtureId ||
+        source.fixtureId !== attempt.fixtureId || source.sequenceDigest !== attempt.sourceSequenceDigest ||
+        output.sequenceDigest !== attempt.outputSequenceDigest ||
+        output.kind !== (attempt.format === 'RTP' ? 'OUTPUT_RTP_BITSTREAM' : 'OUTPUT_FMP4_BITSTREAM')) {
+        fail(`Attempt ${attempt.attemptId} source/output evidence is not correlated to its format and session.`);
+      }
+    } else if (attempt.sourceOutputState !== 'NOT_CAPTURED') fail(`Attempt ${attempt.attemptId} does not state whether source/output evidence was captured.`);
     if (attempt.provenanceState === 'VERIFIED') {
       if (!entry) { fail(`Attempt ${attempt.attemptId} is marked verified without a known fixture.`); continue; }
       const bytes = context.fixtureBytesById.get(attempt.fixtureId!);
@@ -103,6 +124,8 @@ export function verifyPhase3Evidence(document: Phase3EvidenceDocument,
     const positive = attempt.result === 'PASS' || ['REMUX_REPACKETIZATION', 'VERIFIED_PASSTHROUGH'].includes(attempt.classification);
     if (positive && attempt.provenanceState !== 'VERIFIED') fail(`Positive result ${attempt.attemptId} lacks validated provenance.`);
     if (attempt.result === 'PASS') {
+      if (attempt.runId !== document.runId) fail(`PASS attempt ${attempt.attemptId} is outside the selected matrix run.`);
+      if (attempt.sourceOutputState !== 'OBSERVED') fail(`PASS attempt ${attempt.attemptId} lacks captured source/output evidence.`);
       if (!hasSession || attempt.classification !== 'REMUX_REPACKETIZATION') fail(`PASS attempt ${attempt.attemptId} lacks a session or supported classification.`);
       if (attempt.processingTraceState !== 'NOT_EXPOSED') fail(`Attempt ${attempt.attemptId} processing trace state is missing or invented.`);
       if ((attempt.consecutiveMatchCount ?? 0) < 30 || (attempt.matchDurationMs ?? 0) < 1_000 ||
@@ -121,7 +144,7 @@ export function verifyPhase3Evidence(document: Phase3EvidenceDocument,
     if (matrixKeys.has(key)) fail(`Duplicate matrix row ${key}.`);
     matrixKeys.add(key);
     const attempt = attemptsById.get(row.attemptId);
-    if (!attempt || attempt.result !== 'PASS' || attempt.fixtureId !== row.fixtureId || attempt.format !== row.format) {
+    if (!attempt || attempt.result !== 'PASS' || attempt.runId !== document.runId || attempt.fixtureId !== row.fixtureId || attempt.format !== row.format) {
       fail(`Matrix row ${key} does not reference a matching PASS attempt.`);
     }
   }

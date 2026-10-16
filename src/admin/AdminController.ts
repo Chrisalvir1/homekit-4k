@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import type { AdminSnapshot, MediaLabJob, VideoMediaLabSampleSummary } from './AdminModels.ts';
 import type { MediaLabAttempt } from './AdminModels.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
@@ -16,7 +15,7 @@ import type { InspectableHapAdapter } from '../hap/HapAdapter.ts';
 import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
 import type { VideoMediaLabSample } from '../camera-ui/CameraUiAdapter.ts';
 import { verifyFixtureEvidence, FixtureVerificationError, type VerifiedFixtureEvidence } from '../media/FixtureProvenance.ts';
-import { buildInfo, fixtureBuildInfo } from '../generated/build-info.ts';
+import { buildInfo, fixtureBuildInfo, fixtureManifestBase64 } from '../generated/build-info.ts';
 import { NativePassthroughVerifier } from '../media/NativePassthroughVerifier.ts';
 import type { VideoEvidence } from '../types/media.ts';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
@@ -292,11 +291,9 @@ export class AdminController {
       if (!manifestInfo.isFile() || manifestInfo.size > 64 * 1024) throw new Error('manifest bounds');
       localManifestBytes = readFileSync(manifestPath);
     } catch { throw new FixtureVerificationError('FIXTURE_MANIFEST_MISSING', 'The canonical local fixture manifest is missing or invalid.'); }
-    let canonicalManifestBytes: Buffer;
-    try {
-      const canonicalPath = fileURLToPath(new URL('../../docs/fixtures-manifest.json', import.meta.url));
-      canonicalManifestBytes = readFileSync(canonicalPath);
-    } catch { throw new FixtureVerificationError('FIXTURE_MANIFEST_MISSING', 'The canonical fixture manifest is not available in this plugin build.'); }
+    // Embed the canonical manifest at build time. The Camera.UI bundle runs from
+    // dist/index.js and is not guaranteed to have the repository docs/ layout.
+    const canonicalManifestBytes = Buffer.from(fixtureManifestBase64, 'base64');
     onStage?.('FIXTURE_HASH');
     onStage?.('FIXTURE_EXTRACT');
     const fixture = verifyFixtureEvidence({ fixtureId, runId, fixtureBytes: bytes, canonicalManifestBytes, localManifestBytes,
