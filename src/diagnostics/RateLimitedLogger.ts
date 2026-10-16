@@ -10,7 +10,8 @@ export class RateLimitedLogger {
   log(input: LogInput): void {
     const safe = this.redactor.redact(input) as LogInput;
     const normalized = safe.message.replace(/\b\d+\b/g, '#');
-    const key = JSON.stringify([safe.cameraId ?? 'unknown', safe.component, safe.stage, safe.errorCode ?? normalized]);
+    const key = JSON.stringify([safe.cameraId ?? 'unknown', safe.sensorId, safe.sourceId, safe.sessionId,
+      safe.severity, safe.origin, safe.component, safe.stage, safe.errorCode ?? normalized]);
     const now = this.now();
     let group = this.groups.get(key);
     if (!group) {

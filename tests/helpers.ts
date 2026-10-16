@@ -3,6 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import type { CameraDevice, DeviceStorage, LoggerService, PluginAPI } from '@camera.ui/sdk';
+import { CapabilityResolver } from '../src/capabilities/CapabilityResolver.ts';
+import { ServiceMapper } from '../src/services/ServiceMapper.ts';
+import type { CameraView } from '../src/camera-ui/CameraUiAdapter.ts';
+export function mockCameraView(): CameraView {
+  const capabilities = new CapabilityResolver().camera([], []);
+  return { id: 'c', name: 'Fixture', connected: true, sources: [], homekitState: 'NOT_PUBLISHED', services: [],
+    capabilities, neutralServices: new ServiceMapper().neutral(capabilities) };
+}
 export async function temporary() {
   const root = await mkdtemp(join(tmpdir(), 'homekit4k-test-'));
   return { root, close: () => rm(root, { recursive: true, force: true }) };

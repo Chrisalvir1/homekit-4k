@@ -11,7 +11,9 @@ const root = resolve('bundle');
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 assert.equal(manifest.name, '@chrisalvir/camera-ui-homekit-4k');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
+assert.equal(manifest.dependencies['@homebridge/hap-nodejs'], 'file:dist/vendor/hap-nodejs');
 const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-bundle-smoke-'));
+const previousDirectory = process.cwd();
 try {
   // CLI archives runtime files and removes staging files after ZIP creation.
   for (const [name, content] of Object.entries(unzipSync(await readFile(join(root, 'bundle.zip'))))) {
@@ -23,18 +25,28 @@ try {
   await writeFile(join(temporary, 'package.json'), JSON.stringify(manifest));
   // SDK is deliberately host-provided by the CLI. Inject the installed SDK into this isolated fixture.
   await mkdir(join(temporary, 'node_modules/@camera.ui'), { recursive: true });
-  await symlink(dirname(dirname(require.resolve('@camera.ui/sdk'))), join(temporary, 'node_modules/@camera.ui/sdk'), 'dir');
+  await symlink(process.env.CAMERA_UI_SDK_ROOT || dirname(dirname(require.resolve('@camera.ui/sdk'))), join(temporary, 'node_modules/@camera.ui/sdk'), 'dir');
+  await mkdir(join(temporary, 'node_modules/@homebridge'), { recursive: true });
+  await symlink(dirname(dirname(require.resolve('@homebridge/hap-nodejs'))), join(temporary, 'node_modules/@homebridge/hap-nodejs'), 'dir');
   const contract = require(join(temporary, 'contract.cjs')).contract;
   assert.deepEqual(getContractValidationErrors(contract), []);
+  assert.equal(JSON.parse(await readFile(join(temporary, 'dist/vendor/hap-nodejs/package.json'), 'utf8')).version,
+    '2.2.3-homekit4k.1');
   const Plugin = require(join(temporary, manifest.main)).default;
+  process.chdir(temporary); // Same cwd contract as the real host's NodePluginRuntime.
   const storagePath = join(temporary, 'storage');
   const api = Object.assign(new EventEmitter(), { storagePath });
   const noop = () => undefined;
   const logger = { log: noop, debug: noop, error: noop, warn: noop, trace: noop, success: noop, attention: noop };
   const plugin = new Plugin(logger, api, { values: {} });
   await plugin.configureCameras([]); await plugin.start();
-  assert.equal((await plugin.admin.snapshot()).overview.state, 'FOUNDATION_ONLY');
+  assert.equal((await plugin.admin.snapshot()).overview.state, 'CAMERA_UI_INTEGRATION');
+  assert.equal(plugin.hap.initialized, true, JSON.stringify(plugin.diagnostics.snapshot()));
+  assert.equal(plugin.hap.available, true);
+  assert.ok(['NATIVE', 'PORTABLE'].includes(plugin.hap.cryptoProvider));
+  const hapVersion = plugin.hap.version; const cryptoProvider = plugin.hap.cryptoProvider;
   assert.ok(plugin.storageSchema.some(field => field.key === 'admin.overview'));
   await plugin.stop();
-  console.log('Camera.UI bundle smoke passed: protocol', PROTOCOL_LEVEL, '; SDK injection fixture only, no real host/media.');
-} finally { await rm(temporary, { recursive: true, force: true }); }
+  console.log('Camera.UI bundle smoke passed: protocol', PROTOCOL_LEVEL,
+    '; SDK injection fixture only, no real host/media. HAP:', hapVersion, cryptoProvider);
+} finally { process.chdir(previousDirectory); await rm(temporary, { recursive: true, force: true }); }

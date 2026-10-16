@@ -5,7 +5,7 @@ import { unzipSync, strFromU8 } from 'fflate';
 import { SecretRedactor } from '../src/diagnostics/SecretRedactor.ts';
 import { DiagnosticBundleExporter } from '../src/diagnostics/DiagnosticBundleExporter.ts';
 import HomeKit4K from '../src/index.ts';
-import { temporary, mockHost } from './helpers.ts';
+import { temporary, mockHost, mockCameraView } from './helpers.ts';
 const redactor = new SecretRedactor();
 test('redacts URL credentials, query secrets, setup URI, PIN and auth headers', () => {
   const text = 'rtsp://alice:camera-password@host/main?token=secret-token&quality=high\n' +
@@ -47,7 +47,7 @@ test('exports actual ZIP with all required files and redacts every input', async
     const host = mockHost(temp.root);
     const plugin = new HomeKit4K(host.logger, host.api, host.storage);
     const snapshot = await plugin.admin.snapshot();
-    snapshot.cameras.push({ id: 'c', name: 'rtsp://user:export-secret@host/main', connected: true, sources: [], homekitState: 'NOT_PUBLISHED', services: [] });
+    snapshot.cameras.push({ ...mockCameraView(), name: 'rtsp://user:export-secret@host/main' });
     const exporter = new DiagnosticBundleExporter(temp.root);
     const bundle = await exporter.export(snapshot, { apiKey: 'counter-secret' });
     const entries = unzipSync(await readFile(bundle.filePath));

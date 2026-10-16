@@ -31,3 +31,31 @@ códec, reproducción o poca CPU no permiten promoverlo.
 
 Las correcciones reales de Opus, AAC, temporización, WebRTC y SFrame están fuera
 de esta fase. Los tests y ejemplos son desarrollo; no validan cámaras físicas.
+
+## Fase 2
+
+El manifest exportado identifica phase=2. environment.json obtiene Node/Electron
+del proceso actual y versiones Camera.UI/SDK mediante resolución de módulos del
+host, leyendo únicamente sus package.json; no inicia el servidor. Si no se puede
+resolver una versión queda null. En el harness de desarrollo Camera.UI sigue null.
+Los ejemplos phase1-output.json son evidencia histórica de Fase 1.
+
+Los errores ADMIN_ACTION_FAILED conservan la causa y el campo que falló. La
+agrupación ahora distingue también sensor, fuente, sesión, severidad y origen;
+no mezcla eventos de sensores diferentes. El modo persistido conserva OFF,
+NORMAL, VERBOSE y el vencimiento de TRACE de 15/30/60 minutos. La expiración se
+aplica al consultar o registrar; no existe un temporizador que mantenga el proceso
+vivo. Las pruebas con reloj controlado no equivalen a esperar 15 minutos en host.
+
+Un bundle generado por tests o smoke conserva su condición de harness: su mera
+existencia no demuestra que lo haya exportado Camera.UI real. Ver el informe de
+Fase 2 para esa evidencia específica.
+
+En el laboratorio Camera.UI 2.3.0 del MacBook se generó un ZIP desde el Admin
+autenticado después de cargar HAP con el proveedor portable. `unzip -t` pasó y
+los siete archivos definidos arriba están presentes. El environment registra
+Camera.UI 2.3.0, SDK 1.4.0, Electron 44.4.5, Node 24.21.0, OpenSSL 0.0.0 y
+`hapInspection.cryptoProvider=PORTABLE`; cámaras y sesiones son arrays vacíos.
+Incluye errores de validación controlados con `ADMIN_ACTION_FAILED`, causa
+`Unknown camera ID`, y el resumen rate-limited con occurrences=2, first y last.
+El archivo permanece en almacenamiento privado local, fuera del repositorio.

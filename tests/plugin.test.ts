@@ -15,7 +15,8 @@ test('real SDK entry instantiates, contract validates, metadata stays live and n
     assert.equal(snapshot.overview.cameras, 1); assert.equal(snapshot.overview.activeSessions, 0);
     assert.equal(snapshot.cameras[0]!.homekitState, 'NOT_PUBLISHED');
     assert.equal(snapshot.overview.cameraUiVersion, null);
-    assert.equal(plugin.hap.available, false); assert.equal(plugin.recording.available, false);
+    assert.equal(plugin.hap.available, true); assert.ok(['NATIVE', 'PORTABLE'].includes(plugin.hap.cryptoProvider));
+    assert.equal(plugin.recording.available, false);
     Object.assign(camera, { name: 'Renamed at host', connected: false });
     snapshot = await plugin.admin.snapshot();
     assert.equal(snapshot.cameras[0]!.name, 'Renamed at host'); assert.equal(snapshot.cameras[0]!.connected, false);
@@ -33,15 +34,21 @@ test('admin schemas expose only supported fields; export uses host temporary dow
     await plugin.configureCameras([mockCamera()]);
     const fields = plugin.storageSchema;
     assert.ok(fields.some(f => f.key === 'admin.overview'));
-    assert.ok(fields.every(f => ['string', 'number', 'boolean', 'button'].includes(f.type)));
+    assert.ok(fields.every(f => ['string', 'number', 'boolean', 'button', 'submit'].includes(f.type)));
     const exportField = fields.find(f => f.key === 'exportDiagnosticBundle');
-    assert.equal(exportField?.type, 'button');
-    if (exportField?.type === 'button') await exportField.onSet();
+    assert.equal(exportField?.type, 'submit');
+    const disableFlags = fields.find(f => f.key === 'disableExperimentalFlags');
+    assert.equal(disableFlags?.type, 'submit');
+    if (disableFlags?.type === 'submit') await disableFlags.onClick({});
+    const savedFlags = await plugin.flags.snapshot();
+    assert.deepEqual(Object.values(savedFlags.global), [false, false, false, false, false]);
+    if (exportField?.type === 'submit') await exportField.onClick({});
     assert.equal(h.downloads(), 1);
     assert.ok(plugin.admin.getDownloadUrl().includes('temporary-test-token'));
     assert.ok(!JSON.stringify(await plugin.admin.snapshot()).includes('temporary-test-token'));
-    const mode = fields.find(f => f.key === 'diagnosticMode');
-    if (mode?.type === 'string') { await mode.onSet?.('TRACE', undefined); assert.equal(plugin.diagnostics.modes.get(), 'TRACE'); }
+    const mode = fields.find(f => f.key === 'applyDiagnosticMode');
+    if (mode?.type === 'submit') { await mode.onClick({ diagnosticModeSelection: 'TRACE', diagnosticMinutes: 15 });
+      assert.equal(plugin.diagnostics.modes.get(), 'TRACE'); }
     await plugin.stop();
   } finally { await t.close(); }
 });

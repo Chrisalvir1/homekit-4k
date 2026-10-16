@@ -1,10 +1,16 @@
 # Dependencies and generated build/test output
 node_modules/
 dist/
+# Vendored HAP runtime distribution is required by the local file dependency.
+!vendor/
+!vendor/hap-nodejs/
+!vendor/hap-nodejs/dist/
+!vendor/hap-nodejs/dist/**
 coverage/
 .test-dist/
 src/generated/
 bundle/
+.bundle-assets/
 
 # Local runtime state and configuration (may contain camera/HomeKit credentials)
 .env
