@@ -31,6 +31,7 @@
     "lint": "eslint src tests scripts contract.ts cameraui.config.ts",
     "test": "tsc -p tsconfig.tests.json && node --test .test-dist/tests/*.test.js",
     "test:coverage": "tsc -p tsconfig.tests.json && node --experimental-test-coverage --test-coverage-include='**/.test-dist/src/**' --test-coverage-exclude='**/generated/**' --test .test-dist/tests/*.test.js",
+    "test:media": "pnpm build && node scripts/media-lab/test-controlled-transcode.mjs",
     "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",
     "smoke:bundle": "node scripts/smoke-bundle.mjs",
     "examples": "pnpm build && node scripts/examples.mjs",

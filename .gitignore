@@ -45,3 +45,4 @@ diagnostic-bundles/
 .lab-fixtures/
 .lab-tools/
 .lab-server/
+.lab-artifacts/

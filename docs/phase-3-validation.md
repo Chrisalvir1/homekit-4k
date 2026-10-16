@@ -189,6 +189,21 @@ sesión, añadir reconstrucción de access units HEVC y clasificar remux frente 
 passthrough. Tampoco se ha medido transcodificación controlada. Esos puntos
 impiden cerrar aún Fase 3.
 
+### Transcodificación controlada en harness (16 de octubre de 2026)
+
+`pnpm test:media` usa explícitamente el FFmpeg incluido en Camera.UI 2.3.0 para
+generar una fuente sintética H.264 1920×1080/30 y reencodificarla a 1280×720/30.
+El harness comparó hashes SHA-256 de paquetes de video: 90 paquetes de entrada,
+90 de salida, 0 hashes coincidentes y digests de secuencia distintos.
+Al suministrar al `NativePassthroughVerifier` la comparación junto con evidencia
+`ENCODER`, el resultado fue `VIDEO_TRANSCODING`. Los archivos temporales se
+crearon bajo `.lab-artifacts/` (ignorado por Git) y se eliminaron al terminar.
+
+Esto demuestra que la prueba sintética detecta un reencode controlado y valida
+esa clasificación del verificador. **No** demuestra qué procesamiento realizó
+Camera.UI en ninguna sesión, ni sustituye la comparación entrada/salida de la
+matriz real; esas rutas conservan `UNKNOWN_NOT_VERIFIED`.
+
 ### Idioma del Admin
 
 El selector `Idioma` / `Language` ofrece `Español` y `English`, con Español como

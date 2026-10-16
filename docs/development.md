@@ -56,8 +56,14 @@ La rama `phase/3-native-video-engine` sube la versión de desarrollo a 0.3.0.
 La matriz de `tests/video-engine.test.ts` cubre H.264 720p/1080p/1440p y HEVC
 1080p/1440p/2160p mediante SDP sintético. Se ejecutan parser, selector y policy;
 no son archivos de video y no prueban paquetes comprimidos ni decodificación.
-No hay `ffmpeg` o `ffprobe` instalado en el MacBook del laboratorio, y no se
-instaló dependencia adicional para generarlos.
+No se instaló una dependencia externa para generar fixtures. Camera.UI incluye
+su propio FFmpeg (8.1-Jellyfin en la instalación auditada), que se selecciona
+explícitamente mediante `HK4K_FFMPEG` para el harness de transcodificación.
+Ese binario del host no forma parte de HomeKit 4K ni se copia al repositorio.
+`pnpm test:media` genera H.264 1080p sintético, lo reencodifica a 720p, compara
+hashes de paquetes y comprueba que el verificador devuelve `VIDEO_TRANSCODING`;
+es una prueba de harness y no instrumenta sesiones Camera.UI. Los archivos
+temporales viven bajo `.lab-artifacts/` y se eliminan al concluir.
 
 El SDK público entrega `probeStream(config, refresh)`, pero el proxy del host
 Camera.UI 2.3.0 no recibe el argumento `probeConfig` en su implementación
