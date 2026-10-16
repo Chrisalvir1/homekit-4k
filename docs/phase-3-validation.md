@@ -104,14 +104,14 @@ SHA-256 de samples normalizados como AVCC y conserva solo digests agregados y
 conteos. Los períodos de observación fueron sesiones separadas, por eso no se
 espera igualdad de toda la secuencia.
 
-| Códec/fuente | RTP real | FMP4 real | Evidencia cruzada RTP/FMP4 | Clasificación |
-| --- | --- | --- | --- | --- |
-| H.264, fixture 720p, loopback | **REAL CAMERA.UI**: 3.717 paquetes, 176 AU completas, sin pérdida observada | Init, 6 fragmentos `avc1`, 180 samples | **REAL MEDIA / CROSS-SESSION**: 150 hashes AU coincidentes | `UNKNOWN_NOT_VERIFIED` |
-| H.264, fixture 1080p | 3.707 paquetes, 170 AU completas, 1 incompleta, 0 pérdidas | 5 fragmentos `avc1`, 150 samples | 150 hashes AU coincidentes entre sesiones separadas | `UNKNOWN_NOT_VERIFIED` |
-| H.264, fixture 2K | 3.673 paquetes, 168 AU completas, 0 incompletas, 0 pérdidas | 6 fragmentos `avc1`, 180 samples | 150 hashes AU coincidentes entre sesiones separadas | `UNKNOWN_NOT_VERIFIED` |
-| HEVC, fixture 1080p | 3.124 paquetes; sin parser de AU HEVC | 6 fragmentos `hvc1`, 180 samples | No calculada | `UNKNOWN_NOT_VERIFIED` |
-| HEVC, fixture 2K | 3.119 paquetes; sin parser de AU HEVC | 6 fragmentos `hvc1`, 180 samples | No calculada | `UNKNOWN_NOT_VERIFIED` |
-| HEVC, fixture 4K | 3.049 paquetes; sin parser de AU HEVC | 6 fragmentos `hvc1`, 144 samples | No calculada | `UNKNOWN_NOT_VERIFIED` |
+| Códec / resolución del fixture | Probe Camera.UI | RTP | Comparación AU | FMP4 | Evidencia decoder/encoder | Clasificación |
+| --- | --- | --- | --- | --- | --- | --- |
+| H.264 1280×720 / 30 fps | `AVAILABLE`, H.264; dimensiones/fps provienen solo de ffprobe del fixture | **REAL CAMERA.UI**: 3.717 paquetes; 176 AU, 0 incompletas, 0 pérdidas | 150 coincidencias RTP↔FMP4 entre sesiones; no compara con el archivo fuente | 6 fragmentos `avc1`, 180 samples | Traza por sesión: no expuesta. Inspección estática: ruta del mismo codec evita transcode | `UNKNOWN_NOT_VERIFIED` |
+| H.264 1920×1080 / 30 fps | `AVAILABLE`, H.264; dimensiones/fps provienen solo de ffprobe del fixture | 3.707 paquetes; 170 AU, 1 incompleta, 0 pérdidas | 150 coincidencias RTP↔FMP4 entre sesiones; no compara con el archivo fuente | 5 fragmentos `avc1`, 150 samples | Traza por sesión: no expuesta. Inspección estática: ruta del mismo codec evita transcode | `UNKNOWN_NOT_VERIFIED` |
+| H.264 2560×1440 / 30 fps | `AVAILABLE`, H.264; dimensiones/fps provienen solo de ffprobe del fixture | 3.673 paquetes; 168 AU, 0 incompletas, 0 pérdidas | 150 coincidencias RTP↔FMP4 entre sesiones; no compara con el archivo fuente | 6 fragmentos `avc1`, 180 samples | Traza por sesión: no expuesta. Inspección estática: ruta del mismo codec evita transcode | `UNKNOWN_NOT_VERIFIED` |
+| HEVC 1920×1080 / 30 fps | `AVAILABLE`, HEVC; dimensiones/fps provienen solo de ffprobe del fixture | 3.124 paquetes; aún sin parser de AU HEVC | No calculada | 6 fragmentos `hvc1`, 180 samples | Traza por sesión: no expuesta. Inspección estática: ruta del mismo codec evita transcode | `UNKNOWN_NOT_VERIFIED` |
+| HEVC 2560×1440 / 30 fps | `AVAILABLE`, HEVC; dimensiones/fps provienen solo de ffprobe del fixture | 3.119 paquetes; aún sin parser de AU HEVC | No calculada | 6 fragmentos `hvc1`, 180 samples | Traza por sesión: no expuesta. Inspección estática: ruta del mismo codec evita transcode | `UNKNOWN_NOT_VERIFIED` |
+| HEVC 3840×2160 / 24 fps | `AVAILABLE`, HEVC; dimensiones/fps provienen solo de ffprobe del fixture | 3.049 paquetes; aún sin parser de AU HEVC | No calculada | 6 fragmentos `hvc1`, 144 samples | Traza por sesión: no expuesta. Inspección estática: ruta del mismo codec evita transcode | `UNKNOWN_NOT_VERIFIED` |
 
 La intersección H.264 de access units RTP/FMP4 demuestra que las dos salidas
 de sesiones separadas contienen algunas muestras comprimidas idénticas. Por sí
