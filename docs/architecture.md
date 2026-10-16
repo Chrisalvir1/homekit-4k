@@ -1,4 +1,4 @@
-# Arquitectura de Fase 1
+# Arquitectura de HomeKit 4K
 
 El entrypoint `src/index.ts` es la raíz de composición y el único requisito de
 herencia del SDK. La traducción de cámaras, eventos de ciclo de vida, sensores,
@@ -9,9 +9,9 @@ logs y descargas está en `camera-ui/`. El resto del núcleo usa tipos propios.
 | CameraUiAdapter | Referencias efímeras del host, snapshots de metadatos, lifecycle, logging y descarga |
 | CapabilityResolver | Etiqueta declaraciones del host; no inventa mediciones |
 | MediaPolicy | Compone decisiones independientes de audio y video |
-| VideoPolicy / AudioPolicy | Deniegan ejecución audiovisual en Fase 1 |
+| VideoPolicy / AudioPolicy | Deniegan ejecución audiovisual en Fases 1–2 |
 | NativePassthroughVerifier | UNKNOWN_NOT_VERIFIED incluso ante evidencia no validada |
-| HapAdapter | Puerto `available`, `capabilities`, `close()`; backend no disponible |
+| HapAdapter | Inspección de imports HAP; publicación/backend audiovisual no disponible |
 | SessionManager / LiveSessionManager | Correlación, ownership, AbortController, limpieza acotada e idempotente |
 | RecordingAdapter | Puerto no disponible, sin sesiones de medios |
 | ServiceMapper | Plan de asociaciones; no crea servicios HAP |
@@ -25,9 +25,9 @@ logs y descargas está en `camera-ui/`. El resto del núcleo usa tipos propios.
 
 ## Límites
 
-En esta fase **ninguna API HAP es utilizada por el núcleo**. No se instala HAP,
-no se incorpora el fork y no se inicia pairing. El puerto debe ampliarse mediante
-contratos probados cuando se elija backend, conservando sus capacidades nuevas.
+Fase 2 importa HAP únicamente para inspeccionar símbolos. No se incorpora el fork
+ni se inicia pairing. El puerto debe ampliarse mediante contratos probados cuando
+se elija backend audiovisual, conservando sus capacidades nuevas.
 
 No se instalan FFmpeg, node-av, go2rtc, Werift ni bibliotecas SRTP/SFrame.
 No se llama a probeStream, createRtpSession o createFmp4Session. Recibir metadatos
@@ -42,7 +42,7 @@ Fuentes: https://github.com/cameraui/sdk/tree/960c63e2e582b032dd6768e5b48ba5e624
 Se utilizan `storageSchema` con `group`, `readonly`, `textarea`, `onGet`, `onSet`
 y botones; `api.downloadManager.createDownload` para exportación protegida por
 token. No se encontró un contrato de páginas HTML arbitrarias ni una API pública
-de versión del host en PluginAPI: `cameraUiVersion` permanece null/desconocida.
+de versión del host en PluginAPI: Fase 2 resuelve manifests locales y deja null si no puede.
 Los campos de resolución/perfil/nivel no medidos permanecen ausentes.
 
 El Admin hereda el acceso de configuración del host; la URL de descarga es un
@@ -53,8 +53,37 @@ bearer token temporal, no un recurso protegido por una contraseña adicional.
 Los tipos distinguen LIVE_CLASSIC, LIVE_MULTI_TIER, LIVE_WEBRTC, HKSV_RECORDING y
 TALKBACK; protocolos RTP, SRTP, WEBRTC, SFRAME, FMP4 y CMAF. Su presencia en tipos
 no afirma implementación. UUID y generación diferencian sesiones aunque el host
-reutilice IDs. No se inicia ninguna sesión automáticamente en Fase 1.
+reutilice IDs. No se inicia ninguna sesión automáticamente en Fases 1–2.
 
 Falla de cleanup: se intentan todos los recursos con plazo independiente, se
 devuelve un error correlacionado con AggregateError como causa y se conservan las otras cámaras. Un callback que no
 coopere con cancelación no puede ser terminado forzosamente por JavaScript.
+
+## Integración de Fase 2
+
+CameraUiAdapter retiene objetos del SDK y lee sus getters actuales. Cada ID posee
+sus propias suscripciones; adjuntar el mismo objeto dos veces no duplica handlers,
+reemplazarlo dispone los anteriores y eliminarlo conserva su identidad durable.
+Los cambios de nombre/fuentes/info/disabled y conexión se observan sin reconstruir
+el plugin. Los sensores aportan cambios de capacidades, valores, conectividad y
+asignación; sus IDs de plugin solo se usan si el SDK los expone.
+
+CapabilityResolver.camera produce SUPPORTED/UNSUPPORTED/UNKNOWN. La ausencia de
+un sensor exportado es UNKNOWN: no prueba ausencia de hardware. ServiceMapper.neutral
+traduce ese modelo a true/false/null, sin Service.Lightbulb ni otros objetos HAP.
+DEFAULT/HIGH/MEDIUM/LOW proceden de streamSource/highResolutionSource/
+midResolutionSource/lowResolutionSource. Las dimensiones, fps, bitrate y audio
+sample rate no se inventan ni provocan un probe. Las URLs quedan fuera del modelo.
+
+InspectableHapAdapter importa @homebridge/hap-nodejs 2.2.3 y enumera símbolos.
+available permanece false porque no existe un backend audiovisual/publicador.
+Este inspector no decide la sustitución del fork SecureVideo/CMAF de la auditoría
+Fase 0; esas extensiones permanecen pendientes. No se llama publish, HAPStorage,
+ni se construyen Accessory, HAPServer o advertiser. La dependencia queda externa
+en el bundle porque su código necesita rutas relativas a su propio package.json.
+
+El listener SHUTDOWN devuelve la promesa de stop. El host auditado la espera con
+un límite de 1.500 ms; el núcleo intenta cerrar todo, pero los futuros recursos
+no deben consumir ese presupuesto por recurso. Fase 2 no crea sesiones de medios.
+FINISH_LAUNCHING inicia el núcleo una sola vez y stop es idempotente. Cada proceso
+recargado recibe una instancia nueva. No se reviven instancias cerradas.

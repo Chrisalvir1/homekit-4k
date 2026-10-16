@@ -56,3 +56,35 @@ Fases 3–5: procesamiento audiovisual y pruebas reales por ruta.
 Fase 6: HAP/pairing real y QR vinculado al accesorio publicado.
 Antes de distribución: decidir licencia del código nuevo y auditar dependencias,
 binarios y licencias finales del backend elegido. Sin publicación automática.
+
+## Fase 2: laboratorio Camera.UI
+
+Se añade @homebridge/hap-nodejs 2.2.3 (Apache-2.0), fijado y externo en
+cameraui.config.ts. El CLI conserva esa dependencia en bundle/package.json;
+fflate va integrado y el SDK sigue proporcionado por el host. No se duplica
+node-av, go2rtc, FFmpeg ni los pipelines de detección.
+
+Comprobar el bundle con el SDK instalado auditado:
+
+```sh
+pnpm bundle:camera-ui
+CAMERA_UI_SDK_ROOT="<raíz SDK verificada del host>" pnpm smoke:bundle
+```
+
+Ese comando prueba el paquete real con SDK real en un harness, no el servidor.
+El helper local se ejecuta con el Node/Electron verificado del host:
+
+```sh
+node scripts/install-local-bundle.mjs "<raíz @camera.ui/server verificada>" "<directorio de plugins verificado>" --development-only
+```
+
+Para Electron usar ELECTRON_RUN_AS_NODE=1 y su ejecutable en lugar de node.
+No hay rutas personales incrustadas. El helper rechaza destinos existentes;
+extrae mediante plugins/bundle.js e instala dependencias mediante utils/npm con
+scripts OFF. Camera.UI descubre el paquete en su arranque normal. Esto se utiliza
+porque la API installPluginSchema 2.3.0 solo acepta nombre y versión de registro;
+no se encontró upload de bundles locales. No se publica npm para sortearlo.
+
+La rama de trabajo es phase/2-camera-ui-integration. main y v0.1.0 son el estado
+aprobado de Fase 1; no se modifican. El informe de Fase 1 conserva su contexto
+histórico previo a inicializar Git.

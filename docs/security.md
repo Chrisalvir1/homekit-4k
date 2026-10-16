@@ -41,3 +41,22 @@ modelo exportable ni se registra en logs; expira en diez minutos.
 
 Los flags experimentales persistidos no ejecutan medios en esta fase. TRACE no
 se persiste entre reinicios, requiere vencimiento y retorna al nivel anterior.
+
+## Fase 2: entorno local y límites
+
+Se reutiliza el formulario y la autenticación del host; no se incorporan puertos,
+usuarios, claves universales ni endpoints externos. Los eventos de detección solo
+conservan el tipo; se excluyen payloads de imágenes/objetos y URLs de fuentes.
+Los valores de sensores exportados se limitan a propiedades conocidas booleanas o
+numéricas. Una identidad de plugin emisor ausente permanece desconocida.
+
+Los errores de acciones Admin se envuelven en ConfigurationError con cause y
+contexto; el Admin puede mostrar UNAVAILABLE cuando la configuración de flags es
+corrupta sin sobrescribirla. La migración conserva el rechazo de estados futuros.
+Los modos diagnósticos usan config/diagnostics.json propio, atómico y privado;
+TRACE guarda un vencimiento absoluto y no se renueva al recargar.
+
+El helper install-local-bundle exige rutas explícitas verificadas y
+--development-only. Solo prepara el paquete propio usando utilidades del host,
+con scripts de dependencias deshabilitados. No modifica source/config del host ni
+el plugin oficial. Logs, ZIPs y almacenamiento real siguen fuera de Git.

@@ -31,3 +31,22 @@ códec, reproducción o poca CPU no permiten promoverlo.
 
 Las correcciones reales de Opus, AAC, temporización, WebRTC y SFrame están fuera
 de esta fase. Los tests y ejemplos son desarrollo; no validan cámaras físicas.
+
+## Fase 2
+
+El manifest exportado identifica phase=2. environment.json obtiene Node/Electron
+del proceso actual y versiones Camera.UI/SDK mediante resolución de módulos del
+host, leyendo únicamente sus package.json; no inicia el servidor. Si no se puede
+resolver una versión queda null. En el harness de desarrollo Camera.UI sigue null.
+Los ejemplos phase1-output.json son evidencia histórica de Fase 1.
+
+Los errores ADMIN_ACTION_FAILED conservan la causa y el campo que falló. La
+agrupación ahora distingue también sensor, fuente, sesión, severidad y origen;
+no mezcla eventos de sensores diferentes. El modo persistido conserva OFF,
+NORMAL, VERBOSE y el vencimiento de TRACE de 15/30/60 minutos. La expiración se
+aplica al consultar o registrar; no existe un temporizador que mantenga el proceso
+vivo. Las pruebas con reloj controlado no equivalen a esperar 15 minutos en host.
+
+Un bundle generado por tests o smoke conserva su condición de harness: su mera
+existencia no demuestra que lo haya exportado Camera.UI real. Ver el informe de
+Fase 2 para esa evidencia específica.

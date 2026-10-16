@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { zipSync, strToU8 } from 'fflate';
 import { SecretRedactor } from './SecretRedactor.ts';
 import type { AdminSnapshot } from '../admin/AdminModels.ts';
-export interface BundleManifest { schemaVersion: 1; generatedAt: string; phase: 1; evidence: 'DEVELOPMENT_OR_HOST_METADATA_ONLY';
+export interface BundleManifest { schemaVersion: 1; generatedAt: string; phase: 2; evidence: 'DEVELOPMENT_OR_HOST_METADATA_ONLY';
   files: string[]; redaction: string; version: AdminSnapshot['versions'] }
 export class DiagnosticBundleExporter {
   private queue: Promise<unknown> = Promise.resolve();
@@ -18,14 +18,14 @@ export class DiagnosticBundleExporter {
     // All inputs pass through the redactor, even if previously sanitized.
     const safe = this.redactor.redact(snapshot) as AdminSnapshot;
     const files = ['manifest.json', 'environment.json', 'cameras.json', 'sessions.json', 'errors.json', 'plugin.log', 'diagnostic-summary.txt'];
-    const manifest: BundleManifest = { schemaVersion: 1, generatedAt: new Date().toISOString(), phase: 1,
+    const manifest: BundleManifest = { schemaVersion: 1, generatedAt: new Date().toISOString(), phase: 2,
       evidence: 'DEVELOPMENT_OR_HOST_METADATA_ONLY', files, redaction: 'SecretRedactor; allowlisted metadata; no raw media or credentials', version: safe.versions };
     const json = (v: unknown) => JSON.stringify(this.redactor.redact(v), null, 2);
     const contents: Record<string, string> = {
       'manifest.json': json(manifest), 'environment.json': json(safe.overview), 'cameras.json': json(safe.cameras),
       'sessions.json': json(safe.sessions), 'errors.json': json({ events: safe.diagnostics.filter(e => ['ERROR', 'WARN'].includes(e.severity)), counters }),
       'plugin.log': safe.diagnostics.map(e => json(e).replaceAll('\n', '')).join('\n'),
-      'diagnostic-summary.txt': 'HOMEKIT 4K — Phase 1\nNo production media verification. No passthrough or audio claims.\n',
+      'diagnostic-summary.txt': 'HOMEKIT 4K — Phase 2\nHost metadata only. No production media verification. No passthrough or audio claims.\n',
     };
     if (Object.values(contents).reduce((sum, content) => sum + Buffer.byteLength(content), 0) > 8_000_000) throw new Error('Diagnostic input exceeds size limit');
     const entries = Object.fromEntries(Object.entries(contents).map(([name, content]) => [name, strToU8(content)]));

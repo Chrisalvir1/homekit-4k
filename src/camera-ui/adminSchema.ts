@@ -5,6 +5,7 @@ import { featureFlags } from '../config/FeatureFlagStore.ts';
 import type { FeatureFlagStore } from '../config/FeatureFlagStore.ts';
 import type { DiagnosticMode } from '../types/diagnostics.ts';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
+import { ConfigurationError } from '../errors/errors.ts';
 export function adminSchema(admin: AdminController, diagnostics: Diagnostics, flags: FeatureFlagStore,
   storage: DeviceStorage): JsonSchema[] {
   const redactor = new SecretRedactor();
@@ -32,6 +33,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
         if (![15, 30, 60].includes(Number(minutes))) throw new Error('Expiration must be 15, 30 or 60');
         if (typeof value !== 'string' || !['OFF', 'NORMAL', 'VERBOSE', 'TRACE'].includes(value)) throw new Error('Invalid diagnostic mode');
         diagnostics.modes.set(value as DiagnosticMode, cameraId, Number(minutes) as 15 | 30 | 60);
+        await diagnostics.persistModes();
       } },
     { type: 'button', key: 'exportDiagnosticBundle', title: 'Export HomeKit 4K Diagnostic Bundle', group: 'DIAGNOSTICS',
       description: 'Creates a redacted ZIP using the host download service. Refresh download field afterwards.',
@@ -41,12 +43,24 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       onGet: async () => admin.getDownloadUrl() },
   );
   for (const flag of featureFlags) fields.push({ type: 'boolean', key: `feature.${flag}`, title: flag,
-    group: 'FEATURE FLAGS', description: 'Experimental; OFF by default. Uses selected camera scope. No media implementation in Phase 1.', store: false,
+    group: 'FEATURE FLAGS', description: 'Experimental; keep OFF. Uses selected camera scope. No audiovisual implementation.', store: false,
     onGet: async () => flags.enabled(flag, scope()), onSet: async (value: unknown) => {
       if (typeof value !== 'boolean') throw new Error('Boolean required');
       const cameraId = scope();
       if (cameraId && !(await admin.snapshot()).cameras.some(c => c.id === cameraId)) throw new Error('Unknown camera ID');
       await flags.set(flag, value, cameraId);
     } });
+  for (const field of fields) {
+    if (!('onSet' in field) || !field.onSet) continue;
+    const original = field.onSet as (...args: unknown[]) => unknown;
+    field.onSet = async (...args: unknown[]) => {
+      try { await original(...args); }
+      catch (cause) {
+        const error = new ConfigurationError('Plugin configuration action failed', {
+          code: 'ADMIN_ACTION_FAILED', component: 'admin', stage: field.key, cause });
+        diagnostics.error(error); throw error;
+      }
+    };
+  }
   return fields;
 }

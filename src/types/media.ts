@@ -8,12 +8,17 @@ export const StreamProcessingMode = {
 export type StreamProcessingMode = typeof StreamProcessingMode[keyof typeof StreamProcessingMode];
 export interface StreamCapabilities {
   sourceId: string;
+  roles?: ('DEFAULT' | 'HIGH' | 'MEDIUM' | 'LOW')[];
   videoCodec?: string;
   audioCodec?: string;
   audioCodecs?: string[];
   width?: number;
   height?: number;
   fps?: number;
+  bitrate?: number;
+  audioSampleRate?: number;
+  channels?: number;
+  talkbackDeclared?: boolean;
   profile?: string;
   level?: string;
   provenance: 'HOST_DECLARATION' | 'MEASUREMENT';

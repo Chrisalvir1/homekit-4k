@@ -9,6 +9,7 @@ export interface LogInput {
   cameraId?: string;
   cameraName?: string;
   sourceId?: string;
+  sensorId?: string;
   sessionId?: string;
   protocol?: Protocol;
   errorCode?: string;
