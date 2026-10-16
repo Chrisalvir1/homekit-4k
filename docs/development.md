@@ -50,6 +50,30 @@ El CLI requiere os/cpu explícitos. Se declara darwin/arm64 por el entorno pedid
 y verificado en desarrollo; otras plataformas no están anunciadas como probadas.
 No se genera un logo PNG: falta una identidad gráfica aprobada y es opcional.
 
+## Fase 3: motor nativo de video
+
+La rama `phase/3-native-video-engine` sube la versión de desarrollo a 0.3.0.
+La matriz de `tests/video-engine.test.ts` cubre H.264 720p/1080p/1440p y HEVC
+1080p/1440p/2160p mediante SDP sintético. Se ejecutan parser, selector y policy;
+no son archivos de video y no prueban paquetes comprimidos ni decodificación.
+No hay `ffmpeg` o `ffprobe` instalado en el MacBook del laboratorio, y no se
+instaló dependencia adicional para generarlos.
+
+El SDK público entrega `probeStream(config, refresh)`, pero el proxy del host
+Camera.UI 2.3.0 no recibe el argumento `probeConfig` en su implementación
+`CameraController.probeStream`; usa `PRELOAD_KINDS` para la prueba fría. El
+adaptador solicita video y desactiva audio/micrófono según el contrato SDK, pero
+no puede hacer cumplir esa selección dentro del servidor actual. Nunca se invocó
+en el host real porque no hay cámaras asignadas. El wrapper puede cancelar la
+espera local; el SDK no acepta AbortSignal y el RPC permanece contando contra el
+límite local hasta resolverse.
+
+No se expone metadata pasiva de dimensiones, fps, bitrate o perfil en
+`CameraDeviceSource`. `probeStream` puede aportar códec/perfil/nivel y SDP; el
+parser limita el tamaño, inspecciona solo la primera sección de video y descarta
+el SDP completo. El SDK no expone SPS/PPS/VPS crudos, pixel format ni GOP como
+metadata de `probeStream`, así que esas propiedades no se simulan.
+
 ## Pendientes posteriores
 
 Validación posterior controlada: eventos, capacidades y cambios dinámicos

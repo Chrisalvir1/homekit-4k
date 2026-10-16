@@ -1,10 +1,13 @@
 import { API_EVENT } from '@camera.ui/sdk';
 import type { CameraDevice, PluginAPI, LoggerService, SensorLike, Disposable } from '@camera.ui/sdk';
+import type { CameraDeviceSource, ProbeStream } from '@camera.ui/sdk';
 import type { LogInput, LogRecord } from '../types/diagnostics.ts';
-import type { StreamCapabilities } from '../types/media.ts';
+import type { StreamCapabilities, VideoSourceRole } from '../types/media.ts';
 import { CapabilityResolver } from '../capabilities/CapabilityResolver.ts';
 import type { CameraCapabilityModel } from '../capabilities/CapabilityResolver.ts';
 import { ServiceMapper } from '../services/ServiceMapper.ts';
+import { withTimeout } from '../sessions/resilience.ts';
+export interface CameraVideoSourceRef { sourceId: string; role: VideoSourceRole; roles: VideoSourceRole[]; declaredCodec?: string }
 export interface CameraView {
   id: string; name: string; connected: boolean; manufacturer?: string; model?: string;
   sources: StreamCapabilities[]; capabilities: CameraCapabilityModel;
@@ -19,6 +22,7 @@ export class CameraUiAdapter {
   private readonly sensors = new Map<string, SensorLike>();
   private readonly cameraSubscriptions = new Map<string, Disposable[]>();
   private readonly sensorSubscriptions = new Map<string, Disposable[]>();
+  private activeVideoProbes = 0;
   private emit: (event: LogInput) => void = () => undefined;
   private readonly resolver = new CapabilityResolver();
   private readonly mapper = new ServiceMapper();
@@ -82,6 +86,49 @@ export class CameraUiAdapter {
     }
   }
   sensorReleased(id: string): void { this.dispose(this.sensorSubscriptions, id); this.sensors.delete(id); }
+  videoSources(cameraId: string): CameraVideoSourceRef[] {
+    const camera = this.assigned.get(cameraId);
+    if (!camera) return [];
+    const sourceRoles = new Map<string, Set<VideoSourceRole>>();
+    const assign = (source: CameraDeviceSource | undefined, role: VideoSourceRole) => {
+      if (!source) return;
+      const roles = sourceRoles.get(source._id) ?? new Set<VideoSourceRole>();
+      roles.add(role); sourceRoles.set(source._id, roles);
+    };
+    assign(camera.streamSource, 'DEFAULT');
+    assign(camera.highResolutionSource, 'HIGH');
+    assign(camera.midResolutionSource, 'MEDIUM');
+    assign(camera.lowResolutionSource, 'LOW');
+    return camera.sources.flatMap(source => {
+      const roles = [...(sourceRoles.get(source._id) ?? [])];
+      if (!roles.length) {
+        if (source.role === 'high-resolution') roles.push('HIGH');
+        else if (source.role === 'mid-resolution') roles.push('MEDIUM');
+        else if (source.role === 'low-resolution') roles.push('LOW');
+      }
+      if (!roles.length) return [];
+      const role = roles.includes('DEFAULT') ? 'DEFAULT' : roles[0]!;
+      return [{ sourceId: source._id, role, roles, declaredCodec: source.videoCodec }];
+    });
+  }
+  async probeVideoSource(cameraId: string, sourceId: string, options: { signal?: AbortSignal; refresh?: boolean; timeoutMs?: number } = {}): Promise<ProbeStream | undefined> {
+    const camera = this.assigned.get(cameraId);
+    const source = camera?.sources.find(candidate => candidate._id === sourceId);
+    if (!source) throw new Error('Unknown camera source');
+    const timeoutMs = options.timeoutMs ?? 8_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('Invalid timeout');
+    options.signal?.throwIfAborted();
+    if (this.activeVideoProbes >= 2) throw new Error('Video probe capacity reached');
+    this.activeVideoProbes++;
+    // Camera.UI 1.4 exposes no AbortSignal for probeStream. Keep the capacity
+    // slot until the host operation really settles, even if our local wait
+    // times out, so repeated clicks cannot pile up unbounded host RPCs.
+    const operation = Promise.resolve().then(() => source.probeStream(
+      { video: true, audio: false, microphone: false }, options.refresh ?? false));
+    const tracked = operation.finally(() => { this.activeVideoProbes--; });
+    void tracked.catch(() => undefined);
+    return await withTimeout(() => tracked, timeoutMs, options.signal);
+  }
   snapshot(): CameraView[] {
     return [...this.assigned.values()].flatMap(camera => {
       try {

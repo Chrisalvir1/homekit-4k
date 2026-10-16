@@ -13,9 +13,9 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     const value: unknown = storage.values.diagnosticCameraId;
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   };
-  const sections = ['overview', 'cameras', 'sessions', 'diagnostics', 'versions', 'featureFlags'] as const;
+  const sections = ['overview', 'cameras', 'sessions', 'videoDiagnostics', 'diagnostics', 'versions', 'featureFlags'] as const;
   const fields: JsonSchema[] = sections.map(section => ({ type: 'string', key: `admin.${section}`,
-    title: section.toUpperCase(), group: 'HOMEKIT 4K ADMIN', description: 'Metadata only; refresh the form to update.',
+    title: section === 'videoDiagnostics' ? 'VIDEO ENGINE' : section.toUpperCase(), group: 'HOMEKIT 4K ADMIN', description: 'Metadata only; refresh the form to update.',
     format: 'textarea', readonly: true, store: false,
     onGet: async () => JSON.stringify(redactor.redact((await admin.snapshot())[section]), null, 2) }));
   fields.push(
@@ -50,6 +50,35 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
         if (cameraId && !(await admin.snapshot()).cameras.some(c => c.id === cameraId)) throw new Error('Unknown camera ID');
         for (const flag of featureFlags) await flags.set(flag, false, cameraId);
         return { toast: { type: 'success', message: 'All experimental flags are OFF and saved.' } };
+      } },
+    { type: 'string', key: 'videoCameraId', title: 'Video camera ID', group: 'VIDEO ENGINE',
+      description: 'Required for an explicit source inspection or video-only plan.', store: true, defaultValue: '' },
+    { type: 'string', key: 'videoSourceId', title: 'Video source ID', group: 'VIDEO ENGINE',
+      description: 'Required only when explicitly probing a Camera.UI source.', store: true, defaultValue: '' },
+    { type: 'string', key: 'videoRequestedRole', title: 'Requested source role', group: 'VIDEO ENGINE',
+      description: 'Select a source role for the explicit metadata-only plan.', enum: ['DEFAULT', 'HIGH', 'MEDIUM', 'LOW'], store: true, defaultValue: 'DEFAULT' },
+    { type: 'string', key: 'videoRequestedRoute', title: 'Requested route', group: 'VIDEO ENGINE',
+      description: 'Routes remain candidates until implemented and validated.', enum: ['CLASSIC_CAMERA', 'MULTI_TIER_RTP', 'WEBRTC', 'SECURE_VIDEO'], store: true, defaultValue: 'CLASSIC_CAMERA' },
+    { type: 'submit', key: 'createVideoPlan', title: 'Create video-only plan', group: 'VIDEO ENGINE',
+      description: 'Creates a metadata decision only; it does not open a media stream or publish an accessory.',
+      onClick: async (config: Record<string, unknown>) => {
+        const cameraId = typeof config.videoCameraId === 'string' ? config.videoCameraId.trim() : '';
+        if (!cameraId || !(await admin.snapshot()).cameras.some(camera => camera.id === cameraId)) throw new Error('Unknown camera ID');
+        const roles = ['DEFAULT', 'HIGH', 'MEDIUM', 'LOW'] as const;
+        const routes = ['CLASSIC_CAMERA', 'MULTI_TIER_RTP', 'WEBRTC', 'SECURE_VIDEO'] as const;
+        if (!roles.includes(config.videoRequestedRole as typeof roles[number]) || !routes.includes(config.videoRequestedRoute as typeof routes[number])) {
+          throw new Error('Invalid video role or route');
+        }
+        await admin.planVideo(cameraId, config.videoRequestedRole as typeof roles[number], config.videoRequestedRoute as typeof routes[number]);
+        return { toast: { type: 'success', message: 'Video-only plan recorded; no stream was opened.' } };
+      } },
+    { type: 'submit', key: 'probeVideoSource', title: 'Probe source on demand', group: 'VIDEO ENGINE',
+      description: 'Runs Camera.UI probeStream only for the selected local camera/source. No continuous probing.',
+      onClick: async (config: Record<string, unknown>) => {
+        const cameraId = typeof config.videoCameraId === 'string' ? config.videoCameraId.trim() : '';
+        const sourceId = typeof config.videoSourceId === 'string' ? config.videoSourceId.trim() : '';
+        await admin.probeVideoSource(cameraId, sourceId);
+        return { toast: { type: 'success', message: 'On-demand probe completed. Refresh VIDEO ENGINE to inspect metadata.' } };
       } },
     { type: 'submit', key: 'exportDiagnosticBundle', title: 'Export HomeKit 4K Diagnostic Bundle', group: 'DIAGNOSTICS',
       description: 'Creates a redacted ZIP using the host download service.',

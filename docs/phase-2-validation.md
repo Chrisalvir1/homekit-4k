@@ -1,6 +1,6 @@
 # Fase 2 — integración nativa con Camera.UI
 
-**Estado: COMPLETADA en la rama de desarrollo; no iniciar Fase 3.** Revisión: 15 de octubre de 2026, Costa Rica; validación final 22:23 hora local.
+**Estado: COMPLETADA y fusionada a `main` en el cierre autorizado.** Este informe conserva la evidencia de Fase 2; Fase 3 continúa en una rama independiente. Revisión original: 15 de octubre de 2026, Costa Rica.
 Versión 0.2.0, rama `phase/2-camera-ui-integration`. El estado aprobado de
 `main` y `v0.1.0` sigue en `5216d04239b7e41557b51cd897ae229005842d39`.
 Commit de referencia previo a Fase 2A: `db5cf6f6307b045e10fdab19d2a1e9dd681ae366`.
@@ -216,7 +216,7 @@ capacidades por cámara como **BLOCKED BY LAB ENVIRONMENT**; no se inventaron
 pruebas. Persistencia global de FeatureFlags OFF y reload sí se verificaron en el
 host; overrides por cámara, migración/corrupción en storage real siguen sin probarse.
 
-La rama sigue siendo `phase/2-camera-ui-integration`; se respaldará con push al
-remoto privado al final de esta revisión. No se hará merge, PR, npm publication,
-release, cambio a `main` o tag. Fase 2 queda completada según el criterio de
-Fase 2A; esperar aprobación expresa antes de Fase 3.
+Al cierre original de Fase 2, la rama era `phase/2-camera-ui-integration` y la
+fase 2A quedó completada. Posteriormente se integró a `main` como
+`de94e5652cb4f7666399d531a3ec9fb376e41426`; Fase 3 parte de esa base en una rama
+separada. Este párrafo conserva el estado de Fase 2 a su cierre.

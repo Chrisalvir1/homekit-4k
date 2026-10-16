@@ -40,7 +40,15 @@ try {
   const logger = { log: noop, debug: noop, error: noop, warn: noop, trace: noop, success: noop, attention: noop };
   const plugin = new Plugin(logger, api, { values: {} });
   await plugin.configureCameras([]); await plugin.start();
-  assert.equal((await plugin.admin.snapshot()).overview.state, 'CAMERA_UI_INTEGRATION');
+  const snapshot = await plugin.admin.snapshot();
+  assert.equal(snapshot.overview.phase, 3);
+  assert.equal(snapshot.overview.state, 'NATIVE_VIDEO_ENGINE');
+  assert.equal(snapshot.overview.emptyState, 'No cameras assigned');
+  assert.deepEqual(snapshot.videoDiagnostics, { sources: [], plans: [], evidence: {} });
+  const plan = await plugin.video.plan({ cameraId: 'no-camera', requestedRole: 'DEFAULT', route: 'CLASSIC_CAMERA' });
+  assert.equal(plan.decision.reasonCode, 'NO_SOURCE');
+  assert.equal(plan.decision.allowed, false);
+  assert.equal(plan.audioEnabled, false);
   assert.equal(plugin.hap.initialized, true, JSON.stringify(plugin.diagnostics.snapshot()));
   assert.equal(plugin.hap.available, true);
   assert.ok(['NATIVE', 'PORTABLE'].includes(plugin.hap.cryptoProvider));

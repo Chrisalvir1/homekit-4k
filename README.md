@@ -3,9 +3,10 @@
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**En desarrollo: Fase 2, integración Camera.UI — versión 0.2.0.** No publica accesorios, no reproduce video
-en Apple Home y no inicia streams. No se afirma 4K HKSV, passthrough verificado,
-audio corregido ni compatibilidad universal. No instalar en producción todavía.
+**En desarrollo: Fase 3, motor nativo de video — versión 0.3.0.** Inspecciona
+metadata declarada y resultados de probe bajo demanda; crea planes conservadores.
+No inicia streams ni publica accesorios. Passthrough queda sin verificar hasta
+que existan trazas de salida y comparación de bitstream. No instalar en producción.
 
 ## Desarrollo
 
@@ -46,6 +47,7 @@ efímeras a cámaras/sensores asignados; no se guarda otro catálogo.
 - [Diagnósticos](#diagnosticos)
 - [Desarrollo y dependencias](#desarrollo-y-dependencias)
 - [Aceptación de Fase 1](#fase-1)
+- [Validación de Fase 3](#fase-3)
 
 La licencia del código nuevo queda `UNLICENSED` hasta una decisión expresa de su
 autor. Los paquetes de terceros conservan sus propias licencias. Publicación
@@ -109,3 +111,19 @@ validó en el MacBook con Camera.UI 2.3.0, SDK 1.4.0 y cero cámaras/sesiones.
 Los eventos y capacidades que requieren cámaras/sensores quedan bloqueados por
 el laboratorio vacío. Evidencia, riesgos y límites: `docs/phase-2-validation.md`
 en el repositorio.
+
+### Fase 3
+
+`NativeVideoEngine` inspecciona fuentes Camera.UI sin retener URLs ni SDP,
+selecciona el rol solicitado y registra alternativas. `probeStream` se invoca
+solo por acción explícita y la espera local tiene timeout/cancelación; el SDK
+no permite cancelar el RPC remoto. El motor crea planes video-only, pero no abre
+sesiones de medios ni construye servicios HAP. `VERIFIED_PASSTHROUGH` exige una
+traza de host correlacionada con la sesión y comparación de unidades comprimidas
+normalizadas; compatibilidad de códec sola sigue `UNKNOWN_NOT_VERIFIED`.
+
+La matriz automatizada contiene SDP sintético para H.264 720p/1080p/2K y HEVC
+1080p/2K/4K. Eso prueba extracción de metadata y política, no decodificación,
+transporte ni reproducción. El laboratorio no tiene cámara asignada ni `ffmpeg`
+disponible, así que no hay stream real ni sintético reproducido. Ver
+`docs/phase-3-validation.md` para la evidencia y límites.

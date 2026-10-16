@@ -12,7 +12,8 @@ import { SessionManager } from './sessions/SessionManager.ts';
 import { AdminController } from './admin/AdminController.ts';
 import { InspectableHapAdapter } from './hap/HapAdapter.ts';
 import { UnavailableRecordingAdapter } from './recording/RecordingAdapter.ts';
-/** Thin SDK entry/composition root. Lifecycle and metadata only; no media is started. */
+import { NativeVideoEngine } from './media/NativeVideoEngine.ts';
+/** SDK entry/composition root. Video inspection/planning only; no media is started. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
   readonly diagnostics: Diagnostics;
@@ -21,6 +22,7 @@ export default class HomeKit4K extends BasePlugin {
   readonly version = new VersionManager(buildInfo);
   readonly sessions = new SessionManager();
   readonly hap = new InspectableHapAdapter();
+  readonly video: NativeVideoEngine;
   readonly recording = new UnavailableRecordingAdapter();
   readonly admin: AdminController;
   private unbind: () => void;
@@ -29,12 +31,13 @@ export default class HomeKit4K extends BasePlugin {
   constructor(logger: LoggerService, api: PluginAPI, storage: DeviceStorage) {
     super(logger, api, storage);
     this.host = new CameraUiAdapter(api, logger);
+    this.video = new NativeVideoEngine(this.host);
     this.diagnostics = new Diagnostics(record => this.host.writeLog(record), 500, api.storagePath);
     this.host.setObserver(record => this.diagnostics.limited.log(record));
     this.identities = new IdentityStore(api.storagePath);
     this.flags = new FeatureFlagStore(api.storagePath);
     this.admin = new AdminController(this.host, this.sessions, this.diagnostics, this.flags, this.version,
-      new DiagnosticBundleExporter(api.storagePath), this.hap);
+      new DiagnosticBundleExporter(api.storagePath), this.hap, this.video);
     this.unbind = this.host.lifecycle(() => this.start().catch(error => this.diagnostics.error(error)),
       () => this.stop().catch(error => this.diagnostics.error(error)));
   }
@@ -81,6 +84,7 @@ export default class HomeKit4K extends BasePlugin {
       for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
       await Promise.allSettled([this.hap.close(), this.recording.close()]);
       this.host.clear();
+      this.video.clear();
       this.diagnostics.logger.log({ severity: 'INFO', message: 'HOMEKIT 4K cleanup complete', component: 'core', stage: 'shutdown' });
       this.diagnostics.close();
     });

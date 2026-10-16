@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — Native video engine (development)
+
+- On-demand source inspection, conservative source selection and video-only plans.
+- H.264/HEVC metadata fixtures; route compatibility and passthrough remain unverified without output evidence.
+- Bounded correlated video evidence, session lifecycle model and `video-diagnostics.json`.
+- Camera.UI 2.3.0 MacBook load/Admin/empty-state/diagnostic export validated; no camera stream or accessory published.
+
 ## 0.2.0 — Camera.UI integration (development)
 
 - SDK camera/sensor observables, idempotent subscriptions and neutral capability model.

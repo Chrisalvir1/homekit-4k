@@ -1,9 +1,9 @@
 {
   "name": "@chrisalvir/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Independent Camera.UI integration. Phase 2: metadata and diagnostics; no media or accessory publication.",
+  "description": "Independent Camera.UI integration. Phase 3: conservative native video inspection and planning; no media or accessory publication.",
   "author": "Chrisalvir",
   "license": "UNLICENSED",
   "type": "module",
