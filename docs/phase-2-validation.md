@@ -54,6 +54,10 @@ exportación usan `submit`; los formularios con `onSet` no presentan su toast de
 - Admin con seis grupos; Overview reporta Camera.UI 2.3.0, SDK 1.4.0,
   Electron Node 24.21.0 y cero cámaras. Cameras y Sessions aparecen vacíos; no
   se inició sesión.
+- El panel Readme se renderiza, pero Camera.UI resuelve sus enlaces relativos
+  `docs/...` bajo `/plugins/@chrisalvir/docs/...`; esas rutas de documentación
+  no se validaron como páginas servidas por el host y deben corregirse antes de
+  considerar el acceso a documentación del Admin terminado.
 - UI de diagnóstico: TRACE seleccionado, aplicado con expiración 15 minutos.
   Tras deshabilitar/habilitar el plugin, Active Diagnostic Mode volvió a mostrar
   TRACE. `config/diagnostics.json` contiene modo, nivel anterior y vencimiento
