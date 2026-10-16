@@ -39,9 +39,11 @@ SDK 1.4.1: `BasePlugin`, `PluginAPI`, `DeviceStorage`, `JsonSchema`, `CameraDevi
 `SensorLike`, `LoggerService`, `API_EVENT`, `PluginRole`, `PluginContract`.
 Fuentes: https://github.com/cameraui/sdk/tree/960c63e2e582b032dd6768e5b48ba5e6248454f0/node/src
 
-Se utilizan `storageSchema` con `group`, `readonly`, `textarea`, `onGet`, `onSet`
-y botones; `api.downloadManager.createDownload` para exportación protegida por
-token. No se encontró un contrato de páginas HTML arbitrarias ni una API pública
+Se utilizan `storageSchema` con `group`, `readonly`, `textarea`, `onGet`, campos
+editables y `submit`/`onClick` asíncronos para acciones que deben confirmar la
+persistencia antes del toast de éxito; `api.downloadManager.createDownload`
+para exportación protegida por token. Los `onSet` del host se ejecutan sin
+esperar su promesa y no se usan como confirmación de acciones duraderas. No se encontró un contrato de páginas HTML arbitrarias ni una API pública
 de versión del host en PluginAPI: Fase 2 resuelve manifests locales y deja null si no puede.
 Los campos de resolución/perfil/nivel no medidos permanecen ausentes.
 

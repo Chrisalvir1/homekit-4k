@@ -9,7 +9,9 @@ audio corregido ni compatibilidad universal. No instalar en producción todavía
 
 ## Desarrollo
 
-Node >=22.18.0 (preferido Node 24 LTS) y pnpm 11.25.0:
+Node >=22.18.0 (mínimo del paquete), pnpm 11.25.0. En esta validación se
+usó Node 24.19.0 para desarrollo; el proceso real de Camera.UI ejecuta plugins
+con Electron Node 24.21.0:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -26,12 +28,11 @@ sin cámaras. El bundle se valida además con `pnpm smoke:bundle`.
 ## Admin
 
 `HOMEKIT 4K ADMIN` se representa en el formulario de configuración de Camera.UI:
-OVERVIEW, CAMERAS, SESSIONS, DIAGNOSTICS, VERSIONS y FEATURE FLAGS. Son campos
-de solo lectura y acciones soportadas por el SDK, no una página web arbitraria.
-Refrescar el formulario actualiza los datos. TRACE requiere expiración y puede
-limitarse por cámara. La exportación genera un ZIP redactado y una URL temporal
-del servicio de descargas del host. No hay servidor propio, contraseña maestra,
-túnel, soporte remoto ni autoactualizaciones.
+OVERVIEW, CAMERAS, SESSIONS, DIAGNOSTICS, VERSIONS y FEATURE FLAGS. Las acciones
+de diagnóstico usan el submit asíncrono del SDK para esperar la persistencia;
+TRACE tiene expiración y puede limitarse por cámara. La exportación genera un
+ZIP redactado y una URL temporal del servicio de descargas del host. No hay
+servidor propio, contraseña maestra, túnel, soporte remoto ni autoactualizaciones.
 
 Camera.UI sigue siendo la fuente de verdad. Solo se retienen referencias
 efímeras a cámaras/sensores asignados; no se guarda otro catálogo.

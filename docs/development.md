@@ -59,6 +59,11 @@ binarios y licencias finales del backend elegido. Sin publicación automática.
 
 ## Fase 2: laboratorio Camera.UI
 
+En la auditoría del MacBook, `package.json` declara Node >=22.18.0 como mínimo.
+Los builds y tests de esta tarea se ejecutaron con Node 24.19.0. Camera.UI 2.3.0
+ejecuta el plugin con el Node de su Electron 44.4.5, v24.21.0. No son una sola
+instalación de Node: el bundle se cargó y el Admin corrió bajo el segundo.
+
 Se añade @homebridge/hap-nodejs 2.2.3 (Apache-2.0), fijado y externo en
 cameraui.config.ts. El CLI conserva esa dependencia en bundle/package.json;
 fflate va integrado y el SDK sigue proporcionado por el host. No se duplica

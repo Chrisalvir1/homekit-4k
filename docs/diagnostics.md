@@ -50,3 +50,10 @@ vivo. Las pruebas con reloj controlado no equivalen a esperar 15 minutos en host
 Un bundle generado por tests o smoke conserva su condición de harness: su mera
 existencia no demuestra que lo haya exportado Camera.UI real. Ver el informe de
 Fase 2 para esa evidencia específica.
+
+En el laboratorio Camera.UI 2.3.0 del MacBook se generó y abrió un ZIP desde el
+Admin autenticado. Incluyó los siete archivos definidos arriba; los JSON
+parsearon y `unzip -t` no encontró errores. El laboratorio estaba vacío, así que
+el bundle registra cero cámaras/sesiones y el error de import HAP del runtime.
+El archivo permanece en el almacenamiento privado local del plugin, fuera del
+repositorio.

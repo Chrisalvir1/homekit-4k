@@ -124,9 +124,9 @@ test('corrupt storage and invalid Admin actions preserve causes while plugin and
     const snapshot = await plugin.admin.snapshot(); assert.equal(snapshot.overview.cameras, 0);
     assert.deepEqual(snapshot.featureFlags, { state: 'UNAVAILABLE', defaults: 'OFF' });
     assert.ok(snapshot.diagnostics.some(e => e.errorCode === 'INVALID_STATE'));
-    const mode = plugin.storageSchema.find(f => f.key === 'diagnosticMode');
-    if (mode?.type !== 'string') throw new Error('Missing mode');
-    await assert.rejects(async () => { await mode.onSet?.('invalid', undefined); },
+    const mode = plugin.storageSchema.find(f => f.key === 'applyDiagnosticMode');
+    if (mode?.type !== 'submit') throw new Error('Missing mode action');
+    await assert.rejects(async () => { await mode.onClick({ diagnosticModeSelection: 'invalid' }); },
       (error: unknown) => error instanceof ConfigurationError && error.cause instanceof Error);
     assert.ok((await plugin.admin.snapshot()).diagnostics.some(e => e.errorCode === 'ADMIN_ACTION_FAILED'));
     const stop = h.events.listeners(API_EVENT.SHUTDOWN)[0]!();

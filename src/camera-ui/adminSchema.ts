@@ -23,21 +23,32 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       description: 'Prefer a camera ID from CAMERAS. Empty means global.', store: true, defaultValue: '' },
     { type: 'number', key: 'diagnosticMinutes', title: 'Expiration (minutes)', group: 'DIAGNOSTIC MODE',
       description: 'Allowed: 15, 30 or 60.', defaultValue: 15, store: true, minimum: 15, maximum: 60 },
-    { type: 'string', key: 'diagnosticMode', title: 'Diagnostic mode', group: 'DIAGNOSTIC MODE',
-      description: 'Temporary mode for selected scope. Returns to previous level on expiration.', store: false,
-      enum: ['OFF', 'NORMAL', 'VERBOSE', 'TRACE'], onGet: async () => diagnostics.modes.get(scope()),
-      onSet: async (value: unknown) => {
-        const cameraId = scope();
+    { type: 'string', key: 'diagnosticModeSelection', title: 'Diagnostic mode', group: 'DIAGNOSTIC MODE',
+      description: 'Select a mode, then apply it. TRACE expires after the selected interval.', store: true,
+      enum: ['OFF', 'NORMAL', 'VERBOSE', 'TRACE'], defaultValue: 'NORMAL' },
+    { type: 'string', key: 'diagnosticMode', title: 'Active diagnostic mode', group: 'DIAGNOSTIC MODE',
+      description: 'Current mode for the selected scope.', store: false, readonly: true,
+      enum: ['OFF', 'NORMAL', 'VERBOSE', 'TRACE'], onGet: async () => diagnostics.modes.get(scope()) },
+    { type: 'submit', key: 'applyDiagnosticMode', title: 'Apply diagnostic mode', group: 'DIAGNOSTIC MODE',
+      description: 'Applies the selected mode and waits for persistent storage to finish.',
+      onClick: async (config: Record<string, unknown>) => {
+        const cameraId = typeof config.diagnosticCameraId === 'string' && config.diagnosticCameraId.trim()
+          ? config.diagnosticCameraId.trim() : undefined;
         if (cameraId && !(await admin.snapshot()).cameras.some(c => c.id === cameraId)) throw new Error('Unknown camera ID');
-        const minutes: unknown = storage.values.diagnosticMinutes ?? 15;
-        if (![15, 30, 60].includes(Number(minutes))) throw new Error('Expiration must be 15, 30 or 60');
-        if (typeof value !== 'string' || !['OFF', 'NORMAL', 'VERBOSE', 'TRACE'].includes(value)) throw new Error('Invalid diagnostic mode');
-        diagnostics.modes.set(value as DiagnosticMode, cameraId, Number(minutes) as 15 | 30 | 60);
+        const minutes = Number(config.diagnosticMinutes ?? 15);
+        const mode = config.diagnosticModeSelection;
+        if (![15, 30, 60].includes(minutes)) throw new Error('Expiration must be 15, 30 or 60');
+        if (typeof mode !== 'string' || !['OFF', 'NORMAL', 'VERBOSE', 'TRACE'].includes(mode)) throw new Error('Invalid diagnostic mode');
+        diagnostics.modes.set(mode as DiagnosticMode, cameraId, minutes as 15 | 30 | 60);
         await diagnostics.persistModes();
+        return { toast: { type: 'success', message: `Diagnostic mode ${mode} applied and saved.` } };
       } },
-    { type: 'button', key: 'exportDiagnosticBundle', title: 'Export HomeKit 4K Diagnostic Bundle', group: 'DIAGNOSTICS',
-      description: 'Creates a redacted ZIP using the host download service. Refresh download field afterwards.',
-      onSet: async () => { await admin.exportBundle(); } },
+    { type: 'submit', key: 'exportDiagnosticBundle', title: 'Export HomeKit 4K Diagnostic Bundle', group: 'DIAGNOSTICS',
+      description: 'Creates a redacted ZIP using the host download service.',
+      onClick: async () => {
+        await admin.exportBundle();
+        return { toast: { type: 'success', message: 'Diagnostic bundle is ready. Refresh the download URL field.' } };
+      } },
     { type: 'string', key: 'diagnosticDownload', title: 'Diagnostic download URL', group: 'DIAGNOSTICS',
       description: 'Temporary bearer URL from Camera.UI (10 minutes). Keep private.', readonly: true, store: false,
       onGet: async () => admin.getDownloadUrl() },
@@ -51,16 +62,18 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       await flags.set(flag, value, cameraId);
     } });
   for (const field of fields) {
-    if (!('onSet' in field) || !field.onSet) continue;
-    const original = field.onSet as (...args: unknown[]) => unknown;
-    field.onSet = async (...args: unknown[]) => {
-      try { await original(...args); }
+    const handlers = field as JsonSchema & { onClick?: (...args: unknown[]) => unknown; onSet?: (...args: unknown[]) => unknown };
+    const callback: 'onClick' | 'onSet' | undefined = handlers.onClick ? 'onClick' : handlers.onSet ? 'onSet' : undefined;
+    if (!callback || !handlers[callback]) continue;
+    const original = handlers[callback];
+    Object.assign(field, { [callback]: async (...args: unknown[]) => {
+      try { return await original(...args); }
       catch (cause) {
         const error = new ConfigurationError('Plugin configuration action failed', {
           code: 'ADMIN_ACTION_FAILED', component: 'admin', stage: field.key, cause });
         diagnostics.error(error); throw error;
       }
-    };
+    } });
   }
   return fields;
 }

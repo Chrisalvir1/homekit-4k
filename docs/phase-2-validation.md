@@ -1,196 +1,195 @@
-# Fase 2 — integración nativa Camera.UI (en curso)
+# Fase 2 — integración nativa con Camera.UI
 
-**Estado: NO COMPLETADA.** Fecha: 15 de octubre de 2026, Costa Rica
-(16 de octubre UTC). Versión de desarrollo: 0.2.0. Rama:
-`phase/2-camera-ui-integration`. No merge a main ni cambios en v0.1.0.
+**Estado: NO COMPLETADA.** Revisión: 15 de octubre de 2026, Costa Rica.
+Versión 0.2.0, rama `phase/2-camera-ui-integration`. El estado aprobado de
+`main` y `v0.1.0` sigue en `5216d04239b7e41557b51cd897ae229005842d39`.
 
-## Preparación y evidencia auditada
+## Límites y preparación
 
-Antes de editar, árbol limpio y main=origin/main=HEAD en
-`5216d04239b7e41557b51cd897ae229005842d39`. La rama de Fase 2 ya existía por
-la preparación autorizada y se reutilizó. git fetch confirmó el remoto.
+Todo el trabajo de host descrito aquí fue en el MacBook de desarrollo, con una
+instalación vacía. No se conectó ni modificó la Mac mini M4 de producción. No
+se añadieron cámaras, no se iniciaron sesiones y no se publicaron accesorios.
 
-Se localizaron las instalaciones sin asumir rutas, mediante Spotlight y listado
-local. La copia auditada fue `/Applications/camera.ui.app`; existía además una
-entrada antigua bajo `~/Applications` sin ejecutable MacOS en su Contents.
-No se tomó esa segunda entrada como equivalente al host auditado.
+Antes del laboratorio, se movió el árbol completo de Application Support de
+Camera.UI a un respaldo privado con modo 0700, fechado
+`20261016T032327Z`, bajo `~/Library/Application Support/HomeKit4K-Lab-Backups/`.
+Se comprobó que conserva la base `data.mdb`; el tamaño era aproximadamente
+1.1 GB. El root de datos activo se recreó vacío y privado. La configuración de
+red del laboratorio quedó enlazada a loopback `127.0.0.1:3543`; se usó el
+alias YAML `127.1` porque Camera.UI 2.3.0 elimina un índice de más al limpiar
+configuración de host string. El alias resuelve a `127.0.0.1` y se verificó el
+socket. El defecto del host no se parcheó.
 
-| Dato | Evidencia del entorno real auditado |
-|---|---|
-| Desktop | package.json e Info.plist: Camera.UI 2.3.0 |
-| Server | @camera.ui/server 2.3.0 en el paquete instalado |
-| Arquitectura | ejecutable Mach-O arm64 |
-| Node efectivo | ejecutable Electron con ELECTRON_RUN_AS_NODE: v24.21.0 |
-| Electron | process.versions.electron: 44.4.5 |
-| SDK host | package.json de @camera.ui/sdk: 1.4.0 |
-| SDK desarrollo | 1.4.1, fijado en pnpm-lock.yaml |
-| CLI desarrollo | 0.0.116; no se identificó CLI instalado como parte del host |
-| Runtime plugins | NodePluginRuntime usa fork(process.execPath), NODE_PATH del host y cwd del plugin |
-| Plugins locales | Application Support/camera.ui/camera.ui/plugins, verificado por inventario y scanner |
-| Almacenamiento | PLUGIN_STORAGE_PATH deriva de volume/plugins/storage/<nombre>; PluginAPI.storagePath es la autoridad |
-| Lifecycle | configureCameras/configureSensors, hooks de asignación; FINISH_LAUNCHING tras configurar; SHUTDOWN aguardado hasta 1.500 ms |
-| Admin | storageSchema/DeviceStorage; schemas con onGet/onSet, textarea readonly, enum, boolean y button |
-| Auth | app abrió login local en 127.0.0.1:3543; sesión autenticada no obtenida |
-| Cámaras locales | se observó un frame worker existente; no se tocó ni se asignó al plugin |
+La instalación auditada es `/Applications/camera.ui.app`, Camera.UI Desktop y
+Server 2.3.0, arm64. SDK efectivo del host 1.4.0; SDK de desarrollo fijado
+1.4.1. Electron 44.4.5 ejecuta el runtime de plugins como Node v24.21.0. El
+Node de desarrollo usado para build/tests fue v24.19.0. El mínimo `>=22.18.0`
+de `package.json` es requisito del paquete, no la versión usada en esta prueba.
+El CLI de desarrollo es `@camera.ui/cli` 0.0.116.
 
-Se abrió explícitamente la copia auditada. El login no se completó y una
-presentación devolvió Invalid username or password. No se leyeron ni guardaron
-contraseñas, .camera.ui.secrets, certificados o credenciales de cámaras.
+Camera.UI escanea paquetes locales en
+`~/Library/Application Support/camera.ui/camera.ui/plugins`; el storagePath
+real del plugin está bajo `volume/plugins/storage/@chrisalvir/camera-ui-homekit-4k`.
+El runtime crea un proceso Node hijo, inyecta el SDK del host y usa la carpeta
+del plugin como cwd. El API de instalación 2.3.0 admite nombre y versión del
+registro; no expone instalación de ZIP local. Se desplegó con el bundle oficial,
+`extractBundledPlugin` y el instalador oficial de dependencias del server,
+scripts desactivados. El helper valida versión/identidad, exige el destino
+verificado y retiene una copia escondida del paquete de desarrollo anterior.
+No se modificó el código del host ni el plugin HomeKit oficial.
 
-**Cambio externo del entorno:** alrededor de 03:18 UTC, el paquete auditado
-`/Applications/camera.ui.app` dejó de existir y sus procesos se cerraron. No se
-emitió ningún comando de eliminación del host. Se solicitó al usuario confirmar
-si lo está reinstalando/moviendo. Se detuvieron las mutaciones del host.
+El host `DeviceStorage` hace `onSet` en segundo plano, después de guardar, y
+solo espera `submit.onClick`. Por ello las acciones de aplicación de modo y
+exportación usan `submit`; los formularios con `onSet` no presentan su toast de
+éxito hasta que termina la acción. Camera.UI espera SHUTDOWN hasta 1.5 segundos.
 
-## Mecanismo local investigado y preparación realizada
+## Clasificación de evidencia
 
-`api/schemas/plugins.schema.js` del host 2.3.0 acepta nombre calificado y versión
-semver/dist-tag del registro; no una ruta, tarball o ZIP. No se encontró un upload
-local de plugins en sus rutas. El scanner `plugins/index.js` descubre paquetes
-calificados en PLUGINS_INSTALL_PATH, incluidos scopes, y el cargador comprueba
-bundle.zip mediante `plugins/bundle.js`.
+### COMPROBADO EN CAMERA.UI REAL
 
-Se implementó `scripts/install-local-bundle.mjs`: recibe rutas verificadas, exige
---development-only, valida identidad/protocolo/versión, rechaza sobrescritura y
-prepara un paquete atómicamente. Usa **el extractor del servidor instalado** y
-**su instalador de dependencias**, scripts OFF. No copia TypeScript al runtime.
-No cambia el código de Camera.UI ni el plugin HomeKit oficial.
+- Login local y autenticación del Admin; el usuario estableció la contraseña.
+- Descubrimiento del paquete, nombre/version 0.2.0 visibles, habilitar,
+  deshabilitar, reload del plugin y shutdown/reinicio del host.
+- Admin con seis grupos; Overview reporta Camera.UI 2.3.0, SDK 1.4.0,
+  Electron Node 24.21.0 y cero cámaras. Cameras y Sessions aparecen vacíos; no
+  se inició sesión.
+- UI de diagnóstico: TRACE seleccionado, aplicado con expiración 15 minutos.
+  Tras deshabilitar/habilitar el plugin, Active Diagnostic Mode volvió a mostrar
+  TRACE. `config/diagnostics.json` contiene modo, nivel anterior y vencimiento
+  absoluto; permisos `0600`.
+- IdentityStore creó `identity/identities.json` schemaVersion 1 con un mapa vacío,
+  apropiado para el laboratorio de cero cámaras; permisos `0600`.
+- Los cinco experimental flags se muestran apagados, global y por cámara vacíos.
+- Exportación accionada desde el Admin. ZIP real de 2,388 bytes bajo el storage
+  privado del plugin; los siete nombres requeridos existen, `unzip -t` pasó y
+  todos los JSON parsean. Contiene 0 cámaras/sesiones y metadatos HAP con error.
+- Logs estructurados aparecen en el host con error original `HAP_IMPORT_FAILED`
+  y causa. El core registra startup completo aunque el inspector HAP falla.
+- El listener del host queda solo en `127.0.0.1:3543`; el plugin no abrió
+  listener propio. La página principal volvió a mostrar cero cámaras.
 
-03:13 UTC aproximadamente: se preparó un paquete 0.2.0 en el directorio local
-propio. El instalador real añadió 34 paquetes/auditó 35, sin vulnerabilidades
-reportadas. El paquete no llegó a ser descubierto/cargado por el host: falta el
-arranque normal y la sesión autenticada. Esa preparación precede a los últimos
-ajustes; deberá actualizarse de forma controlada antes de su validación final.
-No se afirma instalación/carga funcional por la mera presencia del directorio.
+### COMPROBADO CON SDK REAL / HARNESS
 
-## Cambios implementados
+Tests adicionales usan SDK 1.4.1 o, en el smoke de host, SDK 1.4.0 cargado en
+un harness. Cubren observables, evento de detección sin payload, fuentes,
+sensores/capacidades y asignaciones simuladas, aislamiento, callbacks, estados
+corruptos, migración y cleanup. No equivalen a cámaras/sensores registrados por
+el servidor real; el laboratorio vacío no tenía eventos reales de cámara.
 
-- Observación idempotente de cámaras por conexión y propiedades; detecciones solo
-  con tipo, sin imágenes ni payload completo. Reemplazo/liberación dispone handlers.
-- Sensores: valores permitidos, capacidades, asignación y conectividad; emisor
-  solo cuando sensor.pluginId existe. Sin detección propia ni cámaras ficticias.
-- Roles DEFAULT/HIGH/MEDIUM/LOW derivados de los getters del SDK, sin inferir
-  calidad por códec/resolución. Campos no disponibles quedan ausentes.
-- CapabilityResolver: modelo SUPPORTED/UNSUPPORTED/UNKNOWN. Ausencia de un sensor
-  en la vista consumible no prueba ausencia de hardware. ServiceMapper: neutral,
-  sin instanciar servicios HAP. Passthrough siempre UNKNOWN_NOT_VERIFIED.
-- SHUTDOWN devuelve la promesa; start/stop idempotentes y hooks tardíos ignorados.
-- Diagnósticos persistentes con vencimiento absoluto; TRACE no se extiende al
-  recargar. Validación y causas de errores Admin; corrupción no sobrescrita.
-- Admin indica estado vacío, metadata runtime resuelta y estado de inspección HAP.
-- Versiones Node/Electron del proceso; Camera.UI/SDK mediante manifests resueltos,
-  sin ejecutar el servidor y sin rutas personales incrustadas.
-- HAP inspector importa símbolos únicamente, mantiene available=false y expone
-  FAILED/CLOSED/etc. No accesorios, HAPStorage, servidores, advertiser ni pairing.
+### COMPROBADO CON MOCK
 
-## Matriz del SDK
+Errores de cámara/sensor aislados, storage corrupto, migración, cancellation,
+errores de persistencia, rates y causas se reproducen en fixtures aisladas.
+Passthrough continúa `UNKNOWN_NOT_VERIFIED`.
 
-SUPPORTED significa expuesto en el contrato auditado; no equivale a medido en una
-cámara física a través de HomeKit 4K.
+### IMPLEMENTADO PERO NO PROBADO EN HOST REAL
 
-| Propiedad/capacidad | Clasificación | Uso/evidencia |
+- Persistencia/reload de FeatureFlagStore: pruebas automatizadas pasan; en host
+  solo se comprobó que defaults y todos los switches visibles están OFF. No se
+  cambió ni habilitó un flag experimental.
+- Tiempo real de expiración automática de TRACE. El reload confirmó la fecha
+  límite conservada; las duraciones 15/30/60 se probaron con reloj controlado.
+- Edición de overrides por cámara y migración/corrupción real de archivos en el
+  storage del host.
+- Inspección de todos los formularios y validación de errores de cada grupo.
+
+### NO IMPLEMENTADO / NO COMPROBADO
+
+Streaming, detección propia, talkback, HKSV, medios o servicios HAP. No hay
+cámara/fuente sintética registrada en Camera.UI. No se añadió un accesorio a
+Apple Home. El SDK observado no expone metadata pasiva de resolución, fps,
+bitrate, frecuencia de audio o canales; no se ejecutó probeStream.
+
+## Matriz SDK y capacidades
+
+`SUPPORTED` describe el contrato SDK; no implica que el valor se obtuviera de
+una cámara. No se fabrican capacidades ausentes.
+
+| Propiedad | Clasificación | Evidencia / límite |
 |---|---|---|
-| cameraId, name, connected | SUPPORTED | CameraDevice getters; observables/conversión probados en harness |
-| manufacturer, model | SUPPORTED | CameraDevice.info opcional |
-| streamSource/high/mid/low | SUPPORTED | Getters explícitos; ausencia preservada |
-| sourceId, videoCodec, audioCodecs | SUPPORTED | Campos SDK; códecs declarados/probed por host, no verificados por este plugin |
-| width, height, fps, bitrate | PARTIALLY_SUPPORTED | No campos pasivos CameraInput; existe probeStream pero no se invoca |
-| sample rate, channels | PARTIALLY_SUPPORTED | Información de probe potencial; no expuesta pasivamente ni medida aquí |
-| talkback | PARTIALLY_SUPPORTED | backchannelAudioCodec y backchannelDisabled como declaración; sin ejecución |
-| sensores/capacidades/asociación | SUPPORTED | SensorLike y observables |
-| productor de detección | UNKNOWN | No se infiere de camera.pluginInfo ni de nombres |
-| productor de sensor | PARTIALLY_SUPPORTED | sensor.pluginId opcional |
-| storage/observables | SUPPORTED | DeviceStorage, PluginAPI.storagePath, Subject/Observable |
-| versión host en PluginAPI | NOT_EXPOSED | Resolución segura de manifests; null si no están accesibles |
+| cameraId, name, connected | SUPPORTED | CameraDevice/getters/observables; sin cámaras reales en laboratorio |
+| manufacturer, model | PARTIALLY_SUPPORTED | Opcionales en `CameraDevice.info` |
+| streamSource, high/mid/low | SUPPORTED | Getters del SDK; solo rol y sourceId, no stream iniciado |
+| codec declarado | SUPPORTED | `videoCodec`, `audioCodecs`; declaración del host, no bitstream final |
+| width, height, fps, bitrate | NOT_EXPOSED pasivamente | No se invocó probeStream |
+| sample rate, channels | NOT_EXPOSED pasivamente | No se midió audio |
+| sensor types/capabilities/assignment/events | SUPPORTED | SDK `SensorLike`; harness, sin sensores host conectados |
+| productor/origen de evento | UNKNOWN salvo pluginId expuesto | No inferido |
+| battery, motion, light, siren, doorbell, charging | SUPPORTED por capability declarada; en otro caso UNKNOWN | Sin inferencia por marca o presencia de micrófono |
+| host version en PluginAPI | NOT_EXPOSED | manifests locales leídos sin iniciar server |
 
-## Pruebas y clasificación de evidencia
+CapabilityResolver mantiene `SUPPORTED`, `UNSUPPORTED` o `UNKNOWN`; el modelo
+neutral del ServiceMapper usa true/false/null. No crea servicios HAP.
 
-| Prueba | Resultado / categoría |
+## Errores e incidencia HAP
+
+| Cuándo | Host | Sesión | Original/derivado | Código/etapa | Causa/evidencia |
+|---|---|---|---|---|---|
+| Inicio 15-oct 21:37 local aprox. | HomeKit 4K, runtime Electron | startup | AssertionError sobre cipher `chacha20-poly1305` → `HAP_IMPORT_FAILED` | HapAdapter / import | Hecho: `crypto.getCiphers()` del Electron Node no lista ese cipher. El host y el core permanecen activos. |
+| Primera acción inválida de laboratorio | Admin | applyDiagnosticMode | `Invalid diagnostic mode` → `ADMIN_ACTION_FAILED` | admin / applyDiagnosticMode | El callback recibió el payload plano del SDK. Corregida firma; la nueva prueba real de TRACE pasó. Este intento fallido quedó en log local del host. |
+
+No se cuenta cada línea del error HAP como incidente independiente. El ZIP real
+incluye error HAP como causa preservada. Ningún error indica fallo de una cámara:
+el laboratorio tenía cero cámaras.
+
+### Bloqueo HAP reproducible
+
+`@homebridge/hap-nodejs` 2.2.3 falla al importarse dentro del runtime Electron
+de Camera.UI porque `chacha20-poly1305` no está disponible en ese Node compilado.
+El mismo import pasa con Node de desarrollo 24.19.0. El inspector registra
+`HAP_IMPORT_FAILED`, conserva la causa y deja `available=false`. No se añadió
+shim criptográfico, no se modificó Electron y no se probó un fork compatible.
+El criterio de inicialización HAP **no está satisfecho**.
+
+## Validación automatizada
+
+| Comando/medición | Resultado |
 |---|---|
-| build, typecheck, lint | PASS en desarrollo |
-| Tests originales | 25/25 sin regresiones |
-| Tests totales | 34/34, SDK real + harness/mocks explícitos |
-| Cobertura | pendiente de anotación final tras última verificación |
-| Bundle CLI, protocolo 2 | PASS |
-| Bundle con SDK host 1.4.0 + Node desarrollo | PASS; SDK REAL EN HARNESS, NO HOST COMPLETO |
-| Bundle con ejecutable real Electron/Node 24.21.0 | SDK carga; HAP IMPORT FALLA. HARNESS EN RUNTIME REAL, NO SMOKE DEL SERVIDOR |
-| pnpm audit | 0 advisories reportados; 177 dependencias resueltas |
-| Carga/enable/disable/reload en Camera.UI | NO COMPROBADO |
-| Render/edición/errores en Admin autenticado | NO COMPROBADO |
-| Persistencia en proceso Camera.UI | NO COMPROBADO; pruebas SDK/harness sí pasan |
-| ZIP exportado por Camera.UI | NO COMPROBADO; ZIPs de tests válidos no sustituyen este criterio |
-| TRACE 15/30/60 | COMPROBADO CON RELOJ CONTROLADO; tiempo real en host pendiente |
-| Rate limiting/cause/aislamiento | COMPROBADO CON MOCK/SDK; runtime servidor pendiente |
-| Estado cero cámaras asignadas | IMPLEMENTADO y COMPROBADO CON MOCK; host pendiente |
-| Pipeline audiovisual y publicación HAP | NO IMPLEMENTADO, expresamente fuera de fase |
-
-### Incompatibilidad HAP reproducida
-
-03:17:08 UTC: importando @homebridge/hap-nodejs 2.2.3 con el ejecutable auditado,
-la causa original fue:
-
-> The cipher 'chacha20-poly1305' is not supported with your current running nodejs version vv24.21.0.
-
-Con Node desarrollo v24.19.0 sí importa. La ausencia del cifrado en el runtime
-Electron, no la comparación numérica de versiones, explica la diferencia de
-importación observada. No se implementó ningún reemplazo criptográfico ni se
-modificó Electron. El error se preserva como HAP_IMPORT_FAILED con cause y el
-núcleo permanece utilizable. **No satisface el criterio de import HAP exitoso.**
-El fork de la auditoría Fase 0 conserva decisiones pendientes: este inspector no
-prueba compatibilidad de SecureVideo/CMAF ni decide sustituirlo por upstream.
+| `pnpm build` | PASS |
+| `pnpm typecheck` | PASS |
+| `pnpm lint` | PASS |
+| `pnpm test` | 34/34 PASS; los 25 tests previos se conservan |
+| Cobertura V8 | 98.17% líneas, 89.30% ramas, 90.65% funciones |
+| CLI bundle / protocolo 2 | PASS; 0.04 MB |
+| Instalador real del server | 34 paquetes; 0 vulnerabilidades reportadas |
+| Smoke host SDK 1.4.0 en harness | PASS para composición SDK; import HAP falla en runtime Electron |
 
 ## Criterios de aceptación (25)
 
-| # | Criterio | Estado actual |
+| # | Criterio | Estado |
 |---|---|---|
-| 1 | Carga host real | PENDIENTE: instalación auditada desapareció |
-| 2 | Admin real | PENDIENTE: autenticación/carga |
-| 3 | Cero cámaras | SDK/harness PASS; host pendiente |
-| 4 | Config persistente | SDK/harness PASS; host pendiente |
-| 5 | IdentityStore persistente | Tests PASS, host pendiente |
-| 6 | FeatureFlags persistentes | Tests PASS, host pendiente; no se activaron experimentales en host |
-| 7 | TRACE temporal | Reloj controlado PASS; host pendiente |
-| 8 | Bundle real | PENDIENTE |
-| 9 | SecretRedactor | PASS, casos adicionales realistas sintéticos |
-| 10 | CameraUiAdapter | SDK/harness PASS; servidor pendiente |
-| 11 | CapabilityResolver conservador | PASS en tests |
-| 12 | ServiceMapper neutral | PASS en tests |
-| 13 | Logging host | PENDIENTE |
-| 14 | Rate limiting host | PENDIENTE; tests PASS |
-| 15 | Aislamiento | SDK/harness PASS; host pendiente |
-| 16 | Cause original | PASS, también observado fallo import en runtime Electron aislado |
-| 17 | HAP carga sin publicación | BLOQUEADO por import en Electron; Node desarrollo PASS |
-| 18 | Cleanup | Tests PASS; servidor pendiente |
-| 19 | Build | PASS |
-| 20 | Typecheck | PASS |
-| 21 | Lint | PASS |
-| 22 | Tests | PASS |
-| 23 | Sin regresiones Fase 1 | 25 originales PASS |
-| 24 | Producción intacta | Sin conexión a Mac mini M4 ni uso de sus credenciales |
-| 25 | Sin nuevo accesorio Apple Home | Ninguna ruta propia construye/publica accesorios; Apple Home no inspeccionado |
+| 1 | Carga Camera.UI real | COMPROBADO |
+| 2 | Admin real | COMPROBADO: render y grupos; no cada validación/error |
+| 3 | Cero cámaras | COMPROBADO |
+| 4 | Configuración persiste | TRACE guardado; configuración general del host no modificada |
+| 5 | IdentityStore persiste | Archivo real schema 1 vacío; reload de cámara no aplica sin cámaras |
+| 6 | FeatureFlags persisten | Solo pruebas; host mostró OFF |
+| 7 | TRACE 15/30/60 | 15 min aplicado/reload; expiración en reloj controlado |
+| 8 | Bundle diagnóstico real | COMPROBADO, abierto y JSON válido |
+| 9 | SecretRedactor | Tests realistas sintéticos PASS; ZIP vacío/no sensible validado |
+| 10 | CameraUiAdapter | SDK/harness PASS; sin cámaras reales para eventos |
+| 11 | Resolver conservador | Tests PASS; defaults UNKNOWN |
+| 12 | ServiceMapper neutral | Tests PASS |
+| 13 | Logs en host | COMPROBADO |
+| 14 | Rate limiting en host | Pendiente; tests PASS |
+| 15 | Aislamiento de error | Core sigue activo ante HAP; otras cámaras no disponibles para probar |
+| 16 | Cause preservada | COMPROBADO en error HAP real y fixtures |
+| 17 | HAP carga sin publicar | BLOQUEADO: import no soportado en runtime Electron |
+| 18 | Cleanup | enable/disable y shutdown observados; inspección completa de cada recurso pendiente |
+| 19–22 | Build/typecheck/lint/tests | PASS |
+| 23 | Regresión Fase 1 | 25 tests originales PASS |
+| 24 | Producción intacta | COMPROBADO: Mac mini no usada |
+| 25 | Ningún accesorio nuevo | El plugin no construye/publica accesorios; Apple Home no inspeccionado |
 
-## Pendientes para cerrar Fase 2
+## Próximos pasos dentro de Fase 2
 
-1. Confirmar nueva ubicación/instalación local y repetir auditoría del runtime.
-2. Completar login local sin compartir secretos, actualizar el paquete propio y
-   probar discovery/startup/enable/disable/reload/shutdown con timestamps.
-3. Validar las seis secciones Admin y su autenticación, persistencia/configuración,
-   estado vacío, errores controlados y exportación/descarga real del ZIP.
-4. Confirmar imports HAP en runtime compatible o resolver explícitamente la
-   incompatibilidad de backend; no ocultarla con el éxito del Node de desarrollo.
-5. Verificar recursos/listeners de proceso real y ausencia de servicios nuevos.
-6. Si no existe fuente sintética oficialmente soportada, mantener sensores/cámaras
-   en harness; no registrar fixtures como cámaras reales ni tocar cámaras físicas.
+1. Resolver compatibilidad de import HAP con runtime Camera.UI 2.3.0, sin
+   ocultar la causa ni comenzar streaming/publicación.
+2. Probar persistencia real de flags manteniéndolos OFF; estudiar expiración real
+   cuando el plazo de TRACE se cumpla.
+3. Revisar errores y cleanup real con acciones locales seguras. Para sensores y
+   cámaras, usar harness si el SDK/host no ofrece fixture sintético oficial.
+4. Actualizar este informe con cada resultado y volver a ejecutar checks.
 
-## Riesgos y TODOs posteriores
-
-El host ofrece 1.500 ms para SHUTDOWN; futuros recursos deben ajustarse al plazo,
-no aprovechar los 2 s por recurso del gestor genérico. La metadata declarada no
-es evidencia de stream final. Los tests con sensores SDK usan registro interno
-solo en el harness; el producto consume SensorLike del host. Cualquier fixture
-sigue rotulado como desarrollo y queda fuera del catálogo Camera.UI.
-
-Fase 3 solo tras aprobación de Fase 2: mediciones de passthrough y rutas de medios
-por separado, respetando la auditoría de audio y las extensiones del fork HAP.
-No se implementó streaming, 2K/4K, HKSV, QR, mDNS, pairing, SRTP, Opus/AAC,
-WebRTC/SFrame/Multi-Tier/CMAF ni aceleración. No npm, release, PR o merge a main.
+Fase 2 queda abierta. No se hizo merge, push, PR, npm publication o release; no
+se modificó `main` ni `v0.1.0`. No iniciar Fase 3 hasta aprobación del usuario.
