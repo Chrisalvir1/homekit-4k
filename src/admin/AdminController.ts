@@ -1,4 +1,9 @@
-import type { AdminSnapshot } from './AdminModels.ts';
+import { readFileSync } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
+import { basename, dirname, join, sep } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { AdminSnapshot, MediaLabJob, VideoMediaLabSampleSummary } from './AdminModels.ts';
+import type { MediaLabAttempt } from './AdminModels.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { SessionManager } from '../sessions/SessionManager.ts';
 import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
@@ -7,26 +12,296 @@ import type { VersionManager } from '../version/VersionManager.ts';
 import type { DiagnosticBundleExporter } from '../diagnostics/DiagnosticBundleExporter.ts';
 import { runtimeMetadata } from '../camera-ui/RuntimeMetadata.ts';
 import type { InspectableHapAdapter } from '../hap/HapAdapter.ts';
+import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
+import type { VideoMediaLabSample } from '../camera-ui/CameraUiAdapter.ts';
+import { verifyFixtureEvidence, FixtureVerificationError, type VerifiedFixtureEvidence } from '../media/FixtureProvenance.ts';
+import { buildInfo, fixtureBuildInfo, fixtureManifestBase64 } from '../generated/build-info.ts';
+import { NativePassthroughVerifier } from '../media/NativePassthroughVerifier.ts';
+import type { VideoEvidence } from '../types/media.ts';
+import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
+import { withTimeout } from '../sessions/resilience.ts';
+import { TimeoutError } from '../errors/errors.ts';
+const fixtureSpecifications: Record<string, { codec: 'h264' | 'hevc'; width: number; height: number; fps: number }> = {
+  'h264-720p': { codec: 'h264', width: 1280, height: 720, fps: 30 },
+  'h264-1080p': { codec: 'h264', width: 1920, height: 1080, fps: 30 },
+  'h264-2k': { codec: 'h264', width: 2560, height: 1440, fps: 30 },
+  'hevc-1080p': { codec: 'hevc', width: 1920, height: 1080, fps: 30 },
+  'hevc-2k': { codec: 'hevc', width: 2560, height: 1440, fps: 30 },
+  'hevc-4k': { codec: 'hevc', width: 3840, height: 2160, fps: 24 },
+};
 export class AdminController {
   readonly runtime = runtimeMetadata();
   private downloadUrl = '';
+  private readonly mediaSamples: VideoMediaLabSample[] = [];
+  private readonly mediaLabJobs: MediaLabJob[] = [];
+  private readonly mediaLabAttempts: MediaLabAttempt[] = [];
+  readonly mediaLabRunId: string;
   constructor(private readonly host: CameraUiAdapter, private readonly sessions: SessionManager,
     private readonly diagnostics: Diagnostics, private readonly flags: FeatureFlagStore,
     private readonly version: VersionManager, private readonly exporter: DiagnosticBundleExporter,
-    private readonly hap?: InspectableHapAdapter) {}
+    private readonly hap?: InspectableHapAdapter, private readonly video?: NativeVideoEngine, runId?: string) {
+    this.mediaLabRunId = runId ?? `HK4K-PHASE3E-${new Date().toISOString().replace(/[-:.]/gu, '').replace('Z', '')}-${randomUUID()}`;
+  }
   async snapshot(): Promise<AdminSnapshot> {
     const cameras = this.host.snapshot();
     const sessions = this.sessions.snapshot();
     let featureFlags: unknown;
     try { featureFlags = await this.flags.snapshot(); }
     catch (error) { this.diagnostics.error(error); featureFlags = { state: 'UNAVAILABLE', defaults: 'OFF' }; }
-    return { overview: { name: 'HOMEKIT 4K ADMIN — by Chrisalvir', phase: 2, state: 'CAMERA_UI_INTEGRATION',
+    const mediaLabJobs = this.mediaLabJobs.map(job => structuredClone(job));
+    const mediaLabSamples: VideoMediaLabSampleSummary[] = this.mediaSamples.map(sample => ({
+      sessionId: sample.sessionId, cameraId: sample.cameraId, sourceId: sample.sourceId, format: sample.format, codec: sample.codec,
+      runId: sample.runId, attemptId: sample.attemptId, provenanceState: sample.provenanceState,
+      fixtureFilename: sample.fixtureFilename, fixtureFileSha256: sample.fixtureFileSha256,
+      fixtureManifestSha256: sample.fixtureManifestSha256, fixtureManifestGitBlobId: sample.fixtureManifestGitBlobId,
+      manifestCommit: sample.manifestCommit, generatorVersion: sample.generatorVersion,
+      generationRecipeDigest: sample.generationRecipeDigest, ffmpegVersion: sample.ffmpegVersion,
+      startedAt: sample.startedAt, durationMs: sample.durationMs, videoOnly: sample.videoOnly, status: sample.status,
+      failureStage: sample.failureStage, cleanupError: sample.cleanupError, error: sample.error,
+      packetCount: sample.packetCount, fragmentCount: sample.fragmentCount, fmp4Track: sample.fmp4Track,
+      fmp4SampleCount: sample.fmp4SampleCount,
+      h264AccessUnitCount: sample.h264AccessUnitCount, h264IncompleteAccessUnits: sample.h264IncompleteAccessUnits,
+      h264LostPackets: sample.h264LostPackets, hevcAccessUnitCount: sample.hevcAccessUnitCount,
+      hevcIncompleteAccessUnits: sample.hevcIncompleteAccessUnits, hevcLostPackets: sample.hevcLostPackets,
+      hevcPacketizationTypes: sample.hevcPacketizationTypes ? { ...sample.hevcPacketizationTypes } : undefined,
+      fixtureId: sample.fixtureId, sourceAuCount: sample.sourceAuCount, outputAuCount: sample.outputAuCount,
+      matchedAuCount: sample.matchedAuCount, mismatchedAuCount: sample.mismatchedAuCount,
+      mismatchCount: sample.mismatchCount,
+      unmatchedAuCount: sample.unmatchedAuCount, incompleteAuCount: sample.incompleteAuCount,
+      lostPacketCount: sample.lostPacketCount, matchRatio: sample.matchRatio,
+      consecutiveMatchCount: sample.consecutiveMatchCount, matchDurationMs: sample.matchDurationMs,
+      distinctMatchedAuCount: sample.distinctMatchedAuCount, hasAlignedKeyframe: sample.hasAlignedKeyframe,
+      firstMatchedSourceIndex: sample.firstMatchedSourceIndex, firstMatchedOutputIndex: sample.firstMatchedOutputIndex,
+      sourceSequenceDigest: sample.sourceSequenceDigest, outputSequenceDigest: sample.outputSequenceDigest,
+      bitstreamEvidence: sample.bitstreamEvidence ? structuredClone(sample.bitstreamEvidence) : undefined,
+      processingTraceState: 'NOT_EXPOSED', reason: sample.bitstreamEvidence?.reason ?? sample.error ?? 'No source-to-output comparison was captured.',
+      pipelineTrace: sample.pipelineTrace, classification: sample.classification,
+      displaySummary: sample.displaySummary ? { ...sample.displaySummary } : undefined,
+      stageTimings: sample.stageTimings ? structuredClone(sample.stageTimings) : undefined,
+    }));
+    const videoDiagnostics = { runId: this.mediaLabRunId, latestCaptureSummary: mediaLabSamples[0]?.displaySummary,
+    mediaLabJobs, mediaLabAttempts: this.mediaLabAttempts.map(attempt => structuredClone(attempt)), mediaLabSamples,
+    sources: await Promise.all(cameras.map(async camera => ({
+      cameraId: camera.id, sources: this.video ? await this.video.inspectCamera(camera.id) : [],
+    }))), plans: this.video?.snapshot() ?? [], evidence: this.video?.evidence.snapshot() ?? {} };
+    return { overview: { name: 'HOMEKIT 4K ADMIN — by Chrisalvir', phase: 3, state: 'NATIVE_VIDEO_ENGINE',
       ...this.runtime, emptyState: cameras.length ? undefined : 'No cameras assigned', platform: process.platform, architecture: process.arch,
       hapInspection: this.hap ? { state: this.hap.state, initialized: this.hap.initialized,
         available: this.hap.available, cryptoProvider: this.hap.cryptoProvider,
         hapVersion: this.hap.version, symbols: [...this.hap.capabilities] } : undefined,
-      cameras: cameras.length, activeSessions: sessions.length }, cameras, sessions,
+      cameras: cameras.length, activeSessions: sessions.length }, cameras, sessions, videoDiagnostics,
       diagnostics: this.diagnostics.snapshot(), versions: this.version.snapshot(), featureFlags };
+  }
+  private recordMediaLabAttempt(attempt: MediaLabAttempt): void {
+    const index = this.mediaLabAttempts.findIndex(item => item.attemptId === attempt.attemptId);
+    if (index >= 0) this.mediaLabAttempts.splice(index, 1);
+    this.mediaLabAttempts.unshift(structuredClone(attempt)); this.mediaLabAttempts.splice(128);
+    this.diagnostics.logger.log({ severity: ['FAIL', 'TIMEOUT'].includes(attempt.result) ? 'WARN' : 'INFO',
+      component: 'video', stage: 'media-lab-attempt', cameraId: attempt.cameraId, sourceId: attempt.sourceId,
+      sessionId: attempt.sessionId, errorCode: attempt.result === 'FAIL' ? 'MEDIA_LAB_ATTEMPT_FAILED' : undefined,
+      message: `Camera.UI media lab attempt ${attempt.result.toLowerCase()}`,
+      details: structuredClone(attempt) });
+  }
+  async planVideo(cameraId: string, requestedRole: 'DEFAULT' | 'HIGH' | 'MEDIUM' | 'LOW',
+    route: 'CLASSIC_CAMERA' | 'MULTI_TIER_RTP' | 'WEBRTC' | 'SECURE_VIDEO'): Promise<void> {
+    if (!this.video) throw new Error('NativeVideoEngine is unavailable');
+    const plan = await this.video.plan({ cameraId, requestedRole, route });
+    this.diagnostics.logger.log({ severity: 'INFO', component: 'video', stage: 'plan', cameraId,
+      sessionId: plan.sessionId, message: 'Video-only plan created; no stream opened',
+      details: { sourceId: plan.sourceId, route, decision: plan.decision.reasonCode,
+        processing: plan.decision.processing } });
+  }
+  async loadVideoCamera(cameraIdOrName: string): Promise<string> {
+    const camera = await this.host.resolveCamera(cameraIdOrName);
+    if (!camera) throw new Error('Camera.UI camera was not found');
+    return camera.id;
+  }
+  async probeVideoSource(cameraId: string, sourceId: string): Promise<void> {
+    if (!this.video || !this.host.videoSources(cameraId).some(source => source.sourceId === sourceId)) throw new Error('Unknown camera source');
+    await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true });
+  }
+  /** Enqueue an explicit bounded video-only capture and return before Camera.UI's 10-second Admin RPC deadline. */
+  startVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', fixturePath?: string): string {
+    if (!this.video) throw new Error('NativeVideoEngine is unavailable');
+    if (!this.host.snapshot().some(camera => camera.id === cameraId) ||
+      !this.host.videoSources(cameraId).some(source => source.sourceId === sourceId)) throw new Error('Unknown camera source');
+    if (format !== 'RTP' && format !== 'FMP4') throw new Error('Invalid video media sample format');
+    if (this.mediaLabJobs.some(job => job.cameraId === cameraId && job.sourceId === sourceId && job.state === 'RUNNING')) {
+      throw new Error('A media sample is already running for this source');
+    }
+    const jobId = randomUUID(); const attemptId = randomUUID();
+    const job: MediaLabJob = { jobId, attemptId, runId: this.mediaLabRunId, cameraId, sourceId, format, state: 'RUNNING', startedAt: new Date().toISOString() };
+    this.mediaLabJobs.unshift(job);
+    this.mediaLabJobs.splice(16);
+    this.diagnostics.logger.log({ severity: 'INFO', component: 'video', stage: 'media-lab-queued',
+      cameraId, message: 'Bounded video-only Camera.UI media sample queued', details: { jobId: job.jobId, attemptId, runId: this.mediaLabRunId, sourceId, format } });
+    void Promise.resolve().then(() => this.captureVideoMediaSample(cameraId, sourceId, format, fixturePath, stage => { job.stage = stage; }, attemptId)).then(sample => {
+      job.state = sample.status === 'COMPLETE' ? 'COMPLETE' : 'FAILED';
+      if (sample.failureStage) job.stage = sample.failureStage;
+      else delete job.stage;
+      job.completedAt = new Date().toISOString(); job.sessionId = sample.sessionId; job.classification = sample.classification;
+      if (sample.status !== 'COMPLETE') job.error = new SecretRedactor().text(sample.error ?? 'Video sample did not complete').slice(0, 300);
+    }).catch(error => {
+      job.state = 'FAILED'; job.completedAt = new Date().toISOString();
+      job.error = new SecretRedactor().text(error instanceof Error ? error.message : 'Video sample failed').slice(0, 300);
+      this.diagnostics.error(error);
+      this.diagnostics.logger.log({ severity: 'ERROR', component: 'video', stage: 'media-lab-queue', cameraId,
+        message: 'Bounded video-only Camera.UI media sample failed', details: { jobId: job.jobId, sourceId, format, error: job.error } });
+    });
+    return job.jobId;
+  }
+  async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', fixturePath?: string,
+    onStage?: (stage: string) => void, attemptId = randomUUID()): Promise<VideoMediaLabSample> {
+    const startedAt = new Date().toISOString();
+    const requestedFixtureId = fixturePath?.trim() ? basename(fixturePath).replace(/\.mp4$/iu, '').toLowerCase() : undefined;
+    const attempt: MediaLabAttempt = { attemptId, runId: this.mediaLabRunId, cameraId, sourceId,
+      fixtureId: requestedFixtureId, format, startedAt, result: 'RUNNING', classification: 'UNKNOWN_NOT_VERIFIED',
+      provenanceState: fixturePath?.trim() ? 'FAILED' : 'NOT_APPLICABLE' };
+    this.recordMediaLabAttempt(attempt);
+    try {
+      if (!this.video) throw new Error('NativeVideoEngine is unavailable');
+      const camera = this.host.snapshot().find(candidate => candidate.id === cameraId);
+      const source = this.host.videoSources(cameraId).find(candidate => candidate.sourceId === sourceId);
+      if (!camera || !source) throw new Error('Unknown camera source');
+      const fixture = fixturePath?.trim() ? await this.readLocalFixture(fixturePath, this.mediaLabRunId, onStage) : undefined;
+      if (fixture) Object.assign(attempt, { fixtureId: fixture.fixtureId, provenanceState: 'VERIFIED', ...fixture.provenance });
+      const declared = source.declaredCodec?.trim().toUpperCase();
+      const declaredCodec = declared === 'H264' ? 'h264' : declared === 'HEVC' || declared === 'H265' ? 'hevc' : undefined;
+      if (declared && !declaredCodec) throw new Error('La fuente declara un códec distinto de H.264 o HEVC');
+      let codec: 'h264' | 'hevc';
+      let parserCodecBasis: NonNullable<VideoMediaLabSample['parserCodecBasis']>;
+      if (fixture) {
+        if (declaredCodec && fixture.codec !== declaredCodec) throw new Error('El códec del fixture no coincide con la declaración de la fuente Camera.UI');
+        codec = declaredCodec ?? fixture.codec;
+        parserCodecBasis = declaredCodec ? 'HOST_DECLARATION' : 'FIXTURE';
+      } else {
+        onStage?.('SOURCE_PROBE');
+        const inspection = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true }))
+          .find(candidate => candidate.sourceId === sourceId);
+        if (inspection?.probeStatus !== 'AVAILABLE' || !inspection.codec?.value) throw new Error('Se requiere primero una sonda de video disponible');
+        const normalized = inspection.codec.value.toUpperCase();
+        if (normalized !== 'H264' && normalized !== 'HEVC' && normalized !== 'H265') throw new Error('El códec sondeado no es H.264 ni HEVC');
+        codec = normalized === 'H264' ? 'h264' : 'hevc';
+        parserCodecBasis = 'PROBE';
+      }
+      attempt.codec = codec.toUpperCase() as 'H264' | 'HEVC';
+      const sample = await this.host.captureVideoMediaSample(cameraId, sourceId, format, codec, 5_000, fixture,
+        stage => onStage?.(stage), { runId: this.mediaLabRunId, attemptId });
+      sample.parserCodecBasis = parserCodecBasis;
+      if (fixture && this.video && sample.bitstreamEvidence) {
+        const evidence: VideoEvidence = { sessionId: sample.sessionId, observedAt: new Date().toISOString(), kind: 'SOURCE_OUTPUT_COMPARISON',
+          fixtureId: fixture.fixtureId, outputFormat: format, codec: fixture.codec === 'h264' ? 'H264' : 'HEVC',
+          status: sample.bitstreamEvidence.comparison === 'MATCHED' ? 'VERIFIED' : sample.bitstreamEvidence.comparison,
+          sourceAuCount: sample.sourceAuCount ?? 0, outputAuCount: sample.outputAuCount ?? 0,
+          matchedAuCount: sample.matchedAuCount ?? 0, mismatchedAuCount: sample.mismatchedAuCount ?? 0,
+          mismatchCount: sample.mismatchCount ?? sample.mismatchedAuCount ?? 0, unmatchedAuCount: sample.unmatchedAuCount ?? 0,
+          incompleteAuCount: sample.incompleteAuCount ?? 0, lostPacketCount: sample.lostPacketCount ?? 0,
+          matchRatio: sample.matchRatio ?? 0, consecutiveMatchCount: sample.consecutiveMatchCount ?? 0,
+          matchDurationMs: sample.matchDurationMs ?? 0, distinctMatchedAuCount: sample.distinctMatchedAuCount ?? 0,
+          hasAlignedKeyframe: sample.hasAlignedKeyframe ?? false,
+          sourceSequenceDigest: sample.sourceSequenceDigest ?? '', outputSequenceDigest: sample.outputSequenceDigest ?? '',
+          processingTraceState: 'NOT_EXPOSED', reason: sample.bitstreamEvidence.reason };
+        this.video.evidence.add(evidence);
+        const verdict = new NativePassthroughVerifier().verify(this.video.evidence.forSession(sample.sessionId), sample.sessionId);
+        sample.classification = verdict.mode;
+        sample.bitstreamEvidence.reason = verdict.reason;
+      }
+      this.mediaSamples.unshift(sample); this.mediaSamples.splice(32);
+      Object.assign(attempt, { sessionId: sample.sessionId, startedAt: sample.startedAt,
+        codec: sample.codec.toUpperCase() as 'H264' | 'HEVC',
+        sourceSequenceDigest: sample.sourceSequenceDigest, outputSequenceDigest: sample.outputSequenceDigest,
+        sourceAuCount: sample.sourceAuCount, outputAuCount: sample.outputAuCount, matchedAuCount: sample.matchedAuCount,
+        mismatchedAuCount: sample.mismatchedAuCount, incompleteAuCount: sample.incompleteAuCount,
+        lostPacketCount: sample.lostPacketCount, consecutiveMatchCount: sample.consecutiveMatchCount,
+        matchDurationMs: sample.matchDurationMs, distinctMatchedAuCount: sample.distinctMatchedAuCount,
+        hasAlignedKeyframe: sample.hasAlignedKeyframe, processingTraceState: 'NOT_EXPOSED',
+        classification: sample.classification, completedAt: new Date().toISOString() });
+      attempt.result = sample.status !== 'COMPLETE' || sample.cleanupError ?
+        (sample.failureStage && /timeout/iu.test(sample.error ?? sample.failureStage) ? 'TIMEOUT' : 'FAIL') :
+        !fixture || sample.classification === 'UNKNOWN_NOT_VERIFIED' ? 'UNKNOWN' :
+          sample.bitstreamEvidence?.comparison === 'MATCHED' && sample.provenanceState === 'VERIFIED' ? 'PASS' : 'FAIL';
+      this.recordMediaLabAttempt(attempt);
+      this.diagnostics.logger.log({ severity: sample.status === 'COMPLETE' ? 'INFO' : 'WARN', component: 'video', stage: 'media-lab-sample',
+        sessionId: sample.sessionId, cameraId, message: 'Bounded video-only Camera.UI media sample completed', details: {
+          runId: sample.runId, attemptId: sample.attemptId, sourceId, format, codec: sample.codec.toUpperCase(), status: sample.status,
+          fixtureId: sample.fixtureId, fixtureFilename: sample.fixtureFilename, fixtureFileSha256: sample.fixtureFileSha256,
+          fixtureManifestSha256: sample.fixtureManifestSha256, fixtureManifestGitBlobId: sample.fixtureManifestGitBlobId,
+          manifestCommit: sample.manifestCommit, generatorVersion: sample.generatorVersion,
+          generationRecipeDigest: sample.generationRecipeDigest, ffmpegVersion: sample.ffmpegVersion,
+          provenanceState: sample.provenanceState, packetCount: sample.packetCount, fragmentCount: sample.fragmentCount,
+          fmp4Track: sample.fmp4Track, fmp4SampleCount: sample.fmp4SampleCount,
+          h264AccessUnitCount: sample.h264AccessUnitCount, h264IncompleteAccessUnits: sample.h264IncompleteAccessUnits,
+          h264LostPackets: sample.h264LostPackets, hevcAccessUnitCount: sample.hevcAccessUnitCount,
+          hevcIncompleteAccessUnits: sample.hevcIncompleteAccessUnits, hevcLostPackets: sample.hevcLostPackets,
+          hevcPacketizationTypes: sample.hevcPacketizationTypes, sourceAuCount: sample.sourceAuCount, outputAuCount: sample.outputAuCount,
+          parserCodecBasis: sample.parserCodecBasis, matchedAuCount: sample.matchedAuCount, mismatchedAuCount: sample.mismatchedAuCount,
+          mismatchCount: sample.mismatchCount, unmatchedAuCount: sample.unmatchedAuCount, incompleteAuCount: sample.incompleteAuCount,
+          matchRatio: sample.matchRatio, consecutiveMatchCount: sample.consecutiveMatchCount, matchDurationMs: sample.matchDurationMs,
+          distinctMatchedAuCount: sample.distinctMatchedAuCount, lostPacketCount: sample.lostPacketCount,
+          hasAlignedKeyframe: sample.hasAlignedKeyframe, firstMatchedSourceIndex: sample.firstMatchedSourceIndex,
+          firstMatchedOutputIndex: sample.firstMatchedOutputIndex, sourceSequenceDigest: sample.sourceSequenceDigest,
+          outputSequenceDigest: sample.outputSequenceDigest, bitstreamEvidence: sample.bitstreamEvidence,
+          processingTraceState: sample.bitstreamEvidence?.processingTraceState ?? 'NOT_EXPOSED',
+          reason: sample.bitstreamEvidence?.reason, pipelineTrace: sample.pipelineTrace, classification: sample.classification,
+          failureStage: sample.failureStage, stageTimings: sample.stageTimings, cleanupError: sample.cleanupError, error: sample.error,
+        } });
+      return structuredClone(sample);
+    } catch (error) {
+      attempt.completedAt = new Date().toISOString();
+      attempt.result = error instanceof TimeoutError || (error instanceof Error && /timeout|timed out/iu.test(error.message)) ? 'TIMEOUT' :
+        error instanceof Error && error.name === 'AbortError' ? 'ABORTED' : 'FAIL';
+      if (fixturePath?.trim()) attempt.provenanceState = 'FAILED';
+      const code = error instanceof FixtureVerificationError ? error.code : undefined;
+      if (error instanceof FixtureVerificationError) Object.assign(attempt, error.details ?? {});
+      attempt.failureReason = new SecretRedactor().text(`${code ? `${code}: ` : ''}${error instanceof Error ? error.message : 'Media lab attempt failed'}`).slice(0, 300);
+      this.recordMediaLabAttempt(attempt);
+      this.diagnostics.error(error);
+      throw error;
+    }
+  }
+  private async readLocalFixture(inputPath: string, runId: string, onStage?: (stage: string) => void): Promise<VerifiedFixtureEvidence> {
+    let path: string;
+    try {
+      onStage?.('FIXTURE_REALPATH');
+      path = await withTimeout(() => realpath(inputPath), 4_000);
+    }
+    catch { throw new Error('No se pudo abrir el fixture local; revisa la ruta en .lab-artifacts.'); }
+    if (!path.split(sep).includes('.lab-artifacts') || !path.toLowerCase().endsWith('.mp4')) {
+      throw new Error('El fixture debe ser un MP4 local dentro de un directorio .lab-artifacts.');
+    }
+    const fixtureId = basename(path).replace(/\.mp4$/iu, '').toLowerCase(); const expected = fixtureSpecifications[fixtureId];
+    if (!expected) throw new Error('El archivo no corresponde a uno de los seis fixtures de video sintético admitidos.');
+    let bytes: Buffer;
+    try {
+      onStage?.('FIXTURE_STAT');
+      const info = await withTimeout(() => stat(path), 4_000);
+      // Only six bounded synthetic fixtures are accepted. A synchronous bounded
+      // read avoids a Camera.UI helper-runtime hang observed with fs/promises on
+      // local plugin files; the fixture is at most a few MiB and this is an
+      // explicit lab action, never part of normal plugin startup or streaming.
+      if (!info.isFile() || info.size > 16 * 1024 * 1024) throw new Error('bounds');
+      onStage?.('FIXTURE_READ_BYTES');
+      bytes = readFileSync(path);
+    } catch { throw new Error('El fixture no es un archivo normal legible o excede el límite local.'); }
+    let localManifestBytes: Buffer;
+    try {
+      onStage?.('FIXTURE_READ_MANIFEST');
+      const manifestPath = join(dirname(path), 'fixture-manifest.json');
+      const manifestInfo = await withTimeout(() => stat(manifestPath), 4_000);
+      if (!manifestInfo.isFile() || manifestInfo.size > 64 * 1024) throw new Error('manifest bounds');
+      localManifestBytes = readFileSync(manifestPath);
+    } catch { throw new FixtureVerificationError('FIXTURE_MANIFEST_MISSING', 'The canonical local fixture manifest is missing or invalid.'); }
+    // Embed the canonical manifest at build time. The Camera.UI bundle runs from
+    // dist/index.js and is not guaranteed to have the repository docs/ layout.
+    const canonicalManifestBytes = Buffer.from(fixtureManifestBase64, 'base64');
+    onStage?.('FIXTURE_HASH');
+    onStage?.('FIXTURE_EXTRACT');
+    const fixture = verifyFixtureEvidence({ fixtureId, runId, fixtureBytes: bytes, canonicalManifestBytes, localManifestBytes,
+      buildIdentity: { ...fixtureBuildInfo, gitCommit: this.version.snapshot().gitCommit ?? buildInfo.gitCommit } });
+    if (fixture.codec !== expected.codec || fixture.width !== expected.width || fixture.height !== expected.height || Math.abs(fixture.fps - expected.fps) > 0.1) {
+      throw new FixtureVerificationError('FIXTURE_METADATA_MISMATCH', 'The fixture does not match the required synthetic media matrix.');
+    }
+    return fixture;
   }
   async exportBundle(): Promise<void> {
     const bundle = await this.exporter.export(await this.snapshot(), this.diagnostics.limited.snapshot());

@@ -50,6 +50,23 @@ conservan el tipo; se excluyen payloads de imágenes/objetos y URLs de fuentes.
 Los valores de sensores exportados se limitan a propiedades conocidas booleanas o
 numéricas. Una identidad de plugin emisor ausente permanece desconocida.
 
+## Fase 3: video y probes
+
+El plugin no sondea continuamente: `probeStream` solo se llama por acción
+explícita del Admin, con timeout/cancelación de la espera y dos RPC locales como
+máximo. El SDK no cancela el RPC remoto, por lo que el cupo sigue ocupado hasta
+que ese trabajo termine. Además, el server Camera.UI 2.3.0 inspeccionado ignora
+el `ProbeConfig` del SDK para la prueba fría; aunque HomeKit 4K solicita
+`audio:false`, no garantiza que el host limite todo el trabajo a metadata de
+video. No se invocó probe real en el laboratorio vacío.
+
+SourceInspector conserva solo campos de metadata acotados: no retiene URL, SDP,
+paquetes, frames ni muestras. `video-diagnostics.json` incluye fuentes, planes,
+evidencia estructurada y errores; las cadenas de error de sesiones se redactan
+antes de guardarse. La salida de medios y la verificación de passthrough aún no
+están implementadas. El instalador local de desarrollo no modifica el host ni
+se usó en la Mac mini M4.
+
 ## HAP y ChaCha20-Poly1305
 
 HAP requiere ChaCha20-Poly1305 RFC 8439 con autenticación íntegra. Camera.UI

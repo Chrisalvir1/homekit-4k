@@ -52,9 +52,17 @@ test('exports actual ZIP with all required files and redacts every input', async
     const bundle = await exporter.export(snapshot, { apiKey: 'counter-secret' });
     const entries = unzipSync(await readFile(bundle.filePath));
     assert.deepEqual(Object.keys(entries).sort(), [...bundle.manifest.files].sort());
+    assert.ok(entries['video-diagnostics.json']);
+    const videoDiagnostics = strFromU8(entries['video-diagnostics.json']);
+    const parsedVideoDiagnostics = JSON.parse(videoDiagnostics) as { runId: string; sources: unknown[]; plans: unknown[];
+      evidence: unknown; mediaLabJobs: unknown[]; mediaLabAttempts: unknown[]; mediaLabSamples: unknown[] };
+    assert.match(parsedVideoDiagnostics.runId, /^HK4K-PHASE3E-/u);
+    assert.deepEqual({ ...parsedVideoDiagnostics, runId: undefined }, { runId: undefined, sources: [], plans: [], evidence: {},
+      mediaLabJobs: [], mediaLabAttempts: [], mediaLabSamples: [] });
     for (const [name, bytes] of Object.entries(entries)) {
       const content = strFromU8(bytes);
       assert.ok(!content.includes('export-secret') && !content.includes('counter-secret'), name);
+      assert.ok(!content.includes('rtsp://user:'), name);
       if (name.endsWith('.json')) assert.doesNotThrow(() => JSON.parse(content));
     }
     assert.equal((await stat(bundle.filePath)).mode & 0o777, 0o600);

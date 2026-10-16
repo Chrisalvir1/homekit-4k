@@ -9,8 +9,8 @@ logs y descargas está en `camera-ui/`. El resto del núcleo usa tipos propios.
 | CameraUiAdapter | Referencias efímeras del host, snapshots de metadatos, lifecycle, logging y descarga |
 | CapabilityResolver | Etiqueta declaraciones del host; no inventa mediciones |
 | MediaPolicy | Compone decisiones independientes de audio y video |
-| VideoPolicy / AudioPolicy | Deniegan ejecución audiovisual en Fases 1–2 |
-| NativePassthroughVerifier | UNKNOWN_NOT_VERIFIED incluso ante evidencia no validada |
+| VideoPolicy / AudioPolicy | Conservative video planning; no implicit transcode or media execution |
+| NativePassthroughVerifier | Requires same-session processing trace and matching normalized access units |
 | HapAdapter | Inicializa HAP con proveedor ChaCha20-Poly1305 native/portable; no publica accesorios |
 | SessionManager / LiveSessionManager | Correlación, ownership, AbortController, limpieza acotada e idempotente |
 | RecordingAdapter | Puerto no disponible, sin sesiones de medios |
@@ -31,9 +31,10 @@ o portable. No se inicia pairing ni backend audiovisual. Cuando se integre el
 fork SecureVideo/CMAF, el mismo cambio de proveedor deberá aplicarse a su módulo
 criptográfico; no se mantendrán dos abstracciones distintas.
 
-No se instalan FFmpeg, node-av, go2rtc, Werift ni bibliotecas SRTP/SFrame.
-No se llama a probeStream, createRtpSession o createFmp4Session. Recibir metadatos
-de cámaras asignadas no equivale a integrar sus streams o detecciones (Fase 2).
+No se instala FFmpeg, node-av, go2rtc, Werift ni bibliotecas SRTP/SFrame. Fase 3
+usa `probeStream` oficial bajo demanda para metadata, pero no llama a
+`createRtpSession` o `createFmp4Session`; recibir una oferta no equivale a medir
+el bitstream enviado a HomeKit.
 
 ## SDK verificado
 
@@ -47,7 +48,9 @@ persistencia antes del toast de éxito; `api.downloadManager.createDownload`
 para exportación protegida por token. Los `onSet` del host se ejecutan sin
 esperar su promesa y no se usan como confirmación de acciones duraderas. No se encontró un contrato de páginas HTML arbitrarias ni una API pública
 de versión del host en PluginAPI: Fase 2 resuelve manifests locales y deja null si no puede.
-Los campos de resolución/perfil/nivel no medidos permanecen ausentes.
+Los campos de resolución/perfil/nivel no medidos permanecen ausentes. SourceInspector
+marca DECLARED frente a PROBED y descarta el SDP original tras analizar solo
+atributos acotados de la sección de video.
 
 El Admin hereda el acceso de configuración del host; la URL de descarga es un
 bearer token temporal, no un recurso protegido por una contraseña adicional.
@@ -90,5 +93,27 @@ ni se construyen Accessory, HAPServer o advertiser. El ZIP incluye el fork en
 El listener SHUTDOWN devuelve la promesa de stop. El host auditado la espera con
 un límite de 1.500 ms; el núcleo intenta cerrar todo, pero los futuros recursos
 no deben consumir ese presupuesto por recurso. Fase 2 no crea sesiones de medios.
+
+## Motor nativo de video — Fase 3
+
+`NativeVideoEngine` combina `SourceInspector`, `SourceSelector`, `VideoPolicy`,
+`VideoCapabilityResolver` y `VideoEvidenceCollector`. CLASSIC_CAMERA,
+MULTI_TIER_RTP, WEBRTC y SECURE_VIDEO son rutas distintas; sin contrato HAP
+implementado y comprobado, ninguna se anuncia como compatible. La selección
+conserva rol solicitado, fuente elegida y razón de fallback.
+
+Los resultados posibles son `VERIFIED_PASSTHROUGH`, `REMUX_REPACKETIZATION`,
+`VIDEO_TRANSCODING`, `AUDIO_ONLY_TRANSCODING` y `UNKNOWN_NOT_VERIFIED`.
+Declaración, probe, resolución y reproducción no prueban el tratamiento de
+salida. El verificador requiere evidencia de una única sesión; passthrough exige
+traza PACKET_COPY y hashes iguales de unidades comprimidas tras normalización.
+Remux/repacketization exige comparación igual y traza de esa operación. Un
+decoder/encoder observado se clasifica como transcodificación. Sin evidencia
+del host, el resultado correcto es UNKNOWN.
+
+Fase 3 crea planes video-only y diagnósticos, pero todavía no usa `RtpSession`,
+`Fmp4Session` ni publica accesorios. El timeout de `probeStream` cancela la
+espera local; SDK 1.4 no expone AbortSignal para cancelar el RPC remoto. Por eso
+el límite de concurrencia retiene su cupo hasta que el RPC termine.
 FINISH_LAUNCHING inicia el núcleo una sola vez y stop es idempotente. Cada proceso
 recargado recibe una instancia nueva. No se reviven instancias cerradas.

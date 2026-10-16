@@ -19,15 +19,17 @@ en cada consulta/evento, sin temporizador permanente. Las opciones de la UI
 aplican siempre una duración; la API de núcleo permite NORMAL/VERBOSE permanentes.
 
 Exportación: ZIP con manifest.json, environment.json, cameras.json, sessions.json,
-errors.json, plugin.log (JSONL), diagnostic-summary.txt. Límite de 8 MB antes y
+errors.json, video-diagnostics.json, plugin.log (JSONL), diagnostic-summary.txt. Límite de 8 MB antes y
 después de comprimir; retención de tres exportaciones. Los límites de redacción
 pueden truncar arrays muy grandes; la Fase 1 no ofrece un archivo histórico total.
 Futuros audio/video/HKSV/RTP reports requieren nuevos contratos y mediciones.
 
 Los estados VERIFIED_PASSTHROUGH, REMUX_REPACKETIZATION, VIDEO_TRANSCODING,
-AUDIO_ONLY_TRANSCODING y UNKNOWN_NOT_VERIFIED existen como contratos. El
-verificador inicial siempre devuelve UNKNOWN_NOT_VERIFIED. Misma resolución,
-códec, reproducción o poca CPU no permiten promoverlo.
+AUDIO_ONLY_TRANSCODING y UNKNOWN_NOT_VERIFIED siguen siendo estados separados.
+Fase 3 añade `video-diagnostics.json` con inspecciones sanitizadas, planes y
+evidencia estructurada. No guarda URL, SDP, payload, imágenes ni frames. Eventos
+de otra sesión no prueban passthrough: la traza y comparación deben compartir
+sessionId. Códec, resolución, reproducción o poca CPU no lo promueven.
 
 Las correcciones reales de Opus, AAC, temporización, WebRTC y SFrame están fuera
 de esta fase. Los tests y ejemplos son desarrollo; no validan cámaras físicas.

@@ -3,9 +3,15 @@
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**En desarrollo: Fase 2, integración Camera.UI — versión 0.2.0.** No publica accesorios, no reproduce video
-en Apple Home y no inicia streams. No se afirma 4K HKSV, passthrough verificado,
-audio corregido ni compatibilidad universal. No instalar en producción todavía.
+**Fase 3 completada en el laboratorio local — versión 0.3.0.** La matriz
+reproducible en Camera.UI 2.3.0 validó 12/12 rutas H.264/HEVC sobre RTP y
+FMP4; se conservaron también un fallo de preflight y un `UNKNOWN`. La evidencia
+incluye hashes del MP4 y manifiesto, digest de origen/salida y correlación por
+`runId`, `attemptId` y `sessionId`: [`docs/phase-3-evidence.json`](docs/phase-3-evidence.json).
+El método y sus límites están en [`docs/phase-3-validation.md`](docs/phase-3-validation.md).
+La clasificación observada es `REMUX_REPACKETIZATION`; passthrough, audio,
+HKSV, publicación de accesorios y compatibilidad con Apple Home no están
+validados. Fase 4 no se inició.
 
 ## Desarrollo
 
@@ -46,6 +52,7 @@ efímeras a cámaras/sensores asignados; no se guarda otro catálogo.
 - [Diagnósticos](#diagnosticos)
 - [Desarrollo y dependencias](#desarrollo-y-dependencias)
 - [Aceptación de Fase 1](#fase-1)
+- [Validación de Fase 3](#fase-3)
 
 La licencia del código nuevo queda `UNLICENSED` hasta una decisión expresa de su
 autor. Los paquetes de terceros conservan sus propias licencias. Publicación
@@ -109,3 +116,22 @@ validó en el MacBook con Camera.UI 2.3.0, SDK 1.4.0 y cero cámaras/sesiones.
 Los eventos y capacidades que requieren cámaras/sensores quedan bloqueados por
 el laboratorio vacío. Evidencia, riesgos y límites: `docs/phase-2-validation.md`
 en el repositorio.
+
+### Fase 3
+
+`NativeVideoEngine` inspecciona fuentes Camera.UI sin retener URLs ni SDP,
+selecciona el rol solicitado y registra alternativas. `probeStream` se invoca
+solo por acción explícita y la espera local tiene timeout/cancelación; el SDK
+no permite cancelar el RPC remoto. El motor crea planes video-only, pero no abre
+sesiones de medios ni construye servicios HAP. `VERIFIED_PASSTHROUGH` exige una
+traza de host correlacionada con la sesión y comparación de unidades comprimidas
+normalizadas; compatibilidad de códec sola sigue `UNKNOWN_NOT_VERIFIED`.
+
+**Fase 3 se completó en el laboratorio local** con una matriz nueva de 12/12
+rutas verificadas por procedencia. Los 30 intentos históricos siguen separados
+de esta matriz. El inventario completo de intentos y sus límites están en
+`docs/phase-3-evidence.json` y `docs/phase-3-validation.md`.
+
+Los requisitos del usuario para una fase futura de pairing quedan registrados
+como pendientes; en esta fase no hay accesorios, QR, códigos de instalación ni
+enlaces Apple Home.
