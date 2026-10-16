@@ -44,7 +44,9 @@ try {
   assert.equal(snapshot.overview.phase, 3);
   assert.equal(snapshot.overview.state, 'NATIVE_VIDEO_ENGINE');
   assert.equal(snapshot.overview.emptyState, 'No cameras assigned');
-  assert.deepEqual(snapshot.videoDiagnostics, { latestCaptureSummary: undefined, mediaLabJobs: [], mediaLabSamples: [],
+  assert.match(snapshot.videoDiagnostics.runId, /^HK4K-PHASE3E-/u);
+  assert.deepEqual({ ...snapshot.videoDiagnostics, runId: undefined }, { runId: undefined,
+    latestCaptureSummary: undefined, mediaLabJobs: [], mediaLabAttempts: [], mediaLabSamples: [],
     sources: [], plans: [], evidence: {} });
   const plan = await plugin.video.plan({ cameraId: 'no-camera', requestedRole: 'DEFAULT', route: 'CLASSIC_CAMERA' });
   assert.equal(plan.decision.reasonCode, 'NO_SOURCE');
