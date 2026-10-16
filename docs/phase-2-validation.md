@@ -59,9 +59,13 @@ exportación usan `submit`; los formularios con `onSet` no presentan su toast de
   no se validaron como páginas servidas por el host y deben corregirse antes de
   considerar el acceso a documentación del Admin terminado.
 - UI de diagnóstico: TRACE seleccionado, aplicado con expiración 15 minutos.
-  Tras deshabilitar/habilitar el plugin, Active Diagnostic Mode volvió a mostrar
-  TRACE. `config/diagnostics.json` contiene modo, nivel anterior y vencimiento
-  absoluto; permisos `0600`.
+  Se conservó el vencimiento absoluto durante reload antes de expirar. Después
+  del deadline (2026-10-15 21:52:09 hora local), deshabilitar/habilitar el
+  plugin y abrir de nuevo el grupo mostró `Active Diagnostic Mode: NORMAL` a
+  las 21:53:32. El campo visible puede quedar en caché hasta refrescar el plugin;
+  el valor efectivo al consultar tras el vencimiento vuelve al modo anterior.
+  El JSON conservó el registro TRACE vencido hasta la siguiente escritura;
+  permisos `0600`.
 - IdentityStore creó `identity/identities.json` schemaVersion 1 con un mapa vacío,
   apropiado para el laboratorio de cero cámaras; permisos `0600`.
 - Los cinco experimental flags se muestran apagados, global y por cámara vacíos.
@@ -94,8 +98,8 @@ Passthrough continúa `UNKNOWN_NOT_VERIFIED`.
 - Persistencia/reload de FeatureFlagStore: pruebas automatizadas pasan; en host
   solo se comprobó que defaults y todos los switches visibles están OFF. No se
   cambió ni habilitó un flag experimental.
-- Tiempo real de expiración automática de TRACE. El reload confirmó la fecha
-  límite conservada; las duraciones 15/30/60 se probaron con reloj controlado.
+- Duraciones 30/60 minutos probadas con reloj controlado; la expiración real de
+  15 minutos se comprobó en el host mediante reload y lectura del modo efectivo.
 - Edición de overrides por cámara y migración/corrupción real de archivos en el
   storage del host.
 - Inspección de todos los formularios y validación de errores de cada grupo.
@@ -171,7 +175,7 @@ El criterio de inicialización HAP **no está satisfecho**.
 | 4 | Configuración persiste | TRACE guardado; configuración general del host no modificada |
 | 5 | IdentityStore persiste | Archivo real schema 1 vacío; reload de cámara no aplica sin cámaras |
 | 6 | FeatureFlags persisten | Solo pruebas; host mostró OFF |
-| 7 | TRACE 15/30/60 | 15 min aplicado/reload; expiración en reloj controlado |
+| 7 | TRACE 15/30/60 | 15 min aplicado, conservado al reload y expirado en host; 30/60 en reloj controlado |
 | 8 | Bundle diagnóstico real | COMPROBADO, abierto y JSON válido |
 | 9 | SecretRedactor | Tests realistas sintéticos PASS; ZIP vacío/no sensible validado |
 | 10 | CameraUiAdapter | SDK/harness PASS; sin cámaras reales para eventos |
@@ -198,5 +202,6 @@ El criterio de inicialización HAP **no está satisfecho**.
    cámaras, usar harness si el SDK/host no ofrece fixture sintético oficial.
 4. Actualizar este informe con cada resultado y volver a ejecutar checks.
 
-Fase 2 queda abierta. No se hizo merge, push, PR, npm publication o release; no
-se modificó `main` ni `v0.1.0`. No iniciar Fase 3 hasta aprobación del usuario.
+Fase 2 queda abierta. La rama se respaldó con push al remoto privado; no se hizo
+merge, PR, npm publication o release, y no se modificó `main` ni `v0.1.0`. No
+iniciar Fase 3 hasta aprobación del usuario.
