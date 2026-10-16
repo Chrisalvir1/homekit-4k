@@ -3,10 +3,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SourceBitstreamExtractor } from '../../dist/media/SourceBitstreamExtractor.js';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(scriptDir, '../..');
-const fixturesDir = resolve(root, '.lab-fixtures');
+const fixturesDir = resolve(root, '.lab-artifacts/fixtures');
 const manifestPath = resolve(root, 'docs/fixtures-manifest.json');
 const ffmpeg = process.env.HK4K_FFMPEG ?? 'ffmpeg';
 const ffprobe = process.env.HK4K_FFPROBE ?? 'ffprobe';
@@ -31,7 +32,9 @@ await mkdir(fixturesDir, { recursive: true });
 const versionOutput = run(ffmpeg, ['-version'], 'ffmpeg version check');
 const version = versionOutput.split('\n')[0].trim();
 const encoders = run(ffmpeg, ['-hide_banner', '-encoders'], 'ffmpeg encoder inventory');
-const ffprobeVersion = run(ffprobe, ['-version'], 'ffprobe version check').split('\n')[0].trim();
+let ffprobeVersion;
+try { ffprobeVersion = run(ffprobe, ['-version'], 'ffprobe version check').split('\n')[0].trim(); }
+catch { ffprobeVersion = undefined; }
 const generatedAt = new Date().toISOString();
 const entries = [];
 
@@ -52,14 +55,19 @@ for (const fixture of fixtures) {
   args.push('-movflags', '+faststart', outputPath);
   run(ffmpeg, args, `generate ${fixture.fixtureId}`);
   const data = await readFile(outputPath);
-  const probeText = run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-    'stream=codec_name,codec_long_name,profile,level,width,height,pix_fmt,r_frame_rate,avg_frame_rate,bit_rate,extradata_size:format=duration,format_name',
-    '-of', 'json', outputPath], `ffprobe ${fixture.fixtureId}`);
-  const parsed = JSON.parse(probeText);
-  const stream = parsed.streams?.[0];
-  const probed = { ...stream, ...parsed.format };
-  if (stream?.width !== fixture.width || stream?.height !== fixture.height || stream?.codec_name !== (fixture.codec === 'H264' ? 'h264' : 'hevc')) {
-    throw new Error(`ffprobe ground truth mismatch for ${fixture.fixtureId}: ${JSON.stringify(probed)}`);
+  let probed;
+  if (ffprobeVersion) {
+    const probeText = run(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=codec_name,codec_long_name,profile,level,width,height,pix_fmt,r_frame_rate,avg_frame_rate,bit_rate,extradata_size:format=duration,format_name',
+      '-of', 'json', outputPath], `ffprobe ${fixture.fixtureId}`);
+    const parsed = JSON.parse(probeText); const stream = parsed.streams?.[0]; probed = { ...stream, ...parsed.format };
+    if (stream?.width !== fixture.width || stream?.height !== fixture.height || stream?.codec_name !== (fixture.codec === 'H264' ? 'h264' : 'hevc')) {
+      throw new Error(`ffprobe ground truth mismatch for ${fixture.fixtureId}: ${JSON.stringify(probed)}`);
+    }
+  }
+  const source = SourceBitstreamExtractor.extract(fixture.fixtureId, data, fixture.fps);
+  if (source.width !== fixture.width || source.height !== fixture.height || source.codec !== (fixture.codec === 'H264' ? 'h264' : 'hevc')) {
+    throw new Error(`Source bitstream extraction mismatch for ${fixture.fixtureId}: ${JSON.stringify({ codec: source.codec, width: source.width, height: source.height })}`);
   }
   entries.push({
     ...fixture,
@@ -75,11 +83,17 @@ for (const fixture of fixtures) {
     encoderVersion: version,
     generatorVersion,
     generatedAt,
-    ffprobeGroundTruth: probed,
+    ...(probed ? { ffprobeGroundTruth: probed } : {}),
+    sourceBitstream: { codec: source.codec, width: source.width, height: source.height, fps: source.fps,
+      timescale: source.timescale, sourceAuCount: source.sourceAuCount, sourceSequenceDigest: source.sourceSequenceDigest,
+      keyframeCount: source.keyframeIndices.length },
     verified: true,
-    verificationNote: 'ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending.',
+    verificationNote: `${probed ? 'ffprobe and source MP4 parser' : 'source MP4 parser'} verified codec, dimensions, sample tables and AU hashes; Camera.UI output comparison pending.`,
   });
 }
 
 await writeFile(manifestPath, `${JSON.stringify({ schemaVersion: 1, generatorVersion, ffmpegExecutable: basename(ffmpeg), ffmpegVersion: version, generatedAt, fixtures: entries }, null, 2)}\n`);
+await writeFile(resolve(fixturesDir, 'fixture-manifest.json'), `${JSON.stringify({ schemaVersion: 1, generatorVersion, ffmpegVersion: version,
+  fixtures: entries.map(({ fixtureId, codec, sha256, width, height, fps, sourceBitstream }) =>
+    ({ fixtureId, codec, sha256, width, height, fps, sourceBitstream })) }, null, 2)}\n`);
 process.stdout.write(`Generated ${entries.length} synthetic video-only fixtures in ${fixturesDir}\nManifest: ${manifestPath}\n`);

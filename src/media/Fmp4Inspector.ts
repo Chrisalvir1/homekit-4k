@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { normalizeAccessUnit, splitLengthPrefixedNals } from './AccessUnitDigest.ts';
 
 export interface Fmp4InitSummary {
   trackId: number;
@@ -6,10 +7,13 @@ export interface Fmp4InitSummary {
   sampleEntry: string;
   timescale: number;
   configurationDigest: string;
+  nalLengthSize: number;
   trexDefaultSampleDuration?: number;
   trexDefaultSampleSize?: number;
+  trexDefaultSampleFlags?: number;
 }
-export interface Fmp4SampleSummary { count: number; bytes: number; accessUnitDigest: string; accessUnitDigests: string[]; decodeTime?: number; durations: number[] }
+export interface Fmp4SampleSummary { count: number; bytes: number; accessUnitDigest: string; accessUnitDigests: string[];
+  keyframeIndices: number[]; nalTypes: number[][]; decodeTime?: number; durations: number[] }
 interface Box { type: string; start: number; size: number; headerSize: number; bodyStart: number; end: number }
 
 function boxes(data: Buffer, start = 0, end = data.length): Box[] {
@@ -69,21 +73,26 @@ export class Fmp4Inspector {
     const tkhdHeader = fullFlags(data, tkhd); const trackIdOffset = tkhdHeader.cursor + (tkhdHeader.version === 1 ? 16 : 8);
     if (trackIdOffset + 4 > tkhd.end) throw new Error('Truncated FMP4 tkhd track ID');
     const trackId = data.readUInt32BE(trackIdOffset);
-    let trexDefaultSampleDuration: number | undefined; let trexDefaultSampleSize: number | undefined;
+    const lengthOffset = codec === 'h264' ? config.bodyStart + 4 : config.bodyStart + 21;
+    if (lengthOffset >= config.end) throw new Error(`Truncated FMP4 ${codec} codec configuration`);
+    const nalLengthSize = (data[lengthOffset]! & 0x03) + 1;
+    if (nalLengthSize === 3) throw new Error('Reserved three-byte NAL length prefix is unsupported');
+    let trexDefaultSampleDuration: number | undefined; let trexDefaultSampleSize: number | undefined; let trexDefaultSampleFlags: number | undefined;
     const mvex = child(data, moov, 'mvex');
     if (mvex) for (const trex of childBoxes(data, mvex, 'trex')) {
       const h = fullFlags(data, trex); if (trex.end - h.cursor < 20) throw new Error('Truncated FMP4 trex');
-      if (data.readUInt32BE(h.cursor) === trackId) { trexDefaultSampleDuration = data.readUInt32BE(h.cursor + 12); trexDefaultSampleSize = data.readUInt32BE(h.cursor + 16); }
+      if (data.readUInt32BE(h.cursor) === trackId) { trexDefaultSampleDuration = data.readUInt32BE(h.cursor + 8); trexDefaultSampleSize = data.readUInt32BE(h.cursor + 12); trexDefaultSampleFlags = data.readUInt32BE(h.cursor + 16); }
     }
     return { trackId, codec, sampleEntry: entry.type, timescale,
-      configurationDigest: createHash('sha256').update(data.subarray(config.bodyStart, config.end)).digest('hex'),
-      trexDefaultSampleDuration, trexDefaultSampleSize };
+      configurationDigest: createHash('sha256').update(data.subarray(config.bodyStart, config.end)).digest('hex'), nalLengthSize,
+      trexDefaultSampleDuration, trexDefaultSampleSize, trexDefaultSampleFlags };
   }
 
   static inspectFragment(data: Buffer, init: Fmp4InitSummary): Fmp4SampleSummary {
     const top = boxes(data); const moof = top.find(box => box.type === 'moof'); const mdat = top.find(box => box.type === 'mdat');
     if (!moof || !mdat) throw new Error('FMP4 media fragment must contain moof and mdat');
     let count = 0; let bytes = 0; let decodeTime: number | undefined; const durations: number[] = []; const accessUnitDigests: string[] = [];
+    const keyframeIndices: number[] = []; const nalTypes: number[][] = [];
     const aggregate = createHash('sha256');
     for (const traf of childBoxes(data, moof, 'traf')) {
       const tfhd = child(data, traf, 'tfhd'); if (!tfhd) continue;
@@ -93,9 +102,10 @@ export class Fmp4Inspector {
       if (h.flags & 0x000001) { if (cursor + 8 > tfhd.end) throw new Error('Truncated FMP4 tfhd base offset'); const n = data.readBigUInt64BE(cursor); if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Unsafe FMP4 base offset'); baseDataOffset = Number(n); cursor += 8; }
       if (h.flags & 0x000002) cursor += 4;
       let defaultDuration = init.trexDefaultSampleDuration ?? 0; let defaultSize = init.trexDefaultSampleSize ?? 0;
+      let defaultFlags = init.trexDefaultSampleFlags;
       if (h.flags & 0x000008) { defaultDuration = data.readUInt32BE(cursor); cursor += 4; }
       if (h.flags & 0x000010) { defaultSize = data.readUInt32BE(cursor); cursor += 4; }
-      if (h.flags & 0x000020) cursor += 4;
+      if (h.flags & 0x000020) { defaultFlags = data.readUInt32BE(cursor); cursor += 4; }
       const tfdt = child(data, traf, 'tfdt');
       if (tfdt) { const d = fullFlags(data, tfdt); decodeTime ??= d.version === 1 ? Number(data.readBigUInt64BE(d.cursor)) : data.readUInt32BE(d.cursor); }
       let sampleDataOffset: number | undefined;
@@ -103,27 +113,32 @@ export class Fmp4Inspector {
         const th = fullFlags(data, trun); if (trun.end - th.cursor < 4) throw new Error('Truncated FMP4 trun sample count');
         const sampleCount = data.readUInt32BE(th.cursor); let p = th.cursor + 4; let runDataOffset: number | undefined;
         if (th.flags & 0x000001) { runDataOffset = data.readInt32BE(p); p += 4; }
-        if (th.flags & 0x000004) p += 4;
+        let firstSampleFlags: number | undefined;
+        if (th.flags & 0x000004) { firstSampleFlags = data.readUInt32BE(p); p += 4; }
         if (runDataOffset !== undefined) {
           const base = baseDataOffset ?? moof.start; sampleDataOffset = base + runDataOffset;
         } else sampleDataOffset ??= mdat.bodyStart;
         let sampleOffset = sampleDataOffset;
         for (let i = 0; i < sampleCount; i++) {
-          let duration = defaultDuration; let size = defaultSize;
+          let duration = defaultDuration; let size = defaultSize; let sampleFlags = defaultFlags;
           if (th.flags & 0x000100) { duration = data.readUInt32BE(p); p += 4; }
           if (th.flags & 0x000200) { size = data.readUInt32BE(p); p += 4; }
-          if (th.flags & 0x000400) p += 4;
+          if (th.flags & 0x000400) { sampleFlags = data.readUInt32BE(p); p += 4; }
+          else if (i === 0 && firstSampleFlags !== undefined) sampleFlags = firstSampleFlags;
           if (th.flags & 0x000800) p += 4;
           if (sampleOffset + size > mdat.end || sampleOffset < mdat.bodyStart) throw new Error('FMP4 trun sample points outside mdat payload');
           const sample = data.subarray(sampleOffset, sampleOffset + size);
-          aggregate.update(sample); accessUnitDigests.push(createHash('sha256').update(sample).digest('hex'));
+          const normalized = normalizeAccessUnit(init.codec, splitLengthPrefixedNals(sample, init.nalLengthSize));
+          if (!normalized.hasVcl) throw new Error('FMP4 sample contains no VCL NAL units');
+          aggregate.update(normalized.digest); accessUnitDigests.push(normalized.digest); nalTypes.push(normalized.nalTypes);
+          if (sampleFlags !== undefined ? (sampleFlags & 0x00010000) === 0 : normalized.keyframe) keyframeIndices.push(count);
           sampleOffset += size; bytes += size; count++; durations.push(duration);
         }
         sampleDataOffset = sampleOffset;
       }
     }
     if (!count) throw new Error('FMP4 fragment contains no samples for its declared video track');
-    return { count, bytes, accessUnitDigest: aggregate.digest('hex'), accessUnitDigests, decodeTime, durations };
+    return { count, bytes, accessUnitDigest: aggregate.digest('hex'), accessUnitDigests, keyframeIndices, nalTypes, decodeTime, durations };
   }
 }
 

@@ -87,6 +87,13 @@ export type VideoEvidence =
   | { sessionId: string; observedAt: string; kind: 'DECLARATION'; detail: string }
   | { sessionId: string; observedAt: string; kind: 'PROBE'; codec?: VideoCodec; profile?: string; level?: string }
   | { sessionId: string; observedAt: string; kind: 'PROCESSING_TRACE'; operation: 'PACKET_COPY' | 'BITSTREAM_FILTER' | 'REMUX' | 'RTP_REPACKETIZATION' | 'DECODER' | 'ENCODER' }
+  | { sessionId: string; observedAt: string; kind: 'SOURCE_OUTPUT_COMPARISON'; fixtureId: string; outputFormat: 'RTP' | 'FMP4';
+      codec: 'H264' | 'HEVC'; status: 'VERIFIED' | 'OBSERVED' | 'MISMATCHED' | 'NOT_AVAILABLE'; sourceAuCount: number; outputAuCount: number;
+      matchedAuCount: number; mismatchedAuCount: number; mismatchCount: number; unmatchedAuCount: number;
+      incompleteAuCount: number; lostPacketCount: number; matchRatio: number;
+      consecutiveMatchCount: number; matchDurationMs: number; distinctMatchedAuCount: number;
+      hasAlignedKeyframe: boolean;
+      sourceSequenceDigest: string; outputSequenceDigest: string; processingTraceState: 'NOT_EXPOSED' | 'OBSERVED'; reason: string }
   | { sessionId: string; observedAt: string; kind: 'BITSTREAM_COMPARISON'; normalization: readonly ('CONTAINER' | 'ANNEX_B_LENGTH_PREFIX' | 'PARAMETER_SET_PLACEMENT' | 'TIMESTAMPS' | 'RTP_PACKETIZATION' | 'FRAGMENTATION')[]; inputAccessUnitDigest: string; outputAccessUnitDigest: string; matchedAccessUnits: number };
 export interface MediaDecision {
   allowed: boolean;

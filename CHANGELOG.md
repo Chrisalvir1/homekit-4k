@@ -3,7 +3,7 @@
 ## 0.3.0 — Native video engine (development)
 
 - On-demand source inspection, conservative source selection and video-only plans.
-- H.264/HEVC metadata fixtures; route compatibility and passthrough remain unverified without output evidence.
+- Camera.UI source-to-output comparison classifies the observed RTP/FMP4 windows as `REMUX_REPACKETIZATION`; internal packet-copy trace, `VERIFIED_PASSTHROUGH`, and HomeKit route compatibility remain unverified.
 - Bounded correlated video evidence, session lifecycle model and `video-diagnostics.json`.
 - Camera.UI 2.3.0 MacBook load/Admin/empty-state/diagnostic export validated; no camera stream or accessory published.
 

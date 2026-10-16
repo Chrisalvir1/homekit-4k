@@ -7,25 +7,44 @@ import { CapabilityResolver } from '../capabilities/CapabilityResolver.ts';
 import type { CameraCapabilityModel } from '../capabilities/CapabilityResolver.ts';
 import { ServiceMapper } from '../services/ServiceMapper.ts';
 import { withTimeout } from '../sessions/resilience.ts';
+import { TimeoutError } from '../errors/errors.ts';
 import { randomUUID, createHash } from 'node:crypto';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
 import { Fmp4Inspector, type Fmp4InitSummary } from '../media/Fmp4Inspector.ts';
 import { H264RtpAssembler } from '../media/H264RtpAssembler.ts';
+import { HevcRtpAssembler } from '../media/HevcRtpAssembler.ts';
+import { AccessUnitMatcher } from '../media/AccessUnitMatcher.ts';
+import type { SourceBitstream } from '../media/SourceBitstreamExtractor.ts';
 export interface CameraVideoSourceRef { sourceId: string; role: VideoSourceRole; roles: VideoSourceRole[]; declaredCodec?: string }
-export type MediaLabStageName = 'SESSION_CREATE' | 'START_STREAM' | 'WAIT_INIT_SEGMENT' | 'WAIT_FIRST_FRAGMENT' | 'CAPTURE_FRAGMENTS' | 'STOP_SESSION';
+export type MediaLabStageName = 'FIXTURE_READ' | 'FIXTURE_REALPATH' | 'FIXTURE_STAT' | 'FIXTURE_READ_BYTES' | 'FIXTURE_READ_MANIFEST' | 'FIXTURE_HASH' | 'FIXTURE_EXTRACT' |
+  'SOURCE_PROBE' | 'GENERATE_RTSP_URL' | 'RTP_SESSION_CREATE' | 'RTP_START_STREAM' | 'RTP_CAPTURE' |
+  'SESSION_CREATE' | 'START_STREAM' | 'WAIT_INIT_SEGMENT' | 'WAIT_FIRST_FRAGMENT' | 'CAPTURE_FRAGMENTS' | 'STOP_SESSION';
 export interface MediaLabStageTiming { stage: MediaLabStageName; startedAt: string; durationMs: number; timeoutMs: number; status: 'COMPLETE' | 'FAILED'; error?: string }
 export interface VideoMediaLabSample {
   sessionId: string; cameraId: string; sourceId: string; format: 'RTP' | 'FMP4'; codec: 'h264' | 'hevc';
+  parserCodecBasis?: 'FIXTURE' | 'HOST_DECLARATION' | 'PROBE';
   startedAt: string; durationMs: number; videoOnly: true; packetCount?: number; payloadTypes?: number[];
   markerPackets?: number; timestampCount?: number; sequenceCount?: number; payloadBytes?: number; payloadDigest?: string;
   initSegmentBytes?: number; initSegmentDigest?: string; fragmentCount?: number; fragmentBytes?: number;
   fragmentDigests?: string[]; videoInfo?: { codec: string; codecString: string; width: number; height: number; fps: number };
   stageTimings?: MediaLabStageTiming[]; failureStage?: MediaLabStageName; cleanupError?: string;
-  fmp4Track?: Omit<Fmp4InitSummary, 'trexDefaultSampleDuration' | 'trexDefaultSampleSize'>;
+  fmp4Track?: Omit<Fmp4InitSummary, 'trexDefaultSampleDuration' | 'trexDefaultSampleSize' | 'trexDefaultSampleFlags' | 'nalLengthSize'>;
   fmp4SampleCount?: number; fmp4SampleBytes?: number; fmp4SampleDigest?: string;
   h264AccessUnitCount?: number; h264IncompleteAccessUnits?: number; h264LostPackets?: number;
-  bitstreamComparison?: { basis: 'CROSS_SESSION_ACCESS_UNIT_HASH'; referenceFormat: 'RTP' | 'FMP4'; matchedAccessUnits: number; rtpAccessUnits: number; fmp4Samples: number; rtpSequenceDigest: string; fmp4SequenceDigest: string };
-  pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI'; classification: 'UNKNOWN_NOT_VERIFIED'; status: 'COMPLETE' | 'FAILED'; error?: string;
+  hevcAccessUnitCount?: number; hevcIncompleteAccessUnits?: number; hevcLostPackets?: number;
+  hevcPacketizationTypes?: { single: number; aggregation: number; fragmentation: number };
+  fixtureId?: string; sourceAuCount?: number; outputAuCount?: number; matchedAuCount?: number; mismatchedAuCount?: number; mismatchCount?: number; unmatchedAuCount?: number;
+  incompleteAuCount?: number; matchRatio?: number; consecutiveMatchCount?: number; matchDurationMs?: number;
+  distinctMatchedAuCount?: number; lostPacketCount?: number;
+  hasAlignedKeyframe?: boolean;
+  firstMatchedSourceIndex?: number; firstMatchedOutputIndex?: number; sourceSequenceDigest?: string; outputSequenceDigest?: string;
+  bitstreamEvidence?: { source: { kind: 'SOURCE_BITSTREAM'; state: 'OBSERVED'; fixtureId: string; codec: 'h264' | 'hevc'; auCount: number;
+      parameterSetTypes: number[]; sequenceDigest: string };
+    output: { kind: 'OUTPUT_RTP_BITSTREAM' | 'OUTPUT_FMP4_BITSTREAM'; state: 'OBSERVED'; sessionId: string; fixtureId: string; codec: 'h264' | 'hevc'; auCount: number; sequenceDigest: string };
+    comparison: 'NOT_AVAILABLE' | 'OBSERVED' | 'MATCHED' | 'MISMATCHED'; processingTraceState: 'NOT_EXPOSED';
+    reason: string };
+  displaySummary?: { ES: string; EN: string };
+  pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI'; classification: 'VERIFIED_PASSTHROUGH' | 'REMUX_REPACKETIZATION' | 'VIDEO_TRANSCODING' | 'UNKNOWN_NOT_VERIFIED'; status: 'COMPLETE' | 'FAILED'; error?: string;
 }
 export interface CameraView {
   id: string; name: string; connected: boolean; manufacturer?: string; model?: string;
@@ -43,7 +62,7 @@ export class CameraUiAdapter {
   private readonly sensorSubscriptions = new Map<string, Disposable[]>();
   private activeVideoProbes = 0;
   private readonly activeMediaSamples = new Set<string>();
-  private readonly recentAccessUnits = new Map<string, { format: 'RTP' | 'FMP4'; codec: 'h264' | 'hevc'; digests: string[]; capturedAt: number }>();
+  private readonly matcher = new AccessUnitMatcher();
   private readonly redactor = new SecretRedactor();
   private emit: (event: LogInput) => void = () => undefined;
   private readonly resolver = new CapabilityResolver();
@@ -161,7 +180,8 @@ export class CameraUiAdapter {
     return await withTimeout(() => tracked, timeoutMs, options.signal);
   }
   /** Bounded video-only packet/box observation through the real Camera.UI SDK; never captures audio or media payloads. */
-  async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', codec: 'h264' | 'hevc', durationMs = 5_000): Promise<VideoMediaLabSample> {
+  async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', codec: 'h264' | 'hevc', durationMs = 5_000,
+    fixture?: SourceBitstream, onStage?: (stage: MediaLabStageName) => void): Promise<VideoMediaLabSample> {
     if (!Number.isSafeInteger(durationMs) || durationMs < 500 || durationMs > 8_000) throw new RangeError('Media sample duration must be 500–8000 ms');
     const camera = this.assigned.get(cameraId);
     const source = camera?.sources.find(candidate => candidate._id === sourceId);
@@ -171,39 +191,86 @@ export class CameraUiAdapter {
     this.activeMediaSamples.add(key);
     const sessionId = `HK4K-MEDIA-${randomUUID()}`;
     const startedAt = new Date().toISOString();
+    if (fixture && fixture.codec !== codec) throw new Error('Fixture codec does not match the selected Camera.UI source codec');
     const sample: VideoMediaLabSample = { sessionId, cameraId, sourceId, format, codec, startedAt, durationMs,
       videoOnly: true, stageTimings: [], pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI', classification: 'UNKNOWN_NOT_VERIFIED', status: 'FAILED' };
-    const url = source.generateRTSPUrl({ video: true, audio: false });
+    if (fixture) sample.parserCodecBasis = 'FIXTURE';
+    if (fixture) { sample.fixtureId = fixture.fixtureId; sample.sourceAuCount = fixture.sourceAuCount; sample.sourceSequenceDigest = fixture.sourceSequenceDigest; }
+    let activeStage: MediaLabStageName | undefined;
+    const setStage = (stage: MediaLabStageName) => { activeStage = stage; onStage?.(stage); };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      setStage('GENERATE_RTSP_URL');
+      const url = source.generateRTSPUrl({ video: true, audio: false });
       if (format === 'RTP') {
+        const measure = async <T>(stage: MediaLabStageName, timeoutMs: number, operation: () => Promise<T>): Promise<T> => {
+          setStage(stage);
+          const stageStarted = new Date().toISOString(); const clockStarted = performance.now();
+          try {
+            const result = await withTimeout(() => operation(), timeoutMs);
+            sample.stageTimings!.push({ stage, startedAt: stageStarted, durationMs: Math.round(performance.now() - clockStarted), timeoutMs, status: 'COMPLETE' });
+            return result;
+          } catch (error) {
+            sample.failureStage ??= stage;
+            sample.stageTimings!.push({ stage, startedAt: stageStarted, durationMs: Math.round(performance.now() - clockStarted), timeoutMs,
+              status: 'FAILED', error: this.redactor.text(error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 300) });
+            throw error;
+          }
+        };
+        setStage('RTP_SESSION_CREATE');
         const session = source.createRtpSession(url);
         const payloadDigest = createHash('sha256');
         const h264Assembler = codec === 'h264' ? new H264RtpAssembler() : undefined;
         const payloadTypes = new Set<number>(); const timestamps = new Set<number>(); const sequences = new Set<number>();
         let packetCount = 0; let markerPackets = 0; let payloadBytes = 0;
+        const hevcAssembler = codec === 'hevc' ? new HevcRtpAssembler() : undefined;
         const subscription = session.onVideoRtp.subscribe((packet: RtpPacket) => {
           packetCount++; payloadBytes += packet.payload.byteLength; payloadDigest.update(packet.payload);
           payloadTypes.add(packet.header.payloadType); timestamps.add(packet.header.timestamp); sequences.add(packet.header.sequenceNumber);
           if (h264Assembler) h264Assembler.push({ timestamp: packet.header.timestamp, sequenceNumber: packet.header.sequenceNumber,
             marker: packet.header.marker, payload: Buffer.from(packet.payload) });
+          if (hevcAssembler) hevcAssembler.push({ timestamp: packet.header.timestamp, sequenceNumber: packet.header.sequenceNumber,
+            marker: packet.header.marker, payload: Buffer.from(packet.payload) });
           if (packet.header.marker) markerPackets++;
         });
         try {
-          await withTimeout(() => session.startStream({ video: { codec } }), 8_000);
+          await measure('RTP_START_STREAM', 8_000, () => session.startStream({ video: { codec } }));
+          setStage('RTP_CAPTURE');
+          const captureStartedAt = new Date().toISOString(); const captureClock = performance.now();
           await new Promise<void>(resolve => { timer = setTimeout(resolve, durationMs); });
+          sample.stageTimings!.push({ stage: 'RTP_CAPTURE', startedAt: captureStartedAt, durationMs: Math.round(performance.now() - captureClock), timeoutMs: durationMs, status: 'COMPLETE' });
           sample.packetCount = packetCount; sample.payloadTypes = [...payloadTypes].sort((a, b) => a - b);
           sample.markerPackets = markerPackets; sample.timestampCount = timestamps.size; sample.sequenceCount = sequences.size;
           sample.payloadBytes = payloadBytes; sample.payloadDigest = payloadDigest.digest('hex'); sample.status = 'COMPLETE';
           const h264 = h264Assembler?.finish();
           if (h264) {
             sample.h264AccessUnitCount = h264.accessUnitCount; sample.h264IncompleteAccessUnits = h264.incompleteAccessUnits; sample.h264LostPackets = h264.lostPackets;
-            this.recordAccessUnitComparison(key, sample, h264.accessUnitDigests);
+            this.compareFixture(sample, fixture, h264.accessUnitDigests, h264.keyframeIndices, h264.incompleteAccessUnits, h264.lostPackets);
           }
-        } finally { if (timer) clearTimeout(timer); subscription.dispose(); await session.stop(); }
+          const hevc = hevcAssembler?.finish();
+          if (hevc) {
+            sample.hevcAccessUnitCount = hevc.accessUnitCount; sample.hevcIncompleteAccessUnits = hevc.incompleteAccessUnits; sample.hevcLostPackets = hevc.lostPackets;
+            sample.hevcPacketizationTypes = { ...hevc.packetizationTypes };
+            this.compareFixture(sample, fixture, hevc.accessUnitDigests, hevc.keyframeIndices, hevc.incompleteAccessUnits, hevc.lostPackets);
+          }
+        } finally {
+          if (timer) clearTimeout(timer);
+          subscription.dispose();
+          const stopAt = new Date().toISOString(); const stopClock = performance.now(); setStage('STOP_SESSION');
+          try {
+            await withTimeout(() => session.stop(), 5_000);
+            sample.stageTimings!.push({ stage: 'STOP_SESSION', startedAt: stopAt, durationMs: Math.round(performance.now() - stopClock), timeoutMs: 5_000, status: 'COMPLETE' });
+          } catch (error) {
+            sample.cleanupError = this.redactor.text(error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 300);
+            sample.failureStage ??= 'STOP_SESSION'; sample.status = 'FAILED';
+            sample.error = `RTP session cleanup failed: ${sample.cleanupError}`;
+            sample.stageTimings!.push({ stage: 'STOP_SESSION', startedAt: stopAt, durationMs: Math.round(performance.now() - stopClock), timeoutMs: 5_000, status: 'FAILED', error: sample.cleanupError });
+          }
+        }
       } else {
         const fmp4TimeoutMs = 15_000;
         const measure = async <T>(stage: MediaLabStageName, timeoutMs: number, operation: () => Promise<T>): Promise<T> => {
+          setStage(stage);
           const stageStarted = new Date().toISOString(); const clockStarted = performance.now();
           try {
             const result = await withTimeout(() => operation(), timeoutMs);
@@ -225,6 +292,7 @@ export class CameraUiAdapter {
           // Fmp4Session forwards the fMP4 callback's parsed boxes only in boxMode.
           // Subscribe to streamBoxes immediately after starting; its Subject does not replay fragments.
           const startAt = new Date().toISOString(); const startClock = performance.now();
+          setStage('START_STREAM');
           const startPromise = Promise.resolve(session.startStream({ supportedVideoCodecs: [codec], boxMode: true, fragDuration: 1_000_000 }));
           iterator = session.streamBoxes(controller.signal);
           firstFragment = iterator.next();
@@ -242,17 +310,20 @@ export class CameraUiAdapter {
           const fmp4Init = Fmp4Inspector.inspectInit(init);
           sample.fmp4Track = { trackId: fmp4Init.trackId, codec: fmp4Init.codec, sampleEntry: fmp4Init.sampleEntry,
             timescale: fmp4Init.timescale, configurationDigest: fmp4Init.configurationDigest };
-          let fmp4SampleCount = 0; let fmp4SampleBytes = 0; const fmp4SampleDigests: string[] = []; const fmp4SampleDigest = createHash('sha256');
+          let fmp4SampleCount = 0; let fmp4SampleBytes = 0; const fmp4SampleDigests: string[] = [];
+          const fmp4KeyframeIndices: number[] = []; const fmp4SampleDigest = createHash('sha256');
           const addFragment = (fragment: Buffer) => {
             const parsed = Fmp4Inspector.inspectFragment(fragment, fmp4Init);
-            fmp4SampleCount += parsed.count; fmp4SampleBytes += parsed.bytes;
+            const baseIndex = fmp4SampleCount; fmp4SampleCount += parsed.count; fmp4SampleBytes += parsed.bytes;
             fmp4SampleDigest.update(parsed.accessUnitDigest);
-            fmp4SampleDigests.push(...parsed.accessUnitDigests);
+            for (const index of parsed.keyframeIndices) fmp4KeyframeIndices.push(baseIndex + index);
+            for (const digest of parsed.accessUnitDigests) if (fmp4SampleDigests.length < 4096) fmp4SampleDigests.push(digest);
           };
           if (session.videoInfo) sample.videoInfo = { ...session.videoInfo };
           const first = await measure('WAIT_FIRST_FRAGMENT', fmp4TimeoutMs, () => firstFragment!);
           const fragmentDigests: string[] = []; let fragmentBytes = 0;
           if (!first.done) { fragmentBytes += first.value.byteLength; fragmentDigests.push(createHash('sha256').update(first.value).digest('hex')); addFragment(first.value); }
+          setStage('CAPTURE_FRAGMENTS');
           const captureStarted = new Date().toISOString(); const captureClock = performance.now();
           const deadline = Date.now() + durationMs;
           try {
@@ -264,7 +335,8 @@ export class CameraUiAdapter {
               catch (error) {
                 // The observation window ending while waiting for another fragment is expected.
                 // Only treat it as a sample failure if the deadline did not actually expire.
-                if (Date.now() >= deadline && fragmentDigests.length > 0) break;
+                if (fragmentDigests.length > 0 && (Date.now() >= deadline ||
+                  (error instanceof TimeoutError && error.context.stage === 'deadline'))) break;
                 throw error;
               }
               if (next.done) break;
@@ -282,7 +354,7 @@ export class CameraUiAdapter {
           sample.fragmentCount = fragmentDigests.length; sample.fragmentBytes = fragmentBytes;
           sample.fmp4SampleCount = fmp4SampleCount; sample.fmp4SampleBytes = fmp4SampleBytes; sample.fmp4SampleDigest = fmp4SampleDigest.digest('hex');
           sample.fragmentDigests = fragmentDigests; sample.status = fragmentDigests.length ? 'COMPLETE' : 'FAILED';
-          if (sample.status === 'COMPLETE' && codec === 'h264') this.recordAccessUnitComparison(key, sample, fmp4SampleDigests);
+          if (sample.status === 'COMPLETE') this.compareFixture(sample, fixture, fmp4SampleDigests, fmp4KeyframeIndices, 0, 0);
           if (!fragmentDigests.length) sample.error = 'No FMP4 media fragments arrived within the sample window.';
         } finally {
           controller.abort();
@@ -299,27 +371,44 @@ export class CameraUiAdapter {
       }
       return sample;
     } catch (error) {
+      sample.failureStage ??= activeStage;
       sample.error = this.redactor.text(error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500);
       return sample;
     } finally { if (timer) clearTimeout(timer); this.activeMediaSamples.delete(key); }
   }
-  private recordAccessUnitComparison(key: string, sample: VideoMediaLabSample, digests: string[]): void {
-    if (!digests.length || sample.status !== 'COMPLETE') return;
-    const now = Date.now(); const previous = this.recentAccessUnits.get(key);
-    if (previous && previous.format !== sample.format && previous.codec === sample.codec && now - previous.capturedAt <= 5 * 60_000) {
-      const rtp = previous.format === 'RTP' ? previous.digests : digests;
-      const fmp4 = previous.format === 'FMP4' ? previous.digests : digests;
-      const counts = new Map<string, number>(); for (const digest of rtp) counts.set(digest, (counts.get(digest) ?? 0) + 1);
-      let matchedAccessUnits = 0; for (const digest of fmp4) { const count = counts.get(digest) ?? 0; if (count > 0) { matchedAccessUnits++; counts.set(digest, count - 1); } }
-      const sequenceDigest = (items: string[]) => createHash('sha256').update(items.join('')).digest('hex');
-      sample.bitstreamComparison = { basis: 'CROSS_SESSION_ACCESS_UNIT_HASH', referenceFormat: previous.format,
-        matchedAccessUnits, rtpAccessUnits: rtp.length, fmp4Samples: fmp4.length,
-        rtpSequenceDigest: sequenceDigest(rtp), fmp4SequenceDigest: sequenceDigest(fmp4) };
-      this.recentAccessUnits.delete(key);
-    } else {
-      this.recentAccessUnits.set(key, { format: sample.format, codec: sample.codec, digests: [...digests].slice(0, 4096), capturedAt: now });
-      while (this.recentAccessUnits.size > 32) this.recentAccessUnits.delete(this.recentAccessUnits.keys().next().value!);
-    }
+  private compareFixture(sample: VideoMediaLabSample, fixture: SourceBitstream | undefined, outputDigests: string[], outputKeyframeIndices: number[],
+    incompleteAuCount: number, lostPacketCount: number): void {
+    if (!fixture || sample.status !== 'COMPLETE' || !outputDigests.length) return;
+    const result = this.matcher.compare({ fixtureId: fixture.fixtureId, sessionId: sample.sessionId, codec: fixture.codec,
+      sourceDigests: fixture.accessUnits.map(unit => unit.digest), outputDigests,
+      sourceKeyframeIndices: fixture.keyframeIndices, outputKeyframeIndices, fps: fixture.fps,
+      incompleteAuCount, lostPacketCount });
+    sample.outputAuCount = result.outputAuCount; sample.matchedAuCount = result.matchedAuCount;
+    sample.mismatchedAuCount = result.mismatchedAuCount; sample.mismatchCount = result.mismatchedAuCount;
+    sample.unmatchedAuCount = result.unmatchedAuCount; sample.incompleteAuCount = result.incompleteAuCount;
+    sample.matchRatio = result.matchRatio; sample.consecutiveMatchCount = result.consecutiveMatchCount;
+    sample.matchDurationMs = result.matchDurationMs; sample.distinctMatchedAuCount = result.distinctMatchedAuCount;
+    sample.hasAlignedKeyframe = result.hasAlignedKeyframe; sample.lostPacketCount = result.lostPacketCount;
+    sample.firstMatchedSourceIndex = result.firstMatchedSourceIndex;
+    sample.firstMatchedOutputIndex = result.firstMatchedOutputIndex; sample.sourceSequenceDigest = result.sourceSequenceDigest;
+    sample.outputSequenceDigest = result.outputSequenceDigest;
+    if (result.status === 'VERIFIED') sample.classification = 'REMUX_REPACKETIZATION';
+    const comparison: VideoMediaLabSample['bitstreamEvidence'] = { source: { kind: 'SOURCE_BITSTREAM', state: 'OBSERVED',
+      fixtureId: fixture.fixtureId, codec: fixture.codec, auCount: fixture.sourceAuCount,
+      parameterSetTypes: [...fixture.parameterSetTypes], sequenceDigest: fixture.sourceSequenceDigest },
+      output: { kind: sample.format === 'RTP' ? 'OUTPUT_RTP_BITSTREAM' : 'OUTPUT_FMP4_BITSTREAM', state: 'OBSERVED',
+        sessionId: sample.sessionId, fixtureId: fixture.fixtureId, codec: fixture.codec, auCount: result.outputAuCount,
+        sequenceDigest: result.outputSequenceDigest },
+      comparison: result.status === 'VERIFIED' ? 'MATCHED' : result.status === 'OBSERVED' ? 'OBSERVED' : 'MISMATCHED',
+      processingTraceState: 'NOT_EXPOSED', reason: result.reason };
+    sample.bitstreamEvidence = comparison;
+    sample.displaySummary = result.status === 'VERIFIED' ? {
+      ES: `Fuente verificada: ${fixture.fixtureId}. ${sample.format}: ${result.consecutiveMatchCount} AU consecutivas coinciden (${result.matchDurationMs} ms); ninguna AU de salida difiere del fixture y no hubo pérdidas ni AU incompletas. La traza interna no está expuesta. Clasificación de la ventana observada: REMUX / REPACKETIZATION.`,
+      EN: `Source verified: ${fixture.fixtureId}. ${sample.format}: ${result.consecutiveMatchCount} consecutive AUs match (${result.matchDurationMs} ms); no output AU differs from the fixture and no loss or incomplete AU was observed. Internal trace is not exposed. Classification for the observed window: REMUX / REPACKETIZATION.`,
+    } : {
+      ES: `No verificado: ${fixture.fixtureId} frente a ${sample.format}. Coincidencia continua: ${result.consecutiveMatchCount} AU; pérdidas: ${result.lostPacketCount}; incompletas: ${result.incompleteAuCount}. Procesamiento interno no expuesto.`,
+      EN: `Not verified: ${fixture.fixtureId} versus ${sample.format}. Consecutive match: ${result.consecutiveMatchCount} AUs; loss: ${result.lostPacketCount}; incomplete: ${result.incompleteAuCount}. Internal processing trace not exposed.`,
+    };
   }
   snapshot(): CameraView[] {
     return [...this.assigned.values()].flatMap(camera => {

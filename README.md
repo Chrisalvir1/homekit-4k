@@ -3,10 +3,13 @@
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**En desarrollo: Fase 3, motor nativo de video — versión 0.3.0.** Inspecciona
-metadata declarada y resultados de probe bajo demanda; crea planes conservadores.
-No inicia streams ni publica accesorios. Passthrough queda sin verificar hasta
-que existan trazas de salida y comparación de bitstream. No instalar en producción.
+**Fase 3 completada en desarrollo: motor nativo de video — versión 0.3.0.** Una acción
+explícita captura video-only desde fixtures sintéticos locales a través de
+Camera.UI loopback y compara access units comprimidas de origen con RTP/FMP4.
+Las seis combinaciones se probaron por ambas rutas (12 capturas reales) y dieron
+`REMUX_REPACKETIZATION` en las ventanas observadas. La traza interna no está
+expuesta y `VERIFIED_PASSTHROUGH` no se afirma.
+No publica accesorios ni demuestra compatibilidad con HomeKit. No instalar en producción.
 
 ## Desarrollo
 
@@ -122,16 +125,15 @@ sesiones de medios ni construye servicios HAP. `VERIFIED_PASSTHROUGH` exige una
 traza de host correlacionada con la sesión y comparación de unidades comprimidas
 normalizadas; compatibilidad de códec sola sigue `UNKNOWN_NOT_VERIFIED`.
 
-La matriz de archivos sintéticos H.264/HEVC se genera localmente con el FFmpeg
-que incluye Camera.UI y se valida con `ffprobe`; los videos no se versionan.
-En Camera.UI real del MacBook, la cámara temporal de loopback pasó una sonda
-H.264 720p y entregó paquetes RTP de video. Dos intentos FMP4 no produjeron
-segmentos; el segundo terminó con `Operation deadline exceeded`. No se ha
-probado la matriz completa ni existe evidencia suficiente para afirmar remux o
-passthrough: la clasificación se mantiene `UNKNOWN_NOT_VERIFIED`. Los ajustes ofrecen Español e English, con
-explicaciones para cada selección; hay que reabrir el panel tras cambiar el
-idioma. Evidencia y límites: `docs/phase-3-validation.md`
-y `docs/fixtures-manifest.json`.
+La matriz H.264/HEVC se generó localmente con FFmpeg de Camera.UI. En Camera.UI
+2.3.0 real del MacBook, las seis combinaciones completaron capturas RTP/FMP4;
+todas dieron ventanas consecutivas iguales al fixture, con cero VCL distintos,
+cero pérdidas y cero AU incompletas. La clasificación observada es
+`REMUX_REPACKETIZATION`; `VERIFIED_PASSTHROUGH` exige traza de packet-copy y
+permanece sin demostrar. Los fixtures temporales se eliminaron al cerrar el
+laboratorio. No se infiere compatibilidad HomeKit. Los ajustes ofrecen Español
+e English, con explicaciones para cada selección. Método, métricas y límites:
+`docs/phase-3-validation.md` y `docs/fixtures-manifest.json`.
 
 Los requisitos del usuario para una fase futura de pairing quedan registrados
 como pendientes; en esta fase no hay accesorios, QR, códigos de instalación ni

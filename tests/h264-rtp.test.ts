@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { H264RtpAssembler } from '../src/media/H264RtpAssembler.ts';
+import { normalizeAccessUnit } from '../src/media/AccessUnitDigest.ts';
 
 function avccDigest(...nals: Buffer[]): string {
-  const hash = createHash('sha256');
-  for (const nal of nals) { const size = Buffer.alloc(4); size.writeUInt32BE(nal.length); hash.update(size); hash.update(nal); }
-  return hash.digest('hex');
+  return normalizeAccessUnit('h264', nals).digest;
 }
 function packet(sequenceNumber: number, timestamp: number, marker: boolean, ...payload: number[]): Parameters<H264RtpAssembler['push']>[0] {
   return { sequenceNumber, timestamp, marker, payload: Buffer.from(payload) };
@@ -24,8 +22,8 @@ test('H.264 RTP assembler normalizes single NAL, FU-A and STAP-A into access-uni
   assert.deepEqual(fu.finish().accessUnitDigests, [avccDigest(Buffer.from([0x65, 1, 2, 3, 4, 5]))]);
 
   const stap = new H264RtpAssembler();
-  stap.push(packet(65535, 30, true, 24, 0, 2, 0x67, 0x64, 0, 3, 0x68, 0xee, 0x3c));
-  assert.deepEqual(stap.finish().accessUnitDigests, [avccDigest(Buffer.from([0x67, 0x64]), Buffer.from([0x68, 0xee, 0x3c]))]);
+  stap.push(packet(65535, 30, true, 24, 0, 2, 0x67, 0x64, 0, 3, 0x68, 0xee, 0x3c, 0, 2, 0x65, 0x99));
+  assert.deepEqual(stap.finish().accessUnitDigests, [avccDigest(Buffer.from([0x67, 0x64]), Buffer.from([0x68, 0xee, 0x3c]), Buffer.from([0x65, 0x99]))]);
 });
 
 test('H.264 RTP assembler rejects incomplete/lost access units and bounds retained hashes', () => {

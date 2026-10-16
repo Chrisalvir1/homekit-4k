@@ -17,11 +17,24 @@ export function makeFmp4Init(): Buffer {
   return Buffer.concat([ftyp, box('moov', Buffer.concat([trak, box('mvex', trex)]))]);
 }
 export function makeFmp4Fragment(samples: Buffer[]): Buffer {
-  const data = Buffer.concat(samples); const sampleEntries = Buffer.concat(samples.flatMap(sample => [Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, sample.length])]));
+  const data = Buffer.concat(samples); const sampleEntries = Buffer.concat(samples.flatMap((sample, index) => [
+    Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, sample.length]),
+    Buffer.from(isH264SyncSample(sample, index) ? [0, 0, 0, 0] : [0, 1, 0, 0]),
+  ]));
   const tfhd = fullBox('tfhd', 0x020000, Buffer.from([0, 0, 0, 1]));
   const tfdt = fullBox('tfdt', 0, Buffer.from([0, 0, 0, 10]));
-  const makeTrun = (offset: number) => fullBox('trun', 0x000301, Buffer.concat([Buffer.from([0, 0, 0, samples.length]), Buffer.from([(offset >>> 24) & 255, (offset >>> 16) & 255, (offset >>> 8) & 255, offset & 255]), sampleEntries]));
+  const makeTrun = (offset: number) => fullBox('trun', 0x000701, Buffer.concat([Buffer.from([0, 0, 0, samples.length]), Buffer.from([(offset >>> 24) & 255, (offset >>> 16) & 255, (offset >>> 8) & 255, offset & 255]), sampleEntries]));
   let moof = box('moof', box('traf', Buffer.concat([tfhd, tfdt, makeTrun(0)])));
   moof = box('moof', box('traf', Buffer.concat([tfhd, tfdt, makeTrun(moof.length + 8)])));
   return Buffer.concat([moof, box('mdat', data)]);
+}
+function isH264SyncSample(sample: Buffer, index: number): boolean {
+  let offset = 0;
+  while (offset + 4 <= sample.length) {
+    const size = sample.readUInt32BE(offset); offset += 4;
+    if (!size || offset + size > sample.length) return index === 0;
+    if ((sample[offset]! & 0x1f) === 5) return true;
+    offset += size;
+  }
+  return index === 0;
 }

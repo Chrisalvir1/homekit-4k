@@ -3,7 +3,7 @@
   "displayName": "HOMEKIT 4K — by Chrisalvir",
   "version": "0.3.0",
   "private": true,
-  "description": "Independent Camera.UI integration. Phase 3: conservative native video inspection and planning; no media or accessory publication.",
+  "description": "Independent Camera.UI integration. Phase 3: verified source-to-output video evidence; no accessory publication.",
   "author": "Chrisalvir",
   "license": "UNLICENSED",
   "type": "module",

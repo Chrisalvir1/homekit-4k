@@ -85,6 +85,28 @@ test('Passthrough verifier requires processing trace and matching normalized acc
     StreamProcessingMode.VIDEO_TRANSCODING);
 });
 
+test('verifier classifies fixture-matched compressed output as repacketization without inventing a processing trace', () => {
+  const verifier = new NativePassthroughVerifier(); const observedAt = new Date().toISOString();
+  const evidence: VideoEvidence = { sessionId: 'capture-1', observedAt, kind: 'SOURCE_OUTPUT_COMPARISON', fixtureId: 'h264-720p',
+    outputFormat: 'RTP', codec: 'H264', status: 'VERIFIED', sourceAuCount: 150, outputAuCount: 147,
+    matchedAuCount: 147, mismatchedAuCount: 0, mismatchCount: 0, unmatchedAuCount: 0, incompleteAuCount: 0, lostPacketCount: 0, matchRatio: 0.98,
+    consecutiveMatchCount: 147, matchDurationMs: 4900, distinctMatchedAuCount: 145, hasAlignedKeyframe: true,
+    sourceSequenceDigest: 'a'.repeat(64), outputSequenceDigest: 'b'.repeat(64), processingTraceState: 'NOT_EXPOSED',
+    reason: 'bounded source/output identity match' };
+  assert.deepEqual(verifier.verify([evidence], 'capture-1'), {
+    mode: StreamProcessingMode.REMUX_REPACKETIZATION, verified: true,
+    reason: 'At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.',
+  });
+  assert.equal(verifier.verify([{ ...evidence, sessionId: 'other' }], 'capture-1').mode, StreamProcessingMode.UNKNOWN_NOT_VERIFIED);
+  assert.equal(verifier.verify([{ ...evidence, status: 'OBSERVED', consecutiveMatchCount: 12 }], 'capture-1').mode, StreamProcessingMode.UNKNOWN_NOT_VERIFIED);
+  const mismatchReason = 'Output contains VCL AU digests that do not occur in the selected fixture.';
+  assert.deepEqual(verifier.verify([{ ...evidence, status: 'MISMATCHED', mismatchCount: 4, reason: mismatchReason }], 'capture-1'), {
+    mode: StreamProcessingMode.UNKNOWN_NOT_VERIFIED, verified: false, reason: mismatchReason,
+  });
+  assert.equal(verifier.verify([evidence, { sessionId: 'capture-1', observedAt, kind: 'PROCESSING_TRACE', operation: 'ENCODER' }], 'capture-1').mode,
+    StreamProcessingMode.VIDEO_TRANSCODING);
+});
+
 test('video evidence is bounded, correlated, and contains only metadata digests', () => {
   const collector = new VideoEvidenceCollector(2, 1); const observedAt = new Date().toISOString();
   const event: VideoEvidence = { sessionId: 's1', observedAt, kind: 'PROCESSING_TRACE', operation: 'PACKET_COPY' };

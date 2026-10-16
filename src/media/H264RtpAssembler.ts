@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
+import { normalizeAccessUnit } from './AccessUnitDigest.ts';
 
 export interface H264RtpPacket { timestamp: number; sequenceNumber: number; marker: boolean; payload: Buffer }
 export interface H264AccessUnitSnapshot {
   accessUnitCount: number; incompleteAccessUnits: number; lostPackets: number; accessUnitDigests: string[];
+  keyframeIndices: number[]; accessUnitNalTypes: number[][];
 }
 
 /** Reconstructs H.264 single-NAL, STAP-A and FU-A RTP payloads into bounded AVCC-normalized AU digests. */
@@ -17,6 +18,8 @@ export class H264RtpAssembler {
   private incompleteAccessUnits = 0;
   private lostPackets = 0;
   private readonly accessUnitDigests: string[] = [];
+  private readonly keyframeIndices: number[] = [];
+  private readonly accessUnitNalTypes: number[][] = [];
   constructor(private readonly maxAccessUnits = 4096, private readonly maxAccessUnitBytes = 8 * 1024 * 1024) {}
 
   push(packet: H264RtpPacket): void {
@@ -25,7 +28,7 @@ export class H264RtpAssembler {
     }
     if (!packet.payload.length) { this.currentIncomplete = true; if (packet.marker) this.finishAccessUnit(); return; }
     if (this.timestamp !== undefined && packet.timestamp !== this.timestamp) {
-      if (this.currentNals.length || this.fuNal) this.incompleteAccessUnits++;
+      if (this.currentNals.length || this.fuNal || this.currentIncomplete) this.incompleteAccessUnits++;
       this.resetAccessUnit();
     }
     this.timestamp = packet.timestamp;
@@ -44,10 +47,11 @@ export class H264RtpAssembler {
   }
 
   finish(): H264AccessUnitSnapshot {
-    if (this.currentNals.length || this.fuNal) this.incompleteAccessUnits++;
+    if (this.currentNals.length || this.fuNal || this.currentIncomplete) this.incompleteAccessUnits++;
     this.resetAccessUnit();
     return { accessUnitCount: this.accessUnitDigests.length, incompleteAccessUnits: this.incompleteAccessUnits,
-      lostPackets: this.lostPackets, accessUnitDigests: [...this.accessUnitDigests] };
+      lostPackets: this.lostPackets, accessUnitDigests: [...this.accessUnitDigests], keyframeIndices: [...this.keyframeIndices],
+      accessUnitNalTypes: this.accessUnitNalTypes.map(types => [...types]) };
   }
 
   private pushStapA(payload: Buffer): void {
@@ -66,6 +70,7 @@ export class H264RtpAssembler {
     const payload = packet.payload;
     if (payload.length < 3) { this.currentIncomplete = true; this.fuNal = undefined; return; }
     const indicator = payload[0]!; const header = payload[1]!; const start = (header & 0x80) !== 0; const end = (header & 0x40) !== 0;
+    if (start && end) { this.currentIncomplete = true; this.fuNal = undefined; this.fuExpectedSequence = undefined; return; }
     if (start) {
       if (this.fuNal) this.currentIncomplete = true;
       this.fuNal = [(indicator & 0xe0) | (header & 0x1f), ...payload.subarray(2)];
@@ -86,9 +91,12 @@ export class H264RtpAssembler {
     if (this.fuNal) { this.currentIncomplete = true; this.fuNal = undefined; this.fuExpectedSequence = undefined; }
     if (this.currentIncomplete || !this.currentNals.length) this.incompleteAccessUnits++;
     else if (this.accessUnitDigests.length < this.maxAccessUnits) {
-      const hash = createHash('sha256');
-      for (const nal of this.currentNals) { const length = Buffer.alloc(4); length.writeUInt32BE(nal.length); hash.update(length); hash.update(nal); }
-      this.accessUnitDigests.push(hash.digest('hex'));
+      const normalized = normalizeAccessUnit('h264', this.currentNals);
+      if (!normalized.hasVcl) this.incompleteAccessUnits++;
+      else {
+        if (normalized.keyframe) this.keyframeIndices.push(this.accessUnitDigests.length);
+        this.accessUnitDigests.push(normalized.digest); this.accessUnitNalTypes.push(normalized.nalTypes);
+      }
     } else this.incompleteAccessUnits++;
     this.resetAccessUnit();
   }

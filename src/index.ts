@@ -13,7 +13,7 @@ import { AdminController } from './admin/AdminController.ts';
 import { InspectableHapAdapter } from './hap/HapAdapter.ts';
 import { UnavailableRecordingAdapter } from './recording/RecordingAdapter.ts';
 import { NativeVideoEngine } from './media/NativeVideoEngine.ts';
-/** SDK entry/composition root. Video inspection/planning only; no media is started. */
+/** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
   readonly diagnostics: Diagnostics;
@@ -67,7 +67,7 @@ export default class HomeKit4K extends BasePlugin {
         try { await initialize(); } catch (error) { this.diagnostics.error(error); }
       }
       if (this.stopping) return;
-      this.diagnostics.logger.log({ message: 'HOMEKIT 4K core startup complete; no media or accessories',
+      this.diagnostics.logger.log({ message: 'HOMEKIT 4K core startup complete; no automatic media or accessory publication',
         severity: 'INFO', component: 'core', stage: 'startup',
         details: { node: process.version, sdk: this.admin.runtime.sdkVersion, cameraUi: this.admin.runtime.cameraUiVersion,
           hapInspection: this.hap.state, hapVersion: this.hap.version, hapCryptoProvider: this.hap.cryptoProvider,

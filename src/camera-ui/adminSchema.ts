@@ -29,7 +29,19 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     ...sections.map(section => ({ type: 'string' as const, key: `admin.${section}`,
     title: sectionTitles[section], group: 'ADMINISTRACIÓN HOMEKIT 4K', description: 'Vista de solo lectura. Actualiza o vuelve a abrir este panel para consultar el estado más reciente.',
     format: 'textarea' as const, readonly: true, store: false,
-    onGet: async () => JSON.stringify(redactor.redact((await admin.snapshot())[section]), null, 2) }))
+    onGet: async () => {
+      const snapshot = await admin.snapshot();
+      if (section === 'videoDiagnostics') {
+        const { latestCaptureSummary, ...details } = snapshot.videoDiagnostics;
+        const summary = latestCaptureSummary?.[language] ?? (language === 'EN'
+          ? 'No source-to-output video comparison has been captured yet.'
+          : 'Todavía no se ha capturado una comparación de video entre fuente y salida.');
+        // Keep the current-language result and newest bounded evidence first. Camera.UI
+        // renders long read-only fields in a scrollable text area.
+        return JSON.stringify(redactor.redact({ summary, ...details }), null, 2);
+      }
+      return JSON.stringify(redactor.redact(snapshot[section]), null, 2);
+    } }))
   ];
   fields.push(
     { type: 'string', key: 'diagnosticCameraId', title: 'ID de cámara para diagnóstico', group: 'MODO DE DIAGNÓSTICO',
@@ -104,16 +116,23 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     { type: 'string', key: 'videoMediaFormat', title: 'Formato de muestra de video', group: 'MOTOR DE VIDEO',
       description: 'Elige RTP o FMP4. La captura observa hasta 5 segundos de paquetes o segmentos de video; FMP4 puede esperar hasta 15 segundos cada etapa de inicio. Solo solicita video, sin audio, guarda contadores y hashes, y no publica accesorios HomeKit.',
       enum: ['RTP', 'FMP4'], enumLabels: { RTP: 'RTP — paquetes de video', FMP4: 'FMP4 — segmentos de video' }, defaultValue: 'RTP', store: true },
+    { type: 'string', key: 'videoFixturePath', title: 'Ruta del fixture sintético local', group: 'MOTOR DE VIDEO',
+      description: 'Opcional para comparar contenido comprimido: indica la ruta del MP4 sintético correspondiente dentro de .lab-artifacts. Camera.UI la guarda localmente solo como selector de laboratorio; HomeKit 4K la borra al terminar cada captura. Valida códec, tamaño y resolución, procesa el fixture en memoria y nunca incorpora la ruta o el contenido a los diagnósticos. Sin fixture, la clasificación permanece sin verificar.',
+      defaultValue: '', store: true },
     { type: 'submit', key: 'captureVideoMediaSample', title: 'Capturar muestra breve de video', group: 'MOTOR DE VIDEO',
-      description: 'Actualiza primero la sonda de la fuente seleccionada y luego lee una muestra acotada desde Camera.UI. Solo conserva contadores, metadatos y hashes; nunca almacena paquetes, cuadros ni audio. La clasificación seguirá sin verificar passthrough si Camera.UI no expone la traza y las access units necesarias.',
+      description: 'Encola una captura acotada de video-only para evitar el límite de 10 s del RPC de Camera.UI; el trabajo sondea y lee la muestra en segundo plano. El ID/estado aparece en MOTOR DE VIDEO. Si indicas el fixture sintético original, compara access units y conserva solo métricas/digests. No guarda paquetes, cuadros, audio, ruta ni hashes por AU. Requiere 30 AU consecutivas, un segundo y cero pérdidas/incompletas para verificar identidad.',
       onClick: async (config: Record<string, unknown>) => {
         const cameraId = typeof config.videoCameraId === 'string' ? config.videoCameraId.trim() : '';
         const sourceId = typeof config.videoSourceId === 'string' ? config.videoSourceId.trim() : '';
         const format = config.videoMediaFormat;
         if (format !== 'RTP' && format !== 'FMP4') throw new Error('Elige RTP o FMP4 como formato de muestra');
-        const sample = await admin.captureVideoMediaSample(cameraId, sourceId, format);
-        return { toast: { type: sample.status === 'COMPLETE' ? 'success' : 'error',
-          message: sample.status === 'COMPLETE' ? `Muestra ${format} completada (${sample.sessionId}). Actualiza MOTOR DE VIDEO para ver el resumen.` : `La muestra ${format} no se completó. Revisa DIAGNÓSTICOS y MOTOR DE VIDEO.` } };
+        const fixturePath = typeof config.videoFixturePath === 'string' ? config.videoFixturePath : undefined;
+        try {
+          const jobId = admin.startVideoMediaSample(cameraId, sourceId, format, fixturePath);
+          return { toast: { type: 'success', message: `Captura ${format} iniciada (${jobId}). Actualiza MOTOR DE VIDEO para consultar el estado y la evidencia.` } };
+        } finally {
+          await storage.setValue('videoFixturePath', '');
+        }
       } },
     { type: 'submit', key: 'exportDiagnosticBundle', title: 'Exportar paquete de diagnóstico de HomeKit 4K', group: 'DIAGNÓSTICOS',
       description: 'Prepara un archivo ZIP con información del plugin, aplicando la eliminación de datos sensibles antes de ofrecer la descarga desde Camera.UI.',
@@ -167,7 +186,8 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       'ID de la fuente de video': 'Video source ID', 'Calidad o perfil de fuente solicitado': 'Requested source quality or profile',
       'Ruta de video que se quiere evaluar': 'Video route to evaluate', 'Crear plan de evaluación solo de video': 'Create a video-only evaluation plan',
       'Inspeccionar fuente ahora': 'Inspect source now', 'Formato de muestra de video': 'Video sample format',
-      'Capturar muestra breve de video': 'Capture a short video sample',
+      'Ruta del fixture sintético local': 'Local synthetic fixture path',
+      'Capturar muestra breve de video': 'Start a short video sample',
       'Exportar paquete de diagnóstico de HomeKit 4K': 'Export HomeKit 4K diagnostic bundle',
       'Enlace de descarga del diagnóstico': 'Diagnostic download link',
       'Audio Opus experimental': 'Experimental Opus audio', 'Corrección experimental de tiempos de audio clásico': 'Experimental classic audio timestamp correction',
@@ -190,7 +210,8 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       'Registra una decisión basada en metadatos para la cámara y ruta elegidas. No abre una transmisión, no procesa audio y no publica un accesorio HomeKit.': 'Record a metadata-based decision for the selected camera and route. It does not open a stream, process audio, or publish a HomeKit accessory.',
       'Solicita una única inspección de la fuente indicada a Camera.UI para leer sus metadatos. No mantiene una supervisión continua ni cambia el stream.': 'Ask Camera.UI once to inspect the selected source metadata. This does not monitor continuously or change the stream.',
       'Elige RTP o FMP4. La captura observa hasta 5 segundos de paquetes o segmentos de video; FMP4 puede esperar hasta 15 segundos cada etapa de inicio. Solo solicita video, sin audio, guarda contadores y hashes, y no publica accesorios HomeKit.': 'Choose RTP or FMP4. The capture observes up to 5 seconds of video packets or segments; FMP4 may wait up to 15 seconds for each startup stage. It requests video only, without audio, stores counters and hashes, and does not publish HomeKit accessories.',
-      'Actualiza primero la sonda de la fuente seleccionada y luego lee una muestra acotada desde Camera.UI. Solo conserva contadores, metadatos y hashes; nunca almacena paquetes, cuadros ni audio. La clasificación seguirá sin verificar passthrough si Camera.UI no expone la traza y las access units necesarias.': 'First refresh the selected source probe, then read a bounded sample from Camera.UI. Only counters, metadata, and hashes are retained; packets, frames, and audio are never stored. Passthrough remains unverified unless Camera.UI exposes the required trace and access units.',
+      'Opcional para comparar contenido comprimido: indica la ruta del MP4 sintético correspondiente dentro de .lab-artifacts. La aplicación valida códec, tamaño y resolución; procesa el fixture solo en memoria y no conserva su ruta ni su contenido. Sin fixture, la clasificación permanece sin verificar.': 'Optional compressed-bitstream comparison: enter the path to the matching synthetic MP4 inside .lab-artifacts. The app validates codec, size, and resolution, processes the fixture in memory only, and does not retain its path or contents. Without a fixture, classification remains unverified.',
+      'Encola una captura acotada de video-only para evitar el límite de 10 s del RPC de Camera.UI; el trabajo sondea y lee la muestra en segundo plano. El ID/estado aparece en MOTOR DE VIDEO. Si indicas el fixture sintético original, compara access units y conserva solo métricas/digests. No guarda paquetes, cuadros, audio, ruta ni hashes por AU. Requiere 30 AU consecutivas, un segundo y cero pérdidas/incompletas para verificar identidad.': 'Queue a bounded video-only capture to stay within Camera.UI’s 10-second RPC deadline; the probe and sample run in the background. The job ID and status appear in VIDEO ENGINE. With the original synthetic fixture, it compares access units and retains only metrics and aggregate digests. Packets, frames, audio, fixture path, and per-AU hashes are not stored. Verification requires 30 consecutive AUs, one second, and zero loss/incomplete AUs.',
       'Prepara un archivo ZIP con información del plugin, aplicando la eliminación de datos sensibles antes de ofrecer la descarga desde Camera.UI.': 'Prepare a ZIP with plugin information, redact sensitive data, and offer the download through Camera.UI.',
       'Enlace temporal de Camera.UI, válido por 10 minutos. Permite descargar el ZIP; trátalo como privado y no lo compartas.': 'Temporary Camera.UI link, valid for 10 minutes. It downloads the ZIP; treat it as private and do not share it.',
       'Prueba futura de la ruta de audio Opus. Aún no implementa streaming de audio; mantenla apagada. El valor predeterminado es apagado y debe permanecer así durante esta fase. Usa el ID de cámara de MODO DE DIAGNÓSTICO para limitar el ajuste a esa cámara; si está vacío, el cambio es global.': 'Future Opus audio route experiment. Audio streaming is not implemented; keep this off. It is off by default and must stay off during this phase. Use the camera ID in DIAGNOSTIC MODE to scope this setting; leave it empty for a global change.',

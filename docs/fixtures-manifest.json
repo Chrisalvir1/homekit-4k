@@ -3,7 +3,7 @@
   "generatorVersion": "homekit4k-fixture-generator/1.1.0",
   "ffmpegExecutable": "ffmpeg",
   "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
-  "generatedAt": "2026-10-16T05:11:38.893Z",
+  "generatedAt": "2026-10-16T15:19:21.865Z",
   "fixtures": [
     {
       "fixtureId": "h264-720p",
@@ -20,28 +20,23 @@
       "durationSeconds": 5,
       "pixelFormat": "yuv420p",
       "audio": false,
-      "sha256": "d622cab0858822f8a375574a2b3f4c8b58acfafbc3eff0bd22fa247c76659494",
-      "sizeBytes": 3652580,
-      "ffprobeVersion": "ffprobe version n4.4.1 Copyright (c) 2007-2021 the FFmpeg developers",
+      "sha256": "d66d08f4008101ba79f49bd93958b2a785866d290a046f8eb845075f2f9e5d0e",
+      "sizeBytes": 3652579,
       "encoderVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
       "generatorVersion": "homekit4k-fixture-generator/1.1.0",
-      "generatedAt": "2026-10-16T05:11:38.893Z",
-      "ffprobeGroundTruth": {
-        "codec_name": "h264",
-        "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
-        "profile": "High",
+      "generatedAt": "2026-10-16T15:19:21.865Z",
+      "sourceBitstream": {
+        "codec": "h264",
         "width": 1280,
         "height": 720,
-        "pix_fmt": "yuv420p",
-        "level": 31,
-        "r_frame_rate": "30/1",
-        "avg_frame_rate": "30/1",
-        "bit_rate": "5841718",
-        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
-        "duration": "5.000000"
+        "fps": 30,
+        "timescale": 15360,
+        "sourceAuCount": 150,
+        "sourceSequenceDigest": "aee56b76008bfa683a286ace7e397d2c003b44f5aceee6a8bc60db54b4a21be3",
+        "keyframeCount": 5
       },
       "verified": true,
-      "verificationNote": "ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending."
+      "verificationNote": "Source MP4/AU hashes verified; Camera.UI 2.3.0 real loopback RTP and FMP4 output compared. See phase-3-validation.md."
     },
     {
       "fixtureId": "h264-1080p",
@@ -58,28 +53,23 @@
       "durationSeconds": 5,
       "pixelFormat": "yuv420p",
       "audio": false,
-      "sha256": "c21b4dbe4fe890d77dacfcd49eac30d991dea94d39c4c30e86b633f9db683a3e",
-      "sizeBytes": 3781966,
-      "ffprobeVersion": "ffprobe version n4.4.1 Copyright (c) 2007-2021 the FFmpeg developers",
+      "sha256": "cdaebce41138e211c725880efa5b3d2ed5c9a174ac69a2a3bff5d30e098576cc",
+      "sizeBytes": 3781965,
       "encoderVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
       "generatorVersion": "homekit4k-fixture-generator/1.1.0",
-      "generatedAt": "2026-10-16T05:11:38.893Z",
-      "ffprobeGroundTruth": {
-        "codec_name": "h264",
-        "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
-        "profile": "High",
+      "generatedAt": "2026-10-16T15:19:21.865Z",
+      "sourceBitstream": {
+        "codec": "h264",
         "width": 1920,
         "height": 1080,
-        "pix_fmt": "yuv420p",
-        "level": 40,
-        "r_frame_rate": "30/1",
-        "avg_frame_rate": "30/1",
-        "bit_rate": "6048732",
-        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
-        "duration": "5.000000"
+        "fps": 30,
+        "timescale": 15360,
+        "sourceAuCount": 150,
+        "sourceSequenceDigest": "74534743ab04315f675c794dcd60f73e4ee98bf3796cf43bf77ff4cd1305eafa",
+        "keyframeCount": 5
       },
       "verified": true,
-      "verificationNote": "ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending."
+      "verificationNote": "Source MP4/AU hashes verified; Camera.UI 2.3.0 real loopback RTP and FMP4 output compared. See phase-3-validation.md."
     },
     {
       "fixtureId": "h264-2k",
@@ -96,28 +86,23 @@
       "durationSeconds": 5,
       "pixelFormat": "yuv420p",
       "audio": false,
-      "sha256": "80dd629582c9fd92ca508fbc39e5ec7e27ec1af0e07bec4427a9f20a2147f728",
-      "sizeBytes": 3777748,
-      "ffprobeVersion": "ffprobe version n4.4.1 Copyright (c) 2007-2021 the FFmpeg developers",
+      "sha256": "ab47d2972e13afc4eb5d308bbd9b759e9854b64a581c06f97618a7c85560acbf",
+      "sizeBytes": 3777747,
       "encoderVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
       "generatorVersion": "homekit4k-fixture-generator/1.1.0",
-      "generatedAt": "2026-10-16T05:11:38.893Z",
-      "ffprobeGroundTruth": {
-        "codec_name": "h264",
-        "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
-        "profile": "High",
+      "generatedAt": "2026-10-16T15:19:21.865Z",
+      "sourceBitstream": {
+        "codec": "h264",
         "width": 2560,
         "height": 1440,
-        "pix_fmt": "yuv420p",
-        "level": 51,
-        "r_frame_rate": "30/1",
-        "avg_frame_rate": "30/1",
-        "bit_rate": "6041985",
-        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
-        "duration": "5.000000"
+        "fps": 30,
+        "timescale": 15360,
+        "sourceAuCount": 150,
+        "sourceSequenceDigest": "dcecd51ad4c1c317ca43b120be6d90b9941ea68697152e86bafd61dc0b44aeed",
+        "keyframeCount": 5
       },
       "verified": true,
-      "verificationNote": "ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending."
+      "verificationNote": "Source MP4/AU hashes verified; Camera.UI 2.3.0 real loopback RTP and FMP4 output compared. See phase-3-validation.md."
     },
     {
       "fixtureId": "hevc-1080p",
@@ -134,28 +119,23 @@
       "durationSeconds": 5,
       "pixelFormat": "yuv420p",
       "audio": false,
-      "sha256": "f2eccd2ac917904585f5b7d3a1496bd0b6fb7d5977b9acc53260a3f7c183b037",
-      "sizeBytes": 3170031,
-      "ffprobeVersion": "ffprobe version n4.4.1 Copyright (c) 2007-2021 the FFmpeg developers",
+      "sha256": "1d9817d246bd4e17915ebc9601985293ab2d4b75fd6fe584f498a4d5e196299c",
+      "sizeBytes": 3170030,
       "encoderVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
       "generatorVersion": "homekit4k-fixture-generator/1.1.0",
-      "generatedAt": "2026-10-16T05:11:38.893Z",
-      "ffprobeGroundTruth": {
-        "codec_name": "hevc",
-        "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
-        "profile": "Main",
+      "generatedAt": "2026-10-16T15:19:21.865Z",
+      "sourceBitstream": {
+        "codec": "hevc",
         "width": 1920,
         "height": 1080,
-        "pix_fmt": "yuv420p",
-        "level": 120,
-        "r_frame_rate": "30/1",
-        "avg_frame_rate": "30/1",
-        "bit_rate": "5069499",
-        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
-        "duration": "5.000000"
+        "fps": 30,
+        "timescale": 15360,
+        "sourceAuCount": 150,
+        "sourceSequenceDigest": "58f2bfd64409d06f984ec821f0e11b2e0bbbee3629d4188fa13732ee26df2cc4",
+        "keyframeCount": 5
       },
       "verified": true,
-      "verificationNote": "ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending."
+      "verificationNote": "Source MP4/AU hashes verified; Camera.UI 2.3.0 real loopback RTP and FMP4 output compared. See phase-3-validation.md."
     },
     {
       "fixtureId": "hevc-2k",
@@ -172,28 +152,23 @@
       "durationSeconds": 5,
       "pixelFormat": "yuv420p",
       "audio": false,
-      "sha256": "0693b57c64c7e049c400323bc574b4e73e70a27ca9e21b7e819ba2dd31a91aa2",
-      "sizeBytes": 3180826,
-      "ffprobeVersion": "ffprobe version n4.4.1 Copyright (c) 2007-2021 the FFmpeg developers",
+      "sha256": "bf1d17face9479b9cccf1d352e646bd6c5d414ccf37293e8e3e4d34256fa00f8",
+      "sizeBytes": 3180825,
       "encoderVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
       "generatorVersion": "homekit4k-fixture-generator/1.1.0",
-      "generatedAt": "2026-10-16T05:11:38.893Z",
-      "ffprobeGroundTruth": {
-        "codec_name": "hevc",
-        "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
-        "profile": "Main",
+      "generatedAt": "2026-10-16T15:19:21.865Z",
+      "sourceBitstream": {
+        "codec": "hevc",
         "width": 2560,
         "height": 1440,
-        "pix_fmt": "yuv420p",
-        "level": 150,
-        "r_frame_rate": "30/1",
-        "avg_frame_rate": "30/1",
-        "bit_rate": "5086771",
-        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
-        "duration": "5.000000"
+        "fps": 30,
+        "timescale": 15360,
+        "sourceAuCount": 150,
+        "sourceSequenceDigest": "c6cf7d0b0e760f20311ddfd33aaace5734d40e0dde8e7e2fc73bf423b081aa5e",
+        "keyframeCount": 5
       },
       "verified": true,
-      "verificationNote": "ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending."
+      "verificationNote": "Source MP4/AU hashes verified; Camera.UI 2.3.0 real loopback RTP and FMP4 output compared. See phase-3-validation.md."
     },
     {
       "fixtureId": "hevc-4k",
@@ -210,28 +185,23 @@
       "durationSeconds": 5,
       "pixelFormat": "yuv420p",
       "audio": false,
-      "sha256": "46a2a33cdf63cb3b56647bd6283f92e620fadc80afe144c6406624aa69e3da91",
-      "sizeBytes": 3199619,
-      "ffprobeVersion": "ffprobe version n4.4.1 Copyright (c) 2007-2021 the FFmpeg developers",
+      "sha256": "3259372b1c911c12247adb8d4b5b61fa2e8a90f8ed1b98936563872224d51fb3",
+      "sizeBytes": 3199618,
       "encoderVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
       "generatorVersion": "homekit4k-fixture-generator/1.1.0",
-      "generatedAt": "2026-10-16T05:11:38.893Z",
-      "ffprobeGroundTruth": {
-        "codec_name": "hevc",
-        "codec_long_name": "H.265 / HEVC (High Efficiency Video Coding)",
-        "profile": "Main",
+      "generatedAt": "2026-10-16T15:19:21.865Z",
+      "sourceBitstream": {
+        "codec": "hevc",
         "width": 3840,
         "height": 2160,
-        "pix_fmt": "yuv420p",
-        "level": 150,
-        "r_frame_rate": "24/1",
-        "avg_frame_rate": "24/1",
-        "bit_rate": "5117032",
-        "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
-        "duration": "5.000000"
+        "fps": 24,
+        "timescale": 12288,
+        "sourceAuCount": 120,
+        "sourceSequenceDigest": "8f454a3bd46cb102106a87b9bdebfca6b0dcf45efd9d0b3e43b8af478da45bd3",
+        "keyframeCount": 5
       },
       "verified": true,
-      "verificationNote": "ffprobe verified codec, dimensions and the media container; Camera.UI probe and real media pipeline validation pending."
+      "verificationNote": "Source MP4/AU hashes verified; Camera.UI 2.3.0 real loopback RTP and FMP4 output compared. See phase-3-validation.md."
     }
   ]
 }

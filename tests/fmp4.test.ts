@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
+import { normalizeAccessUnit } from '../src/media/AccessUnitDigest.ts';
 import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 
 test('FMP4 inspector identifies video track, codec configuration and extracts bounded trun samples', () => {
@@ -12,7 +13,11 @@ test('FMP4 inspector identifies video track, codec configuration and extracts bo
   const parsed = Fmp4Inspector.inspectFragment(makeFmp4Fragment(samples), init);
   assert.equal(parsed.count, 2); assert.equal(parsed.bytes, samples.reduce((sum, sample) => sum + sample.length, 0));
   assert.equal(parsed.decodeTime, 10); assert.deepEqual(parsed.durations, [1, 1]);
-  assert.equal(parsed.accessUnitDigest, createHash('sha256').update(Buffer.concat(samples)).digest('hex'));
+  const hash = createHash('sha256');
+  hash.update(normalizeAccessUnit('h264', [Buffer.from([0x65, 0x88])]).digest);
+  hash.update(normalizeAccessUnit('h264', [Buffer.from([0x41, 0x9a])]).digest);
+  assert.equal(parsed.accessUnitDigest, hash.digest('hex'));
+  assert.deepEqual(parsed.keyframeIndices, [0]);
 });
 
 test('FMP4 inspector fails closed on missing video configuration, malformed boxes and sample offsets outside mdat', () => {
