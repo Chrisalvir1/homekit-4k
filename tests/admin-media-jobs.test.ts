@@ -3,6 +3,7 @@ import test from 'node:test';
 import { AdminController } from '../src/admin/AdminController.ts';
 import type { VideoMediaLabSample } from '../src/camera-ui/CameraUiAdapter.ts';
 import type { SourceBitstream } from '../src/media/SourceBitstreamExtractor.ts';
+import { makeVerifiedFixture } from './verified-fixture.ts';
 
 const labCamera = { id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', connected: true, manufacturer: '', model: '',
   sources: [], services: [], capabilities: {} };
@@ -33,7 +34,8 @@ test('bounded media capture is queued before the Camera.UI Admin RPC deadline an
   await new Promise(resolve => setTimeout(resolve, 30));
   const completed = await controller.snapshot();
   assert.deepEqual(completed.videoDiagnostics.mediaLabJobs[0], {
-    jobId, cameraId: 'lab-camera', sourceId: 'lab-source', format: 'RTP', state: 'COMPLETE',
+    jobId, attemptId: completed.videoDiagnostics.mediaLabJobs[0]?.attemptId, runId: completed.videoDiagnostics.mediaLabJobs[0]?.runId,
+    cameraId: 'lab-camera', sourceId: 'lab-source', format: 'RTP', state: 'COMPLETE',
     startedAt: completed.videoDiagnostics.mediaLabJobs[0]?.startedAt,
     completedAt: completed.videoDiagnostics.mediaLabJobs[0]?.completedAt,
     sessionId: 'HK4K-MEDIA-test', classification: 'REMUX_REPACKETIZATION',
@@ -53,12 +55,13 @@ test('background media capture failures are retained in redacted diagnostics', a
 
 function directController(declaredCodec?: string, probeResult?: unknown) {
   const camera = { ...labCamera };
-  const calls: { probes: number; capture?: { codec: string; fixture?: SourceBitstream } } = { probes: 0 };
+  const calls: { probes: number; capture?: { codec: string; fixture?: ReturnType<typeof makeVerifiedFixture>['evidence'] } } = { probes: 0 };
   const sample = { sessionId: 'HK4K-MEDIA-direct', cameraId: camera.id, sourceId: 'lab-source', format: 'RTP', codec: 'h264',
     startedAt: new Date(0).toISOString(), durationMs: 5_000, videoOnly: true, pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI',
     classification: 'UNKNOWN_NOT_VERIFIED', status: 'COMPLETE' } as unknown as VideoMediaLabSample;
   const host = { snapshot: () => [camera], videoSources: () => [{ sourceId: 'lab-source', declaredCodec }],
-    captureVideoMediaSample: async (_cameraId: string, _sourceId: string, _format: string, codec: string, _durationMs: number, fixture?: SourceBitstream) => {
+    captureVideoMediaSample: async (_cameraId: string, _sourceId: string, _format: string, codec: string,
+      _durationMs: number, fixture?: ReturnType<typeof makeVerifiedFixture>['evidence']) => {
       calls.capture = { codec, fixture }; return structuredClone(sample);
     } };
   const video = { inspectCamera: async () => { calls.probes++; return probeResult ? [probeResult] : []; }, snapshot: () => [],
@@ -68,7 +71,7 @@ function directController(declaredCodec?: string, probeResult?: unknown) {
     { snapshot: async () => ({}) } as never,
     { snapshot: () => ({ packageVersion: '0.3.0', buildVersion: '0.3.0', gitCommit: 'test', releaseChannel: 'stable' }) } as never,
     {} as never, undefined, video as never);
-  const fixture = { fixtureId: 'h264-720p', codec: 'h264', sourceAuCount: 50, sourceSequenceDigest: 'a'.repeat(64) } as SourceBitstream;
+  const fixture = makeVerifiedFixture('h264', 50).evidence;
   (controller as unknown as { readLocalFixture: (path: string) => Promise<SourceBitstream> }).readLocalFixture = async () => fixture;
   return { controller, calls, fixture };
 }

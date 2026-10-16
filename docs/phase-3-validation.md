@@ -4,9 +4,40 @@
 
 **Rama:** `phase/3-native-video-engine`
 
-**Estado:** **COMPLETADA en desarrollo.** Matriz real, pruebas automatizadas y
-limpieza terminadas.
+**Estado:** **REABIERTA POR AUDITORÍA DE TRAZABILIDAD.** La matriz anterior es
+histórica y no se acepta para cerrar Fase 3.
 **Fecha de la validación:** 16 de octubre de 2026.
+
+## Dictamen de auditoría y evidencia histórica
+
+La auditoría posterior encontró que los digests de origen registrados por las
+12 capturas finales no coinciden con los digests del manifiesto versionado. Los
+fixtures temporales y su manifiesto local ya se habían eliminado, por lo que no
+se puede establecer retrospectivamente qué MP4 exacto produjo cada sesión.
+Estas capturas se conservan como **HISTORICAL / TRACEABILITY NOT PROVEN** y no
+cuentan para el cierre. Los 30 intentos históricos se resumen en
+[`phase-3-evidence-history.json`](phase-3-evidence-history.json); incluyen 27
+clasificaciones `REMUX_REPACKETIZATION` y tres `UNKNOWN_NOT_VERIFIED`. No se
+reescribieron sus logs ni se sustituyeron sus digests.
+
+La matriz repetida requerirá procedencia verificada por captura: hash del MP4,
+digest de origen, hash y Git blob del manifiesto, commit base, `runId`,
+`attemptId` y `sessionId`. Hasta entonces, los resultados de las secciones
+siguientes describen únicamente evidencia histórica.
+
+### Determinismo de los fixtures
+
+Se generaron dos veces un fixture H.264 720p y uno HEVC 1080p con FFmpeg
+8.1-Jellyfin y VideoToolbox. En ambos, el SHA-256 del MP4 cambió entre las dos
+generaciones, mientras el `sourceSequenceDigest` se mantuvo idéntico. Por tanto,
+el contenedor **no es determinista byte a byte** en este entorno, pero el
+bitstream VCL extraído sí fue determinista en las dos parejas medidas. El
+manifiesto versionado registra el SHA exacto de cada archivo que se utilizará;
+cada ejecución vuelve a comprobar ese SHA antes de abrir RTP/FMP4.
+
+Esta observación de dos generaciones no demuestra reproducibilidad universal.
+La nueva matriz se limitará al MP4 exacto, al digest de origen y a la receta
+registrada en el commit del manifiesto.
 
 Esta fase prueba el recorrido de video de Camera.UI con archivos sintéticos
 locales. No inicia Fase 4, no publica accesorios ni establece compatibilidad
@@ -59,7 +90,7 @@ aparece en ninguna parte del fixture. Por eso, por ejemplo, FMP4 puede mostrar
 30 AU fuera de la ventana más larga y cero AU distintas del fixture. Los
 porcentajes no se interpretan como estimación de compatibilidad.
 
-## Resultado de las doce capturas reales
+## Resultado histórico de las doce capturas — no aceptado para cierre
 
 Cada fila corresponde a la última captura completada en Camera.UI para esa
 combinación. `RTP salida/ventana` muestra las AU reconstruidas y la ventana
@@ -142,9 +173,29 @@ reordenamiento, overlaps cortos, digests ausentes, keyframe y duración mínima.
 Los archivos bajo `.lab-artifacts/` y `.lab-server/` son temporales e ignorados
 por Git; los videos fuente no se versionan. El manifiesto
 [`fixtures-manifest.json`](fixtures-manifest.json) documenta los seis fixtures;
-los artefactos locales se retiraron al cerrar el laboratorio.
+los MP4 permanecen temporalmente en `.lab-artifacts/fixtures/` durante la nueva
+auditoría. No se eliminarán hasta que `verify:phase3-evidence` pase, el informe
+resuma la evidencia final y el cierre esté comprobado. El colector conserva
+todos los intentos del `runId` elegido y no escribe rutas absolutas ni payloads.
 
-### Validación final automatizada
+Los comandos de la evidencia controlada son:
+
+```sh
+pnpm test:fixture-determinism
+pnpm collect:phase3-evidence -- --log <plugin.log> --run-id <runId>
+pnpm verify:phase3-evidence
+```
+
+El verificador confirma que el manifiesto está en `manifestCommit`, que cada
+MP4 presente coincide con su SHA del manifiesto, que su digest de origen
+coincide, que los IDs no se duplican y que las 12 filas RTP/FMP4 apuntan a
+intentos `PASS` con los criterios fijos. Si el laboratorio no logra completar
+las 12 filas, la verificación falla y el informe permanece reabierto.
+
+### Validación automatizada anterior a esta auditoría — histórica
+
+Los resultados siguientes pertenecen al commit previo a Fase 3E. No sustituyen
+las pruebas de esta auditoría ni demuestran la matriz reproducible nueva.
 
 | Comando | Resultado |
 | --- | --- |
@@ -175,7 +226,7 @@ build, la carga, el Admin ni el bundle.
 Estos requisitos no cambian la frontera de esta fase: no se publicaron servicios
 HAP, pairing, QR/PIN, mDNS, MQTT ni accesorios. Fase 4 permanece sin iniciar.
 
-## Limpieza del laboratorio
+## Limpieza de la ejecución anterior — histórica
 
 **Limpieza completada en Camera.UI real del MacBook:** se retiró desde el Admin
 la única cámara adoptada `HOMEKIT 4K LAB CAMERA`; el host mostró
@@ -191,8 +242,9 @@ Se detuvo solo el proceso go2rtc temporal cuyo argumento apuntaba a
 quedó listener en `127.0.0.1:18555`. El go2rtc propio de Camera.UI (PID 19110,
 configuración del host) permaneció activo. No quedaron procesos FFmpeg del
 laboratorio. Se eliminaron `.lab-artifacts/`; `.lab-server/` no existía. El
-backup previo en `~/Documents/HomeKit4K-Lab-Backups/camera-ui-before-media-lab-20261016T000000/`
-se conservó intacto. Camera.UI permaneció abierto y estable.
+backup previo de Camera.UI se conservó intacto. Camera.UI permaneció abierto y
+estable. Esta limpieza corresponde a la matriz histórica; la limpieza de la
+auditoría 3E se registra solo después de validar la evidencia nueva.
 
 No se tocó la Mac mini M4, no se publicó ni emparejó ningún accesorio, no se
 inició Fase 4 y no se creó release, tag, PR ni publicación npm.

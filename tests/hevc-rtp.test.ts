@@ -49,3 +49,46 @@ test('HEVC RTP detects missing FU fragments, invalid APs and timestamp/marker in
   const invalid = new HevcRtpAssembler(); invalid.push({ sequenceNumber: 1, timestamp: 2, marker: true, payload: ap(nal(32, 1)) });
   assert.equal(invalid.finish().accessUnitCount, 0);
 });
+
+test('HEVC FU enforces its byte limit incrementally, releases oversize chunks, and recovers on the next AU', () => {
+  const exact = new HevcRtpAssembler(16, 8);
+  exact.push(packet(1, 90, false, 49 << 1, 1, 0x80 | 19, 1, 2, 3));
+  exact.push(packet(2, 90, true, 49 << 1, 1, 0x40 | 19, 4, 5, 6));
+  assert.equal(exact.finish().accessUnitCount, 1, 'two-byte reconstructed HEVC NAL header is included in the exact limit');
+
+  const many = new HevcRtpAssembler(16, 8);
+  many.push(packet(10, 91, false, 49 << 1, 1, 0x80 | 19, 1));
+  for (let seq = 11; seq <= 18; seq++) {
+    many.push(packet(seq, 91, false, 49 << 1, 1, 19, seq));
+    const state = many as unknown as { fuHeader: Buffer | undefined; fuBytes: number; fuChunks: Buffer[] };
+    assert.ok(state.fuBytes + Number(state.fuHeader !== undefined) * 2 <= 8, 'logical FU bytes never exceed the configured limit');
+    assert.ok(state.fuChunks.reduce((sum, chunk) => sum + chunk.length, 0) <= 8);
+  }
+  const rejected = many as unknown as { fuBytes: number; fuChunks: Buffer[] };
+  assert.equal(rejected.fuBytes, 0, 'oversize fragments are released during reception');
+  assert.equal(rejected.fuChunks.length, 0);
+  many.push(packet(19, 91, true, 49 << 1, 1, 0x40 | 19, 19));
+  many.push(packet(20, 92, false, 49 << 1, 1, 0x80 | 19, 1, 2));
+  many.push(packet(21, 92, true, 49 << 1, 1, 0x40 | 19, 3));
+  const result = many.finish();
+  assert.equal(result.incompleteAccessUnits, 1);
+  assert.equal(result.accessUnitCount, 1);
+});
+
+test('HEVC FU byte cap includes prior NALs and compacts many small fragments', () => {
+  const totalCap = new HevcRtpAssembler(16, 8);
+  totalCap.push({ sequenceNumber: 1, timestamp: 100, marker: false, payload: nal(1, 1, 2, 3) });
+  totalCap.push(packet(2, 100, false, 49 << 1, 1, 0x80 | 19, 4, 5));
+  totalCap.push(packet(3, 100, true, 49 << 1, 1, 0x40 | 19, 6));
+  assert.equal(totalCap.finish().accessUnitCount, 0, 'existing NAL bytes count against the complete AU limit');
+
+  const many = new HevcRtpAssembler(16, 1024);
+  many.push(packet(10, 101, false, 49 << 1, 1, 0x80 | 19, 1));
+  for (let seq = 11; seq <= 300; seq++) {
+    many.push(packet(seq, 101, false, 49 << 1, 1, 19, seq & 0xff));
+    const state = many as unknown as { fuBytes: number; fuChunks: Buffer[] };
+    assert.ok(state.fuBytes + 2 <= 1024); assert.ok(state.fuChunks.length < 256);
+  }
+  many.push(packet(301, 101, true, 49 << 1, 1, 0x40 | 19, 0xaa));
+  assert.equal(many.finish().accessUnitCount, 1);
+});

@@ -12,7 +12,9 @@ export class H264RtpAssembler {
   private expectedSequence: number | undefined;
   private currentNals: Buffer[] = [];
   private currentBytes = 0;
-  private fuNal: number[] | undefined;
+  private fuHeader: number | undefined;
+  private fuChunks: Buffer[] = [];
+  private fuBytes = 0;
   private fuExpectedSequence: number | undefined;
   private currentIncomplete = false;
   private incompleteAccessUnits = 0;
@@ -28,14 +30,14 @@ export class H264RtpAssembler {
     }
     if (!packet.payload.length) { this.currentIncomplete = true; if (packet.marker) this.finishAccessUnit(); return; }
     if (this.timestamp !== undefined && packet.timestamp !== this.timestamp) {
-      if (this.currentNals.length || this.fuNal || this.currentIncomplete) this.incompleteAccessUnits++;
+      if (this.currentNals.length || this.fuHeader !== undefined || this.currentIncomplete) this.incompleteAccessUnits++;
       this.resetAccessUnit();
     }
     this.timestamp = packet.timestamp;
     if (this.expectedSequence !== undefined && packet.sequenceNumber !== this.expectedSequence) {
       const delta = (packet.sequenceNumber - this.expectedSequence + 0x10000) & 0xffff;
       this.lostPackets += delta > 0 && delta < 0x8000 ? delta : 1;
-      this.currentIncomplete = true; this.fuNal = undefined; this.fuExpectedSequence = undefined;
+      this.currentIncomplete = true; this.clearFu();
     }
     this.expectedSequence = (packet.sequenceNumber + 1) & 0xffff;
     const type = packet.payload[0]! & 0x1f;
@@ -47,7 +49,7 @@ export class H264RtpAssembler {
   }
 
   finish(): H264AccessUnitSnapshot {
-    if (this.currentNals.length || this.fuNal || this.currentIncomplete) this.incompleteAccessUnits++;
+    if (this.currentNals.length || this.fuHeader !== undefined || this.currentIncomplete) this.incompleteAccessUnits++;
     this.resetAccessUnit();
     return { accessUnitCount: this.accessUnitDigests.length, incompleteAccessUnits: this.incompleteAccessUnits,
       lostPackets: this.lostPackets, accessUnitDigests: [...this.accessUnitDigests], keyframeIndices: [...this.keyframeIndices],
@@ -68,27 +70,42 @@ export class H264RtpAssembler {
 
   private pushFuA(packet: H264RtpPacket): void {
     const payload = packet.payload;
-    if (payload.length < 3) { this.currentIncomplete = true; this.fuNal = undefined; return; }
+    if (payload.length < 3) { this.currentIncomplete = true; this.clearFu(); return; }
     const indicator = payload[0]!; const header = payload[1]!; const start = (header & 0x80) !== 0; const end = (header & 0x40) !== 0;
-    if (start && end) { this.currentIncomplete = true; this.fuNal = undefined; this.fuExpectedSequence = undefined; return; }
+    if (start && end) { this.currentIncomplete = true; this.clearFu(); return; }
     if (start) {
-      if (this.fuNal) this.currentIncomplete = true;
-      this.fuNal = [(indicator & 0xe0) | (header & 0x1f), ...payload.subarray(2)];
+      if (this.fuHeader !== undefined) this.currentIncomplete = true;
+      this.clearFu();
+      const chunk = payload.subarray(2);
+      this.fuHeader = (indicator & 0xe0) | (header & 0x1f);
+      this.fuBytes = chunk.length;
+      if (this.currentBytes + this.fuBytes + 1 > this.maxAccessUnitBytes) {
+        this.currentIncomplete = true; this.clearFu(); return;
+      }
+      this.fuChunks = [Buffer.from(chunk)];
       this.fuExpectedSequence = (packet.sequenceNumber + 1) & 0xffff;
-    } else if (!this.fuNal || packet.sequenceNumber !== this.fuExpectedSequence) {
-      this.currentIncomplete = true; this.fuNal = undefined; this.fuExpectedSequence = undefined;
+    } else if (this.fuHeader === undefined || packet.sequenceNumber !== this.fuExpectedSequence) {
+      this.currentIncomplete = true; this.clearFu();
     } else {
-      this.fuNal.push(...payload.subarray(2)); this.fuExpectedSequence = (packet.sequenceNumber + 1) & 0xffff;
+      const chunk = payload.subarray(2);
+      if (this.currentBytes + this.fuBytes + chunk.length + 1 > this.maxAccessUnitBytes) {
+        this.currentIncomplete = true; this.clearFu(); return;
+      }
+      this.fuChunks.push(Buffer.from(chunk)); this.fuBytes += chunk.length;
+      this.compactFuChunks();
+      this.fuExpectedSequence = (packet.sequenceNumber + 1) & 0xffff;
     }
-    if (end && this.fuNal) { this.pushNal(Buffer.from(this.fuNal)); this.fuNal = undefined; this.fuExpectedSequence = undefined; }
+    if (end && this.fuHeader !== undefined) {
+      this.pushNal(Buffer.concat([Buffer.from([this.fuHeader]), ...this.fuChunks], this.fuBytes + 1), true); this.clearFu();
+    }
   }
 
-  private pushNal(nal: Buffer): void {
+  private pushNal(nal: Buffer, takeOwnership = false): void {
     if (this.currentBytes + nal.length > this.maxAccessUnitBytes) { this.currentIncomplete = true; return; }
-    this.currentNals.push(Buffer.from(nal)); this.currentBytes += nal.length;
+    this.currentNals.push(takeOwnership ? nal : Buffer.from(nal)); this.currentBytes += nal.length;
   }
   private finishAccessUnit(): void {
-    if (this.fuNal) { this.currentIncomplete = true; this.fuNal = undefined; this.fuExpectedSequence = undefined; }
+    if (this.fuHeader !== undefined) { this.currentIncomplete = true; this.clearFu(); }
     if (this.currentIncomplete || !this.currentNals.length) this.incompleteAccessUnits++;
     else if (this.accessUnitDigests.length < this.maxAccessUnits) {
       const normalized = normalizeAccessUnit('h264', this.currentNals);
@@ -100,8 +117,12 @@ export class H264RtpAssembler {
     } else this.incompleteAccessUnits++;
     this.resetAccessUnit();
   }
+  private compactFuChunks(): void {
+    if (this.fuChunks.length >= 256) this.fuChunks = [Buffer.concat(this.fuChunks, this.fuBytes)];
+  }
+  private clearFu(): void { this.fuHeader = undefined; this.fuChunks = []; this.fuBytes = 0; this.fuExpectedSequence = undefined; }
   private resetAccessUnit(): void {
-    this.currentNals = []; this.currentBytes = 0; this.fuNal = undefined; this.fuExpectedSequence = undefined;
+    this.currentNals = []; this.currentBytes = 0; this.clearFu();
     this.currentIncomplete = false; this.timestamp = undefined;
   }
 }

@@ -4,14 +4,15 @@ import { spawnSync } from 'node:child_process';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SourceBitstreamExtractor } from '../../dist/media/SourceBitstreamExtractor.js';
+import { generationRecipeDigest } from '../../dist/media/FixtureProvenance.js';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(scriptDir, '../..');
-const fixturesDir = resolve(root, '.lab-artifacts/fixtures');
-const manifestPath = resolve(root, 'docs/fixtures-manifest.json');
+const fixturesDir = resolve(process.env.HK4K_FIXTURE_OUTPUT_DIR ?? resolve(root, '.lab-artifacts/fixtures'));
+const manifestPath = resolve(process.env.HK4K_FIXTURE_MANIFEST_PATH ?? resolve(root, 'docs/fixtures-manifest.json'));
 const ffmpeg = process.env.HK4K_FFMPEG ?? 'ffmpeg';
 const ffprobe = process.env.HK4K_FFPROBE ?? 'ffprobe';
-const generatorVersion = 'homekit4k-fixture-generator/1.1.0';
+const generatorVersion = 'homekit4k-fixture-generator/1.2.0';
 const durationSeconds = 5;
 const fixtures = [
   { fixtureId: 'h264-720p', codec: 'H264', width: 1280, height: 720, fps: 30, profile: 'High', level: '3.1', encoder: 'h264_videotoolbox', fallbackEncoder: 'libx264' },
@@ -21,6 +22,9 @@ const fixtures = [
   { fixtureId: 'hevc-2k', codec: 'HEVC', width: 2560, height: 1440, fps: 30, profile: 'Main', level: '5.0', encoder: 'hevc_videotoolbox', fallbackEncoder: 'libx265' },
   { fixtureId: 'hevc-4k', codec: 'HEVC', width: 3840, height: 2160, fps: 24, profile: 'Main', level: '5.1', encoder: 'hevc_videotoolbox', fallbackEncoder: 'libx265' },
 ];
+const requestedFixtureIds = process.env.HK4K_FIXTURE_IDS?.split(',').map(value => value.trim()).filter(Boolean);
+if (requestedFixtureIds?.some(id => !fixtures.some(fixture => fixture.fixtureId === id))) throw new Error('HK4K_FIXTURE_IDS contains an unknown fixture');
+const selectedFixtures = requestedFixtureIds ? fixtures.filter(fixture => requestedFixtureIds.includes(fixture.fixtureId)) : fixtures;
 
 function run(command, args, label) {
   const result = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -38,7 +42,7 @@ catch { ffprobeVersion = undefined; }
 const generatedAt = new Date().toISOString();
 const entries = [];
 
-for (const fixture of fixtures) {
+for (const fixture of selectedFixtures) {
   const encoder = encoders.includes(fixture.encoder) ? fixture.encoder : fixture.fallbackEncoder;
   if (!encoders.includes(encoder)) throw new Error(`Neither ${fixture.encoder} nor ${fixture.fallbackEncoder} is available`);
   const filename = `${fixture.fixtureId}.mp4`;
@@ -53,6 +57,18 @@ for (const fixture of fixtures) {
   if (encoder === 'libx264') args.push('-preset', 'ultrafast', '-tune', 'zerolatency', '-x264-params', 'scenecut=0');
   if (encoder === 'libx265') args.push('-preset', 'ultrafast', '-x265-params', `level-idc=${fixture.level.replace('.', '')}:repeat-headers=1:log-level=error`);
   args.push('-movflags', '+faststart', outputPath);
+  const generationRecipe = {
+    codec: fixture.codec.toLowerCase(), width: fixture.width, height: fixture.height, fps: fixture.fps,
+    durationSeconds, encoder, encoderOptions: { pixelFormat: 'yuv420p', profile: fixture.profile, level: fixture.level,
+      bitrate: fixture.codec === 'H264' ? '6000k' : '5000k', gop: fixture.fps,
+      preset: encoder === 'libx264' || encoder === 'libx265' ? 'ultrafast' : null,
+      tune: encoder === 'libx264' ? 'zerolatency' : null,
+      x264Params: encoder === 'libx264' ? 'scenecut=0' : null,
+      x265Params: encoder === 'libx265' ? `level-idc=${fixture.level.replace('.', '')}:repeat-headers=1:log-level=error` : null },
+    ffmpegVersion: version,
+    command: ['ffmpeg', ...args.slice(0, -1), '<fixture>.mp4'],
+  };
+  const recipeDigest = generationRecipeDigest(generationRecipe);
   run(ffmpeg, args, `generate ${fixture.fixtureId}`);
   const data = await readFile(outputPath);
   let probed;
@@ -78,7 +94,7 @@ for (const fixture of fixtures) {
     audio: false,
     sha256: createHash('sha256').update(data).digest('hex'),
     sizeBytes: data.byteLength,
-    encoder,
+    encoder, generationRecipe, generationRecipeDigest: recipeDigest, ffmpegVersion: version,
     ffprobeVersion,
     encoderVersion: version,
     generatorVersion,
@@ -92,8 +108,8 @@ for (const fixture of fixtures) {
   });
 }
 
-await writeFile(manifestPath, `${JSON.stringify({ schemaVersion: 1, generatorVersion, ffmpegExecutable: basename(ffmpeg), ffmpegVersion: version, generatedAt, fixtures: entries }, null, 2)}\n`);
-await writeFile(resolve(fixturesDir, 'fixture-manifest.json'), `${JSON.stringify({ schemaVersion: 1, generatorVersion, ffmpegVersion: version,
-  fixtures: entries.map(({ fixtureId, codec, sha256, width, height, fps, sourceBitstream }) =>
-    ({ fixtureId, codec, sha256, width, height, fps, sourceBitstream })) }, null, 2)}\n`);
+const manifestBytes = Buffer.from(`${JSON.stringify({ schemaVersion: 1, generatorVersion, ffmpegExecutable: basename(ffmpeg), ffmpegVersion: version, generatedAt, fixtures: entries }, null, 2)}\n`);
+await mkdir(dirname(manifestPath), { recursive: true });
+await writeFile(manifestPath, manifestBytes);
+await writeFile(resolve(fixturesDir, 'fixture-manifest.json'), manifestBytes);
 process.stdout.write(`Generated ${entries.length} synthetic video-only fixtures in ${fixturesDir}\nManifest: ${manifestPath}\n`);

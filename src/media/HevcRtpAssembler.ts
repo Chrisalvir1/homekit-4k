@@ -82,25 +82,32 @@ export class HevcRtpAssembler {
     if (type > 47 || (start && end)) { this.currentIncomplete = true; this.clearFu(); return; }
     if (start) {
       if (this.fuHeader) this.currentIncomplete = true;
+      this.clearFu();
+      const chunk = payload.subarray(3);
+      if (this.currentBytes + chunk.length + 2 > this.maxAccessUnitBytes) { this.currentIncomplete = true; return; }
       this.fuHeader = Buffer.from([(payload[0]! & 0x81) | (type << 1), payload[1]!]);
-      this.fuChunks = [payload.subarray(3)]; this.fuBytes = payload.length - 3;
+      this.fuChunks = [Buffer.from(chunk)]; this.fuBytes = chunk.length;
       this.fuExpectedSequence = (packet.sequenceNumber + 1) & 0xffff;
     } else if (!this.fuHeader || packet.sequenceNumber !== this.fuExpectedSequence) {
       this.currentIncomplete = true; this.clearFu();
     } else {
-      this.fuChunks.push(payload.subarray(3)); this.fuBytes += payload.length - 3;
+      const chunk = payload.subarray(3);
+      if (this.currentBytes + this.fuBytes + chunk.length + 2 > this.maxAccessUnitBytes) { this.currentIncomplete = true; this.clearFu(); return; }
+      this.fuChunks.push(Buffer.from(chunk)); this.fuBytes += chunk.length; this.compactFuChunks();
       this.fuExpectedSequence = (packet.sequenceNumber + 1) & 0xffff;
     }
-    if (this.fuBytes + 2 > this.maxAccessUnitBytes) { this.currentIncomplete = true; this.clearFu(); return; }
     if (end && this.fuHeader) {
-      this.pushNal(Buffer.concat([this.fuHeader, ...this.fuChunks], this.fuBytes + 2)); this.clearFu();
+      this.pushNal(Buffer.concat([this.fuHeader, ...this.fuChunks], this.fuBytes + 2), true); this.clearFu();
     }
   }
 
-  private pushNal(nal: Buffer): void {
+  private pushNal(nal: Buffer, takeOwnership = false): void {
     if (nal.length < 2 || (nal[0]! & 0x80) !== 0 || (nal[1]! & 0x07) === 0) { this.currentIncomplete = true; return; }
     if (this.currentBytes + nal.length > this.maxAccessUnitBytes) { this.currentIncomplete = true; return; }
-    this.currentNals.push(Buffer.from(nal)); this.currentBytes += nal.length;
+    this.currentNals.push(takeOwnership ? nal : Buffer.from(nal)); this.currentBytes += nal.length;
+  }
+  private compactFuChunks(): void {
+    if (this.fuChunks.length >= 256) this.fuChunks = [Buffer.concat(this.fuChunks, this.fuBytes)];
   }
   private finishAccessUnit(): void {
     if (this.fuHeader) { this.currentIncomplete = true; this.clearFu(); }

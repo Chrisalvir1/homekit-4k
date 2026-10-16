@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "runs": 2,
+  "generatedAt": "2026-10-16T18:30:33.464Z",
+  "ffmpeg": "ffmpeg",
+  "fixtures": [
+    {
+      "fixtureId": "h264-720p",
+      "encoder": "h264_videotoolbox",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "fixtureFileSha256A": "f67c222954ee29eb32d1f7e7922aaa5d85f07cfa412b68b685863c06f4bf3ab1",
+      "fixtureFileSha256B": "184acf9103a490f76f015a18e9e090c03b28790106dc8fab986b12c4f1b826ef",
+      "sourceSequenceDigestA": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+      "sourceSequenceDigestB": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+      "byteDeterministic": false,
+      "bitstreamDeterministic": true
+    },
+    {
+      "fixtureId": "hevc-1080p",
+      "encoder": "hevc_videotoolbox",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "fixtureFileSha256A": "8cd789b478971769009889761122d561b1efa7f4d084aec97dbfe887855abb28",
+      "fixtureFileSha256B": "ee6257d63ee1323f5ff5a4eb835161cd551e0cd71503a8008ca3551b5ea9b59b",
+      "sourceSequenceDigestA": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9",
+      "sourceSequenceDigestB": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9",
+      "byteDeterministic": false,
+      "bitstreamDeterministic": true
+    }
+  ]
+}

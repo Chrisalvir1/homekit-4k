@@ -3,13 +3,15 @@
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**Fase 3 completada en desarrollo: motor nativo de video — versión 0.3.0.** Una acción
-explícita captura video-only desde fixtures sintéticos locales a través de
-Camera.UI loopback y compara access units comprimidas de origen con RTP/FMP4.
-Las seis combinaciones se probaron por ambas rutas (12 capturas reales) y dieron
-`REMUX_REPACKETIZATION` en las ventanas observadas. La traza interna no está
-expuesta y `VERIFIED_PASSTHROUGH` no se afirma.
-No publica accesorios ni demuestra compatibilidad con HomeKit. No instalar en producción.
+**Fase 3 reabierta por auditoría de trazabilidad — versión 0.3.0.** Las 30
+capturas anteriores se conservan como evidencia histórica, pero no cierran la
+fase porque los fixtures exactos no pueden vincularse a cada sesión. El informe
+actualizado y el inventario histórico están en
+[`docs/phase-3-validation.md`](docs/phase-3-validation.md) y
+[`docs/phase-3-evidence-history.json`](docs/phase-3-evidence-history.json).
+La matriz nueva requiere hash de MP4, manifiesto canónico, digest de origen,
+commit, `runId`, `attemptId` y `sessionId` por captura. No publica accesorios,
+no afirma passthrough y no inicia Fase 4.
 
 ## Desarrollo
 
@@ -125,15 +127,13 @@ sesiones de medios ni construye servicios HAP. `VERIFIED_PASSTHROUGH` exige una
 traza de host correlacionada con la sesión y comparación de unidades comprimidas
 normalizadas; compatibilidad de códec sola sigue `UNKNOWN_NOT_VERIFIED`.
 
-La matriz H.264/HEVC se generó localmente con FFmpeg de Camera.UI. En Camera.UI
-2.3.0 real del MacBook, las seis combinaciones completaron capturas RTP/FMP4;
-todas dieron ventanas consecutivas iguales al fixture, con cero VCL distintos,
-cero pérdidas y cero AU incompletas. La clasificación observada es
-`REMUX_REPACKETIZATION`; `VERIFIED_PASSTHROUGH` exige traza de packet-copy y
-permanece sin demostrar. Los fixtures temporales se eliminaron al cerrar el
-laboratorio. No se infiere compatibilidad HomeKit. Los ajustes ofrecen Español
-e English, con explicaciones para cada selección. Método, métricas y límites:
-`docs/phase-3-validation.md` y `docs/fixtures-manifest.json`.
+**Fase 3 está reabierta por auditoría de trazabilidad.** La matriz capturada en
+Camera.UI 2.3.0 es histórica: los digests de origen de las 12 capturas finales
+no coinciden con el manifiesto versionado y los MP4 temporales ya no están
+disponibles para reconstruir su procedencia. Esos resultados no cuentan para el
+cierre. Se están endureciendo los ensambladores RTP y la captura, y la nueva
+matriz requerirá procedencia verificable por sesión. No se infiere compatibilidad
+HomeKit. Método y estado: `docs/phase-3-validation.md`.
 
 Los requisitos del usuario para una fase futura de pairing quedan registrados
 como pendientes; en esta fase no hay accesorios, QR, códigos de instalación ni

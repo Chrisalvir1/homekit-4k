@@ -4,8 +4,10 @@ import type { BuildInfo } from '../version/VersionManager.ts';
 import type { LogRecord } from '../types/diagnostics.ts';
 import type { VideoEvidence, VideoSessionPlan, VideoSourceInspection } from '../types/media.ts';
 export interface VideoDiagnosticSnapshot {
+  runId: string;
   latestCaptureSummary?: { ES: string; EN: string };
   mediaLabJobs: MediaLabJob[];
+  mediaLabAttempts: MediaLabAttempt[];
   mediaLabSamples: VideoMediaLabSampleSummary[];
   sources: Array<{ cameraId: string; sources: VideoSourceInspection[] }>;
   plans: VideoSessionPlan[];
@@ -16,6 +18,8 @@ export type VideoMediaLabSampleSummary = Pick<import('../camera-ui/CameraUiAdapt
   'failureStage' | 'cleanupError' | 'error' | 'packetCount' | 'fragmentCount' | 'fmp4Track' | 'fmp4SampleCount' |
   'h264AccessUnitCount' | 'h264IncompleteAccessUnits' | 'h264LostPackets' | 'hevcAccessUnitCount' |
   'hevcIncompleteAccessUnits' | 'hevcLostPackets' | 'hevcPacketizationTypes' | 'fixtureId' | 'sourceAuCount' |
+  'runId' | 'attemptId' | 'provenanceState' | 'fixtureFilename' | 'fixtureFileSha256' | 'fixtureManifestSha256' |
+  'fixtureManifestGitBlobId' | 'manifestCommit' | 'generatorVersion' | 'generationRecipeDigest' | 'ffmpegVersion' |
   'outputAuCount' | 'matchedAuCount' | 'mismatchedAuCount' | 'mismatchCount' | 'unmatchedAuCount' | 'incompleteAuCount' |
   'lostPacketCount' | 'matchRatio' | 'consecutiveMatchCount' | 'matchDurationMs' | 'distinctMatchedAuCount' |
   'hasAlignedKeyframe' | 'firstMatchedSourceIndex' | 'firstMatchedOutputIndex' | 'sourceSequenceDigest' |
@@ -23,6 +27,8 @@ export type VideoMediaLabSampleSummary = Pick<import('../camera-ui/CameraUiAdapt
   { processingTraceState: 'NOT_EXPOSED'; reason: string };
 export interface MediaLabJob {
   jobId: string;
+  attemptId: string;
+  runId: string;
   cameraId: string;
   sourceId: string;
   format: 'RTP' | 'FMP4';
@@ -33,6 +39,20 @@ export interface MediaLabJob {
   sessionId?: string;
   classification?: string;
   error?: string;
+}
+export interface MediaLabAttempt {
+  attemptId: string; runId: string; cameraId: string; sourceId: string; fixtureId?: string; format: 'RTP' | 'FMP4'; codec?: 'H264' | 'HEVC';
+  sessionId?: string; startedAt: string; completedAt?: string;
+  result: 'RUNNING' | 'PASS' | 'FAIL' | 'UNKNOWN' | 'TIMEOUT' | 'ABORTED';
+  classification: string;
+  provenanceState: 'VERIFIED' | 'FAILED' | 'NOT_APPLICABLE';
+  fixtureFilename?: string; fixtureFileSha256?: string; fixtureManifestSha256?: string; fixtureManifestGitBlobId?: string;
+  manifestCommit?: string; generatorVersion?: string; generationRecipeDigest?: string; ffmpegVersion?: string;
+  sourceSequenceDigest?: string; outputSequenceDigest?: string; sourceAuCount?: number; outputAuCount?: number;
+  matchedAuCount?: number; mismatchedAuCount?: number; incompleteAuCount?: number; lostPacketCount?: number;
+  consecutiveMatchCount?: number; matchDurationMs?: number; distinctMatchedAuCount?: number; hasAlignedKeyframe?: boolean;
+  processingTraceState?: 'NOT_EXPOSED';
+  failureReason?: string;
 }
 export interface AdminSnapshot {
   overview: { name: string; phase: 3; state: 'NATIVE_VIDEO_ENGINE'; cameraUiVersion: string | null; sdkVersion: string | null;

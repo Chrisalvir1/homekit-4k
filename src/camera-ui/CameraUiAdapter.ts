@@ -14,7 +14,8 @@ import { Fmp4Inspector, type Fmp4InitSummary } from '../media/Fmp4Inspector.ts';
 import { H264RtpAssembler } from '../media/H264RtpAssembler.ts';
 import { HevcRtpAssembler } from '../media/HevcRtpAssembler.ts';
 import { AccessUnitMatcher } from '../media/AccessUnitMatcher.ts';
-import type { SourceBitstream } from '../media/SourceBitstreamExtractor.ts';
+import { isVerifiedFixtureEvidence, type VerifiedFixtureEvidence } from '../media/FixtureProvenance.ts';
+export interface MediaLabRunContext { runId: string; attemptId: string }
 export interface CameraVideoSourceRef { sourceId: string; role: VideoSourceRole; roles: VideoSourceRole[]; declaredCodec?: string }
 export type MediaLabStageName = 'FIXTURE_READ' | 'FIXTURE_REALPATH' | 'FIXTURE_STAT' | 'FIXTURE_READ_BYTES' | 'FIXTURE_READ_MANIFEST' | 'FIXTURE_HASH' | 'FIXTURE_EXTRACT' |
   'SOURCE_PROBE' | 'GENERATE_RTSP_URL' | 'RTP_SESSION_CREATE' | 'RTP_START_STREAM' | 'RTP_CAPTURE' |
@@ -22,6 +23,9 @@ export type MediaLabStageName = 'FIXTURE_READ' | 'FIXTURE_REALPATH' | 'FIXTURE_S
 export interface MediaLabStageTiming { stage: MediaLabStageName; startedAt: string; durationMs: number; timeoutMs: number; status: 'COMPLETE' | 'FAILED'; error?: string }
 export interface VideoMediaLabSample {
   sessionId: string; cameraId: string; sourceId: string; format: 'RTP' | 'FMP4'; codec: 'h264' | 'hevc';
+  runId?: string; attemptId?: string; provenanceState: 'VERIFIED' | 'FAILED' | 'NOT_APPLICABLE';
+  fixtureFilename?: string; fixtureFileSha256?: string; fixtureManifestSha256?: string; fixtureManifestGitBlobId?: string;
+  manifestCommit?: string; generatorVersion?: string; generationRecipeDigest?: string; ffmpegVersion?: string;
   parserCodecBasis?: 'FIXTURE' | 'HOST_DECLARATION' | 'PROBE';
   startedAt: string; durationMs: number; videoOnly: true; packetCount?: number; payloadTypes?: number[];
   markerPackets?: number; timestampCount?: number; sequenceCount?: number; payloadBytes?: number; payloadDigest?: string;
@@ -181,25 +185,34 @@ export class CameraUiAdapter {
   }
   /** Bounded video-only packet/box observation through the real Camera.UI SDK; never captures audio or media payloads. */
   async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', codec: 'h264' | 'hevc', durationMs = 5_000,
-    fixture?: SourceBitstream, onStage?: (stage: MediaLabStageName) => void): Promise<VideoMediaLabSample> {
+    fixture?: VerifiedFixtureEvidence, onStage?: (stage: MediaLabStageName) => void,
+    runContext?: MediaLabRunContext): Promise<VideoMediaLabSample> {
     if (!Number.isSafeInteger(durationMs) || durationMs < 500 || durationMs > 8_000) throw new RangeError('Media sample duration must be 500–8000 ms');
     const camera = this.assigned.get(cameraId);
     const source = camera?.sources.find(candidate => candidate._id === sourceId);
     if (!source) throw new Error('Unknown camera source');
+    if (fixture && !isVerifiedFixtureEvidence(fixture)) throw new Error('Fixture provenance is not verified.');
+    if (fixture && (!runContext?.runId.trim() || !runContext.attemptId.trim())) throw new Error('Verified fixture captures require run and attempt IDs.');
+    if (fixture && fixture.codec !== codec) throw new Error('Fixture codec does not match the selected Camera.UI source codec');
     const key = `${cameraId}\0${sourceId}`;
     if (this.activeMediaSamples.has(key)) throw new Error('A media sample is already running for this source');
-    this.activeMediaSamples.add(key);
     const sessionId = `HK4K-MEDIA-${randomUUID()}`;
     const startedAt = new Date().toISOString();
-    if (fixture && fixture.codec !== codec) throw new Error('Fixture codec does not match the selected Camera.UI source codec');
     const sample: VideoMediaLabSample = { sessionId, cameraId, sourceId, format, codec, startedAt, durationMs,
+      runId: runContext?.runId, attemptId: runContext?.attemptId,
+      provenanceState: fixture ? 'VERIFIED' : 'NOT_APPLICABLE',
       videoOnly: true, stageTimings: [], pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI', classification: 'UNKNOWN_NOT_VERIFIED', status: 'FAILED' };
     if (fixture) sample.parserCodecBasis = 'FIXTURE';
-    if (fixture) { sample.fixtureId = fixture.fixtureId; sample.sourceAuCount = fixture.sourceAuCount; sample.sourceSequenceDigest = fixture.sourceSequenceDigest; }
+    if (fixture) {
+      sample.fixtureId = fixture.fixtureId; sample.sourceAuCount = fixture.sourceAuCount; sample.sourceSequenceDigest = fixture.sourceSequenceDigest;
+      Object.assign(sample, fixture.provenance);
+    }
     let activeStage: MediaLabStageName | undefined;
     const setStage = (stage: MediaLabStageName) => { activeStage = stage; onStage?.(stage); };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let acquiredMediaSampleLock = false;
     try {
+      this.activeMediaSamples.add(key); acquiredMediaSampleLock = true;
       setStage('GENERATE_RTSP_URL');
       const url = source.generateRTSPUrl({ video: true, audio: false });
       if (format === 'RTP') {
@@ -374,9 +387,12 @@ export class CameraUiAdapter {
       sample.failureStage ??= activeStage;
       sample.error = this.redactor.text(error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500);
       return sample;
-    } finally { if (timer) clearTimeout(timer); this.activeMediaSamples.delete(key); }
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (acquiredMediaSampleLock) this.activeMediaSamples.delete(key);
+    }
   }
-  private compareFixture(sample: VideoMediaLabSample, fixture: SourceBitstream | undefined, outputDigests: string[], outputKeyframeIndices: number[],
+  private compareFixture(sample: VideoMediaLabSample, fixture: VerifiedFixtureEvidence | undefined, outputDigests: string[], outputKeyframeIndices: number[],
     incompleteAuCount: number, lostPacketCount: number): void {
     if (!fixture || sample.status !== 'COMPLETE' || !outputDigests.length) return;
     const result = this.matcher.compare({ fixtureId: fixture.fixtureId, sessionId: sample.sessionId, codec: fixture.codec,
@@ -403,8 +419,8 @@ export class CameraUiAdapter {
       processingTraceState: 'NOT_EXPOSED', reason: result.reason };
     sample.bitstreamEvidence = comparison;
     sample.displaySummary = result.status === 'VERIFIED' ? {
-      ES: `Fuente verificada: ${fixture.fixtureId}. ${sample.format}: ${result.consecutiveMatchCount} AU consecutivas coinciden (${result.matchDurationMs} ms); ninguna AU de salida difiere del fixture y no hubo pérdidas ni AU incompletas. La traza interna no está expuesta. Clasificación de la ventana observada: REMUX / REPACKETIZATION.`,
-      EN: `Source verified: ${fixture.fixtureId}. ${sample.format}: ${result.consecutiveMatchCount} consecutive AUs match (${result.matchDurationMs} ms); no output AU differs from the fixture and no loss or incomplete AU was observed. Internal trace is not exposed. Classification for the observed window: REMUX / REPACKETIZATION.`,
+      ES: `Procedencia: verificada. Fixture: ${fixture.fixtureId}; SHA del archivo y manifiesto canónico verificados; bitstream de origen: verificado; salida: coincidente (${result.consecutiveMatchCount} AU consecutivas, ${result.matchDurationMs} ms); traza de procesamiento: no expuesta. Clasificación de la ventana observada: REMUX / REPACKETIZATION.`,
+      EN: `Provenance: verified. Fixture: ${fixture.fixtureId}; file SHA and canonical manifest verified; source bitstream: verified; output: matched (${result.consecutiveMatchCount} consecutive AUs, ${result.matchDurationMs} ms); processing trace: not exposed. Classification for the observed window: REMUX / REPACKETIZATION.`,
     } : {
       ES: `No verificado: ${fixture.fixtureId} frente a ${sample.format}. Coincidencia continua: ${result.consecutiveMatchCount} AU; pérdidas: ${result.lostPacketCount}; incompletas: ${result.incompleteAuCount}. Procesamiento interno no expuesto.`,
       EN: `Not verified: ${fixture.fixtureId} versus ${sample.format}. Consecutive match: ${result.consecutiveMatchCount} AUs; loss: ${result.lostPacketCount}; incomplete: ${result.incompleteAuCount}. Internal processing trace not exposed.`,

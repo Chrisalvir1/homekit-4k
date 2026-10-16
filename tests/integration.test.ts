@@ -5,8 +5,7 @@ import type { CameraDevice, CameraDeviceSource, SensorLike } from '@camera.ui/sd
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
-import { SourceBitstreamExtractor } from '../src/media/SourceBitstreamExtractor.ts';
-import { makeSourceMp4 } from './source-bitstream-fixture.ts';
+import { makeVerifiedFixture } from './verified-fixture.ts';
 import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 import { CapabilityResolver } from '../src/capabilities/CapabilityResolver.ts';
 import { ServiceMapper } from '../src/services/ServiceMapper.ts';
@@ -87,6 +86,9 @@ test('bounded media lab samples call the real SDK shape video-only and preserve 
         }, stop: async () => { fmp4Stopped = true; } }),
     }) as unknown as CameraDeviceSource;
     adapter.attach({ id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', sources: [source] } as unknown as CameraDevice);
+    const incompatibleFixture = makeVerifiedFixture('h264', 50).evidence;
+    await assert.rejects(adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'RTP', 'hevc', 500,
+      incompatibleFixture, undefined, { runId: 'HK4K-TEST-LOCK', attemptId: 'mismatched-codec' }), /codec does not match/u);
     const rtp = await adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'RTP', 'h264', 500);
     assert.equal(rtp.status, 'COMPLETE'); assert.equal(rtp.videoOnly, true); assert.equal(rtp.packetCount, 2);
     assert.equal(rtp.markerPackets, 1); assert.deepEqual(rtp.payloadTypes, [96]); assert.equal(rtp.classification, 'UNKNOWN_NOT_VERIFIED');
@@ -109,7 +111,7 @@ test('bounded media lab samples call the real SDK shape video-only and preserve 
 test('media lab proves source-to-RTP H.264 identity by offset AU matching without retaining per-AU hashes', async () => {
   const t = await temporary();
   try {
-    const fixture = SourceBitstreamExtractor.extract('h264-720p', makeSourceMp4('h264', 50));
+    const fixture = makeVerifiedFixture('h264', 50).evidence;
     const h = mockHost(t.root); const adapter = new CameraUiAdapter(h.api, h.logger); const packets = new Subject<unknown>();
     const source = Object.assign({ _id: 'loopback-h264-720p', videoCodec: 'H264',
       generateRTSPUrl: () => 'rtsp://127.0.0.1:18555/h264-720p',
@@ -122,7 +124,8 @@ test('media lab proves source-to-RTP H.264 identity by offset AU matching withou
     }, {} as object) as unknown as CameraDeviceSource;
     adapter.attach({ id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', sources: [source] } as unknown as CameraDevice);
     const stages: string[] = [];
-    const sample = await adapter.captureVideoMediaSample('lab-camera', source._id, 'RTP', 'h264', 500, fixture, stage => stages.push(stage));
+    const sample = await adapter.captureVideoMediaSample('lab-camera', source._id, 'RTP', 'h264', 500, fixture,
+      stage => stages.push(stage), { runId: 'HK4K-TEST-RTP', attemptId: 'h264-rtp-attempt' });
     assert.equal(sample.status, 'COMPLETE'); assert.equal(sample.classification, 'REMUX_REPACKETIZATION', JSON.stringify(sample));
     assert.equal(sample.fixtureId, 'h264-720p'); assert.equal(sample.sourceAuCount, 50); assert.equal(sample.outputAuCount, 40);
     assert.equal(sample.matchedAuCount, 40); assert.equal(sample.firstMatchedSourceIndex, 8); assert.equal(sample.firstMatchedOutputIndex, 0);
@@ -137,7 +140,7 @@ test('media lab proves source-to-RTP H.264 identity by offset AU matching withou
 test('media lab proves source-to-FMP4 H.264 identity across sample extraction and container normalization', async () => {
   const t = await temporary();
   try {
-    const fixture = SourceBitstreamExtractor.extract('h264-720p', makeSourceMp4('h264', 50));
+    const fixture = makeVerifiedFixture('h264', 50).evidence;
     const h = mockHost(t.root); const adapter = new CameraUiAdapter(h.api, h.logger); let fragmentSubscribed: (() => void) | undefined;
     const ready = new Promise<void>(resolve => { fragmentSubscribed = resolve; });
     const samples = Array.from({ length: 40 }, (_, offset) => {
@@ -150,7 +153,8 @@ test('media lab proves source-to-FMP4 H.264 identity across sample extraction an
         streamBoxes: async function* () { fragmentSubscribed?.(); yield makeFmp4Fragment(samples); }, stop: async () => undefined }),
     }, {} as object) as unknown as CameraDeviceSource;
     adapter.attach({ id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', sources: [source] } as unknown as CameraDevice);
-    const sample = await adapter.captureVideoMediaSample('lab-camera', source._id, 'FMP4', 'h264', 500, fixture);
+    const sample = await adapter.captureVideoMediaSample('lab-camera', source._id, 'FMP4', 'h264', 500, fixture, undefined,
+      { runId: 'HK4K-TEST-FMP4', attemptId: 'h264-fmp4-attempt' });
     assert.equal(sample.status, 'COMPLETE'); assert.equal(sample.classification, 'REMUX_REPACKETIZATION', JSON.stringify(sample));
     assert.equal(sample.fmp4SampleCount, 40); assert.equal(sample.outputAuCount, 40); assert.equal(sample.matchedAuCount, 40);
     assert.equal(sample.consecutiveMatchCount, 40); assert.equal(sample.bitstreamEvidence?.comparison, 'MATCHED');
@@ -161,7 +165,7 @@ test('media lab proves source-to-FMP4 H.264 identity across sample extraction an
 test('media lab proves source-to-RTP HEVC identity for reconstructed single-NAL access units', async () => {
   const t = await temporary();
   try {
-    const fixture = SourceBitstreamExtractor.extract('hevc-1080p', makeSourceMp4('hevc', 50));
+    const fixture = makeVerifiedFixture('hevc', 50).evidence;
     const h = mockHost(t.root); const adapter = new CameraUiAdapter(h.api, h.logger); const packets = new Subject<unknown>();
     const source = Object.assign({ _id: 'loopback-hevc-1080p', videoCodec: 'HEVC', generateRTSPUrl: () => 'rtsp://127.0.0.1:18555/hevc-1080p',
       createRtpSession: () => ({ onVideoRtp: packets, startStream: async () => {
@@ -172,7 +176,8 @@ test('media lab proves source-to-RTP HEVC identity for reconstructed single-NAL 
       }, stop: async () => undefined }),
     }, {} as object) as unknown as CameraDeviceSource;
     adapter.attach({ id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', sources: [source] } as unknown as CameraDevice);
-    const sample = await adapter.captureVideoMediaSample('lab-camera', source._id, 'RTP', 'hevc', 500, fixture);
+    const sample = await adapter.captureVideoMediaSample('lab-camera', source._id, 'RTP', 'hevc', 500, fixture, undefined,
+      { runId: 'HK4K-TEST-HEVC', attemptId: 'hevc-rtp-attempt' });
     assert.equal(sample.status, 'COMPLETE'); assert.equal(sample.classification, 'REMUX_REPACKETIZATION');
     assert.equal(sample.hevcAccessUnitCount, 40); assert.equal(sample.hevcIncompleteAccessUnits, 0); assert.equal(sample.hevcLostPackets, 0);
     assert.equal(sample.matchedAuCount, 40); assert.equal(sample.bitstreamEvidence?.comparison, 'MATCHED');
