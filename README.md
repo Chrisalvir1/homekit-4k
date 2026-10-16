@@ -3,15 +3,14 @@
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**Fase 3 completada en el laboratorio local — versión 0.3.0.** La matriz
-reproducible en Camera.UI 2.3.0 validó 12/12 rutas H.264/HEVC sobre RTP y
-FMP4; se conservaron también un fallo de preflight y un `UNKNOWN`. La evidencia
-incluye hashes del MP4 y manifiesto, digest de origen/salida y correlación por
-`runId`, `attemptId` y `sessionId`: [`docs/phase-3-evidence.json`](docs/phase-3-evidence.json).
-El método y sus límites están en [`docs/phase-3-validation.md`](docs/phase-3-validation.md).
-La clasificación observada es `REMUX_REPACKETIZATION`; passthrough, audio,
-HKSV, publicación de accesorios y compatibilidad con Apple Home no están
-validados. Fase 4 no se inició.
+**Fase 4 en desarrollo — versión 0.4.0.** Motor de audio con políticas de live
+y recording separadas del video, inspección de reloj RTP y diagnósticos.
+No publica accesorios HomeKit. Estado y evidencia: [docs/phase-4-validation.md](docs/phase-4-validation.md).
+
+Fase 3 quedó cerrada mediante PR #2 y tag `v0.3.0`, con 12/12 rutas de video
+como `REMUX_REPACKETIZATION`; passthrough interno sigue sin verificarse. Se
+conservan [los 14 intentos nuevos](docs/phase-3-evidence.json) y el inventario
+histórico por separado.
 
 ## Desarrollo
 

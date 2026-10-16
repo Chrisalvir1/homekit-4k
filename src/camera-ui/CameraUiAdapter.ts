@@ -140,6 +140,13 @@ export class CameraUiAdapter {
     }
   }
   sensorReleased(id: string): void { this.dispose(this.sensorSubscriptions, id); this.sensors.delete(id); }
+  sourceForAudioLab(cameraId: string, sourceId: string): CameraDeviceSource {
+    const camera = this.assigned.get(cameraId);
+    if (!camera || camera.name !== 'HOMEKIT 4K LAB CAMERA') throw new Error('Only the explicitly named synthetic laboratory camera is allowed for audio captures');
+    const source = camera.sources.find(s => s._id === sourceId);
+    if (!source) throw new Error('Unknown synthetic audio source');
+    return source;
+  }
   videoSources(cameraId: string): CameraVideoSourceRef[] {
     const camera = this.assigned.get(cameraId);
     if (!camera) return [];

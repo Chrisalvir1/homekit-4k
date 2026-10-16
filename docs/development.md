@@ -137,3 +137,17 @@ no se encontró upload de bundles locales. No se publica npm para sortearlo.
 La rama de trabajo es phase/2-camera-ui-integration. main y v0.1.0 son el estado
 aprobado de Fase 1; no se modifican. El informe de Fase 1 conserva su contexto
 histórico previo a inicializar Git.
+
+## Audio sintético — Fase 4
+
+pnpm test:audio compila y verifica PCMA/PCMU→Opus, PCMA/PCMU→AAC-FMP4,
+Opus copiado por RTP y el control de reloj erróneo. HK4K_FFMPEG selecciona un
+binario verificado, por ejemplo el incluido en la instalación local auditada.
+Los fixtures combinan tonos, sweep y marcadores; docs/audio-fixtures-manifest.json
+vincula los bytes exactos al digest PCM decodificado y versión del generador.
+Si ya existe el manifiesto, el script verifica y reutiliza esos mismos archivos;
+no regenera silenciosamente. El historial de harness se agrega por runId, no
+se sustituye por el último resultado positivo. No se versionan audios/videos.
+La integración real solicita audio al SDK, y mantiene el video codec compatible
+sin parámetros de escalado ni reencode. La matriz de audio no repite toda la
+Fase 3: añade comparación de regresión en las capturas combinadas.

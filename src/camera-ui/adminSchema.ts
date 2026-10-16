@@ -1,3 +1,4 @@
+import { audioAdminSchema } from './audioAdminSchema.ts';
 import type { DeviceStorage, JsonSchema } from '@camera.ui/sdk';
 import type { AdminController } from '../admin/AdminController.ts';
 import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
@@ -14,9 +15,9 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     const value: unknown = storage.values.diagnosticCameraId;
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   };
-  const sections = ['overview', 'cameras', 'sessions', 'videoDiagnostics', 'diagnostics', 'versions', 'featureFlags'] as const;
+  const sections = ['overview', 'cameras', 'sessions', 'videoDiagnostics', 'audioDiagnostics', 'diagnostics', 'versions', 'featureFlags'] as const;
   const sectionTitles: Record<(typeof sections)[number], string> = {
-    overview: 'RESUMEN', cameras: 'CÁMARAS', sessions: 'SESIONES', videoDiagnostics: 'MOTOR DE VIDEO',
+    overview: 'RESUMEN', cameras: 'CÁMARAS', sessions: 'SESIONES', videoDiagnostics: 'MOTOR DE VIDEO', audioDiagnostics: 'MOTOR DE AUDIO',
     diagnostics: 'DIAGNÓSTICOS', versions: 'VERSIONES', featureFlags: 'BANDERAS EXPERIMENTALES',
   };
   const fields: JsonSchema[] = [
@@ -144,6 +145,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       description: 'Enlace temporal de Camera.UI, válido por 10 minutos. Permite descargar el ZIP; trátalo como privado y no lo compartas.', readonly: true, store: false,
       onGet: async () => admin.getDownloadUrl() },
   );
+  fields.push(...audioAdminSchema(admin, storage, language === 'EN'));
   const flagLabels: Record<(typeof featureFlags)[number], string> = {
     'audio.opusExperimental': 'Audio Opus experimental',
     'audio.classicTimestampFix': 'Corrección experimental de tiempos de audio clásico',
@@ -177,7 +179,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     } });
   if (language === 'EN') {
     const titles: Record<string, string> = {
-      'RESUMEN': 'OVERVIEW', 'CÁMARAS': 'CAMERAS', 'SESIONES': 'SESSIONS', 'MOTOR DE VIDEO': 'VIDEO ENGINE',
+      'RESUMEN': 'OVERVIEW', 'CÁMARAS': 'CAMERAS', 'SESIONES': 'SESSIONS', 'MOTOR DE VIDEO': 'VIDEO ENGINE', 'MOTOR DE AUDIO': 'AUDIO ENGINE',
       'DIAGNÓSTICOS': 'DIAGNOSTICS', 'VERSIONES': 'VERSIONS', 'BANDERAS EXPERIMENTALES': 'EXPERIMENTAL FLAGS',
       'ID de cámara para diagnóstico': 'Diagnostic camera ID', 'Duración de TRACE (minutos)': 'TRACE duration (minutes)',
       'Modo de diagnóstico': 'Diagnostic mode', 'Modo actualmente activo': 'Currently active mode',
@@ -222,7 +224,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     };
     const groups: Record<string, string> = {
       'ADMINISTRACIÓN HOMEKIT 4K': 'HOMEKIT 4K ADMIN', 'MODO DE DIAGNÓSTICO': 'DIAGNOSTIC MODE',
-      'BANDERAS EXPERIMENTALES': 'EXPERIMENTAL FLAGS', 'MOTOR DE VIDEO': 'VIDEO ENGINE', 'DIAGNÓSTICOS': 'DIAGNOSTICS',
+      'BANDERAS EXPERIMENTALES': 'EXPERIMENTAL FLAGS', 'MOTOR DE VIDEO': 'VIDEO ENGINE', 'MOTOR DE AUDIO': 'AUDIO ENGINE', 'DIAGNÓSTICOS': 'DIAGNOSTICS',
     };
     const enumLabels: Record<string, Record<string, string>> = {
       diagnosticModeSelection: { OFF: 'OFF — no extra diagnostics', NORMAL: 'NORMAL — routine activity', VERBOSE: 'VERBOSE — more context', TRACE: 'TEMPORARY TRACE — maximum detail, expires automatically' },

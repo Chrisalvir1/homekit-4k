@@ -1,9 +1,9 @@
 {
   "name": "@chrisalvir/camera-ui-homekit-4k",
-  "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.3.0",
+  "displayName": "HOMEKIT 4K \u2014 by Chrisalvir",
+  "version": "0.4.0",
   "private": true,
-  "description": "Independent Camera.UI integration. Phase 3: verified source-to-output video evidence; no accessory publication.",
+  "description": "Independent Camera.UI integration. Phase 4: native audio engine in development; no accessory publication.",
   "author": "Chrisalvir",
   "license": "UNLICENSED",
   "type": "module",
@@ -39,7 +39,8 @@
     "smoke:bundle": "node scripts/smoke-bundle.mjs",
     "examples": "pnpm build && node scripts/examples.mjs",
     "bundle:camera-ui": "pnpm build && cui bundle && node scripts/finalize-camera-ui-bundle.mjs",
-    "prepublishOnly": "node -e \"throw new Error('Publication is not authorized')\""
+    "prepublishOnly": "node -e \"throw new Error('Publication is not authorized')\"",
+    "test:audio": "pnpm build && node scripts/audio-lab/test-audio.mjs"
   },
   "dependencies": {
     "@camera.ui/sdk": "1.4.1",

@@ -1,0 +1,1024 @@
+{
+  "schemaVersion": 1,
+  "runs": [
+    {
+      "schemaVersion": 1,
+      "runId": "HK4K-AUDIO-HARNESS-97ced713-8953-41c5-8707-df269511e467",
+      "fixtureManifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "evidence": "HARNESS_REAL_SYNTHETIC_AUDIO_NOT_CAMERA_UI",
+      "attempts": [
+        {
+          "runId": "HK4K-AUDIO-HARNESS-97ced713-8953-41c5-8707-df269511e467",
+          "attemptId": "3fef6ca4-e16a-476c-9927-85b0fef64fca",
+          "sessionId": "HK4K-HARNESS-9b131069-6eac-48af-b233-e885629adaba",
+          "fixtureId": "pcma-8k-mono",
+          "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+          "transport": "RTP",
+          "inputCodec": "PCMA",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 19535,
+            "packetCount": 201,
+            "payloadDigest": "b41e15f151a25db16fa2221ad1dcff36c815e53575253b9576239c3d5eb5b9ef",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 1162270596,
+              "lastTimestamp": 1162462596,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3491.3909169999997,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -528.6090830000003
+            },
+            "classification": "AUDIO_TRANSCODING",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999263183510979,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-97ced713-8953-41c5-8707-df269511e467",
+          "attemptId": "9b09fb01-97d4-4672-afb5-e01c2cdfee24",
+          "sessionId": "HK4K-HARNESS-552ab3b8-671b-4fe8-9a2b-8b6bd39695c2",
+          "fixtureId": "pcma-8k-mono",
+          "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+          "transport": "FMP4",
+          "inputCodec": "PCMA",
+          "result": "PASS",
+          "evidence": {
+            "track": {
+              "trackId": 1,
+              "timescale": 48000,
+              "sampleEntry": "mp4a",
+              "audioSpecificConfig": "118856e500",
+              "config": {
+                "objectType": 2,
+                "profile": "AAC_LC",
+                "sampleRate": 48000,
+                "channels": 1,
+                "samplesPerFrame": 1024
+              },
+              "defaultDuration": 0,
+              "defaultSize": 0
+            },
+            "sampleCount": 189,
+            "durationMs": 4021.333333333333,
+            "continuityErrors": 0,
+            "signal": {
+              "normalizedCorrelation": 0.7233952903422337,
+              "alignedSourceSample": 31720,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 440
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            },
+            "classification": "AUDIO_TRANSCODING"
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-97ced713-8953-41c5-8707-df269511e467",
+          "attemptId": "282ee1d9-ac84-4fcf-8a50-b4c3a171598e",
+          "sessionId": "HK4K-HARNESS-428bf1a7-48fd-4648-bdf3-bc9afc66a6a0",
+          "fixtureId": "pcmu-8k-mono",
+          "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+          "transport": "RTP",
+          "inputCodec": "PCMU",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 18947,
+            "packetCount": 201,
+            "payloadDigest": "42a937de708e2d40df3d0164fc75efaf5feff959a9661b11b1a4d5cd4eba7f9e",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 3414511120,
+              "lastTimestamp": 3414703120,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3492.546042000001,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -527.4539579999991
+            },
+            "classification": "AUDIO_TRANSCODING",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999277867146544,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 880
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-97ced713-8953-41c5-8707-df269511e467",
+          "attemptId": "6db77854-7e2c-489e-a4c7-121e41126d7f",
+          "sessionId": "HK4K-HARNESS-6406479a-84a1-456b-a673-e1b618dbf582",
+          "fixtureId": "pcmu-8k-mono",
+          "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+          "transport": "FMP4",
+          "inputCodec": "PCMU",
+          "result": "PASS",
+          "evidence": {
+            "track": {
+              "trackId": 1,
+              "timescale": 48000,
+              "sampleEntry": "mp4a",
+              "audioSpecificConfig": "118856e500",
+              "config": {
+                "objectType": 2,
+                "profile": "AAC_LC",
+                "sampleRate": 48000,
+                "channels": 1,
+                "samplesPerFrame": 1024
+              },
+              "defaultDuration": 0,
+              "defaultSize": 0
+            },
+            "sampleCount": 189,
+            "durationMs": 4021.333333333333,
+            "continuityErrors": 0,
+            "signal": {
+              "normalizedCorrelation": 0.7329982656968276,
+              "alignedSourceSample": 31684,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 440
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            },
+            "classification": "AUDIO_TRANSCODING"
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-97ced713-8953-41c5-8707-df269511e467",
+          "attemptId": "8d9e5911-20a4-4073-ac1d-abfc707c15ba",
+          "sessionId": "HK4K-HARNESS-5d5baf1d-2ee8-45dc-b557-a3eda1fe4875",
+          "fixtureId": "opus-48k-mono",
+          "fixtureSha256": "8d91f59b002fa70fc9c99301d84671fc9cd4ad73ae9967b9b5a24e616e559c77",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "667efd25e6aa341ef41aa5c1c25c932f0849059018c49033b929a93d4f30f0a1",
+          "transport": "RTP",
+          "inputCodec": "OPUS",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 19002,
+            "packetCount": 201,
+            "payloadDigest": "9d14ed6e1a5b0376305d3ac7aabb8bd89413c1aa1337776c18c31b624d22c197",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 1640404510,
+              "lastTimestamp": 1640596510,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3521.2798749999984,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -498.72012500000164
+            },
+            "classification": "AUDIO_REPACKETIZATION",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999782691396788,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        }
+      ],
+      "controlledClockMismatch": {
+        "status": "CLOCK_RATE_MISMATCH",
+        "clockRate": 48000,
+        "packetCount": 10,
+        "firstTimestamp": 0,
+        "lastTimestamp": 1440,
+        "expectedTimestampDelta": 8640,
+        "observedTimestampDelta": 1440,
+        "payloadDurationMs": 200,
+        "wallClockDurationMs": 200,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 9,
+        "durationDriftMs": 0
+      },
+      "syntheticMediaRemoved": true
+    },
+    {
+      "runId": "HK4K-AUDIO-HARNESS-a9f9299c-b159-47c1-b470-903e2f2460ac",
+      "attempts": [
+        {
+          "runId": "HK4K-AUDIO-HARNESS-a9f9299c-b159-47c1-b470-903e2f2460ac",
+          "attemptId": "8414517f-7b3e-4ed3-b0c5-69fbffdcf357",
+          "sessionId": "HK4K-HARNESS-1bdfc9ec-02be-4606-9ccb-da8d2c3940a9",
+          "fixtureId": "pcma-8k-mono",
+          "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+          "transport": "RTP",
+          "inputCodec": "PCMA",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 19535,
+            "packetCount": 201,
+            "payloadDigest": "b41e15f151a25db16fa2221ad1dcff36c815e53575253b9576239c3d5eb5b9ef",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 3735472405,
+              "lastTimestamp": 3735664405,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3489.1063750000003,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -530.8936249999997
+            },
+            "classification": "AUDIO_TRANSCODING",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999263183510979,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-a9f9299c-b159-47c1-b470-903e2f2460ac",
+          "attemptId": "f7697735-6651-45dc-85c5-6d702ae87e3e",
+          "sessionId": "HK4K-HARNESS-da64a10a-e7b4-4912-ac18-879249c03eb0",
+          "fixtureId": "pcma-8k-mono",
+          "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+          "transport": "FMP4",
+          "inputCodec": "PCMA",
+          "result": "PASS",
+          "evidence": {
+            "track": {
+              "trackId": 1,
+              "timescale": 48000,
+              "sampleEntry": "mp4a",
+              "audioSpecificConfig": "1188",
+              "config": {
+                "objectType": 2,
+                "profile": "AAC_LC",
+                "sampleRate": 48000,
+                "channels": 1,
+                "samplesPerFrame": 1024
+              },
+              "defaultDuration": 1024,
+              "defaultSize": 0
+            },
+            "sampleCount": 189,
+            "durationMs": 4032,
+            "continuityErrors": 0,
+            "signal": {
+              "normalizedCorrelation": 0.7233952903422337,
+              "alignedSourceSample": 31720,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 440
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            },
+            "classification": "AUDIO_TRANSCODING"
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-a9f9299c-b159-47c1-b470-903e2f2460ac",
+          "attemptId": "3f3431d8-b92c-4ea0-a6de-1a26ae43acfe",
+          "sessionId": "HK4K-HARNESS-c4cd1c35-31a6-4e67-9b63-6e9b3b4aa260",
+          "fixtureId": "pcmu-8k-mono",
+          "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+          "transport": "RTP",
+          "inputCodec": "PCMU",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 18947,
+            "packetCount": 201,
+            "payloadDigest": "42a937de708e2d40df3d0164fc75efaf5feff959a9661b11b1a4d5cd4eba7f9e",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 3056716575,
+              "lastTimestamp": 3056908575,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3492.399792,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -527.6002079999998
+            },
+            "classification": "AUDIO_TRANSCODING",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999277867146544,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 880
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-a9f9299c-b159-47c1-b470-903e2f2460ac",
+          "attemptId": "87b509d8-353b-4f5a-99e3-e70121e9d9e4",
+          "sessionId": "HK4K-HARNESS-27d0ac9e-59dd-4b17-bdd2-960d502d3ac9",
+          "fixtureId": "pcmu-8k-mono",
+          "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+          "transport": "FMP4",
+          "inputCodec": "PCMU",
+          "result": "PASS",
+          "evidence": {
+            "track": {
+              "trackId": 1,
+              "timescale": 48000,
+              "sampleEntry": "mp4a",
+              "audioSpecificConfig": "1188",
+              "config": {
+                "objectType": 2,
+                "profile": "AAC_LC",
+                "sampleRate": 48000,
+                "channels": 1,
+                "samplesPerFrame": 1024
+              },
+              "defaultDuration": 1024,
+              "defaultSize": 0
+            },
+            "sampleCount": 189,
+            "durationMs": 4032,
+            "continuityErrors": 0,
+            "signal": {
+              "normalizedCorrelation": 0.7329982656968276,
+              "alignedSourceSample": 31684,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 440
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            },
+            "classification": "AUDIO_TRANSCODING"
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-a9f9299c-b159-47c1-b470-903e2f2460ac",
+          "attemptId": "5bcc10b7-b01f-4359-9f5d-a258fcb5957a",
+          "sessionId": "HK4K-HARNESS-0024b877-7ebd-4daa-b426-8f59a2df4b00",
+          "fixtureId": "opus-48k-mono",
+          "fixtureSha256": "8d91f59b002fa70fc9c99301d84671fc9cd4ad73ae9967b9b5a24e616e559c77",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "667efd25e6aa341ef41aa5c1c25c932f0849059018c49033b929a93d4f30f0a1",
+          "transport": "RTP",
+          "inputCodec": "OPUS",
+          "result": "FAIL",
+          "error": "Opus copy must preserve compressed packets\n+ actual - expected\n\n+ '6db31da9353cb35dd1b88e5021dc904efb59bd16f3d47dedf417ef7ad8193ba8'\n- 'e3abc5bbe338836d2b756ffa431183a3042d02739d0cdff5b4eea0bcef3820f0'\n"
+        }
+      ],
+      "result": "FAIL",
+      "fixtureManifest": {
+        "schemaVersion": 1,
+        "signalDurationMs": 4000,
+        "referencePcmSha256": "87afbe6b9eca59ea92011537a7a9b1e924425d66eb2b35bbd792728e1f7e27d9",
+        "fixtures": [
+          {
+            "fixtureId": "pcma-8k-mono",
+            "filename": "pcma-8k-mono.wav",
+            "codec": "PCMA",
+            "sampleRate": 8000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 32000,
+            "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+            "audioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcmu-8k-mono",
+            "filename": "pcmu-8k-mono.wav",
+            "codec": "PCMU",
+            "sampleRate": 8000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 32000,
+            "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+            "audioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "aac-48k-mono",
+            "filename": "aac-48k-mono.m4a",
+            "codec": "AAC",
+            "sampleRate": 48000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 192000,
+            "fixtureSha256": "8bbb47b7435431cb82115f706969fe15eae68b8163778e52f3ba5d871296efc7",
+            "audioSequenceDigest": "73449f4dadc83c291fbddabb982861bbc5f6eed6cce60acbce25addbb7315a01",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "opus-48k-mono",
+            "filename": "opus-48k-mono.ogg",
+            "codec": "OPUS",
+            "sampleRate": 48000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 192000,
+            "fixtureSha256": "8d91f59b002fa70fc9c99301d84671fc9cd4ad73ae9967b9b5a24e616e559c77",
+            "audioSequenceDigest": "667efd25e6aa341ef41aa5c1c25c932f0849059018c49033b929a93d4f30f0a1",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcm-8k-mono",
+            "filename": "pcm-8k-mono.wav",
+            "codec": "PCM",
+            "sampleRate": 8000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 32000,
+            "fixtureSha256": "cb9922acebbedc05032f4d2ded3f48d3cffac8a3c2633fdc1a7b715059e63e19",
+            "audioSequenceDigest": "55626379706c5db25f36033b4b84cb44dd428d4ab9eb18918531d380e4d2330a",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcm-16k-mono",
+            "filename": "pcm-16k-mono.wav",
+            "codec": "PCM",
+            "sampleRate": 16000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 64000,
+            "fixtureSha256": "1060f5fb762e4b8e60fac7e759a4855b5057a13d7b6a6165a99a4e62e3273f85",
+            "audioSequenceDigest": "d7692ee91887ed52e213ae838986f27f2dc2c3a4d69b9e3c3dec9474bafbfa5e",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcm-48k-mono",
+            "filename": "pcm-48k-mono.wav",
+            "codec": "PCM",
+            "sampleRate": 48000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 192000,
+            "fixtureSha256": "a39e0a01207858ca1c9ae450c355011ccb2b4cfcd73c89d0d574ab0b056e0ce0",
+            "audioSequenceDigest": "87afbe6b9eca59ea92011537a7a9b1e924425d66eb2b35bbd792728e1f7e27d9",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          }
+        ]
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "runId": "HK4K-AUDIO-HARNESS-1f82e0c0-4405-443b-a626-400a5b4a24da",
+      "fixtureManifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "evidence": "HARNESS_REAL_SYNTHETIC_AUDIO_NOT_CAMERA_UI",
+      "attempts": [
+        {
+          "runId": "HK4K-AUDIO-HARNESS-1f82e0c0-4405-443b-a626-400a5b4a24da",
+          "attemptId": "288a6267-dc7b-4c0d-8071-e2d8cb78b2ae",
+          "sessionId": "HK4K-HARNESS-d7576bb3-5ae3-48b7-8121-287ef0f1406b",
+          "fixtureId": "pcma-8k-mono",
+          "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+          "transport": "RTP",
+          "inputCodec": "PCMA",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 19535,
+            "packetCount": 201,
+            "payloadDigest": "b41e15f151a25db16fa2221ad1dcff36c815e53575253b9576239c3d5eb5b9ef",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 3409447058,
+              "lastTimestamp": 3409639058,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3488.339167,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -531.6608329999999
+            },
+            "classification": "AUDIO_TRANSCODING",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999263183510979,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-1f82e0c0-4405-443b-a626-400a5b4a24da",
+          "attemptId": "28b695de-3acd-4157-b8d7-0025118bf621",
+          "sessionId": "HK4K-HARNESS-723fbf24-16b1-41d9-b7ef-a7776afae96f",
+          "fixtureId": "pcma-8k-mono",
+          "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+          "transport": "FMP4",
+          "inputCodec": "PCMA",
+          "result": "PASS",
+          "evidence": {
+            "track": {
+              "trackId": 1,
+              "timescale": 48000,
+              "sampleEntry": "mp4a",
+              "audioSpecificConfig": "1188",
+              "config": {
+                "objectType": 2,
+                "profile": "AAC_LC",
+                "sampleRate": 48000,
+                "channels": 1,
+                "samplesPerFrame": 1024
+              },
+              "defaultDuration": 1024,
+              "defaultSize": 0
+            },
+            "sampleCount": 189,
+            "durationMs": 4032,
+            "continuityErrors": 0,
+            "signal": {
+              "normalizedCorrelation": 0.7233952903422337,
+              "alignedSourceSample": 31720,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 440
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            },
+            "classification": "AUDIO_TRANSCODING"
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-1f82e0c0-4405-443b-a626-400a5b4a24da",
+          "attemptId": "45c9f572-8cea-42da-9653-2634c99ec288",
+          "sessionId": "HK4K-HARNESS-4de85206-e9c6-4d08-8b01-8f2ea1756535",
+          "fixtureId": "pcmu-8k-mono",
+          "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+          "transport": "RTP",
+          "inputCodec": "PCMU",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 18947,
+            "packetCount": 201,
+            "payloadDigest": "42a937de708e2d40df3d0164fc75efaf5feff959a9661b11b1a4d5cd4eba7f9e",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 334904775,
+              "lastTimestamp": 335096775,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3494.151,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -525.8490000000002
+            },
+            "classification": "AUDIO_TRANSCODING",
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999277867146544,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 880
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-1f82e0c0-4405-443b-a626-400a5b4a24da",
+          "attemptId": "dd0099fd-cf6c-4d12-9105-d5cae0cb9a27",
+          "sessionId": "HK4K-HARNESS-175d4b06-b05c-4c23-8a80-18b67745a716",
+          "fixtureId": "pcmu-8k-mono",
+          "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+          "transport": "FMP4",
+          "inputCodec": "PCMU",
+          "result": "PASS",
+          "evidence": {
+            "track": {
+              "trackId": 1,
+              "timescale": 48000,
+              "sampleEntry": "mp4a",
+              "audioSpecificConfig": "1188",
+              "config": {
+                "objectType": 2,
+                "profile": "AAC_LC",
+                "sampleRate": 48000,
+                "channels": 1,
+                "samplesPerFrame": 1024
+              },
+              "defaultDuration": 1024,
+              "defaultSize": 0
+            },
+            "sampleCount": 189,
+            "durationMs": 4032,
+            "continuityErrors": 0,
+            "signal": {
+              "normalizedCorrelation": 0.7329982656968276,
+              "alignedSourceSample": 31684,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 440
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            },
+            "classification": "AUDIO_TRANSCODING"
+          }
+        },
+        {
+          "runId": "HK4K-AUDIO-HARNESS-1f82e0c0-4405-443b-a626-400a5b4a24da",
+          "attemptId": "0c668e72-df33-4bf0-99d2-a66e2e358a26",
+          "sessionId": "HK4K-HARNESS-5c354fbf-b18f-49c9-9a48-75cb0f3d72fb",
+          "fixtureId": "opus-48k-mono",
+          "fixtureSha256": "8d91f59b002fa70fc9c99301d84671fc9cd4ad73ae9967b9b5a24e616e559c77",
+          "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+          "inputAudioSequenceDigest": "667efd25e6aa341ef41aa5c1c25c932f0849059018c49033b929a93d4f30f0a1",
+          "transport": "RTP",
+          "inputCodec": "OPUS",
+          "result": "PASS",
+          "evidence": {
+            "codec": "OPUS",
+            "channels": 1,
+            "expectedPayloadType": 111,
+            "payloadBytes": 19002,
+            "packetCount": 201,
+            "payloadDigest": "9d14ed6e1a5b0376305d3ac7aabb8bd89413c1aa1337776c18c31b624d22c197",
+            "malformedPackets": 0,
+            "unexpectedPayloadTypes": 0,
+            "ssrcChanges": 0,
+            "stereoPackets": 0,
+            "clock": {
+              "status": "VERIFIED",
+              "clockRate": 48000,
+              "packetCount": 201,
+              "firstTimestamp": 719845197,
+              "lastTimestamp": 720037197,
+              "expectedTimestampDelta": 192000,
+              "observedTimestampDelta": 192000,
+              "payloadDurationMs": 4020,
+              "wallClockDurationMs": 3520.412042,
+              "sequenceGaps": 0,
+              "reorderedPackets": 0,
+              "timestampErrors": 0,
+              "durationDriftMs": -499.58795800000007
+            },
+            "classification": "AUDIO_REPACKETIZATION",
+            "sourceOutputIdentity": {
+              "sourceDigest": "e3abc5bbe338836d2b756ffa431183a3042d02739d0cdff5b4eea0bcef3820f0",
+              "outputDigest": "e3abc5bbe338836d2b756ffa431183a3042d02739d0cdff5b4eea0bcef3820f0",
+              "sourcePacketCount": 201,
+              "packetCount": 201
+            },
+            "decodedSamples": 32160,
+            "signal": {
+              "normalizedCorrelation": 0.9999782691396788,
+              "alignedSourceSample": 31980,
+              "frequencies": [
+                {
+                  "expectedHz": 440,
+                  "observedHz": 437.5
+                },
+                {
+                  "expectedHz": 880,
+                  "observedHz": 877.5
+                }
+              ],
+              "signalPreserved": true
+            }
+          }
+        }
+      ],
+      "controlledClockMismatch": {
+        "status": "CLOCK_RATE_MISMATCH",
+        "clockRate": 48000,
+        "packetCount": 10,
+        "firstTimestamp": 0,
+        "lastTimestamp": 1440,
+        "expectedTimestampDelta": 8640,
+        "observedTimestampDelta": 1440,
+        "payloadDurationMs": 200,
+        "wallClockDurationMs": 200,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 9,
+        "durationDriftMs": 0
+      },
+      "syntheticMediaRemoved": true,
+      "fixtureManifest": {
+        "schemaVersion": 1,
+        "signalDurationMs": 4000,
+        "referencePcmSha256": "87afbe6b9eca59ea92011537a7a9b1e924425d66eb2b35bbd792728e1f7e27d9",
+        "fixtures": [
+          {
+            "fixtureId": "pcma-8k-mono",
+            "filename": "pcma-8k-mono.wav",
+            "codec": "PCMA",
+            "sampleRate": 8000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 32000,
+            "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+            "audioSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcmu-8k-mono",
+            "filename": "pcmu-8k-mono.wav",
+            "codec": "PCMU",
+            "sampleRate": 8000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 32000,
+            "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+            "audioSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "aac-48k-mono",
+            "filename": "aac-48k-mono.m4a",
+            "codec": "AAC",
+            "sampleRate": 48000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 192000,
+            "fixtureSha256": "8bbb47b7435431cb82115f706969fe15eae68b8163778e52f3ba5d871296efc7",
+            "audioSequenceDigest": "73449f4dadc83c291fbddabb982861bbc5f6eed6cce60acbce25addbb7315a01",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "opus-48k-mono",
+            "filename": "opus-48k-mono.ogg",
+            "codec": "OPUS",
+            "sampleRate": 48000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 192000,
+            "fixtureSha256": "8d91f59b002fa70fc9c99301d84671fc9cd4ad73ae9967b9b5a24e616e559c77",
+            "audioSequenceDigest": "667efd25e6aa341ef41aa5c1c25c932f0849059018c49033b929a93d4f30f0a1",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcm-8k-mono",
+            "filename": "pcm-8k-mono.wav",
+            "codec": "PCM",
+            "sampleRate": 8000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 32000,
+            "fixtureSha256": "cb9922acebbedc05032f4d2ded3f48d3cffac8a3c2633fdc1a7b715059e63e19",
+            "audioSequenceDigest": "55626379706c5db25f36033b4b84cb44dd428d4ab9eb18918531d380e4d2330a",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcm-16k-mono",
+            "filename": "pcm-16k-mono.wav",
+            "codec": "PCM",
+            "sampleRate": 16000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 64000,
+            "fixtureSha256": "1060f5fb762e4b8e60fac7e759a4855b5057a13d7b6a6165a99a4e62e3273f85",
+            "audioSequenceDigest": "d7692ee91887ed52e213ae838986f27f2dc2c3a4d69b9e3c3dec9474bafbfa5e",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          },
+          {
+            "fixtureId": "pcm-48k-mono",
+            "filename": "pcm-48k-mono.wav",
+            "codec": "PCM",
+            "sampleRate": 48000,
+            "channels": 1,
+            "durationMs": 4000,
+            "sampleCount": 192000,
+            "fixtureSha256": "a39e0a01207858ca1c9ae450c355011ccb2b4cfcd73c89d0d574ab0b056e0ce0",
+            "audioSequenceDigest": "87afbe6b9eca59ea92011537a7a9b1e924425d66eb2b35bbd792728e1f7e27d9",
+            "generatorVersion": "homekit4k-synthetic-audio/1.0.0",
+            "signal": "440Hz / chirp350-1200Hz / 880Hz / 660Hz+markers",
+            "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers"
+          }
+        ]
+      }
+    }
+  ]
+}

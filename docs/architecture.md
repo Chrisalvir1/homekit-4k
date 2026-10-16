@@ -117,3 +117,17 @@ espera local; SDK 1.4 no expone AbortSignal para cancelar el RPC remoto. Por eso
 el límite de concurrencia retiene su cupo hasta que el RPC termine.
 FINISH_LAUNCHING inicia el núcleo una sola vez y stop es idempotente. Cada proceso
 recargado recibe una instancia nueva. No se reviven instancias cerradas.
+
+## Audio Engine — Fase 4
+
+NativeAudioEngine compone AudioSourceInspector, AudioCapabilityResolver,
+AudioPolicy y planes independientes de live/recording. AudioRtpInspector y
+AudioClockVerifier separan sample rate del reloj RTP; Opus moderno usa 48 kHz.
+AudioRecordingInspector lee ASC, mdhd, tfdt, trun y muestras reales.
+AudioRecordingMuxer produce el componente AAC-LC mono sin procesar video.
+El SDK FMP4 del host convierte a AAC 44,1 kHz estéreo; la ruta mono solicita
+AAC al RTP del SDK y usa el muxer de audio separado. NativeVideoEngine no se
+reescribe. La captura explícita sintética conserva evidencia de video RTP.
+CLASSIC_CAMERA_AUDIO, MULTI_TIER_RTP_AUDIO, WEBRTC_AUDIO, SECURE_VIDEO_AUDIO y
+HKSV_RECORDING_AUDIO son contratos distintos; raw RTP no prueba sus transportes
+HomeKit, SRTP, WebRTC o SFrame.

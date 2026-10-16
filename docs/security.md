@@ -98,3 +98,16 @@ El helper install-local-bundle exige rutas explícitas verificadas y
 --development-only. Solo prepara el paquete propio usando utilidades del host,
 con scripts de dependencias deshabilitados. No modifica source/config del host ni
 el plugin oficial. Logs, ZIPs y almacenamiento real siguen fuera de Git.
+
+## Laboratorio de audio — Fase 4
+
+No se abre el micrófono ni se captura audio físico. Solo la cámara asignada
+HOMEKIT 4K LAB CAMERA puede ejecutar la captura explícita, contra fixtures
+canónicos con SHA verificado. El plugin no agrega listeners de red ni publica
+accesorios; FFmpeg/go2rtc del laboratorio son temporales y loopback.
+La salida sintética para decodificación externa se guarda en
+.lab-artifacts/audio/captures con archivos 0600 y carpeta 0700. No forma parte
+del ZIP de diagnóstico ni se versiona. El almacén de evidencia usa allowlists
+para excluir payloads incluso si una llamada incluye propiedades extra.
+La Mac mini M4 se reserva para un Production Pilot futuro separado con una
+sola cámara, retirada previa de su exportación anterior y rollback conservado.

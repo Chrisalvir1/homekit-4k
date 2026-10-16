@@ -1,3 +1,7 @@
+import type { NativeAudioEngine } from '../audio/NativeAudioEngine.ts';
+import { AudioCapabilityResolver } from '../audio/AudioCapabilityResolver.ts';
+import { createHash } from 'node:crypto';
+import { audioFixtureManifestBase64 } from '../generated/build-info.ts';
 import { readFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
@@ -39,7 +43,7 @@ export class AdminController {
   constructor(private readonly host: CameraUiAdapter, private readonly sessions: SessionManager,
     private readonly diagnostics: Diagnostics, private readonly flags: FeatureFlagStore,
     private readonly version: VersionManager, private readonly exporter: DiagnosticBundleExporter,
-    private readonly hap?: InspectableHapAdapter, private readonly video?: NativeVideoEngine, runId?: string) {
+    private readonly hap?: InspectableHapAdapter, private readonly video?: NativeVideoEngine, runId?: string, private readonly audio?: NativeAudioEngine) {
     this.mediaLabRunId = runId ?? `HK4K-PHASE3E-${new Date().toISOString().replace(/[-:.]/gu, '').replace('Z', '')}-${randomUUID()}`;
   }
   async snapshot(): Promise<AdminSnapshot> {
@@ -84,12 +88,12 @@ export class AdminController {
     sources: await Promise.all(cameras.map(async camera => ({
       cameraId: camera.id, sources: this.video ? await this.video.inspectCamera(camera.id) : [],
     }))), plans: this.video?.snapshot() ?? [], evidence: this.video?.evidence.snapshot() ?? {} };
-    return { overview: { name: 'HOMEKIT 4K ADMIN — by Chrisalvir', phase: 3, state: 'NATIVE_VIDEO_ENGINE',
+    return { overview: { name: 'HOMEKIT 4K ADMIN — by Chrisalvir', phase: 4, state: 'NATIVE_AUDIO_ENGINE',
       ...this.runtime, emptyState: cameras.length ? undefined : 'No cameras assigned', platform: process.platform, architecture: process.arch,
       hapInspection: this.hap ? { state: this.hap.state, initialized: this.hap.initialized,
         available: this.hap.available, cryptoProvider: this.hap.cryptoProvider,
         hapVersion: this.hap.version, symbols: [...this.hap.capabilities] } : undefined,
-      cameras: cameras.length, activeSessions: sessions.length }, cameras, sessions, videoDiagnostics,
+      cameras: cameras.length, activeSessions: sessions.length + (this.audio?.snapshot().activeJobs ?? 0) }, cameras, sessions, videoDiagnostics, audioDiagnostics: this.audio?.snapshot() ?? null,
       diagnostics: this.diagnostics.snapshot(), versions: this.version.snapshot(), featureFlags };
   }
   private recordMediaLabAttempt(attempt: MediaLabAttempt): void {
@@ -101,6 +105,20 @@ export class AdminController {
       sessionId: attempt.sessionId, errorCode: attempt.result === 'FAIL' ? 'MEDIA_LAB_ATTEMPT_FAILED' : undefined,
       message: `Camera.UI media lab attempt ${attempt.result.toLowerCase()}`,
       details: structuredClone(attempt) });
+  }
+  startAudioLab(cameraId: string, sourceId: string, fixtureId: string, videoFixtureId: string, recording: boolean, labDirectory: string, recordingBackend: 'RTP_AAC_MONO' | 'HOST_FMP4' = 'RTP_AAC_MONO'): string {
+    if (!this.audio || !labDirectory.trim()) throw new Error('Audio engine or synthetic lab directory unavailable');
+    const manifestBytes = Buffer.from(audioFixtureManifestBase64, 'base64');
+    const manifest = JSON.parse(manifestBytes.toString('utf8'));
+    const entry = manifest.fixtures.find((f: { fixtureId: string }) => f.fixtureId === fixtureId);
+    if (!entry) throw new Error('Unknown audio fixture');
+    const target = new AudioCapabilityResolver().laboratoryTarget(recording ? 'HKSV_RECORDING_AUDIO' : 'MULTI_TIER_RTP_AUDIO')!;
+    const fixture = { fixtureId, fixtureSha256: entry.fixtureSha256, manifestSha256: createHash('sha256').update(manifestBytes).digest('hex'),
+      audioSequenceDigest: entry.audioSequenceDigest, codec: entry.codec, sampleRate: entry.sampleRate, channels: entry.channels,
+      sampleCount: entry.sampleCount, durationMs: entry.durationMs, generatorVersion: entry.generatorVersion };
+    return this.audio.start({ cameraId, sourceId, fixture, target, videoFixtureId, labDirectory, recordingBackend,
+      input: { sourceId, codec: entry.codec, sampleRate: entry.sampleRate, channels: entry.channels,
+        rtpClockRate: entry.codec === 'OPUS' ? 48000 : entry.sampleRate, provenance: 'DECLARED', warnings: ['Fixture declaration; checked against host probe before capture.'] } });
   }
   async planVideo(cameraId: string, requestedRole: 'DEFAULT' | 'HIGH' | 'MEDIUM' | 'LOW',
     route: 'CLASSIC_CAMERA' | 'MULTI_TIER_RTP' | 'WEBRTC' | 'SECURE_VIDEO'): Promise<void> {

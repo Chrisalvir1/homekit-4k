@@ -13,6 +13,8 @@ import { AdminController } from './admin/AdminController.ts';
 import { InspectableHapAdapter } from './hap/HapAdapter.ts';
 import { UnavailableRecordingAdapter } from './recording/RecordingAdapter.ts';
 import { NativeVideoEngine } from './media/NativeVideoEngine.ts';
+import { NativeAudioEngine } from './audio/NativeAudioEngine.ts';
+import { CameraUiAudioAdapter } from './camera-ui/CameraUiAudioAdapter.ts';
 /** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
@@ -23,6 +25,7 @@ export default class HomeKit4K extends BasePlugin {
   readonly sessions = new SessionManager();
   readonly hap = new InspectableHapAdapter();
   readonly video: NativeVideoEngine;
+  readonly audio: NativeAudioEngine;
   readonly recording = new UnavailableRecordingAdapter();
   readonly admin: AdminController;
   private unbind: () => void;
@@ -34,10 +37,14 @@ export default class HomeKit4K extends BasePlugin {
     this.video = new NativeVideoEngine(this.host);
     this.diagnostics = new Diagnostics(record => this.host.writeLog(record), 500, api.storagePath);
     this.host.setObserver(record => this.diagnostics.limited.log(record));
+    this.audio = new NativeAudioEngine(new CameraUiAudioAdapter((cameraId, sourceId) => this.host.sourceForAudioLab(cameraId, sourceId)),
+      evidence => this.diagnostics.logger.log({ severity: evidence.result === 'FAIL' ? 'WARN' : 'INFO', component: 'audio',
+        stage: 'audio-lab-attempt', sessionId: evidence.sessionId, cameraId: evidence.cameraId, sourceId: evidence.sourceId,
+        message: `Synthetic audio capture ${evidence.result}`, details: evidence }));
     this.identities = new IdentityStore(api.storagePath);
     this.flags = new FeatureFlagStore(api.storagePath);
     this.admin = new AdminController(this.host, this.sessions, this.diagnostics, this.flags, this.version,
-      new DiagnosticBundleExporter(api.storagePath), this.hap, this.video);
+      new DiagnosticBundleExporter(api.storagePath), this.hap, this.video, undefined, this.audio);
     this.unbind = this.host.lifecycle(() => this.start().catch(error => this.diagnostics.error(error)),
       () => this.stop().catch(error => this.diagnostics.error(error)));
   }
@@ -82,7 +89,7 @@ export default class HomeKit4K extends BasePlugin {
       await this.starting?.catch(error => this.diagnostics.error(error));
       const results = await this.sessions.closeAll();
       for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
-      await Promise.allSettled([this.hap.close(), this.recording.close()]);
+      await Promise.allSettled([this.audio.close(), this.hap.close(), this.recording.close()]);
       this.host.clear();
       this.video.clear();
       this.diagnostics.logger.log({ severity: 'INFO', message: 'HOMEKIT 4K cleanup complete', component: 'core', stage: 'shutdown' });

@@ -61,3 +61,14 @@ Camera.UI 2.3.0, SDK 1.4.0, Electron 44.4.5, Node 24.21.0, OpenSSL 0.0.0 y
 Incluye errores de validación controlados con `ADMIN_ACTION_FAILED`, causa
 `Unknown camera ID`, y el resumen rate-limited con occurrences=2, first y last.
 El archivo permanece en almacenamiento privado local, fuera del repositorio.
+
+## Diagnóstico de audio — Fase 4
+
+El bundle añade audio-diagnostics.json: runId, attemptId, sessionId, fixture
+SHA/manifest SHA, códecs, tasas, canales, reloj, timestamps, muestras AAC,
+clasificación y causas. Todos los intentos se conservan, incluidos UNKNOWN.
+Un reloj válido no demuestra pitch correcto: la señal permanece pendiente de
+decodificación independiente hasta que el laboratorio verifica el audio real.
+No se exportan payloads, grabaciones, rutas locales, URLs, claves ni frames.
+Las muestras sintéticas temporales se separan físicamente del directorio de
+diagnósticos y se eliminan al terminar las mediciones.

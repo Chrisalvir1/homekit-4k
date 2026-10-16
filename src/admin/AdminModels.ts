@@ -63,12 +63,13 @@ export interface MediaLabAttempt {
   failureReason?: string;
 }
 export interface AdminSnapshot {
-  overview: { name: string; phase: 3; state: 'NATIVE_VIDEO_ENGINE'; cameraUiVersion: string | null; sdkVersion: string | null;
+  overview: { name: string; phase: 4; state: 'NATIVE_AUDIO_ENGINE'; cameraUiVersion: string | null; sdkVersion: string | null;
     electronVersion: string | null; opensslVersion: string | null; nativeChaCha20Poly1305: boolean;
     emptyState?: string; nodeVersion: string;
     hapInspection?: { state: string; initialized: boolean; available: boolean; cryptoProvider: 'NATIVE' | 'PORTABLE' | 'UNAVAILABLE';
       hapVersion?: string; symbols: readonly string[] };
     platform: string; architecture: string; cameras: number; activeSessions: number };
+  audioDiagnostics: ReturnType<import('../audio/NativeAudioEngine.ts').NativeAudioEngine['snapshot']> | null;
   cameras: CameraView[];
   videoDiagnostics: VideoDiagnosticSnapshot;
   sessions: SessionView[];

@@ -41,8 +41,8 @@ try {
   const plugin = new Plugin(logger, api, { values: {} });
   await plugin.configureCameras([]); await plugin.start();
   const snapshot = await plugin.admin.snapshot();
-  assert.equal(snapshot.overview.phase, 3);
-  assert.equal(snapshot.overview.state, 'NATIVE_VIDEO_ENGINE');
+  assert.equal(snapshot.overview.phase, 4);
+  assert.equal(snapshot.overview.state, 'NATIVE_AUDIO_ENGINE');
   assert.equal(snapshot.overview.emptyState, 'No cameras assigned');
   assert.match(snapshot.videoDiagnostics.runId, /^HK4K-PHASE3E-/u);
   assert.deepEqual({ ...snapshot.videoDiagnostics, runId: undefined }, { runId: undefined,
