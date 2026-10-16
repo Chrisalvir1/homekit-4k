@@ -1,0 +1,83 @@
+HOMEKIT 4K — archivos versionables de Fase 1 (salidas de build y estado local excluidos)
+
+├── docs/
+│   ├── architecture.md
+│   ├── development.md
+│   ├── diagnostics.md
+│   ├── file-tree.txt
+│   ├── phase-1-validation.md
+│   └── security.md
+├── examples/
+│   └── phase1-output.json
+├── scripts/
+│   ├── build.mjs
+│   ├── examples.mjs
+│   └── smoke-bundle.mjs
+├── src/
+│   ├── admin/
+│   │   ├── AdminController.ts
+│   │   └── AdminModels.ts
+│   ├── camera-ui/
+│   │   ├── adminSchema.ts
+│   │   └── CameraUiAdapter.ts
+│   ├── capabilities/
+│   │   └── CapabilityResolver.ts
+│   ├── config/
+│   │   └── FeatureFlagStore.ts
+│   ├── diagnostics/
+│   │   ├── DiagnosticBundleExporter.ts
+│   │   ├── DiagnosticModeStore.ts
+│   │   ├── Diagnostics.ts
+│   │   ├── RateLimitedLogger.ts
+│   │   ├── SecretRedactor.ts
+│   │   └── StructuredLogger.ts
+│   ├── errors/
+│   │   └── errors.ts
+│   ├── hap/
+│   │   └── HapAdapter.ts
+│   ├── identity/
+│   │   └── IdentityStore.ts
+│   ├── media/
+│   │   ├── AudioPolicy.ts
+│   │   ├── MediaPolicy.ts
+│   │   ├── NativePassthroughVerifier.ts
+│   │   └── VideoPolicy.ts
+│   ├── pairing/
+│   │   └── PairingPresenter.ts
+│   ├── persistence/
+│   │   └── AtomicJsonStore.ts
+│   ├── recording/
+│   │   └── RecordingAdapter.ts
+│   ├── services/
+│   │   └── ServiceMapper.ts
+│   ├── sessions/
+│   │   ├── LiveSessionManager.ts
+│   │   ├── resilience.ts
+│   │   ├── SessionContext.ts
+│   │   ├── SessionId.ts
+│   │   └── SessionManager.ts
+│   ├── types/
+│   │   ├── diagnostics.ts
+│   │   ├── media.ts
+│   │   └── sessions.ts
+│   ├── version/
+│   │   └── VersionManager.ts
+│   └── index.ts
+├── tests/
+│   ├── core.test.ts
+│   ├── helpers.ts
+│   ├── plugin.test.ts
+│   ├── security.test.ts
+│   └── state.test.ts
+├── .gitignore
+├── cameraui.config.ts
+├── CHANGELOG.md
+├── contract.ts
+├── eslint.config.mjs
+├── LICENSE.md
+├── package.json
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── README.md
+├── tsconfig.json
+└── tsconfig.tests.json

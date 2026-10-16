@@ -1,0 +1,73 @@
+import { BasePlugin } from '@camera.ui/sdk';
+import type { CameraDevice, DeviceStorage, JsonSchema, LoggerService, PluginAPI, SensorLike } from '@camera.ui/sdk';
+import { CameraUiAdapter } from './camera-ui/CameraUiAdapter.ts';
+import { adminSchema } from './camera-ui/adminSchema.ts';
+import { Diagnostics } from './diagnostics/Diagnostics.ts';
+import { DiagnosticBundleExporter } from './diagnostics/DiagnosticBundleExporter.ts';
+import { IdentityStore } from './identity/IdentityStore.ts';
+import { FeatureFlagStore } from './config/FeatureFlagStore.ts';
+import { VersionManager } from './version/VersionManager.ts';
+import { buildInfo } from './generated/build-info.ts';
+import { SessionManager } from './sessions/SessionManager.ts';
+import { AdminController } from './admin/AdminController.ts';
+import { UnavailableHapAdapter } from './hap/HapAdapter.ts';
+import { UnavailableRecordingAdapter } from './recording/RecordingAdapter.ts';
+/** Thin SDK entry/composition root. Lifecycle and metadata only; no media is started. */
+export default class HomeKit4K extends BasePlugin {
+  readonly host: CameraUiAdapter;
+  readonly diagnostics: Diagnostics;
+  readonly identities: IdentityStore;
+  readonly flags: FeatureFlagStore;
+  readonly version = new VersionManager(buildInfo);
+  readonly sessions = new SessionManager();
+  readonly hap = new UnavailableHapAdapter();
+  readonly recording = new UnavailableRecordingAdapter();
+  readonly admin: AdminController;
+  private unbind: () => void;
+  private stopping?: Promise<void>;
+  constructor(logger: LoggerService, api: PluginAPI, storage: DeviceStorage) {
+    super(logger, api, storage);
+    this.host = new CameraUiAdapter(api, logger);
+    this.diagnostics = new Diagnostics(record => this.host.writeLog(record));
+    this.identities = new IdentityStore(api.storagePath);
+    this.flags = new FeatureFlagStore(api.storagePath);
+    this.admin = new AdminController(this.host, this.sessions, this.diagnostics, this.flags, this.version,
+      new DiagnosticBundleExporter(api.storagePath));
+    this.unbind = this.host.lifecycle(() => { void this.start().catch(error => this.diagnostics.error(error)); },
+      () => { void this.stop().catch(error => this.diagnostics.error(error)); });
+  }
+  override get storageSchema(): JsonSchema[] { return adminSchema(this.admin, this.diagnostics, this.flags, this.storage); }
+  async configureCameras(cameras: CameraDevice[]): Promise<void> {
+    for (const camera of cameras) await this.onCameraAdded(camera);
+  }
+  async onCameraAdded(camera: CameraDevice): Promise<void> {
+    if (this.stopping) return;
+    this.host.attach(camera);
+    try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
+  }
+  async onCameraReleased(cameraId: string): Promise<void> {
+    const results = await this.sessions.closeCamera(cameraId);
+    for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
+    this.host.release(cameraId);
+    // Persisted identity intentionally retained across unassignment/reassignment.
+  }
+  async configureSensors(sensors: SensorLike[]): Promise<void> { for (const sensor of sensors) this.host.sensorAdded(sensor); }
+  async onSensorAdded(sensor: SensorLike): Promise<void> { this.host.sensorAdded(sensor); }
+  async onSensorReleased(id: string): Promise<void> { this.host.sensorReleased(id); }
+  async start(): Promise<void> {
+    if (this.stopping) return;
+    await this.identities.migrate();
+    await this.flags.snapshot();
+    this.diagnostics.logger.log({ message: 'HOMEKIT 4K foundation ready; media unavailable', severity: 'INFO', component: 'core', stage: 'startup' });
+  }
+  stop(): Promise<void> {
+    this.stopping ??= Promise.resolve().then(async () => {
+      this.unbind();
+      const results = await this.sessions.closeAll();
+      for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
+      await Promise.allSettled([this.hap.close(), this.recording.close()]);
+      this.host.clear(); this.diagnostics.close();
+    });
+    return this.stopping;
+  }
+}

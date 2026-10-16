@@ -1,0 +1,72 @@
+{
+  "evidence": "DEVELOPMENT_FIXTURE_NOT_PRODUCTION",
+  "sessionContext": {
+    "cameraId": "DEVELOPMENT-CAMERA",
+    "sourceId": "DEVELOPMENT-SOURCE",
+    "mode": "LIVE_CLASSIC",
+    "protocol": "SRTP",
+    "sessionId": "HK4K-0636f4d9-a63f-474d-a9ee-67c2881c8439",
+    "sessionGeneration": 1,
+    "startTime": "2026-10-16T01:11:05.223Z"
+  },
+  "structuredLogAndError": {
+    "severity": "ERROR",
+    "message": "Development fixture: no real audio operation",
+    "component": "audio",
+    "stage": "fixture",
+    "cameraId": "DEVELOPMENT-CAMERA",
+    "sessionId": "HK4K-0636f4d9-a63f-474d-a9ee-67c2881c8439",
+    "errorCode": "FIXTURE_AUDIO_ERROR",
+    "details": {
+      "name": "AudioError",
+      "message": "Development fixture: no real audio operation",
+      "cause": {
+        "name": "Error",
+        "message": "Development fixture cause"
+      },
+      "context": {
+        "code": "FIXTURE_AUDIO_ERROR",
+        "component": "audio",
+        "stage": "fixture",
+        "cameraId": "DEVELOPMENT-CAMERA",
+        "sessionId": "HK4K-0636f4d9-a63f-474d-a9ee-67c2881c8439"
+      }
+    },
+    "timestamp": "2026-10-16T01:11:05.225Z"
+  },
+  "featureFlag": {
+    "name": "audio.classicTimestampFix",
+    "cameraId": "DEVELOPMENT-CAMERA",
+    "enabled": false
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "generatedAt": "2026-10-16T01:11:05.225Z",
+    "phase": 1,
+    "evidence": "DEVELOPMENT_OR_HOST_METADATA_ONLY",
+    "files": [
+      "manifest.json",
+      "environment.json",
+      "cameras.json",
+      "sessions.json",
+      "errors.json",
+      "plugin.log",
+      "diagnostic-summary.txt"
+    ],
+    "redaction": "SecretRedactor; allowlisted metadata; no raw media or credentials",
+    "version": {
+      "packageVersion": "0.1.0",
+      "buildVersion": "0.1.0",
+      "gitCommit": null,
+      "releaseChannel": "stable",
+      "updateStatus": "NOT_CONFIGURED"
+    }
+  },
+  "version": {
+    "packageVersion": "0.1.0",
+    "buildVersion": "0.1.0",
+    "gitCommit": null,
+    "releaseChannel": "stable",
+    "updateStatus": "NOT_CONFIGURED"
+  }
+}

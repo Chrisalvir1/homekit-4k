@@ -1,0 +1,13 @@
+import type { CameraView } from '../camera-ui/CameraUiAdapter.ts';
+import type { SessionView } from '../sessions/SessionManager.ts';
+import type { BuildInfo } from '../version/VersionManager.ts';
+import type { LogRecord } from '../types/diagnostics.ts';
+export interface AdminSnapshot {
+  overview: { name: string; phase: 1; state: 'FOUNDATION_ONLY'; cameraUiVersion: null; nodeVersion: string;
+    platform: string; architecture: string; cameras: number; activeSessions: number };
+  cameras: CameraView[];
+  sessions: SessionView[];
+  diagnostics: LogRecord[];
+  versions: BuildInfo & { updateStatus: 'NOT_CONFIGURED' };
+  featureFlags: unknown;
+}

@@ -1,0 +1,38 @@
+{
+  "name": "@chrisalvir/camera-ui-homekit-4k",
+  "displayName": "HOMEKIT 4K — by Chrisalvir",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Independent Camera.UI HomeKit foundation. Phase 1: no media or accessory publication.",
+  "author": "Chrisalvir",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "docs", "README.md"],
+  "engines": { "node": ">=22.18.0", "camera.ui": ">=2.3.0" },
+  "os": ["darwin"],
+  "cpu": ["arm64"],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.tests.json",
+    "lint": "eslint src tests scripts contract.ts cameraui.config.ts",
+    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/tests/*.test.js",
+    "test:coverage": "tsc -p tsconfig.tests.json && node --experimental-test-coverage --test-coverage-include='**/.test-dist/src/**' --test-coverage-exclude='**/generated/**' --test .test-dist/tests/*.test.js",
+    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",
+    "smoke:bundle": "node scripts/smoke-bundle.mjs",
+    "examples": "pnpm build && node scripts/examples.mjs",
+    "bundle:camera-ui": "pnpm build && cui bundle",
+    "prepublishOnly": "node -e \"throw new Error('Publication is not authorized in Phase 1')\""
+  },
+  "dependencies": { "@camera.ui/sdk": "1.4.1", "fflate": "0.8.3" },
+  "devDependencies": {
+    "@camera.ui/cli": "0.0.116",
+    "@types/node": "24.10.0",
+    "typescript": "5.9.3",
+    "eslint": "10.11.0",
+    "typescript-eslint": "8.71.0"
+  },
+  "homekit4k": { "releaseChannel": "stable" },
+  "packageManager": "pnpm@11.25.0"
+}

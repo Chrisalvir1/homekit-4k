@@ -1,0 +1,36 @@
+# Dependencies and generated build/test output
+node_modules/
+dist/
+coverage/
+.test-dist/
+src/generated/
+bundle/
+
+# Local runtime state and configuration (may contain camera/HomeKit credentials)
+.env
+.env.*
+!.env.example
+.camera-ui/
+.homekit4k/
+storage/
+config.local.*
+*.local.json
+
+# Logs, diagnostic bundles, and locally generated archives
+*.log
+logs/
+diagnostic-bundles/
+*-diagnostics.zip
+*.diagnostic.zip
+*.zip
+
+# Temporary/editor/OS files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local package manager cache
+.pnpm-store/

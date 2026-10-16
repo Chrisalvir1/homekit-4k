@@ -1,0 +1,26 @@
+import type { AdminSnapshot } from './AdminModels.ts';
+import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
+import type { SessionManager } from '../sessions/SessionManager.ts';
+import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
+import type { FeatureFlagStore } from '../config/FeatureFlagStore.ts';
+import type { VersionManager } from '../version/VersionManager.ts';
+import type { DiagnosticBundleExporter } from '../diagnostics/DiagnosticBundleExporter.ts';
+export class AdminController {
+  private downloadUrl = '';
+  constructor(private readonly host: CameraUiAdapter, private readonly sessions: SessionManager,
+    private readonly diagnostics: Diagnostics, private readonly flags: FeatureFlagStore,
+    private readonly version: VersionManager, private readonly exporter: DiagnosticBundleExporter) {}
+  async snapshot(): Promise<AdminSnapshot> {
+    const cameras = this.host.snapshot();
+    const sessions = this.sessions.snapshot();
+    return { overview: { name: 'HOMEKIT 4K ADMIN — by Chrisalvir', phase: 1, state: 'FOUNDATION_ONLY',
+      cameraUiVersion: null, nodeVersion: process.version, platform: process.platform, architecture: process.arch,
+      cameras: cameras.length, activeSessions: sessions.length }, cameras, sessions,
+      diagnostics: this.diagnostics.snapshot(), versions: this.version.snapshot(), featureFlags: await this.flags.snapshot() };
+  }
+  async exportBundle(): Promise<void> {
+    const bundle = await this.exporter.export(await this.snapshot(), this.diagnostics.limited.snapshot());
+    this.downloadUrl = await this.host.download(bundle.filePath, bundle.filename);
+  }
+  getDownloadUrl(): string { return this.downloadUrl; }
+}

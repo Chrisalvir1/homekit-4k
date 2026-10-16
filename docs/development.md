@@ -1,0 +1,58 @@
+# Desarrollo y dependencias
+
+Dependencias directas de runtime:
+
+| Dependencia | Versión | Motivo / licencia declarada |
+|---|---|---|
+| @camera.ui/sdk | 1.4.1 | Contrato oficial y BasePlugin / MIT |
+| fflate | 0.8.3 | ZIP sin procesos externos / MIT |
+
+Herramientas directas: @camera.ui/cli 0.0.116 (bundle oficial), TypeScript 5.9.3,
+@types/node 24.10.0, ESLint 10.11.0 y typescript-eslint 8.71.0. Versiones fijas,
+sin rangos. pnpm-lock.yaml conserva resolución e integridad. Solo se autoriza el
+script de instalación de esbuild requerido por el CLI.
+
+Todas las dependencias directas elegidas son releases sin prerelease. El CLI
+oficial arrastra ts-import 5.0.0-beta.1 transitivo: se documenta, no se sustituye
+por una API propia ni se instala en producción en esta fase. node-av y demás
+dependencias internas del host son responsabilidad de Camera.UI.
+
+Se conserva TypeScript 5.9.3 por compatibilidad con SDK/CLI; no se migra a una
+major nueva por ser reciente. ESLint usa una release mantenida en vez de la
+9.39.2 de la referencia. No hay binarios audiovisuales ni dependencia arm64.
+
+## Build
+
+`pnpm build` genera metadatos desde package.json, BUILD_VERSION opcional,
+GIT_COMMIT opcional/HEAD y RELEASE_CHANNEL opcional. Sin Git se registra null,
+nunca un commit inventado. Por defecto buildVersion=packageVersion. Sin fecha de
+build incrustada: mismo input produce el mismo dist. Los timestamps del ZIP del
+CLI son otra capa; no se afirma identidad binaria de bundle.zip.
+
+`pnpm typecheck` incluye src, tests, contract.ts y cameraui.config.ts. Los tests
+se compilan a .test-dist y usan node:test; no requieren un framework o cámaras.
+`pnpm test:coverage` usa cobertura V8. En un checkout limpio ejecutar build antes
+de los tests para crear metadatos, o utilizar `pnpm check`.
+
+`pnpm bundle:camera-ui` compila y usa `cui bundle` del CLI oficial. Verificar
+`bundle/package.json` y los archivos contract.cjs/dist/index.js dentro de
+bundle.zip mediante `pnpm smoke:bundle` (el CLI retira el staging). El SDK
+externo es proporcionado por Camera.UI; el smoke inyecta el SDK instalado en un
+directorio temporal y no simula que exista un host real.
+Esto no sustituye una carga en una instalación real de Camera.UI.
+
+No se ha inicializado Git automáticamente. No hay push, PR, tag, release o
+publicación. El nombre npm está reservado conceptualmente; no se verificó
+propiedad/disponibilidad del scope y no se cambió por otro.
+
+El CLI requiere os/cpu explícitos. Se declara darwin/arm64 por el entorno pedido
+y verificado en desarrollo; otras plataformas no están anunciadas como probadas.
+No se genera un logo PNG: falta una identidad gráfica aprobada y es opcional.
+
+## Pendientes posteriores
+
+Fase 2: integración funcional SDK/eventos/servicios y validación real del Admin.
+Fases 3–5: procesamiento audiovisual y pruebas reales por ruta.
+Fase 6: HAP/pairing real y QR vinculado al accesorio publicado.
+Antes de distribución: decidir licencia del código nuevo y auditar dependencias,
+binarios y licencias finales del backend elegido. Sin publicación automática.
