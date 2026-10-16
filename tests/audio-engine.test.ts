@@ -34,9 +34,12 @@ test('RTP clock verifier derives 960/1920/2880 ticks, wraps counters, detects th
   const verifier = new AudioClockVerifier();
   for (const duration of [20, 40, 60]) {
     const result = verifier.verify(packets(duration), 48000); assert.equal(result.status, 'VERIFIED');
+    assert.equal(result.verificationScope, 'RTP_TIMESTAMP_CONTINUITY_ONLY');
     assert.equal(result.observedTimestampDelta, duration * 48 * 9); assert.equal(result.durationDriftMs, 0);
   }
   const wrong = verifier.verify(packets(20, 8000), 48000); assert.equal(wrong.status, 'CLOCK_RATE_MISMATCH'); assert.equal(wrong.timestampErrors, 9);
+  assert.equal(wrong.timestampAnomalies.length, 9); assert.equal(wrong.timestampAnomalies[0]?.expectedDeltaTicks, 960);
+  assert.equal(wrong.timestampAnomalies[0]?.observedDeltaTicks, 160); assert.equal(wrong.timestampAnomaliesTruncated, false);
   const gap = packets(); gap[4]!.sequenceNumber++; assert.notEqual(verifier.verify(gap, 48000).status, 'VERIFIED');
   assert.equal(verifier.verify([], 48000).status, 'UNKNOWN_NOT_VERIFIED');
   assert.throws(() => verifier.verify(packets(), 0));

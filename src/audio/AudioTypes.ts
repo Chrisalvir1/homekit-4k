@@ -25,9 +25,17 @@ export interface AudioPacketObservation {
   packetDurationMs: number; receivedAtMs: number;
 }
 export interface AudioClockEvidence {
+  /** A passing status only covers RTP packet/clock continuity, not audio fidelity or real-time pacing. */
+  verificationScope: 'RTP_TIMESTAMP_CONTINUITY_ONLY';
   status: 'VERIFIED' | 'CLOCK_RATE_MISMATCH' | 'SEQUENCE_GAP' | 'TIMESTAMP_DISCONTINUITY' | 'UNKNOWN_NOT_VERIFIED';
   clockRate: number; packetCount: number; firstTimestamp?: number; lastTimestamp?: number;
   expectedTimestampDelta: number; observedTimestampDelta: number; payloadDurationMs: number;
   wallClockDurationMs: number; sequenceGaps: number; reorderedPackets: number;
-  timestampErrors: number; durationDriftMs: number;
+  timestampErrors: number;
+  /** First bounded timestamp anomalies; retained to diagnose observed clock mismatches. */
+  timestampAnomalies: Array<{ packetIndex: number; previousSequenceNumber: number; sequenceNumber: number;
+    expectedDeltaTicks: number; observedDeltaTicks: number }>;
+  timestampAnomaliesTruncated: boolean;
+  /** Informational receive-window delta; callback scheduling can differ from media time. Not part of status. */
+  durationDriftMs: number;
 }

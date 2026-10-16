@@ -1,0 +1,904 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-10-16",
+  "evidenceClass": "synthetic-only",
+  "fixture": {
+    "fixtureId": "pcma-8k-mono",
+    "codec": "PCMA",
+    "sampleRate": 8000,
+    "channels": 1,
+    "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+    "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+    "sourceSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+    "signal": "440 Hz / chirp 350–1200 Hz / 880 Hz / 660 Hz markers"
+  },
+  "cameraUi": {
+    "version": "2.3.0",
+    "sdk": "1.4.0",
+    "electron": "44.4.5",
+    "node": "24.21.0",
+    "nodeAv": "6.2.0-beta.24",
+    "syntheticCameraId": "9dc12e7c-1364-4a8d-bced-20d2b33a4512",
+    "syntheticSourceId": "95748910-8ae3-42db-ade5-3afa49c394d7"
+  },
+  "cameraUiPluginCaptures": [
+    {
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "600f8975-1ccc-4aec-b9bd-56c974325b38",
+      "sessionId": "HK4K-AUDIO-b680131a-aaef-4bc9-847f-95dbbe2f2710",
+      "startedAt": "2026-10-16T21:03:58.405Z",
+      "input": {
+        "codec": "PCMA",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 48000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20,
+        "payloadType": 111
+      },
+      "pluginResult": "UNKNOWN",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "06762212e96b97295f269d8841dce765a7989f6c50b864bf6b20ad8cc2172e90",
+      "outputArtifactSha256": "ff4ebeaca1b37a313fe6161f438031496c0d5b60d5812c9a057c8fb017ce97e4",
+      "decodedSamples": 264960,
+      "decodedDurationMs": 5520,
+      "signal": {
+        "normalizedCorrelation": 0.02216077671562746,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 1110
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 1110
+          }
+        ]
+      },
+      "rtpClock": {
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "status": "VERIFIED",
+        "packetCount": 276,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "payloadDurationMs": 5520,
+        "wallClockDurationMs": 4984.58725,
+        "durationDriftMs": -535.41275
+      },
+      "video": {
+        "fixtureId": "h264-1080p",
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "consecutiveMatchDurationMs": 4000,
+        "unmatchedAccessUnits": 44,
+        "lostPackets": 0
+      }
+    },
+    {
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "b4da4014-7e9c-440a-b7f6-657ea9c572b7",
+      "sessionId": "HK4K-AUDIO-66c6d34c-9204-436a-abd7-1424308ab994",
+      "startedAt": "2026-10-16T21:11:56.702Z",
+      "input": {
+        "codec": "PCMA",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 48000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20,
+        "payloadType": 111
+      },
+      "pluginResult": "UNKNOWN",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "4982d604aacc71c9faf6999eeddeb96e3fd1c7976dcd1b88a9e1f200682a1a96",
+      "outputArtifactSha256": "a7aa4b4682b88c6a59bbc4d9c51a4fc00c2289afe4d2e50c63add4b6cda7565e",
+      "decodedSamples": 264960,
+      "decodedDurationMs": 5520,
+      "signal": {
+        "normalizedCorrelation": 0.02875483328327757,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 2337.5
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 2337.5
+          }
+        ]
+      },
+      "rtpClock": {
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "status": "VERIFIED",
+        "packetCount": 276,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "payloadDurationMs": 5520,
+        "wallClockDurationMs": 5015.003875,
+        "durationDriftMs": -504.996125
+      },
+      "video": {
+        "fixtureId": "h264-1080p",
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "consecutiveMatchDurationMs": 4000,
+        "unmatchedAccessUnits": 44,
+        "lostPackets": 0
+      }
+    },
+    {
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "6cea5b9d-52db-4804-84bd-873892363e89",
+      "sessionId": "HK4K-AUDIO-f5aeb2ab-6c43-4a55-ad7a-0f760b051a4c",
+      "startedAt": "2026-10-16T21:24:04.748Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "input": {
+        "codec": "PCMA",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "target": {
+        "codec": "AAC_LC",
+        "sampleRate": 48000,
+        "channels": 1,
+        "route": "HKSV_RECORDING_AUDIO",
+        "transport": "CAMERA_UI_RTP_TO_AUDIO_FMP4"
+      },
+      "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+      "pluginResult": "UNKNOWN",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "b8475d185deb78946b7b8ad9122bb88d8c28a2fd8eef5dee3772cea3d40d7f20",
+      "outputArtifactSha256": "1de5dfb97f566c4554f10e7475cd5d7a57536d362d0d8e3ac4983c07c770a679",
+      "rtpClock": {
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "status": "VERIFIED",
+        "packetCount": 258,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "payloadDurationMs": 5504,
+        "wallClockDurationMs": 4978.847208,
+        "durationDriftMs": -525.152792
+      },
+      "recording": {
+        "sampleEntry": "mp4a",
+        "profile": "AAC_LC",
+        "audioSpecificConfig": "1188",
+        "sampleRate": 48000,
+        "channels": 1,
+        "timescale": 48000,
+        "sampleCount": 258,
+        "durationMs": 5504,
+        "continuityErrors": 0,
+        "digest": "6a2032bc2c7b4b1c1221736774ec5c426dc1e15b06e474e5f8205301c5d82a50"
+      },
+      "signal": {
+        "decodedSamples": 44032,
+        "decodedDurationMs": 5504,
+        "normalizedCorrelation": 0.040240679465994314,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 2512.5
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 2530
+          }
+        ]
+      },
+      "outputFileSha256": "1de5dfb97f566c4554f10e7475cd5d7a57536d362d0d8e3ac4983c07c770a679",
+      "video": {
+        "fixtureId": "h264-1080p",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "matchDurationMs": 4000,
+        "unmatchedAccessUnits": 44,
+        "lostPackets": 0,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "outputSequenceDigest": "cc7ccdd6d99b4dbd8d89431b529672c863ae28ab4123415d794610b2b5b6bfdd"
+      },
+      "notes": [
+        "Independent FFmpeg decode of the saved fMP4.",
+        "AAC structure and sample continuity passed; decoded signal/pitch failed.",
+        "The plugin result remains UNKNOWN because the plugin does not perform this external signal verdict."
+      ]
+    },
+    {
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "a86b13ad-384a-44f0-814f-aedebcf94063",
+      "sessionId": "HK4K-AUDIO-77d652e9-5edc-44ec-b89e-d21eae0c7bdc",
+      "startedAt": "2026-10-16T21:29:01.577Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "input": {
+        "codec": "AAC",
+        "sampleRate": 48000,
+        "channels": 1
+      },
+      "target": {
+        "codec": "AAC",
+        "sampleRate": 48000,
+        "channels": 1,
+        "route": "HKSV_RECORDING_AUDIO",
+        "transport": "CAMERA_UI_RTP_TO_AUDIO_FMP4"
+      },
+      "fixtureSha256": "8bbb47b7435431cb82115f706969fe15eae68b8163778e52f3ba5d871296efc7",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "73449f4dadc83c291fbddabb982861bbc5f6eed6cce60acbce25addbb7315a01",
+      "provenanceState": "VERIFIED",
+      "encoding": "NOT_REQUESTED",
+      "resampling": "NOT_REQUESTED",
+      "pluginResult": "FAIL",
+      "classification": "CLOCK_RATE_MISMATCH",
+      "externalSignalResult": "NOT_AVAILABLE_NO_OUTPUT_ARTIFACT",
+      "outputAudioSequenceDigest": "bfa115467346ac640053c8cc99208a5d723657bb1ca92eac1074781914b0a60a",
+      "outputArtifact": "NOT_WRITTEN_AFTER_CLOCK_FAILURE",
+      "rtpClock": {
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "status": "CLOCK_RATE_MISMATCH",
+        "clockRate": 48000,
+        "packetCount": 255,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 3,
+        "expectedTimestampDelta": 260096,
+        "observedTimestampDelta": 260576,
+        "payloadDurationMs": 5440,
+        "wallClockDurationMs": 4954.481041,
+        "durationDriftMs": -485.518959
+      },
+      "stages": [
+        {
+          "stage": "FIXTURE_PREFLIGHT",
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "INPUT_AUDIO_PROBE",
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_START_STREAM",
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "status": "COMPLETE"
+        }
+      ],
+      "video": {
+        "fixtureId": "h264-1080p",
+        "status": "UNKNOWN_NOT_VERIFIED",
+        "reason": "The capture failed during audio clock validation before output assembly/video comparison."
+      },
+      "error": {
+        "code": "CLOCK_RATE_MISMATCH",
+        "message": "CLOCK_RATE_MISMATCH"
+      },
+      "notes": [
+        "Camera.UI reported RUNNING then FAIL for this attempt.",
+        "Input and requested output were both AAC/48 kHz mono; resampling and encoding were not requested.",
+        "No MP4 was written, so no independent audio decode or signal verdict is available."
+      ]
+    },
+    {
+      "matrixId": "phase4-audio-current-2026-10-16",
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "3d6d0af0-4993-424e-b0a6-d53b5a872b53",
+      "sessionId": "HK4K-AUDIO-9f83ecb4-338f-4cb6-9a82-d1090cb54034",
+      "startedAt": "2026-10-16T21:40:40.402Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "sourceRtsp": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+      "sourceMediaFile": "h264-1080p-pcma-8k-mono.mkv",
+      "sourceMediaFileSha256": "5d7261d157b3c3d4c9785528347fd3e36885f87d256f48dae27d3e5e57e3c480",
+      "input": {
+        "codec": "PCMA",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 48000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20,
+        "payloadType": 111,
+        "route": "MULTI_TIER_RTP_AUDIO",
+        "transport": "CAMERA_UI_RAW_RTP"
+      },
+      "pluginResult": "UNKNOWN",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "0988b20310e2e97c4963c2737b4c28ba73cf85f6af9ab00a2467ad37f799a356",
+      "outputArtifactSha256": "a6c2e10aeeabbd2b0dae3eb9616d7cddbbcec43a02b362888095c96354a9b592",
+      "rtpClock": {
+        "status": "VERIFIED",
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "packetCount": 276,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "clockRate": 48000,
+        "observedTimestampDelta": 264000,
+        "payloadDurationMs": 5520,
+        "wallClockDurationMs": 4983.6993
+      },
+      "signal": {
+        "decodedSamples": 44160,
+        "decodedDurationMs": 5520,
+        "rms": 0,
+        "normalizedCorrelation": 0,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 0
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 0
+          }
+        ]
+      },
+      "video": {
+        "fixtureId": "h264-1080p",
+        "fixtureSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+        "codec": "h264",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "mismatchedAccessUnits": 0,
+        "matchDurationMs": 4000,
+        "consecutiveMatchCount": 120,
+        "lostPackets": 0,
+        "incompleteAccessUnits": 0,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "classification": "REMUX_REPACKETIZATION",
+        "passthrough": "UNKNOWN_NOT_VERIFIED",
+        "outputSequenceDigest": "cc7ccdd6d99b4dbd8d89431b529672c863ae28ab4123415d794610b2b5b6bfdd"
+      },
+      "avSync": "UNKNOWN_NOT_VERIFIED; the plugin evidence does not correlate audio and video PTS on one shared timeline."
+    },
+    {
+      "matrixId": "phase4-audio-current-2026-10-16",
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "098ecee1-96a6-4421-8172-35c928a84a24",
+      "sessionId": "HK4K-AUDIO-868a2f3b-66ba-42d7-9000-8ba4f075b113",
+      "startedAt": "2026-10-16T21:43:05.610Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "sourceRtsp": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+      "sourceMediaFile": "h264-1080p-pcmu-8k-mono.mkv",
+      "sourceMediaFileSha256": "1d53abfab5e319579e5ddd748f8454c4de0049272afd863e39dad9e8906d6215",
+      "input": {
+        "codec": "PCMU",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 48000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20,
+        "payloadType": 111,
+        "route": "MULTI_TIER_RTP_AUDIO",
+        "transport": "CAMERA_UI_RAW_RTP"
+      },
+      "pluginResult": "UNKNOWN",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "7255a88c32b849ba22efdb3391f2fb58eed7e73e297ab565bb6b4d4db2616dc5",
+      "outputArtifactSha256": "2574d01b866b4c0948799ce26b45b649838a402c1d73abb6c0552fda1130ec25",
+      "rtpClock": {
+        "status": "VERIFIED",
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "packetCount": 276,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "clockRate": 48000,
+        "observedTimestampDelta": 264000,
+        "payloadDurationMs": 5520,
+        "wallClockDurationMs": 5001.6213
+      },
+      "signal": {
+        "decodedSamples": 44160,
+        "decodedDurationMs": 5520,
+        "rms": 7895.47,
+        "normalizedCorrelation": 0.03046,
+        "alignedSourceSample": 9076,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 215
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 172.5
+          }
+        ]
+      },
+      "video": {
+        "fixtureId": "h264-1080p",
+        "fixtureSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+        "codec": "h264",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "mismatchedAccessUnits": 0,
+        "matchDurationMs": 4000,
+        "consecutiveMatchCount": 120,
+        "lostPackets": 0,
+        "incompleteAccessUnits": 0,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "classification": "REMUX_REPACKETIZATION",
+        "passthrough": "UNKNOWN_NOT_VERIFIED",
+        "outputSequenceDigest": "cc7ccdd6d99b4dbd8d89431b529672c863ae28ab4123415d794610b2b5b6bfdd"
+      },
+      "avSync": "UNKNOWN_NOT_VERIFIED; the plugin evidence does not correlate audio and video PTS on one shared timeline."
+    },
+    {
+      "matrixId": "phase4-audio-current-2026-10-16",
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "ab2a7ecb-edda-40d2-9a38-a1f5b26d2a62",
+      "sessionId": "HK4K-AUDIO-758734ec-a435-4291-bc02-1d13cac559ab",
+      "startedAt": "2026-10-16T21:44:56.070Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "sourceRtsp": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+      "sourceMediaFile": "h264-1080p-pcma-8k-mono.mkv",
+      "sourceMediaFileSha256": "5d7261d157b3c3d4c9785528347fd3e36885f87d256f48dae27d3e5e57e3c480",
+      "input": {
+        "codec": "PCMA",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "fixtureSha256": "e33a3578c4fe83fafcdf63806cf788963e4d1aa60f020b86d4be1ac912a72e01",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "a1c92432b23d34206e502348a72437c73092b01ab565cfc2ee8e1c5b79824504",
+      "target": {
+        "codec": "AAC_LC",
+        "sampleRate": 48000,
+        "channels": 1,
+        "route": "HKSV_RECORDING_AUDIO",
+        "transport": "CAMERA_UI_RTP_TO_AUDIO_FMP4"
+      },
+      "pluginResult": "UNKNOWN",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "f7c83500db9f82eb0879e9c9bdcd5740ad52fa6a1beedcb10c8192a94bcf9690",
+      "outputArtifactSha256": "336bfb3b46746928c4deb173b721e961eb4bfe0ff0f7fc2528c6aa6b830c60c4",
+      "rtpClock": {
+        "status": "VERIFIED",
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "packetCount": 255,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "clockRate": 48000,
+        "expectedTimestampDelta": 260096,
+        "observedTimestampDelta": 260096,
+        "payloadDurationMs": 5440,
+        "wallClockDurationMs": 4946.1579
+      },
+      "recording": {
+        "sampleEntry": "mp4a",
+        "profile": "AAC_LC",
+        "audioSpecificConfig": "1188",
+        "sampleRate": 48000,
+        "channels": 1,
+        "timescale": 48000,
+        "sampleCount": 255,
+        "durationMs": 5440,
+        "continuityErrors": 0,
+        "digest": "75d8b685dc99200a181aaf15782ded6b19452d1a41b3ef6b4ac607d40173a708"
+      },
+      "signal": {
+        "decodedSamples": 43520,
+        "decodedDurationMs": 5440,
+        "rms": 4600.1,
+        "normalizedCorrelation": 0.04112,
+        "alignedSourceSample": 9957,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 1622.5
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 1385
+          }
+        ]
+      },
+      "video": {
+        "fixtureId": "h264-1080p",
+        "fixtureSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+        "codec": "h264",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "mismatchedAccessUnits": 0,
+        "matchDurationMs": 4000,
+        "consecutiveMatchCount": 120,
+        "lostPackets": 0,
+        "incompleteAccessUnits": 0,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "classification": "REMUX_REPACKETIZATION",
+        "passthrough": "UNKNOWN_NOT_VERIFIED",
+        "outputSequenceDigest": "cc7ccdd6d99b4dbd8d89431b529672c863ae28ab4123415d794610b2b5b6bfdd"
+      },
+      "avSync": "UNKNOWN_NOT_VERIFIED; the plugin evidence does not correlate audio and video PTS on one shared timeline."
+    },
+    {
+      "matrixId": "phase4-audio-current-2026-10-16",
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "7a6ef92e-e516-47e3-8e23-b02d103847ee",
+      "sessionId": "HK4K-AUDIO-dd76a49c-dc92-41c3-9b76-0cf784e783f5",
+      "startedAt": "2026-10-16T21:46:44.871Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "sourceRtsp": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+      "sourceMediaFile": "h264-1080p-pcmu-8k-mono.mkv",
+      "sourceMediaFileSha256": "1d53abfab5e319579e5ddd748f8454c4de0049272afd863e39dad9e8906d6215",
+      "input": {
+        "codec": "PCMU",
+        "sampleRate": 8000,
+        "channels": 1
+      },
+      "fixtureSha256": "36d10af2487ed81b4e5c7b3c76587c723ef075231fe72efc46ad3aecbbcf3497",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "d718217ba295e21560771a799be7245ac5b1b709d7aaf5e47af3c281ef6b3c68",
+      "target": {
+        "codec": "AAC_LC",
+        "sampleRate": 48000,
+        "channels": 1,
+        "route": "HKSV_RECORDING_AUDIO",
+        "transport": "CAMERA_UI_RTP_TO_AUDIO_FMP4"
+      },
+      "pluginResult": "UNKNOWN",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "externalSignalResult": "FAIL",
+      "outputAudioSequenceDigest": "1a6ac91f64b6ae838a9b3d106b1142eab908f69cbeba9c606bccb828da53c238",
+      "outputArtifactSha256": "df02744e73dad0885480e7464f0ca6854eb66e56d78f2a98d2a7218d87d84ba3",
+      "rtpClock": {
+        "status": "VERIFIED",
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "packetCount": 255,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 0,
+        "clockRate": 48000,
+        "expectedTimestampDelta": 260096,
+        "observedTimestampDelta": 260096,
+        "payloadDurationMs": 5440,
+        "wallClockDurationMs": 4956.7491
+      },
+      "recording": {
+        "sampleEntry": "mp4a",
+        "profile": "AAC_LC",
+        "audioSpecificConfig": "1188",
+        "sampleRate": 48000,
+        "channels": 1,
+        "timescale": 48000,
+        "sampleCount": 255,
+        "durationMs": 5440,
+        "continuityErrors": 0,
+        "digest": "1a6ac91f64b6ae838a9b3d106b1142eab908f69cbeba9c606bccb828da53c238"
+      },
+      "signal": {
+        "decodedSamples": 43520,
+        "decodedDurationMs": 5440,
+        "rms": 2834.06,
+        "normalizedCorrelation": 0.03279,
+        "alignedSourceSample": 21089,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          {
+            "expectedHz": 440,
+            "observedHz": 1930
+          },
+          {
+            "expectedHz": 880,
+            "observedHz": 1927.5
+          }
+        ]
+      },
+      "video": {
+        "fixtureId": "h264-1080p",
+        "fixtureSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+        "codec": "h264",
+        "status": "VERIFIED",
+        "matchedAccessUnits": 120,
+        "mismatchedAccessUnits": 0,
+        "matchDurationMs": 4000,
+        "consecutiveMatchCount": 120,
+        "lostPackets": 0,
+        "incompleteAccessUnits": 0,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "classification": "REMUX_REPACKETIZATION",
+        "passthrough": "UNKNOWN_NOT_VERIFIED",
+        "outputSequenceDigest": "cc7ccdd6d99b4dbd8d89431b529672c863ae28ab4123415d794610b2b5b6bfdd"
+      },
+      "avSync": "UNKNOWN_NOT_VERIFIED; the plugin evidence does not correlate audio and video PTS on one shared timeline."
+    },
+    {
+      "matrixId": "phase4-audio-current-2026-10-16",
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "91fd1652-dfa5-47cb-bbe9-88007ac0dd8c",
+      "sessionId": "HK4K-AUDIO-d6df57b8-85bc-4a32-b4f6-b89c00d083e9",
+      "startedAt": "2026-10-16T21:47:16.926Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "sourceRtsp": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+      "sourceMediaFile": "h264-1080p-opus-48k-mono.mkv",
+      "sourceMediaFileSha256": "d59145268b9112c6f55cf4f2940ae32ea5c8e7857fcf0056c0c3dc7c6f3531ff",
+      "input": {
+        "codec": "OPUS",
+        "sampleRate": 48000,
+        "channels": 1
+      },
+      "fixtureSha256": "8d91f59b002fa70fc9c99301d84671fc9cd4ad73ae9967b9b5a24e616e559c77",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "667efd25e6aa341ef41aa5c1c25c932f0849059018c49033b929a93d4f30f0a1",
+      "target": {
+        "codec": "OPUS",
+        "route": "MULTI_TIER_RTP_AUDIO",
+        "transport": "CAMERA_UI_RAW_RTP"
+      },
+      "pluginResult": "FAIL",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "externalSignalResult": "NOT_AVAILABLE_NO_OUTPUT",
+      "outputArtifactSha256": null,
+      "outputAudioSequenceDigest": null,
+      "failureStage": "INPUT_AUDIO_PROBE",
+      "error": {
+        "code": "AUDIO_CAPTURE_FAILED",
+        "message": "Input audio declaration does not match the selected synthetic fixture"
+      },
+      "video": "NOT_RUN_AFTER_INPUT_PROBE_FAILURE",
+      "rtpSource": "PROBE_SUCCEEDED_BUT_METADATA_DID_NOT_MATCH_DECLARED_OPUS_FIXTURE"
+    },
+    {
+      "matrixId": "phase4-audio-current-2026-10-16",
+      "runId": "HK4K-PHASE4-b6e3b252-091a-4499-9963-c9919e99acb1",
+      "attemptId": "ca117e56-6884-46ad-b42f-12b7f1d8ad15",
+      "sessionId": "HK4K-AUDIO-d3664780-882b-41f9-98ac-acdd849b9f22",
+      "startedAt": "2026-10-16T21:48:07.125Z",
+      "captureKind": "CAMERA_UI_REAL_PLUGIN_ADMIN",
+      "sourceRtsp": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+      "sourceMediaFile": "h264-1080p-aac-48k-mono.mkv",
+      "sourceMediaFileSha256": "c898e55868fe95b9d5dc2140804f6dceecd5f2b80ae7d4188adfff8a84daf7a0",
+      "input": {
+        "codec": "AAC",
+        "sampleRate": 48000,
+        "channels": 1
+      },
+      "fixtureSha256": "8bbb47b7435431cb82115f706969fe15eae68b8163778e52f3ba5d871296efc7",
+      "manifestSha256": "e54c97cb892cb8c119fdc9e2948ae6b854cb2b4cd9a6db7fa812d1b0f15a1419",
+      "sourceSequenceDigest": "73449f4dadc83c291fbddabb982861bbc5f6eed6cce60acbce25addbb7315a01",
+      "target": {
+        "codec": "AAC_LC",
+        "sampleRate": 48000,
+        "channels": 1,
+        "route": "HKSV_RECORDING_AUDIO",
+        "transport": "CAMERA_UI_RTP_TO_AUDIO_FMP4"
+      },
+      "pluginResult": "FAIL",
+      "classification": "CLOCK_RATE_MISMATCH",
+      "externalSignalResult": "NOT_AVAILABLE_NO_OUTPUT_ARTIFACT",
+      "outputAudioSequenceDigest": "bfa115467346ac640053c8cc99208a5d723657bb1ca92eac1074781914b0a60a",
+      "outputArtifactSha256": null,
+      "rtpClock": {
+        "status": "CLOCK_RATE_MISMATCH",
+        "verificationScope": "RTP_TIMESTAMP_CONTINUITY_ONLY",
+        "clockRate": 48000,
+        "packetCount": 255,
+        "sequenceGaps": 0,
+        "reorderedPackets": 0,
+        "timestampErrors": 3,
+        "expectedTimestampDelta": 260096,
+        "observedTimestampDelta": 260576,
+        "payloadDurationMs": 5440,
+        "wallClockDurationMs": 4970.4537
+      },
+      "error": {
+        "code": "CLOCK_RATE_MISMATCH",
+        "message": "CLOCK_RATE_MISMATCH"
+      },
+      "failureStage": "RTP_CAPTURE",
+      "recording": "NOT_WRITTEN_AFTER_CLOCK_FAILURE",
+      "video": "NOT_VERIFIED_BY_THIS_CAPTURE"
+    }
+  ],
+  "nativeRuntimeControls": [
+    {
+      "runId": "HK4K-NODEAV-e539f773-3595-4f9c-b600-f442faed550d",
+      "attemptId": "ec767d9a-5f53-4278-b46e-39c9a5e11e4e",
+      "sessionId": "HK4K-NODEAV-SESSION-2ff54749-d9c6-4733-b9f9-4e25c8bfb819",
+      "runtime": {
+        "node": "24.19.0",
+        "electron": null,
+        "nodeAv": "6.2.0-beta.24"
+      },
+      "input": "same local H.264/PCMA synthetic Matroska fixture",
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 48000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20
+      },
+      "result": "PASS",
+      "outputAudioSequenceDigest": "b41e15f151a25db16fa222a1d1dcff36c815e53575253b9576239c3d5eb5b9ef",
+      "outputArtifactSha256": "b6edc24244e2a6fe0f7365dd7dfb50719e9cef690be7039670986c68311b5bd2",
+      "signal": {
+        "normalizedCorrelation": 0.9999263183510979,
+        "signalPreserved": true,
+        "frequencyChecksHz": [
+          437.5,
+          877.5
+        ]
+      },
+      "scope": "RTPStream/Node-AV direct file-fixture control; not Camera.UI plugin lifecycle"
+    },
+    {
+      "runId": "HK4K-NODEAV-bac72b76-eeb1-47de-9ff4-72613a6ae564",
+      "attemptId": "db3e7385-d384-43a6-bb3b-67599deabfd7",
+      "sessionId": "HK4K-NODEAV-SESSION-efdedde4-e463-44ed-ae9c-e8c8be69df00",
+      "runtime": {
+        "node": "24.21.0",
+        "electron": "44.4.5",
+        "nodeAv": "6.2.0-beta.24"
+      },
+      "input": "same local H.264/PCMA synthetic Matroska fixture",
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 48000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20
+      },
+      "result": "FAIL",
+      "outputAudioSequenceDigest": "f7d38af5e8b4ef87ce1cc35bd3248485dbf36549bfd447c74d5693dae6a00d2a",
+      "outputArtifactSha256": "e0889f794450fd91c2bbe867630a81e285a22db3a8fecc378c32ed300876e579",
+      "signal": {
+        "normalizedCorrelation": 0.02774147820073329,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          1935,
+          1932.5
+        ]
+      },
+      "scope": "RTPStream/Node-AV direct file-fixture control; not Camera.UI plugin lifecycle"
+    },
+    {
+      "runId": "HK4K-NODEAV-4a0ccc7d-c15b-4d9f-ab17-2e3426bf18b0",
+      "attemptId": "b2071e71-6307-4cad-bcd6-5d0220284b98",
+      "sessionId": "HK4K-NODEAV-SESSION-6b3b4ca1-9203-4b83-bdb1-c67663799ff5",
+      "runtime": {
+        "node": "24.21.0",
+        "electron": "44.4.5",
+        "nodeAv": "6.2.0-beta.24"
+      },
+      "input": "same local H.264/PCMA synthetic Matroska fixture",
+      "target": {
+        "codec": "OPUS",
+        "encoderSampleRate": 8000,
+        "rtpClockRate": 48000,
+        "channels": 1,
+        "packetDurationMs": 20
+      },
+      "result": "FAIL",
+      "outputAudioSequenceDigest": "786194d7ffe6d3414ea82ebca5c5fc69ded635469e712674ccd2499f410336ee",
+      "outputArtifactSha256": "919b06586d3ae7593396012b8e4d04e2bc460d1a7b10d7ed3c549df6956c71b6",
+      "signal": {
+        "normalizedCorrelation": 0.030656105302765566,
+        "signalPreserved": false,
+        "frequencyChecksHz": [
+          1450,
+          1450
+        ]
+      },
+      "scope": "8 kHz Opus encoder sample-rate variant; no resampling requested; direct file-fixture control"
+    }
+  ],
+  "findings": {
+    "COMPROBADO": [
+      "The Camera.UI plugin Admin produced two UNKNOWN captures for the explicitly synthetic camera; independent decode of both Ogg outputs failed signal correlation and tone checks.",
+      "Both plugin captures had continuous RTP sequence/timestamp increments and matched 4 seconds of H.264 access units with no lost RTP packets. These video and packet-clock results do not validate audio fidelity.",
+      "The same node-av package version and same synthetic file fixture passed under standalone Node 24.19.0 and failed under Electron 44.4.5 / Node 24.21.0 in the direct runtime control.",
+      "Requesting an 8 kHz Opus encoder sample rate in the Node 24.21.0 direct control also failed; the output distortion is not explained solely by the requested 8-to-48 kHz resampler step.",
+      "A third actual Camera.UI plugin capture traversed PCMA/8 kHz to AAC-LC mono/48 kHz and the independent audio-only fMP4 mux; the mp4a/ASC 1188 track has 258 continuous samples over 5504 ms.",
+      "The independently decoded AAC fMP4 signal failed: normalized correlation 0.04024; expected 440/880 Hz checks measured 2512.5/2530 Hz. Plugin classification remains UNKNOWN while external signal evidence is FAIL.",
+      "The accompanying H.264 source comparison verified 120 matching access units over 4000 ms, with no RTP loss; this does not certify audio.",
+      "The Camera.UI AAC-source to AAC/FMP4 test used a VERIFIED AAC fixture but failed the plugin RTP clock check after 255 packets: 3 timestamp errors, zero sequence gaps, expected aggregate delta 260096 versus observed 260576.",
+      "The AAC-source attempt failed before media output was written; its waveform and pitch remain unverified.",
+      "Camera.UI source code defaults backchannelDisabled=false and appends #backchannel=1 to RTSP source URLs. Setting the synthetic camera source to Disable two-way audio produced #backchannel=0; no host code or go2rtc binary/config was permanently changed.",
+      "The authorized six-attempt Camera.UI matrix was run with source URLs containing #backchannel=0. Four captures reached RTP/FMP4 output; two additional input routes failed at recorded validation stages.",
+      "The H.264 source comparison matched 120 consecutive access units over 4000 ms in each of the four output-producing attempts; no H.264 AU mismatch, incomplete AU, or packet loss was reported. Classification remains REMUX_REPACKETIZATION and passthrough remains unverified.",
+      "Both PCMA and PCMU to AAC produced parseable mp4a/AAC-LC tracks with AudioSpecificConfig 1188, 48 kHz mono, 255 samples/5440 ms and zero reported sample-continuity errors.",
+      "Independent decode of the current four output artifacts failed synthetic signal fidelity in all four: PCMA→Opus silent (RMS 0); PCMU→Opus correlation 0.03046 with measured 215/172.5 Hz; PCMA→AAC correlation 0.04112 with 1622.5/1385 Hz; PCMU→AAC correlation 0.03279 with 1930/1927.5 Hz.",
+      "Opus input→live failed after INPUT_AUDIO_PROBE with AUDIO_CAPTURE_FAILED because observed metadata did not match the selected synthetic fixture; no RTP output was captured.",
+      "AAC input→recording reached RTP capture but failed CLOCK_RATE_MISMATCH after 255 packets: three timestamp errors, zero sequence gaps, expected delta 260096 versus observed 260576; no MP4 was written.",
+      "The active Camera.UI log contains 75 snapshot errors with exact text exit status 183 from 00:13:22 through 13:07:29. The snapshot code path calls go2rtcApi.snapshotRoute.jpeg and logs the caught error; the root cause is not exposed.",
+      "After the last snapshot exit 183 at 13:07:29, Camera.UI/go2rtc continued producer starts with #backchannel=1 until 15:38; therefore the old exit 183 cannot be claimed as caused by backchannel. No exit status 183 recurred during this matrix with #backchannel=0.",
+      "After evidence collection, the synthetic source option was restored to its original off/false value, HOMEKIT 4K LAB CAMERA was removed, only the temporary loopback go2rtc was stopped, all 43 MB of ignored synthetic artifacts were moved to Trash, Camera.UI remained running, and its own go2rtc process remained running."
+    ],
+    "INFERENCIA": [
+      "The failure is associated with the native Node-AV audio pipeline in the Electron/Node 24.21.0 runtime used by Camera.UI. The exact internal stage and root cause remain unisolated.",
+      "A Camera.UI plugin integration must keep decoded signal/pitch verification separate from packet-clock continuity; the current RTP clock status is not an audio-quality verdict.",
+      "Distortion now appears in both the live Opus RTP and recording AAC/FMP4 test paths for PCMA input. A shared native host audio stage is plausible, but this does not identify the exact cause.",
+      "Disabling backchannel corrected the source URL mode and removed the request for the backchannel track in this synthetic RTSP route. Because the exit status 183 had ceased before the setting changed while #backchannel=1 remained in use, there is no evidence that this setting alone resolves that separate snapshot failure.",
+      "The four current captured conversions share severe signal-fidelity failures while RTP timing and AAC structure pass; a host audio pipeline/native conversion issue remains plausible, but the matrix does not isolate which stage is responsible."
+    ],
+    "PENDIENTE_DE_PRUEBA": [
+      "PCMU, AAC RTP, AAC FMP4, HEVC source, and whether another supported host/runtime combination or encoder path avoids the Electron 24.21.0 native-audio failure.",
+      "An end-to-end fix in Camera.UI's supported plugin execution path; no fix is claimed by these diagnostic controls.",
+      "AAC source-to-AAC recording behavior, PCMU source paths, and HEVC video with synthetic audio.",
+      "Inspect the three AAC timestamp deltas to distinguish source timestamp behavior from verifier/model error; then rerun the AAC source case.",
+      "The exact subprocess/library cause of snapshot exit status 183 and whether a controlled reappearance can be induced safely.",
+      "Why Camera.UI probe metadata rejects the selected Opus fixture despite its local RTSP source file containing Opus 48 kHz mono; the plugin log records the mismatch but not the observed fields.",
+      "A/V synchronization: the adapter records video AU matching and audio timing separately, not common PTS correlation.",
+      "The three AAC RTP timestamp mismatches require individual packet-delta telemetry to distinguish source timestamps from the AAC RTP clock model."
+    ]
+  },
+  "safety": [
+    "All media is synthetic and local to the MacBook development lab.",
+    "No production Mac, physical camera, Apple Home accessory, pairing, HKSV, release, or publication was involved.",
+    "Native runtime controls do not by themselves prove Camera.UI plugin behavior; the two Admin captures are recorded separately above.",
+    "Lab cleanup was recoverable: .lab-artifacts was moved to the user Trash rather than permanently deleted; the temporary camera source was removed only after restoring its original source option. The Camera.UI host go2rtc process was verified still running."
+  ],
+  "rtspSourceValidation": {
+    "date": "2026-10-16",
+    "host": "Camera.UI 2.3.0 on MacBook development lab",
+    "camera": "HOMEKIT 4K LAB CAMERA",
+    "sourceId": "95748910-8ae3-42db-ade5-3afa49c394d7",
+    "sourceSetting": "Disable two-way audio / backchannelDisabled",
+    "previousValue": false,
+    "temporaryTestValue": true,
+    "restoreRequired": false,
+    "installedHostCode": "/Applications/camera.ui.app/Contents/Resources/app/node_modules/@camera.ui/server/dist/server/src/utils/camera.js:7-33",
+    "observedBehavior": "Camera.UI appends #backchannel=1 to RTSP-family source URLs when backchannelDisabled=false; with it true, URL generation emits #backchannel=0. The plugin target-side generateRTSPUrl({backchannel:false}) does not set this source-side Camera.UI property.",
+    "matrixObservedSourceUrl": "rtsp://127.0.0.1:18555/hk4k-lab#backchannel=0",
+    "matrixProducerBehavior": "loopback RTSP producer start/stop succeeded for four completed media captures; probe rejected declared Opus fixture before packet capture; AAC input reached RTP but failed clock validation.",
+    "snapshot183": {
+      "count": 75,
+      "windowLocal": "2026-10-16 00:13:22 through 13:07:29",
+      "pipeline": "Camera.UI snapshot request calls go2rtcApi.snapshotRoute.jpeg and logs caught error message",
+      "observedAfterLast183": "No exit status 183 after 13:07:29; source URLs continued to show #backchannel=1 through 15:38, so the historical snapshot exit cannot be attributed to backchannel from timing alone.",
+      "matrix": "No exit status 183 appeared during the six attempts after source URL switched to #backchannel=0.",
+      "rootCause": "UNKNOWN_NOT_VERIFIED",
+      "relatedLogCounter": "One go2rtc retry=183 occurrence is a retry counter, not the snapshot process exit status."
+    },
+    "restoredToPreviousValue": true,
+    "restoredAtLocal": "2026-10-16 15:50 America/Costa_Rica",
+    "syntheticCameraRemovedFromCameraUi": true,
+    "customLoopbackGo2rtcStopped": true,
+    "labArtifactsMovedToTrash": true,
+    "hostGo2rtcStillRunning": true,
+    "hostGo2rtcPidObserved": "71238",
+    "loopbackPort18555Closed": true
+  }
+}
