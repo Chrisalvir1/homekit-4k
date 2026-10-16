@@ -1,6 +1,6 @@
 {
   "name": "@chrisalvir/camera-ui-homekit-4k",
-  "displayName": "HOMEKIT 4K \u2014 by Chrisalvir",
+  "displayName": "HOMEKIT 4K — by Chrisalvir",
   "version": "0.2.0",
   "private": true,
   "description": "Independent Camera.UI integration. Phase 2: metadata and diagnostics; no media or accessory publication.",
@@ -11,6 +11,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
+    "vendor/hap-nodejs",
     "docs",
     "README.md"
   ],
@@ -25,7 +26,7 @@
     "arm64"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs",
+    "build": "node scripts/build-vendored-hap.mjs && node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.tests.json",
     "lint": "eslint src tests scripts contract.ts cameraui.config.ts",
     "test": "tsc -p tsconfig.tests.json && node --test .test-dist/tests/*.test.js",
@@ -33,12 +34,13 @@
     "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",
     "smoke:bundle": "node scripts/smoke-bundle.mjs",
     "examples": "pnpm build && node scripts/examples.mjs",
-    "bundle:camera-ui": "pnpm build && cui bundle",
+    "bundle:camera-ui": "pnpm build && cui bundle && node scripts/finalize-camera-ui-bundle.mjs",
     "prepublishOnly": "node -e \"throw new Error('Publication is not authorized')\""
   },
   "dependencies": {
     "@camera.ui/sdk": "1.4.1",
-    "@homebridge/hap-nodejs": "2.2.3",
+    "@homebridge/hap-nodejs": "file:vendor/hap-nodejs",
+    "@noble/ciphers": "2.4.0",
     "fflate": "0.8.3"
   },
   "devDependencies": {

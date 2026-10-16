@@ -138,7 +138,8 @@ test('corrupt storage and invalid Admin actions preserve causes while plugin and
 test('HAP import inspector loads library symbols while publication remains disabled', async () => {
   const hap = new InspectableHapAdapter();
   await Promise.all([hap.initialize(), hap.initialize()]);
-  assert.equal(hap.initialized, true); assert.equal(hap.available, false);
+  assert.equal(hap.initialized, true); assert.equal(hap.available, true);
+  assert.ok(['NATIVE', 'PORTABLE'].includes(hap.cryptoProvider)); assert.match(hap.version ?? '', /^2\.2\.3/);
   assert.ok(hap.capabilities.includes('CameraController')); await hap.close(); await hap.close();
   assert.equal(hap.initialized, false); await assert.rejects(hap.initialize(), /closed/);
 });

@@ -51,9 +51,11 @@ Un bundle generado por tests o smoke conserva su condición de harness: su mera
 existencia no demuestra que lo haya exportado Camera.UI real. Ver el informe de
 Fase 2 para esa evidencia específica.
 
-En el laboratorio Camera.UI 2.3.0 del MacBook se generó y abrió un ZIP desde el
-Admin autenticado. Incluyó los siete archivos definidos arriba; los JSON
-parsearon y `unzip -t` no encontró errores. El laboratorio estaba vacío, así que
-el bundle registra cero cámaras/sesiones y el error de import HAP del runtime.
-El archivo permanece en el almacenamiento privado local del plugin, fuera del
-repositorio.
+En el laboratorio Camera.UI 2.3.0 del MacBook se generó un ZIP desde el Admin
+autenticado después de cargar HAP con el proveedor portable. `unzip -t` pasó y
+los siete archivos definidos arriba están presentes. El environment registra
+Camera.UI 2.3.0, SDK 1.4.0, Electron 44.4.5, Node 24.21.0, OpenSSL 0.0.0 y
+`hapInspection.cryptoProvider=PORTABLE`; cámaras y sesiones son arrays vacíos.
+Incluye errores de validación controlados con `ADMIN_ACTION_FAILED`, causa
+`Unknown camera ID`, y el resumen rate-limited con occurrences=2, first y last.
+El archivo permanece en almacenamiento privado local, fuera del repositorio.

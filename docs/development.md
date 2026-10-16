@@ -6,6 +6,7 @@ Dependencias directas de runtime:
 |---|---|---|
 | @camera.ui/sdk | 1.4.1 | Contrato oficial y BasePlugin / MIT |
 | fflate | 0.8.3 | ZIP sin procesos externos / MIT |
+| @noble/ciphers | 2.4.0 | HAP ChaCha20-Poly1305 portable / MIT |
 
 Herramientas directas: @camera.ui/cli 0.0.116 (bundle oficial), TypeScript 5.9.3,
 @types/node 24.10.0, ESLint 10.11.0 y typescript-eslint 8.71.0. Versiones fijas,
@@ -51,8 +52,9 @@ No se genera un logo PNG: falta una identidad gráfica aprobada y es opcional.
 
 ## Pendientes posteriores
 
-Fase 2: integración funcional SDK/eventos/servicios y validación real del Admin.
-Fases 3–5: procesamiento audiovisual y pruebas reales por ruta.
+Validación posterior controlada: eventos, capacidades y cambios dinámicos
+producidos por cámaras/sensores reales; el laboratorio de Fase 2 tenía cero
+cámaras. Fases 3–5: procesamiento audiovisual y pruebas reales por ruta.
 Fase 6: HAP/pairing real y QR vinculado al accesorio publicado.
 Antes de distribución: decidir licencia del código nuevo y auditar dependencias,
 binarios y licencias finales del backend elegido. Sin publicación automática.
@@ -64,10 +66,22 @@ Los builds y tests de esta tarea se ejecutaron con Node 24.19.0. Camera.UI 2.3.0
 ejecuta el plugin con el Node de su Electron 44.4.5, v24.21.0. No son una sola
 instalación de Node: el bundle se cargó y el Admin corrió bajo el segundo.
 
-Se añade @homebridge/hap-nodejs 2.2.3 (Apache-2.0), fijado y externo en
-cameraui.config.ts. El CLI conserva esa dependencia en bundle/package.json;
-fflate va integrado y el SDK sigue proporcionado por el host. No se duplica
-node-av, go2rtc, FFmpeg ni los pipelines de detección.
+Se empaqueta un fork local de @homebridge/hap-nodejs 2.2.3
+(`2.2.3-homekit4k.1`, Apache-2.0). Se conserva versionada su distribución
+runtime `vendor/hap-nodejs/dist/` (necesaria para el paquete local y el bundle);
+`pnpm build` transpila de forma reproducible el módulo HAP modificado y prepara
+el staging limpio del bundle. La regla general ignora el `dist/` generado del
+plugin; `.gitignore` exceptúa solo el runtime vendorizado requerido. `@noble/ciphers` suministra ChaCha20-Poly1305 IETF
+cuando Electron no lo ofrece mediante `node:crypto`. `pnpm bundle:camera-ui`
+aplica el manifest local y empaqueta HAP con su licencia; fflate va integrado y
+el SDK sigue proporcionado por el host. No se duplica node-av, go2rtc, FFmpeg ni
+pipelines de detección.
+
+`HOMEKIT4K_HAP_CRYPTO_PROVIDER` acepta `auto` (por defecto), `native`,
+`portable` y `off`, principalmente para diagnóstico. `off` falla cerrado y
+deja HAP unavailable. No se reemplaza globalmente `node:crypto`. Antes de
+actualizar el fork/proveedor, ejecutar `pnpm check`, `pnpm test:coverage`,
+`pnpm bundle:camera-ui`, `pnpm smoke:bundle` y repetir el smoke en Camera.UI real.
 
 Comprobar el bundle con el SDK instalado auditado:
 

@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { getCiphers } from 'node:crypto';
 /** Resolves metadata through the host's actual module search path; never imports the server. */
 export function runtimeMetadata() {
   const require = createRequire(join(process.cwd(), 'homekit4k-runtime.cjs'));
@@ -18,5 +19,7 @@ export function runtimeMetadata() {
     return null;
   };
   return { cameraUiVersion: version('@camera.ui/server'), sdkVersion: version('@camera.ui/sdk'),
-    nodeVersion: process.version, electronVersion: process.versions.electron ?? null };
+    nodeVersion: process.version, electronVersion: process.versions.electron ?? null,
+    opensslVersion: process.versions.openssl ?? null,
+    nativeChaCha20Poly1305: getCiphers().includes('chacha20-poly1305') };
 }

@@ -1,9 +1,9 @@
 # Fase 2 — integración nativa con Camera.UI
 
-**Estado: NO COMPLETADA.** Revisión: 15 de octubre de 2026, Costa Rica.
+**Estado: COMPLETADA en la rama de desarrollo; no iniciar Fase 3.** Revisión: 15 de octubre de 2026, Costa Rica; validación final 22:23 hora local.
 Versión 0.2.0, rama `phase/2-camera-ui-integration`. El estado aprobado de
 `main` y `v0.1.0` sigue en `5216d04239b7e41557b51cd897ae229005842d39`.
-Commit local de Fase 2: `393e9ad9714f9dba9918eb1fb7748014dd7de78d`.
+Commit de referencia previo a Fase 2A: `db5cf6f6307b045e10fdab19d2a1e9dd681ae366`.
 
 ## Límites y preparación
 
@@ -54,10 +54,10 @@ exportación usan `submit`; los formularios con `onSet` no presentan su toast de
 - Admin con seis grupos; Overview reporta Camera.UI 2.3.0, SDK 1.4.0,
   Electron Node 24.21.0 y cero cámaras. Cameras y Sessions aparecen vacíos; no
   se inició sesión.
-- El panel Readme se renderiza, pero Camera.UI resuelve sus enlaces relativos
-  `docs/...` bajo `/plugins/@chrisalvir/docs/...`; esas rutas de documentación
-  no se validaron como páginas servidas por el host y deben corregirse antes de
-  considerar el acceso a documentación del Admin terminado.
+- Los enlaces directos a `docs/*.md` daban 404 porque Camera.UI no ofrece una
+  ruta estática para esos archivos. El Readme se actualizó con anclas internas y
+  resúmenes permanentes; se comprobó la navegación a la sección Arquitectura
+  dentro de la página real del plugin. Los documentos completos siguen en `docs/`.
 - UI de diagnóstico: TRACE seleccionado, aplicado con expiración 15 minutos.
   Se conservó el vencimiento absoluto durante reload antes de expirar. Después
   del deadline (2026-10-15 21:52:09 hora local), deshabilitar/habilitar el
@@ -68,14 +68,20 @@ exportación usan `submit`; los formularios con `onSet` no presentan su toast de
   permisos `0600`.
 - IdentityStore creó `identity/identities.json` schemaVersion 1 con un mapa vacío,
   apropiado para el laboratorio de cero cámaras; permisos `0600`.
-- Los cinco experimental flags se muestran apagados, global y por cámara vacíos.
-- Exportación accionada desde el Admin. ZIP final real de 2,386 bytes bajo el
-  storage privado del plugin; los siete nombres requeridos existen, `unzip -t`
-  pasó y todos los JSON parsean. El ZIP coincide con el commit arriba, registra
-  Camera.UI 2.3.0/Node 24.21.0, 0 cámaras/sesiones y el error HAP. Patrones de
-  credenciales RTSP, bearer, PIN y llave privada no aparecieron.
-- Logs estructurados aparecen en el host con error original `HAP_IMPORT_FAILED`
-  y causa. El core registra startup completo aunque el inspector HAP falla.
+- La acción real «Persist all experimental flags OFF» escribió y confirmó los cinco flags globales en `false`; tras disable/enable del plugin, siguieron OFF. `features.json` quedó con permisos `0600`; el mapa por cámara está vacío.
+- Exportación accionada desde el Admin tras desplegar la versión final. ZIP real de 1,930 bytes: `homekit4k-diagnostic-2026-10-16T04-23-36-884Z-f3481c74.zip`; contiene los siete nombres requeridos, `unzip -t` pasó y los JSON validan. Registra Camera.UI 2.3.0/SDK 1.4.0, Electron 44.4.5/Node 24.21.0, OpenSSL 0.0.0, HAP `PORTABLE`, 0 cámaras/sesiones y el arranque real. No incluye tokens de descarga. Patrones de credenciales RTSP, bearer, PIN y llave privada no aparecieron en la revisión local. SHA-256: `9d13718a7cbdeb6151df326a314c5ae1d28a97b04ec8d9959d3842313279d1c2` (ZIP permanece en storage local privado y no se versiona).
+- El error HAP histórico `HAP_IMPORT_FAILED` preservó su AssertionError original.
+  Tras la solución, el core inicia con HAP disponible. Dos errores controlados
+  de Admin (`Unknown camera ID`) se agruparon en `occurrences=2`, con timestamps
+  first/last, visible en log estructurado y Diagnostic Bundle.
+- Tras Fase 2A, el Admin real reportó `hapInspection.state=LOADED`,
+  `initialized=true`, `available=true`, `cryptoProvider=PORTABLE` y HAP
+  `2.2.3-homekit4k.1`. El log real de Camera.UI a las
+  `2026-10-16T04:22:29.663Z` confirma startup con Electron 44.4.5, Node 24.21.0,
+  `nativeChaCha20Poly1305=false`, OpenSSL `0.0.0` y proveedor `PORTABLE`; ese
+  arranque no registra error HAP.
+- HAP solo se importa e inicializa: no se construyen `Accessory`, `HAPServer` o
+  advertiser y no se llama `publish`. Camera.UI y el Admin siguieron activos.
 - El listener del host queda solo en `127.0.0.1:3543`; el plugin no abrió
   listener propio. La página principal volvió a mostrar cero cámaras.
 
@@ -95,9 +101,7 @@ Passthrough continúa `UNKNOWN_NOT_VERIFIED`.
 
 ### IMPLEMENTADO PERO NO PROBADO EN HOST REAL
 
-- Persistencia/reload de FeatureFlagStore: pruebas automatizadas pasan; en host
-  solo se comprobó que defaults y todos los switches visibles están OFF. No se
-  cambió ni habilitó un flag experimental.
+- Persistencia/reload de overrides por cámara: no hay cámaras asignadas; todos los flags globales quedaron OFF y persistieron tras reload real.
 - Duraciones 30/60 minutos probadas con reloj controlado; la expiración real de
   15 minutos se comprobó en el host mediante reload y lectura del modo efectivo.
 - Edición de overrides por cámara y migración/corrupción real de archivos en el
@@ -136,21 +140,33 @@ neutral del ServiceMapper usa true/false/null. No crea servicios HAP.
 
 | Cuándo | Host | Sesión | Original/derivado | Código/etapa | Causa/evidencia |
 |---|---|---|---|---|---|
-| Inicio 15-oct 21:37 local aprox. | HomeKit 4K, runtime Electron | startup | AssertionError sobre cipher `chacha20-poly1305` → `HAP_IMPORT_FAILED` | HapAdapter / import | Hecho: `crypto.getCiphers()` del Electron Node no lista ese cipher. El host y el core permanecen activos. |
+| Inicio 15-oct 21:37 local aprox. (histórico) | HomeKit 4K, runtime Electron | startup | AssertionError sobre cipher `chacha20-poly1305` → `HAP_IMPORT_FAILED` | HapAdapter / import | Hecho: `crypto.getCiphers()` del Electron Node no lista ese cipher. El host y el core permanecieron activos; corregido por el proveedor portable. |
 | Primera acción inválida de laboratorio | Admin | applyDiagnosticMode | `Invalid diagnostic mode` → `ADMIN_ACTION_FAILED` | admin / applyDiagnosticMode | El callback recibió el payload plano del SDK. Corregida firma; la nueva prueba real de TRACE pasó. Este intento fallido quedó en log local del host. |
+| 15-oct 22:13–22:14 local | Admin / Camera.UI real | applyDiagnosticMode | `Unknown camera ID` → `ADMIN_ACTION_FAILED`; repetición → `Repeated diagnostic event` (`occurrences=2`) | admin / applyDiagnosticMode; RateLimitedLogger | Error de validación provocado con un ID que no existe en el laboratorio vacío. Cause, código, etapa y primera/última ocurrencia se conservaron. No se inició sesión ni se modificó una cámara. |
 
-No se cuenta cada línea del error HAP como incidente independiente. El ZIP real
-incluye error HAP como causa preservada. Ningún error indica fallo de una cámara:
-el laboratorio tenía cero cámaras.
+No se cuenta cada línea del error HAP como incidente independiente. El primer ZIP histórico incluyó `HAP_IMPORT_FAILED`; el bundle actual ya registra
+`PORTABLE` y el error de validación controlado agrupado. Ningún error indica
+fallo de cámara: el laboratorio tenía cero cámaras.
 
-### Bloqueo HAP reproducible
+### HAP Crypto Compatibility — Fase 2A
 
-`@homebridge/hap-nodejs` 2.2.3 falla al importarse dentro del runtime Electron
-de Camera.UI porque `chacha20-poly1305` no está disponible en ese Node compilado.
-El mismo import pasa con Node de desarrollo 24.19.0. El inspector registra
-`HAP_IMPORT_FAILED`, conserva la causa y deja `available=false`. No se añadió
-shim criptográfico, no se modificó Electron y no se probó un fork compatible.
-El criterio de inicialización HAP **no está satisfecho**.
+**HECHO COMPROBADO:** el runtime Electron 44.4.5/Node 24.21.0 informa OpenSSL `0.0.0` y `crypto.getCiphers()` no incluye `chacha20-poly1305`. HAP 2.2.3 y el fork auditado `seydx/HAP-NodeJS` commit `f844d293d62d843d7c7d5e9363bb606fd841ee00` hacen una assertion de soporte en `hapCrypto` y usan AEAD ChaCha20-Poly1305 en pair-setup/verify, DataStream y EventedHTTP. Quitar solo la assertion habría dejado las llamadas posteriores fallando. El paquete HAP oficial importaba en Node de desarrollo con cipher nativo, no en el runtime embebido.
+
+**DECISIÓN TÉCNICA:** fork local vendorizado de HAP `2.2.3-homekit4k.1`, con licencia/copyright Apache-2.0 conservados y un cambio reproducible en `hapCrypto`. Se mantienen la API, nonce HAP corto normalizado a 12 bytes, AAD, tag de 16 bytes, framing y contador; el transporte AEAD lo ofrece una abstracción con proveedor Node nativo o `@noble/ciphers` portable. `AUTO` usa nativo si aparece en `getCiphers()`, si no usa portable; `native`/`portable` permiten diagnóstico y `off` deshabilita HAP de forma cerrada. No se parchea `node:crypto`, no se altera Electron y no se debilita la autenticación.
+
+Se eligió fork mínimo local frente a parche postinstall de `node_modules` (frágil y no reproducible), wrapper externo (no sustituye llamadas internas de HAP) o cipher distinto (incompatible con HAP). El mismo módulo proveedor puede rebasarse sobre SecureVideo/CMAF más adelante; ese rebase no se ha realizado y no se necesita en Fase 2.
+
+**HECHO COMPROBADO:** tests incluyen vector RFC 8439 §2.8.2, equivalencia de ciphertext/tag native y portable, decrypt cruzado, payload vacío/pequeño/1 KB/64 KB/>64 KB, AAD, nonce HAP de 8 bytes y framing fragmentado. Alterar ciphertext, AAD, tag o nonce rechaza el mensaje. El runtime Electron real cargó el fork y Admin reportó `available=true`, `initialized=true`, `PORTABLE`. No hubo pairing, accesorios, mDNS ni streaming.
+
+`@noble/ciphers@2.4.0` se fija con licencia MIT; es ESM, requiere Node >=20.19 y no añade dependencias runtime. Tamaño instalado aproximado: 548 KB. Los resultados de rendimiento son una ejecución en esta MacBook M2:
+
+| Runtime/provider | 64 B | 1 KB | 64 KB | 1 MB |
+|---|---:|---:|---:|---:|
+| Node desarrollo 24.19 / nativo | 41,912 op/s | 37,419 op/s | 5,908 op/s; 369 MiB/s | 517 op/s; 516.88 MiB/s |
+| Node desarrollo 24.19 / portable | 67,760 op/s | 46,088 op/s | 1,523 op/s; 95.20 MiB/s | 104 op/s; 103.81 MiB/s |
+| Electron Node 24.21 / portable | 46,649 op/s | 39,171 op/s | 1,346 op/s; 84.11 MiB/s | 87 op/s; 86.70 MiB/s |
+
+Los valores no garantizan rendimiento en Mac mini ni bajo carga real. Noble publica auditoría independiente de una versión anterior; eso no cubre automáticamente 2.4.0 ni esta integración.
 
 ## Validación automatizada
 
@@ -159,11 +175,12 @@ El criterio de inicialización HAP **no está satisfecho**.
 | `pnpm build` | PASS |
 | `pnpm typecheck` | PASS |
 | `pnpm lint` | PASS |
-| `pnpm test` | 34/34 PASS; los 25 tests previos se conservan |
-| Cobertura V8 | 98.17% líneas, 89.30% ramas, 90.65% funciones |
-| CLI bundle / protocolo 2 | PASS; 0.04 MB |
-| Instalador real del server | 34 paquetes; 0 vulnerabilidades reportadas |
-| Smoke host SDK 1.4.0 en harness | PASS para composición SDK; import HAP falla en runtime Electron |
+| `pnpm test` | 41/41 PASS; incluye los 25 tests originales |
+| Cobertura V8 | 97.77% líneas, 88.49% ramas, 90.78% funciones |
+| CLI bundle / protocolo 2 | PASS; incluye HAP vendorizado y crypto portable |
+| Instalador real del server | 35 paquetes; 0 vulnerabilidades reportadas |
+| Smoke host SDK 1.4.0 en harness | PASS para composición SDK; no equivale a la prueba host |
+| Camera.UI real, Electron Node 24.21 | PASS: HAP `LOADED`, `available=true`, `PORTABLE`; cero cámaras y sin accesorios |
 
 ## Criterios de aceptación (25)
 
@@ -174,7 +191,7 @@ El criterio de inicialización HAP **no está satisfecho**.
 | 3 | Cero cámaras | COMPROBADO |
 | 4 | Configuración persiste | TRACE guardado; configuración general del host no modificada |
 | 5 | IdentityStore persiste | Archivo real schema 1 vacío; reload de cámara no aplica sin cámaras |
-| 6 | FeatureFlags persisten | Solo pruebas; host mostró OFF |
+| 6 | FeatureFlags persisten | COMPROBADO: acción segura guardó los cinco valores globales `false`; tras disable/enable siguieron OFF; `features.json` modo 0600 |
 | 7 | TRACE 15/30/60 | 15 min aplicado, conservado al reload y expirado en host; 30/60 en reloj controlado |
 | 8 | Bundle diagnóstico real | COMPROBADO, abierto y JSON válido |
 | 9 | SecretRedactor | Tests realistas sintéticos PASS; ZIP vacío/no sensible validado |
@@ -182,26 +199,24 @@ El criterio de inicialización HAP **no está satisfecho**.
 | 11 | Resolver conservador | Tests PASS; defaults UNKNOWN |
 | 12 | ServiceMapper neutral | Tests PASS |
 | 13 | Logs en host | COMPROBADO |
-| 14 | Rate limiting en host | Pendiente; tests PASS |
+| 14 | Rate limiting en host | COMPROBADO: 2 errores idénticos se resumieron como `occurrences=2`, con `first` y `last` |
 | 15 | Aislamiento de error | Core sigue activo ante HAP; otras cámaras no disponibles para probar |
 | 16 | Cause preservada | COMPROBADO en error HAP real y fixtures |
-| 17 | HAP carga sin publicar | BLOQUEADO: import no soportado en runtime Electron |
-| 18 | Cleanup | enable/disable y shutdown observados; inspección completa de cada recurso pendiente |
+| 17 | HAP carga sin publicar | COMPROBADO: HAP disponible con PORTABLE; sin pairing/accesorios |
+| 18 | Cleanup | COMPROBADO: disable del host produjo `HOMEKIT 4K cleanup complete`; se volvió a habilitar y se recargó exitosamente |
 | 19–22 | Build/typecheck/lint/tests | PASS |
 | 23 | Regresión Fase 1 | 25 tests originales PASS |
 | 24 | Producción intacta | COMPROBADO: Mac mini no usada |
-| 25 | Ningún accesorio nuevo | El plugin no construye/publica accesorios; Apple Home no inspeccionado |
+| 25 | Ningún accesorio nuevo | No se construye/publica, no hay HAPServer/advertiser ni listener extra; el laboratorio no se emparejó con Apple Home |
 
-## Próximos pasos dentro de Fase 2
+## Pendientes finales de Fase 2 / límites del laboratorio
 
-1. Resolver compatibilidad de import HAP con runtime Camera.UI 2.3.0, sin
-   ocultar la causa ni comenzar streaming/publicación.
-2. Probar persistencia real de flags manteniéndolos OFF; estudiar expiración real
-   cuando el plazo de TRACE se cumpla.
-3. Revisar errores y cleanup real con acciones locales seguras. Para sensores y
-   cámaras, usar harness si el SDK/host no ofrece fixture sintético oficial.
-4. Actualizar este informe con cada resultado y volver a ejecutar checks.
+La ausencia de cámaras/sensores reales deja eventos, fuentes dinámicas y
+capacidades por cámara como **BLOCKED BY LAB ENVIRONMENT**; no se inventaron
+pruebas. Persistencia global de FeatureFlags OFF y reload sí se verificaron en el
+host; overrides por cámara, migración/corrupción en storage real siguen sin probarse.
 
-Fase 2 queda abierta. La rama se respaldó con push al remoto privado; no se hizo
-merge, PR, npm publication o release, y no se modificó `main` ni `v0.1.0`. No
-iniciar Fase 3 hasta aprobación del usuario.
+La rama sigue siendo `phase/2-camera-ui-integration`; se respaldará con push al
+remoto privado al final de esta revisión. No se hará merge, PR, npm publication,
+release, cambio a `main` o tag. Fase 2 queda completada según el criterio de
+Fase 2A; esperar aprobación expresa antes de Fase 3.

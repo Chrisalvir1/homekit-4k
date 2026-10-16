@@ -12,8 +12,11 @@ importers:
         specifier: 1.4.1
         version: 1.4.1
       '@homebridge/hap-nodejs':
-        specifier: 2.2.3
-        version: 2.2.3(supports-color@7.2.0)
+        specifier: file:vendor/hap-nodejs
+        version: file:vendor/hap-nodejs(supports-color@7.2.0)
+      '@noble/ciphers':
+        specifier: 2.4.0
+        version: 2.4.0
       fflate:
         specifier: 0.8.3
         version: 0.8.3
@@ -251,8 +254,8 @@ packages:
     resolution: {integrity: sha512-PFOeWyXfH2eoM4o6Zmj9PzCUDlrrbtrbAJVzHYXpXK5rh/dz84Ygu79WHKK3DWW2/oXieYPV6up+i1izSPbc3g==}
     hasBin: true
 
-  '@homebridge/hap-nodejs@2.2.3':
-    resolution: {integrity: sha512-7aML96ZSjHcUunb5d3mYRIzoH4m//hb7NBT6LXNqAWHnHRjlVEbqIiV2knjYrNrFOvD4ib8+f4fXhJ4a3fFupw==}
+  '@homebridge/hap-nodejs@file:vendor/hap-nodejs':
+    resolution: {directory: vendor/hap-nodejs, type: directory}
     engines: {node: ^22 || ^24 || ^26}
 
   '@humanfs/core@0.19.2':
@@ -286,6 +289,10 @@ packages:
 
   '@leichtgewicht/ip-codec@2.0.5':
     resolution: {integrity: sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw==}
+
+  '@noble/ciphers@2.4.0':
+    resolution: {integrity: sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw==}
+    engines: {node: '>= 20.19.0'}
 
   '@types/esrecurse@4.3.1':
     resolution: {integrity: sha512-xJBAbDifo5hpffDBuHl0Y8ywswbiAp/Wi7Y/GtAgSlZyIABppyurxVueOPE8LUQOxdlgi6Zqce7uoEpqNTeiUw==}
@@ -961,10 +968,11 @@ snapshots:
       safe-buffer: 5.2.1
       xml2js: 0.6.2
 
-  '@homebridge/hap-nodejs@2.2.3(supports-color@7.2.0)':
+  '@homebridge/hap-nodejs@file:vendor/hap-nodejs(supports-color@7.2.0)':
     dependencies:
       '@homebridge/ciao': 1.3.12(supports-color@7.2.0)
       '@homebridge/dbus-native': 0.7.9
+      '@noble/ciphers': 2.4.0
       bonjour-hap: 3.10.5
       debug: 4.4.3(supports-color@7.2.0)
       fast-srp-hap: 2.0.4
@@ -1000,6 +1008,8 @@ snapshots:
   '@keyv/serialize@1.1.1': {}
 
   '@leichtgewicht/ip-codec@2.0.5': {}
+
+  '@noble/ciphers@2.4.0': {}
 
   '@types/esrecurse@4.3.1': {}
 

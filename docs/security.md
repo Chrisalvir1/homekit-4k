@@ -50,6 +50,27 @@ conservan el tipo; se excluyen payloads de imágenes/objetos y URLs de fuentes.
 Los valores de sensores exportados se limitan a propiedades conocidas booleanas o
 numéricas. Una identidad de plugin emisor ausente permanece desconocida.
 
+## HAP y ChaCha20-Poly1305
+
+HAP requiere ChaCha20-Poly1305 RFC 8439 con autenticación íntegra. Camera.UI
+2.3.0 ejecuta plugins con Electron Node 24.21.0, cuyo `node:crypto` no anuncia
+`chacha20-poly1305`; cambiar de versión de Node por sí solo no es evidencia de
+que el cipher esté disponible. HomeKit 4K empaqueta un fork vendorizado y
+reproducible de HAP 2.2.3 que modifica únicamente su módulo `hapCrypto`, usando
+`@noble/ciphers` como proveedor portable cuando el proveedor nativo no existe.
+AUTO prefiere native y cae a portable; el modo `off` deja HAP unavailable.
+No hay monkeypatch de `node:crypto`, cipher alternativo, plaintext ni omisión
+de verificación de tags. La integración conserva nonce de 12 bytes, AAD y tag
+de 16 bytes según HAP. Los vectores/paridad y fallos por datos alterados están
+en `tests/hap-crypto.test.ts`; la matriz real del host está en
+`docs/phase-2-validation.md`.
+
+`@noble/ciphers` es MIT y ESM, requiere Node >=20.19; su versión está fijada en
+el lockfile. La auditoría independiente publicada para versiones anteriores de
+Noble no debe interpretarse como auditoría de la versión fijada ni de este
+fork/integración. Una actualización de la dependencia requiere repetir vectores,
+paridad y validación en el runtime Electron de Camera.UI.
+
 Los errores de acciones Admin se envuelven en ConfigurationError con cause y
 contexto; el Admin puede mostrar UNAVAILABLE cuando la configuración de flags es
 corrupta sin sobrescribirla. La migración conserva el rechazo de estados futuros.

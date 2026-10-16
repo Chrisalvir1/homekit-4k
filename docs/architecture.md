@@ -11,7 +11,7 @@ logs y descargas está en `camera-ui/`. El resto del núcleo usa tipos propios.
 | MediaPolicy | Compone decisiones independientes de audio y video |
 | VideoPolicy / AudioPolicy | Deniegan ejecución audiovisual en Fases 1–2 |
 | NativePassthroughVerifier | UNKNOWN_NOT_VERIFIED incluso ante evidencia no validada |
-| HapAdapter | Inspección de imports HAP; publicación/backend audiovisual no disponible |
+| HapAdapter | Inicializa HAP con proveedor ChaCha20-Poly1305 native/portable; no publica accesorios |
 | SessionManager / LiveSessionManager | Correlación, ownership, AbortController, limpieza acotada e idempotente |
 | RecordingAdapter | Puerto no disponible, sin sesiones de medios |
 | ServiceMapper | Plan de asociaciones; no crea servicios HAP |
@@ -25,9 +25,11 @@ logs y descargas está en `camera-ui/`. El resto del núcleo usa tipos propios.
 
 ## Límites
 
-Fase 2 importa HAP únicamente para inspeccionar símbolos. No se incorpora el fork
-ni se inicia pairing. El puerto debe ampliarse mediante contratos probados cuando
-se elija backend audiovisual, conservando sus capacidades nuevas.
+Fase 2 importa HAP para validar su carga y símbolos, mediante un fork local
+vendorizado 2.2.3 con un único módulo `hapCrypto` adaptado a proveedores native
+o portable. No se inicia pairing ni backend audiovisual. Cuando se integre el
+fork SecureVideo/CMAF, el mismo cambio de proveedor deberá aplicarse a su módulo
+criptográfico; no se mantendrán dos abstracciones distintas.
 
 No se instalan FFmpeg, node-av, go2rtc, Werift ni bibliotecas SRTP/SFrame.
 No se llama a probeStream, createRtpSession o createFmp4Session. Recibir metadatos
@@ -77,12 +79,13 @@ DEFAULT/HIGH/MEDIUM/LOW proceden de streamSource/highResolutionSource/
 midResolutionSource/lowResolutionSource. Las dimensiones, fps, bitrate y audio
 sample rate no se inventan ni provocan un probe. Las URLs quedan fuera del modelo.
 
-InspectableHapAdapter importa @homebridge/hap-nodejs 2.2.3 y enumera símbolos.
-available permanece false porque no existe un backend audiovisual/publicador.
-Este inspector no decide la sustitución del fork SecureVideo/CMAF de la auditoría
-Fase 0; esas extensiones permanecen pendientes. No se llama publish, HAPStorage,
-ni se construyen Accessory, HAPServer o advertiser. La dependencia queda externa
-en el bundle porque su código necesita rutas relativas a su propio package.json.
+InspectableHapAdapter inicializa el paquete local `2.2.3-homekit4k.1`, enumera
+símbolos y reporta el proveedor real. `available` significa que HAP puede
+cargarse e inicializarse, no que exista un backend audiovisual o publicador.
+Camera.UI Electron Node 24.21.0 no ofrece el cipher nativo; AUTO selecciona
+`@noble/ciphers` y el Admin informa `PORTABLE`. No se llama publish, HAPStorage,
+ni se construyen Accessory, HAPServer o advertiser. El ZIP incluye el fork en
+`dist/vendor/hap-nodejs` para mantener sus rutas de paquete y licencia.
 
 El listener SHUTDOWN devuelve la promesa de stop. El host auditado la espera con
 un límite de 1.500 ms; el núcleo intenta cerrar todo, pero los futuros recursos

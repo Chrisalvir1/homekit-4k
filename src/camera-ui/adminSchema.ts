@@ -43,6 +43,14 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
         await diagnostics.persistModes();
         return { toast: { type: 'success', message: `Diagnostic mode ${mode} applied and saved.` } };
       } },
+    { type: 'submit', key: 'disableExperimentalFlags', title: 'Persist all experimental flags OFF',
+      group: 'FEATURE FLAGS', description: 'Writes OFF for every experimental flag at the selected scope.',
+      onClick: async () => {
+        const cameraId = scope();
+        if (cameraId && !(await admin.snapshot()).cameras.some(c => c.id === cameraId)) throw new Error('Unknown camera ID');
+        for (const flag of featureFlags) await flags.set(flag, false, cameraId);
+        return { toast: { type: 'success', message: 'All experimental flags are OFF and saved.' } };
+      } },
     { type: 'submit', key: 'exportDiagnosticBundle', title: 'Export HomeKit 4K Diagnostic Bundle', group: 'DIAGNOSTICS',
       description: 'Creates a redacted ZIP using the host download service.',
       onClick: async () => {

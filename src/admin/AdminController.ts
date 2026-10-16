@@ -23,7 +23,8 @@ export class AdminController {
     return { overview: { name: 'HOMEKIT 4K ADMIN — by Chrisalvir', phase: 2, state: 'CAMERA_UI_INTEGRATION',
       ...this.runtime, emptyState: cameras.length ? undefined : 'No cameras assigned', platform: process.platform, architecture: process.arch,
       hapInspection: this.hap ? { state: this.hap.state, initialized: this.hap.initialized,
-        available: this.hap.available, symbols: [...this.hap.capabilities] } : undefined,
+        available: this.hap.available, cryptoProvider: this.hap.cryptoProvider,
+        hapVersion: this.hap.version, symbols: [...this.hap.capabilities] } : undefined,
       cameras: cameras.length, activeSessions: sessions.length }, cameras, sessions,
       diagnostics: this.diagnostics.snapshot(), versions: this.version.snapshot(), featureFlags };
   }

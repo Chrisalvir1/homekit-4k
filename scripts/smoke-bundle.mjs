@@ -11,6 +11,7 @@ const root = resolve('bundle');
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 assert.equal(manifest.name, '@chrisalvir/camera-ui-homekit-4k');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
+assert.equal(manifest.dependencies['@homebridge/hap-nodejs'], 'file:dist/vendor/hap-nodejs');
 const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-bundle-smoke-'));
 const previousDirectory = process.cwd();
 try {
@@ -29,6 +30,8 @@ try {
   await symlink(dirname(dirname(require.resolve('@homebridge/hap-nodejs'))), join(temporary, 'node_modules/@homebridge/hap-nodejs'), 'dir');
   const contract = require(join(temporary, 'contract.cjs')).contract;
   assert.deepEqual(getContractValidationErrors(contract), []);
+  assert.equal(JSON.parse(await readFile(join(temporary, 'dist/vendor/hap-nodejs/package.json'), 'utf8')).version,
+    '2.2.3-homekit4k.1');
   const Plugin = require(join(temporary, manifest.main)).default;
   process.chdir(temporary); // Same cwd contract as the real host's NodePluginRuntime.
   const storagePath = join(temporary, 'storage');
@@ -38,14 +41,12 @@ try {
   const plugin = new Plugin(logger, api, { values: {} });
   await plugin.configureCameras([]); await plugin.start();
   assert.equal((await plugin.admin.snapshot()).overview.state, 'CAMERA_UI_INTEGRATION');
-  if (process.env.EXPECT_HAP_IMPORT_FAILURE === '1') {
-    assert.equal(plugin.hap.initialized, false);
-    assert.equal(plugin.hap.state, 'FAILED');
-    assert.ok(plugin.diagnostics.snapshot().some(e => e.errorCode === 'HAP_IMPORT_FAILED'));
-  } else assert.equal(plugin.hap.initialized, true, JSON.stringify(plugin.diagnostics.snapshot()));
-  assert.equal(plugin.hap.available, false);
+  assert.equal(plugin.hap.initialized, true, JSON.stringify(plugin.diagnostics.snapshot()));
+  assert.equal(plugin.hap.available, true);
+  assert.ok(['NATIVE', 'PORTABLE'].includes(plugin.hap.cryptoProvider));
+  const hapVersion = plugin.hap.version; const cryptoProvider = plugin.hap.cryptoProvider;
   assert.ok(plugin.storageSchema.some(field => field.key === 'admin.overview'));
   await plugin.stop();
   console.log('Camera.UI bundle smoke passed: protocol', PROTOCOL_LEVEL,
-    '; SDK injection fixture only, no real host/media. HAP:', process.env.EXPECT_HAP_IMPORT_FAILURE === '1' ? 'EXPECTED IMPORT FAILURE' : 'LOADED');
+    '; SDK injection fixture only, no real host/media. HAP:', hapVersion, cryptoProvider);
 } finally { process.chdir(previousDirectory); await rm(temporary, { recursive: true, force: true }); }

@@ -33,17 +33,19 @@ de diagnóstico usan el submit asíncrono del SDK para esperar la persistencia;
 TRACE tiene expiración y puede limitarse por cámara. La exportación genera un
 ZIP redactado y una URL temporal del servicio de descargas del host. No hay
 servidor propio, contraseña maestra, túnel, soporte remoto ni autoactualizaciones.
+El Admin ofrece una acción para persistir todos los flags experimentales en OFF
+en el alcance seleccionado.
 
 Camera.UI sigue siendo la fuente de verdad. Solo se retienen referencias
 efímeras a cámaras/sensores asignados; no se guarda otro catálogo.
 
 ## Documentación
 
-- [Arquitectura](docs/architecture.md)
-- [Seguridad y persistencia](docs/security.md)
-- [Diagnósticos](docs/diagnostics.md)
-- [Desarrollo y dependencias](docs/development.md)
-- [Aceptación de Fase 1](docs/phase-1-validation.md)
+- [Arquitectura](#arquitectura)
+- [Seguridad y persistencia](#seguridad-y-persistencia)
+- [Diagnósticos](#diagnosticos)
+- [Desarrollo y dependencias](#desarrollo-y-dependencias)
+- [Aceptación de Fase 1](#fase-1)
 
 La licencia del código nuevo queda `UNLICENSED` hasta una decisión expresa de su
 autor. Los paquetes de terceros conservan sus propias licencias. Publicación
@@ -51,15 +53,59 @@ bloqueada en esta fase (`private: true`, guard de `prepublishOnly`).
 
 ## Validación de Fase 2
 
-[Informe de evidencia y pendientes](docs/phase-2-validation.md). La aceptación de
-Fase 2 requiere el host real y su Admin autenticado; un harness no la sustituye.
+[Informe completo de evidencia y pendientes](#fase-2). El host real y su Admin
+autenticado son evidencia aparte del harness.
 
 El adaptador consume observables del SDK, mantiene roles DEFAULT/HIGH/MEDIUM/LOW
-según las selecciones del host y genera un modelo neutral de capacidades. La
-inspección de HAP solo importa símbolos: no instancia accesorios ni servidores.
-TRACE conserva su fecha de expiración al recargar. Los experimentales permanecen
-OFF en el laboratorio.
+según las selecciones del host y genera un modelo neutral de capacidades. HAP se
+importa e inicializa con ChaCha20-Poly1305 nativo o portable; esto no instancia
+accesorios ni servidores. TRACE conserva su fecha de expiración al recargar. Los
+experimentales permanecen OFF en el laboratorio.
 
 La API de instalación del host 2.3.0 admite paquetes del registro, no ZIP local.
 El procedimiento local usa el bundle oficial, el extractor y el instalador de
-Camera.UI, en su directorio de plugins verificado. Ver docs/development.md.
+Camera.UI, en su directorio de plugins verificado. No se asume una ruta fija.
+
+### Arquitectura
+
+`src/index.ts` compone CameraUiAdapter, stores, diagnósticos, sesiones y HAP.
+Camera.UI sigue siendo la fuente de verdad; capacidades desconocidas se quedan
+UNKNOWN. En Fase 2 HAP puede inicializarse, pero no se construyen ni publican
+accesorios, servicios, servidores o anuncios de red.
+
+### Seguridad y persistencia
+
+Los datos persistentes se guardan bajo el storagePath privado del plugin,
+mediante escritura atómica y permisos restrictivos. Los logs y ZIPs pasan por
+SecretRedactor; las URL de stream y las credenciales no se exportan. HAP usa
+ChaCha20-Poly1305 nativo cuando está disponible y `@noble/ciphers` portable en
+el runtime Electron probado. No hay parche global de `node:crypto`.
+
+### Diagnósticos
+
+El Admin conserva errores con su causa, limita grupos repetidos y exporta un ZIP
+con entorno, cámaras, sesiones, errores, log y resumen. TRACE expira tras 15, 30
+o 60 minutos. El detalle de esquemas y las restricciones de exportación están
+en `docs/diagnostics.md` del repositorio.
+
+### Desarrollo y dependencias
+
+Requisitos y bundle reproducible están en `docs/development.md` del repositorio.
+Los comandos principales son `pnpm check`, `pnpm test:coverage`,
+`pnpm bundle:camera-ui` y `pnpm smoke:bundle`. El smoke de bundle no reemplaza
+la validación en Camera.UI real.
+
+### Fase 1
+
+La aceptación histórica de la fundación 0.1.0 está en
+`docs/phase-1-validation.md` del repositorio. `main` y `v0.1.0` se conservan.
+
+### Fase 2
+
+Fase 2A resolvió el bloqueo de import HAP en Camera.UI 2.3.0: Electron 44.4.5 /
+Node 24.21.0 no ofrece ChaCha20-Poly1305 nativo, y el Admin reporta HAP
+`available=true`, `cryptoProvider=PORTABLE`. El ZIP de diagnóstico real se
+validó en el MacBook con Camera.UI 2.3.0, SDK 1.4.0 y cero cámaras/sesiones.
+Los eventos y capacidades que requieren cámaras/sensores quedan bloqueados por
+el laboratorio vacío. Evidencia, riesgos y límites: `docs/phase-2-validation.md`
+en el repositorio.

@@ -67,7 +67,9 @@ export default class HomeKit4K extends BasePlugin {
       this.diagnostics.logger.log({ message: 'HOMEKIT 4K core startup complete; no media or accessories',
         severity: 'INFO', component: 'core', stage: 'startup',
         details: { node: process.version, sdk: this.admin.runtime.sdkVersion, cameraUi: this.admin.runtime.cameraUiVersion,
-          hapInspection: this.hap.state } });
+          hapInspection: this.hap.state, hapVersion: this.hap.version, hapCryptoProvider: this.hap.cryptoProvider,
+          nativeChaCha20Poly1305: this.admin.runtime.nativeChaCha20Poly1305,
+          opensslVersion: this.admin.runtime.opensslVersion } });
     })();
     return this.starting;
   }
