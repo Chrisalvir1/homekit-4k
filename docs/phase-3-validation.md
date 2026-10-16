@@ -1,7 +1,7 @@
 # Fase 3 — motor nativo de video
 
 **Estado: validación parcial de medios reales.** Versión 0.3.0, rama
-`phase/3-native-video-engine`, base `1b1e2d70c925e8dc65a0a5e9f9223c9faaff407a`.
+`phase/3-native-video-engine`, iniciada desde el estado aprobado de Fase 3.
 Este informe no cierra Fase 3 ni inicia Fase 4. Las pruebas se hicieron solo
 en el MacBook de desarrollo; no se tocó la Mac mini M4 ni una cámara real.
 
@@ -15,14 +15,14 @@ en el MacBook de desarrollo; no se tocó la Mac mini M4 ni una cámara real.
   `hevc_videotoolbox`. `ffprobe` n4.4.1 se ejecutó desde la herramienta local
   instalada para el laboratorio.
 - Se creó un servidor temporal go2rtc 1.9.14-CUI, enlazado únicamente a
-  `127.0.0.1:18554`. No se instaló como servicio ni se agregó dependencia runtime
+  `127.0.0.1:18555`. No se instaló como servicio ni se agregó dependencia runtime
   al plugin. La configuración de loopback está en `.lab-server/` y se ignora.
 - La copia previa de Camera.UI está preservada en
   `~/Documents/HomeKit4K-Lab-Backups/camera-ui-before-media-lab-20261016T000000/`.
   El archivo de respaldo no se modificó.
 - Cámara sintética temporal: `HOMEKIT 4K LAB CAMERA`, ID
-  `0109e0db-4411-4d8e-867b-31aaa09e791f`; source ID
-  `155afcd0-8cf1-4436-b5b1-d0bd8150681d`. Su RTSP es de loopback, sin audio.
+  `78186749-f087-45d3-88ac-bb027eeff09d`; source ID
+  `4adec267-3273-4a12-8db1-1eecc1eb81d2`. Su RTSP es de loopback, sin audio.
   No se alteró su hardware porque no existe: la fuente es un archivo sintético.
 
 ## REAL CAMERA.UI
@@ -55,28 +55,73 @@ en el MacBook de desarrollo; no se tocó la Mac mini M4 ni una cámara real.
   correlacionados por `sessionId`, cámara, fuente y formato. Solo se guardan
   metadatos, contadores y hashes; no payloads, cuadros ni audio.
 
-## REAL MEDIA
+## REAL MEDIA — matriz FMP4 / RTP y access units
 
-El Admin implementa una captura local, de video solamente, de hasta 2,5 s.
-Solicita una URL RTSP con `video=true, audio=false`, omite configuración RTP de
-audio y lee únicamente eventos de video RTP o cajas FMP4. Las sesiones se paran
-en `finally`, y cada fuente admite una captura a la vez.
+La captura del Admin es video-only: `generateRTSPUrl({ video: true, audio:
+false })`, RTP con solo el codec de video o FMP4 con `boxMode: true` y
+`fragDuration: 1_000_000` (1 segundo, microsegundos según node-av). La muestra
+observa hasta 5 segundos después del primer fragmento; las esperas separadas de
+inicio/init/primer fragmento tienen límite de 15 segundos. El fin normal de esa
+ventana ya no se confunde con un timeout. Init, fragmentos y samples se analizan
+en memoria; el Admin y sus logs guardan únicamente contadores, metadata y hashes,
+nunca payload multimedia.
 
-| Códec/fuente | Sonda Camera.UI | RTP real | FMP4 real | Pipeline | Clasificación |
-| --- | --- | --- | --- | --- | --- |
-| H.264, fixture 720p, loopback | Disponible; High / 3.1 | **Completado**: 1.579 paquetes en 2,5 s; PT 96; 76 marcadores; 76 timestamps RTP únicos; 1.825.412 bytes de payload | **Falló en dos intentos**: no se observó segmento init ni fragmento; el segundo se cerró con `TimeoutError: Operation deadline exceeded` durante la inicialización | Camera.UI → go2rtc → node-av; la sesión RTP es observable, pero la etapa de FMP4 no completó | `UNKNOWN_NOT_VERIFIED` |
-| H.264, fixture 1080p | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
-| H.264, fixture 2K | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
-| HEVC, fixture 1080p | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
-| HEVC, fixture 2K | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
-| HEVC, fixture 4K | No probado en Camera.UI | No probado | No probado | No observado | `UNKNOWN_NOT_VERIFIED` |
+### FMP4 confirmado en Camera.UI real
 
-Las dos capturas RTP completadas dieron el mismo conteo y digest de payload,
-algo consistente con la repetición del fixture. Eso no prueba correspondencia
-de access units ni passthrough. El SDK entrega paquetes de salida, pero la
-prueba actual no los reconstruye contra las access units del archivo y tampoco
-expone una traza que confirme ausencia de decoder/encoder. El diagnóstico
-conserva la clasificación conservadora.
+En el MacBook, Camera.UI Desktop 2.3.0 / SDK 1.4.0, se utilizó únicamente la
+cámara sintética `HOMEKIT 4K LAB CAMERA`, ID
+`78186749-f087-45d3-88ac-bb027eeff09d`, source ID
+`4adec267-3273-4a12-8db1-1eecc1eb81d2`. Para cada resolución se cambió la URL
+de esa única fuente al archivo local sintético de loopback; no se tocaron ni
+sondearon las cámaras de la red. Las sesiones y sus resultados resumidos son:
+
+| Formato | Session ID | Resultado observado |
+| --- | --- | --- |
+| RTP H.264 | `HK4K-MEDIA-4d42724f-ecfd-42a4-a080-ae2006f216ac` | 3.717 paquetes; 176 access units reconstruidas; 0 incompletas; 0 paquetes perdidos. |
+| FMP4 H.264 | `HK4K-MEDIA-13931b44-659b-4ca7-8d92-7dce3bdd97bf` | 6 fragmentos; parser encontró pista 1, `avc1`, timescale 90.000; 180 samples / 4.351.508 bytes de sample data. Stop exitoso. |
+
+Las capturas adicionales de la misma matriz se identifican así:
+
+| Fuente sintética | RTP | FMP4 |
+| --- | --- | --- |
+| H.264 1080p | `HK4K-MEDIA-b806e581-ba35-4f76-82f3-2d003b0b8008`: 3.707 paquetes, 170 AU completas, 1 incompleta, 0 pérdidas | `HK4K-MEDIA-da117d60-5862-415a-a139-de11915727bb`: 5 fragmentos, `avc1`, timescale 90.000; 150 samples / 3.780.400 bytes; 150 AU coincidentes entre sesiones |
+| H.264 2K | `HK4K-MEDIA-4c1abe33-a0f3-489d-8f40-4da253e35c15`: 3.673 paquetes, 168 AU completas, 0 incompletas, 0 pérdidas | `HK4K-MEDIA-7d53b307-e5e6-49a7-a139-613f88488a02`: 6 fragmentos, `avc1`, timescale 90.000; 180 samples / 4.511.216 bytes; 150 AU coincidentes entre sesiones |
+| HEVC 1080p | `HK4K-MEDIA-819507a8-ed4f-48ce-9bef-55784dc33953`: 3.124 paquetes RTP; el adaptador actual no reconstruye AU HEVC | `HK4K-MEDIA-11baa66a-5adf-4089-9cd7-3c01e70a1065`: 6 fragmentos, `hvc1`, timescale 90.000; 180 samples / 3.801.294 bytes |
+| HEVC 2K | `HK4K-MEDIA-1fa66658-7a2b-4d77-b43f-8bd624a428e3`: 3.119 paquetes RTP; el adaptador actual no reconstruye AU HEVC | `HK4K-MEDIA-734489eb-961a-40d9-a3e4-91734926cf48`: 6 fragmentos, `hvc1`, timescale 90.000; 180 samples / 3.813.466 bytes |
+| HEVC 4K | `HK4K-MEDIA-6a71654d-bf74-448b-bf4f-e46c9ec5745b`: 3.049 paquetes RTP; el adaptador actual no reconstruye AU HEVC | `HK4K-MEDIA-b993120d-b9ba-482e-85cf-73c18c3bf13a`: 6 fragmentos, `hvc1`, timescale 90.000; 144 samples / 3.879.345 bytes |
+
+Etapas de la captura FMP4 (UTC): create 0 ms; `START_STREAM` 399 ms;
+`WAIT_INIT_SEGMENT` 99 ms; `WAIT_FIRST_FRAGMENT` 994 ms;
+`CAPTURE_FRAGMENTS` 5.002 ms; `STOP_SESSION` 29 ms. Todas completaron.
+`startStream` ya había resuelto antes del init segment. El parser encontró
+`ftyp`/`moov`, identificó la pista de video y codec configuration; para cada
+fragmento examinó `moof`/`mdat`, `tfhd`, `tfdt` y `trun`, validó los offsets y
+extrajo los samples en memoria. No se guardaron archivos de medio.
+
+La comparación normalizada entre las capturas RTP y FMP4 correlacionó 150
+access units: 176 del lado RTP y 180 samples FMP4. La comparación usa hashes
+SHA-256 de samples normalizados como AVCC y conserva solo digests agregados y
+conteos. Los períodos de observación fueron sesiones separadas, por eso no se
+espera igualdad de toda la secuencia.
+
+| Códec/fuente | RTP real | FMP4 real | Evidencia cruzada RTP/FMP4 | Clasificación |
+| --- | --- | --- | --- | --- |
+| H.264, fixture 720p, loopback | **REAL CAMERA.UI**: 3.717 paquetes, 176 AU completas, sin pérdida observada | Init, 6 fragmentos `avc1`, 180 samples | **REAL MEDIA / CROSS-SESSION**: 150 hashes AU coincidentes | `UNKNOWN_NOT_VERIFIED` |
+| H.264, fixture 1080p | 3.707 paquetes, 170 AU completas, 1 incompleta, 0 pérdidas | 5 fragmentos `avc1`, 150 samples | 150 hashes AU coincidentes entre sesiones separadas | `UNKNOWN_NOT_VERIFIED` |
+| H.264, fixture 2K | 3.673 paquetes, 168 AU completas, 0 incompletas, 0 pérdidas | 6 fragmentos `avc1`, 180 samples | 150 hashes AU coincidentes entre sesiones separadas | `UNKNOWN_NOT_VERIFIED` |
+| HEVC, fixture 1080p | 3.124 paquetes; sin parser de AU HEVC | 6 fragmentos `hvc1`, 180 samples | No calculada | `UNKNOWN_NOT_VERIFIED` |
+| HEVC, fixture 2K | 3.119 paquetes; sin parser de AU HEVC | 6 fragmentos `hvc1`, 180 samples | No calculada | `UNKNOWN_NOT_VERIFIED` |
+| HEVC, fixture 4K | 3.049 paquetes; sin parser de AU HEVC | 6 fragmentos `hvc1`, 144 samples | No calculada | `UNKNOWN_NOT_VERIFIED` |
+
+La intersección H.264 de access units RTP/FMP4 demuestra que las dos salidas
+de sesiones separadas contienen algunas muestras comprimidas idénticas. Por sí
+sola no las compara con las access units fuente de cada archivo ni excluye un
+decoder/encoder compartido. Camera.UI tampoco expone la traza de procesamiento
+por sesión necesaria para distinguir passthrough de remux/repacketización. En
+HEVC solo se contó el RTP y se analizaron las muestras `hvc1` de FMP4; no se
+calculó equivalencia de access units. Las seis parejas terminaron en el host,
+pero no prueban rendimiento de cámaras físicas ni una ruta final de HomeKit.
+Por eso todas mantienen `UNKNOWN_NOT_VERIFIED`.
 
 ### Herramientas y archivos sintéticos
 
@@ -112,26 +157,37 @@ sin procesar. `SourceSelector` deja explícita la selección y fallback.
 evidencia por sesión: traza de procesamiento y comparación de access units
 normalizadas.
 
-La instrumentación real actual no expone operaciones de decoder, encoder, filtros
-o bitstream filters. Por ello, el modo de procesamiento y la identidad de
-access units siguen pendientes. Ninguna ruta convierte silenciosamente video.
+La implementación real de Camera.UI/node-av fue inspeccionada antes de los
+cambios. `Fmp4Session.startStream()` construye `FMP4Stream`, resuelve tras el
+`start()` de node-av y no espera al init segment. El init se resuelve mediante
+un `ReplaySubject(1)` al recibirse `ftyp` y `moov`. `streamBoxes()` crea su
+suscripción al empezar la iteración y consume un `Subject` con cola limitada;
+por ello HomeKit 4K ahora inicia la iteración inmediatamente y antes de esperar
+que termine `startStream()`. El host configura `boxMode` explícitamente: el
+default de node-av es `false`, que impide que su callback incluya `info.boxes`
+necesarias para formar init/fragmentos. node-av agrupa `moof`+`mdat` antes de
+emitir un fragmento. Con `audio=false`, no se añade codec de audio; el pipeline
+de node-av permite video-only. Su soporte de codec igual al de entrada evita el
+camino de transcodificación en la implementación inspeccionada, pero eso es
+evidencia estática del código, no traza por sesión.
+
+Intentos tempranos fallaron antes de corregir `boxMode` y el momento de
+suscripción. Una prueba transitoria alcanzó init y primer fragmento; su
+`Operation deadline exceeded` apareció al cerrar la ventana finita mientras se
+esperaba otro fragmento. Después se corrigió el fin normal de la ventana, y las
+seis combinaciones de la matriz completaron con segmentos y parada de sesión.
+Ese timeout temprano no es el resultado de las capturas finales.
 
 ## FUERA DE ALCANCE Y PENDIENTES
 
-No se probaron H.264 1080p/2K ni HEVC en Camera.UI. FMP4 falló en dos intentos:
-el segundo, correlacionado como `HK4K-MEDIA-d8e17c08-4424-4375-a76f-d69fee3feccd`,
-registró `TimeoutError: Operation deadline exceeded`; Camera.UI/Go2RTC cerró la
-conexión en ese momento. Esto confirma la secuencia temporal, pero no la causa
-interna del timeout. No se realizó parsing de
-Annex B/HVCC, reconstruction de RTP NAL/AU, parsing de samples `mdat`, matching
-de hashes de access units, clasificación demostrada de passthrough/remux, ni
-transcodificación controlada. No se midieron CPU o memoria. Esto impide cerrar
-los criterios de Fase 3; un probe y paquetes RTP reales no equivalen a demostrar
-passthrough.
-
-La inspección previa de código Camera.UI/node-av indica que la sesión RTP produce
-paquetes, mientras FMP4 prepara segmentos. Esa lectura de implementación no se
-considera traza de procesamiento para una sesión específica.
+La matriz sintética completa se ejecutó en Camera.UI real. RTP H.264 reconstruye
+NAL simple, STAP-A y FU-A, detecta secuencias incompletas y calcula digests AU;
+el contador HEVC solo cuenta paquetes. FMP4 identifica codec-entry y samples
+para `avc1` y `hvc1`. Falta comparar cada salida contra access units obtenidas
+directamente del fixture, capturar una traza de decoder/encoder/remux por
+sesión, añadir reconstrucción de access units HEVC y clasificar remux frente a
+passthrough. Tampoco se ha medido transcodificación controlada. Esos puntos
+impiden cerrar aún Fase 3.
 
 ### Idioma del Admin
 
@@ -176,14 +232,17 @@ seguimiento y no se publicaron entidades MQTT/Home Assistant.
 
 ## Pruebas automatizadas
 
-En esta revisión `pnpm check` pasó build, typecheck, lint y **54/54 tests**.
-Cobertura V8: **93,89% líneas, 86,42% ramas, 89,97% funciones**. El bundle
-Camera.UI protocol 2 se generó y `pnpm smoke:bundle` pasó. El smoke utiliza un
+`pnpm check` pasó build, typecheck, lint y **58/58 tests**. Cobertura V8:
+**91,78% líneas, 82,06% ramas y 90,86% funciones**. El bundle Camera.UI
+protocol 2 se generó (0,58 MB) y `pnpm smoke:bundle` pasó. El smoke utiliza un
 SDK inyectado: no representa un host o medio real. Los resultados del harness
 no sustituyen los límites expuestos arriba.
 
-Limpieza confirmada en el MacBook: Camera.UI mostró `Camera removed successfully`
-para `HOMEKIT 4K LAB CAMERA`; el Admin final reportó `cameras: 0`,
-`activeSessions: 0` y muestras vacías. El proceso temporal go2rtc se detuvo y no
-hay listener TCP en `127.0.0.1:18554`. El respaldo previo se conserva con SHA-256
+Al terminar, Camera.UI mostró `Camera removed successfully` para la única
+cámara adoptada de prueba y el panel del plugin mostró `No cameras available`.
+Cada sesión FMP4 registró `STOP_SESSION: COMPLETE`; se detuvieron el go2rtc y
+FFmpeg temporales, se borraron los fixtures/configuración ignorados y el enlace
+temporal de `/tmp`, y `lsof` confirmó que no queda listener en
+`127.0.0.1:18555`. El go2rtc que pertenece al host Camera.UI siguió intacto.
+El respaldo previo se conserva con SHA-256
 `512ba2b84a74766c729cd92456b3d0313a3cd36908fe0c8978c00439718e7605`.

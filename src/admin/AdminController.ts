@@ -67,8 +67,13 @@ export class AdminController {
     this.diagnostics.logger.log({ severity: sample.status === 'COMPLETE' ? 'INFO' : 'WARN', component: 'video', stage: 'media-lab-sample',
       sessionId: sample.sessionId, cameraId, message: 'Bounded video-only Camera.UI media sample completed', details: {
         sourceId, format, codec: sample.codec.toUpperCase(), status: sample.status, packetCount: sample.packetCount,
-        fragmentCount: sample.fragmentCount, pipelineTrace: sample.pipelineTrace, classification: sample.classification,
-        error: sample.error,
+        fragmentCount: sample.fragmentCount, fmp4Track: sample.fmp4Track, fmp4SampleCount: sample.fmp4SampleCount,
+        fmp4SampleBytes: sample.fmp4SampleBytes, fmp4SampleDigest: sample.fmp4SampleDigest,
+        h264AccessUnitCount: sample.h264AccessUnitCount, h264IncompleteAccessUnits: sample.h264IncompleteAccessUnits,
+        h264LostPackets: sample.h264LostPackets, bitstreamComparison: sample.bitstreamComparison,
+        pipelineTrace: sample.pipelineTrace, classification: sample.classification,
+        failureStage: sample.failureStage, stageTimings: sample.stageTimings,
+        cleanupError: sample.cleanupError, error: sample.error,
       } });
     return structuredClone(sample);
   }

@@ -5,6 +5,7 @@ import type { CameraDevice, CameraDeviceSource, SensorLike } from '@camera.ui/sd
 import { writeFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
+import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 import { CapabilityResolver } from '../src/capabilities/CapabilityResolver.ts';
 import { ServiceMapper } from '../src/services/ServiceMapper.ts';
 import { DiagnosticModeStore } from '../src/diagnostics/DiagnosticModeStore.ts';
@@ -62,7 +63,8 @@ test('bounded media lab samples call the real SDK shape video-only and preserve 
   const t = await temporary();
   try {
     const h = mockHost(t.root); const adapter = new CameraUiAdapter(h.api, h.logger);
-    let rtpStopped = false; let fmp4Stopped = false;
+    let rtpStopped = false; let fmp4Stopped = false; let fragmentSubscribed: (() => void) | undefined;
+    const subscriptionReady = new Promise<void>(resolve => { fragmentSubscribed = resolve; });
     const packets = new Subject<unknown>();
     const base = { _id: 'lab-source', name: 'loopback', videoCodec: 'H264',
       generateRTSPUrl: (options: unknown) => { assert.deepEqual(options, { video: true, audio: false }); return 'rtsp://127.0.0.1:18554/h264-720p'; } };
@@ -72,9 +74,15 @@ test('bounded media lab samples call the real SDK shape video-only and preserve 
         packets.next({ header: { payloadType: 96, timestamp: 1234, sequenceNumber: 4, marker: true }, payload: Buffer.from([1, 2, 3]) });
         packets.next({ header: { payloadType: 96, timestamp: 1234, sequenceNumber: 5, marker: false }, payload: Buffer.from([4, 5]) });
       }, stop: async () => { rtpStopped = true; } }),
-      createFmp4Session: () => ({ initSegment: Promise.resolve(Buffer.from('init')), videoInfo: { codec: 'h264', codecString: 'avc1.64001f', width: 1280, height: 720, fps: 30 },
-        startStream: async (config: Record<string, unknown>) => { assert.deepEqual(config, { supportedVideoCodecs: ['h264'] }); },
-        streamBoxes: async function* () { yield Buffer.from('fragment'); }, stop: async () => { fmp4Stopped = true; } }),
+      createFmp4Session: () => ({ initSegment: Promise.resolve(makeFmp4Init()), videoInfo: { codec: 'h264', codecString: 'avc1.64001f', width: 1280, height: 720, fps: 30 },
+        startStream: async (config: Record<string, unknown>) => {
+          assert.deepEqual(config, { supportedVideoCodecs: ['h264'], boxMode: true, fragDuration: 1_000_000 });
+          await subscriptionReady;
+        },
+        streamBoxes: async function* () {
+          fragmentSubscribed?.(); yield makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x65, 0x88])]);
+          await new Promise(resolve => setTimeout(resolve, 650)); yield makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x41, 0x9a])]);
+        }, stop: async () => { fmp4Stopped = true; } }),
     }) as unknown as CameraDeviceSource;
     adapter.attach({ id: 'lab-camera', name: 'HOMEKIT 4K LAB CAMERA', sources: [source] } as unknown as CameraDevice);
     const rtp = await adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'RTP', 'h264', 500);
@@ -82,8 +90,16 @@ test('bounded media lab samples call the real SDK shape video-only and preserve 
     assert.equal(rtp.markerPackets, 1); assert.deepEqual(rtp.payloadTypes, [96]); assert.equal(rtp.classification, 'UNKNOWN_NOT_VERIFIED');
     assert.equal(rtp.pipelineTrace, 'NOT_EXPOSED_BY_CAMERA_UI'); assert.equal(rtpStopped, true);
     const fmp4 = await adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'FMP4', 'h264', 500);
-    assert.equal(fmp4.status, 'COMPLETE'); assert.equal(fmp4.initSegmentBytes, 4); assert.equal(fmp4.fragmentCount, 1);
+    assert.equal(fmp4.status, 'COMPLETE'); assert.equal(fmp4.initSegmentBytes, makeFmp4Init().byteLength); assert.equal(fmp4.fragmentCount, 1);
+    assert.equal(fmp4.fmp4Track?.codec, 'h264'); assert.equal(fmp4.fmp4SampleCount, 1); assert.equal(fmp4.fmp4SampleBytes, 6);
+    assert.deepEqual(fmp4.stageTimings?.map(stage => stage.stage), ['SESSION_CREATE', 'START_STREAM', 'WAIT_INIT_SEGMENT', 'WAIT_FIRST_FRAGMENT', 'CAPTURE_FRAGMENTS', 'STOP_SESSION']);
+    assert.equal(fmp4.stageTimings?.every(stage => stage.status === 'COMPLETE'), true, 'normal capture-window expiry is not an FMP4 failure');
     assert.equal(fmp4.videoInfo?.width, 1280); assert.equal(fmp4.classification, 'UNKNOWN_NOT_VERIFIED'); assert.equal(fmp4Stopped, true);
+    source.createFmp4Session = () => ({ initSegment: Promise.reject(new Error('fixture init segment failure')), videoInfo: undefined,
+      startStream: async () => undefined, streamBoxes: async function* () { yield Buffer.from('unused'); }, stop: async () => undefined }) as never;
+    const failedFmp4 = await adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'FMP4', 'h264', 500);
+    assert.equal(failedFmp4.status, 'FAILED'); assert.equal(failedFmp4.failureStage, 'WAIT_INIT_SEGMENT');
+    assert.equal(failedFmp4.stageTimings?.find(stage => stage.stage === 'WAIT_INIT_SEGMENT')?.status, 'FAILED');
     await assert.rejects(adapter.captureVideoMediaSample('lab-camera', 'lab-source', 'RTP', 'h264', 100));
   } finally { await t.close(); }
 });
