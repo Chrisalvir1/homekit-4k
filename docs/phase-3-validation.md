@@ -4,9 +4,79 @@
 
 **Rama:** `phase/3-native-video-engine`
 
-**Estado:** **REABIERTA POR AUDITORÍA DE TRAZABILIDAD.** La matriz anterior es
-histórica y no se acepta para cerrar Fase 3.
+**Estado:** **COMPLETADA EN EL LABORATORIO LOCAL.** La matriz 3E pasó la
+verificación de procedencia para las 12 rutas; no implica passthrough, audio ni
+compatibilidad con Apple Home.
 **Fecha de la validación:** 16 de octubre de 2026.
+
+## Validación nueva 3E contra Camera.UI real
+
+**HECHO COMPROBADO:** Se instaló y activó el bundle local 0.3.0 en Camera.UI
+Desktop 2.3.0 del MacBook de desarrollo. Se ejecutaron seis fixtures sintéticos
+locales, solo video, por RTP y FMP4. El verificador aceptó **12/12 rutas** con
+procedencia `VERIFIED` y clasificación `REMUX_REPACKETIZATION`. La máquina de
+evidencia completa, que conserva cada intento aprobado y no aprobado, es
+[`phase-3-evidence.json`](phase-3-evidence.json).
+
+**Identidad de la ejecución:** commit del manifiesto
+`203cdde9574004cb035a4f9fa604d1d68c355c74`; SHA-256 del manifiesto
+`8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011`; Git blob
+`aef3cd2bbd0890696335fda08eaa54148230df20`. El `runId` de la matriz corregida
+es `HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18`.
+También se conserva el intento del bundle inicial bajo
+`HK4K-PHASE3E-20261016T184427109-bcc1ef83-18cd-4b73-8224-86959ba60cf5`.
+
+| Fixture | SHA-256 del MP4 | `sourceSequenceDigest` | RTP | FMP4 |
+| --- | --- | --- | --- | --- |
+| H.264 720p | `c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5` | `f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc` | PASS | PASS (reintento) |
+| H.264 1080p | `b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385` | `54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd` | PASS | PASS |
+| H.264 2K | `4568f0b90ce394b096cd30bb3c4bd5bbc2ce2e7c0a5f4a72e113df203bd50977` | `1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57` | PASS | PASS |
+| HEVC 1080p | `ba070de879e7d693cfbba73c1fda12beaefa6fcb4bbab3f467ab9a4fbc9eb7ff` | `2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9` | PASS | PASS |
+| HEVC 2K | `8d1723d54372de2e12c085b4d4723928839f6304480a567a8da3d1fe88a44711` | `cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf` | PASS | PASS |
+| HEVC 4K | `2e6641446232cd975cd056d23953bcbb8522eb626bea89a0f89ba83381fc7d06` | `bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84` | PASS | PASS |
+
+La evidencia JSON registra por intento `runId`, `attemptId`, `sessionId` cuando
+existió una sesión, SHA del fixture, SHA/blob del manifiesto, digest de origen y
+salida, tipo de salida RTP/FMP4, etapa, estado y clasificación. La captura de
+H.264 720p FMP4 que quedó `UNKNOWN` es distinta del reintento aprobado y se
+conserva íntegra.
+
+**Intentos no aprobados que se conservaron:**
+
+- El preflight inicial de H.264 720p RTP terminó `FAIL` con
+  `FIXTURE_MANIFEST_MISSING`; ese build del plugin no llevaba el manifiesto
+  canónico, por lo que no llegó a crear `sessionId`. Su MP4 y manifiesto se
+  reconstruyeron después mediante coincidencia con los artefactos retenidos;
+  la reconstrucción está marcada explícitamente como post hoc, no como prueba
+  contemporánea de esa sesión.
+- La primera captura H.264 720p FMP4 tuvo `status=COMPLETE`, pero `result=UNKNOWN`:
+  150 AU de origen y salida, cero AU coincidentes en una ventana continua, sin
+  keyframe alineado, cero pérdidas y cero AU incompletas. No se atribuye una
+  causa interna. El reintento posterior alcanzó la evidencia requerida y pasó;
+  ambos intentos permanecen en el JSON.
+
+**Verificación:** `pnpm verify:phase3-evidence` informó 14 intentos, 12 `PASS`,
+1 `FAIL`, 1 `UNKNOWN` y 12/12 rutas seleccionadas. No se filtraron los resultados
+negativos. La clasificación exitosa significa que se observó el mismo
+contenido VCL normalizado en la ventana fuente→salida RTP/FMP4; Camera.UI no
+expuso una traza interna de packet-copy, por lo que `VERIFIED_PASSTHROUGH` sigue
+sin demostrarse.
+
+**Pruebas automatizadas:** `pnpm check` pasó build, typecheck, lint y 98/98
+pruebas. Cobertura: 90,63 % líneas, 77,99 % ramas y 92,31 % funciones.
+`pnpm test:media` pasó con el FFmpeg incluido en Camera.UI (90 AU de entrada,
+90 de salida, cero coincidencias y clasificación `VIDEO_TRANSCODING`). La
+primera invocación sin ese directorio en `PATH` falló antes de ejecutar FFmpeg
+con `ENOENT`; no modificó fixtures de evidencia. `pnpm bundle:camera-ui` pasó y
+generó un bundle de 0,61 MB; el CLI señaló que falta `logo.png`, que es
+opcional. `pnpm smoke:bundle` pasó con protocolo 2 y fixture de SDK simulado;
+ese smoke no sustituye la matriz real de Camera.UI.
+
+**Límites:** Solo se validó video sintético, sin audio, con la cámara de
+laboratorio y rutas RTP/FMP4 capturadas. No se demostró passthrough interno,
+transcodificación de Camera.UI, reproducción en Apple Home, audio, HKSV,
+streaming sostenido, carga de producción ni funcionamiento con cámaras físicas.
+Fase 4, pairing, QR, publicación HAP, npm y release permanecen sin iniciar.
 
 ## Dictamen de auditoría y evidencia histórica
 
@@ -20,10 +90,11 @@ cuentan para el cierre. Los 30 intentos históricos se resumen en
 clasificaciones `REMUX_REPACKETIZATION` y tres `UNKNOWN_NOT_VERIFIED`. No se
 reescribieron sus logs ni se sustituyeron sus digests.
 
-La matriz repetida requerirá procedencia verificada por captura: hash del MP4,
-digest de origen, hash y Git blob del manifiesto, commit base, `runId`,
-`attemptId` y `sessionId`. Hasta entonces, los resultados de las secciones
-siguientes describen únicamente evidencia histórica.
+En ese punto de la auditoría, la matriz repetida requería procedencia verificada
+por captura: hash del MP4, digest de origen, hash y Git blob del manifiesto,
+commit base, `runId`, `attemptId` y `sessionId`. La matriz repetida se completó
+con esos datos; los resultados que siguen en esta sección continúan siendo solo
+el registro histórico previo.
 
 ### Determinismo de los fixtures
 
@@ -36,8 +107,8 @@ manifiesto versionado registra el SHA exacto de cada archivo que se utilizará;
 cada ejecución vuelve a comprobar ese SHA antes de abrir RTP/FMP4.
 
 Esta observación de dos generaciones no demuestra reproducibilidad universal.
-La nueva matriz se limitará al MP4 exacto, al digest de origen y a la receta
-registrada en el commit del manifiesto.
+La matriz 3E que se documenta al inicio de este informe usó el MP4 exacto, el
+digest de origen y la receta registrada en el commit del manifiesto.
 
 Esta fase prueba el recorrido de video de Camera.UI con archivos sintéticos
 locales. No inicia Fase 4, no publica accesorios ni establece compatibilidad
@@ -172,11 +243,13 @@ gaps, pérdidas, frames incompletos, offsets de secuencia, duplicados,
 reordenamiento, overlaps cortos, digests ausentes, keyframe y duración mínima.
 Los archivos bajo `.lab-artifacts/` y `.lab-server/` son temporales e ignorados
 por Git; los videos fuente no se versionan. El manifiesto
-[`fixtures-manifest.json`](fixtures-manifest.json) documenta los seis fixtures;
-los MP4 permanecen temporalmente en `.lab-artifacts/fixtures/` durante la nueva
-auditoría. No se eliminarán hasta que `verify:phase3-evidence` pase, el informe
-resuma la evidencia final y el cierre esté comprobado. El colector conserva
-todos los intentos del `runId` elegido y no escribe rutas absolutas ni payloads.
+[`fixtures-manifest.json`](fixtures-manifest.json) documenta los seis fixtures.
+Los seis MP4 exactos se conservaron localmente en
+`.lab-artifacts/fixtures/` para que el verificador pueda revalidar sus bytes y
+digests. No se incluyen en Git ni en el bundle. Tras la prueba se borraron la
+configuración del servidor, las copias duplicadas y el archivo scratch. El
+colector conserva todos los intentos de cada `runId` proporcionado y no escribe
+rutas absolutas ni payloads.
 
 Los comandos de la evidencia controlada son:
 
@@ -243,8 +316,30 @@ quedó listener en `127.0.0.1:18555`. El go2rtc propio de Camera.UI (PID 19110,
 configuración del host) permaneció activo. No quedaron procesos FFmpeg del
 laboratorio. Se eliminaron `.lab-artifacts/`; `.lab-server/` no existía. El
 backup previo de Camera.UI se conservó intacto. Camera.UI permaneció abierto y
-estable. Esta limpieza corresponde a la matriz histórica; la limpieza de la
-auditoría 3E se registra solo después de validar la evidencia nueva.
+estable. La limpieza de la ejecución actual se documenta en la sección
+siguiente.
 
 No se tocó la Mac mini M4, no se publicó ni emparejó ningún accesorio, no se
 inició Fase 4 y no se creó release, tag, PR ni publicación npm.
+
+## Limpieza de la matriz 3E
+
+**COMPROBADO EN CAMERA.UI REAL:** se retiró desde la pantalla de cámara
+únicamente `HOMEKIT 4K LAB CAMERA`; Camera.UI confirmó “Camera removed
+successfully” y la lista de cámaras adoptadas quedó vacía. Las cámaras reales
+que aparecían como `DISCOVERED` se dejaron intactas. HOMEKIT 4K permaneció
+habilitado en v0.3.0; su Admin real mostró `emptyState: No cameras assigned`,
+`cameras: 0`, `activeSessions: 0`, `CÁMARAS: []` y `SESIONES: []`. Las 13
+sesiones creadas terminaron con `STOP_SESSION COMPLETE`; el preflight fallido
+no creó sesión. El host continuó respondiendo.
+
+**LIMPIEZA DEL LABORATORIO:** se detuvo solo el go2rtc temporal de esta matriz
+(PID 52730). Después no hubo listener en los puertos loopback 18555/18584 ni
+procesos FFmpeg del laboratorio. Se eliminaron la configuración temporal de
+go2rtc, la copia de MP4 en `/tmp/homekit4k-lab-fixtures` y el archivo scratch de
+preflight. Se conservaron los seis MP4 canónicos locales en
+`.lab-artifacts/fixtures/` para que `verify:phase3-evidence` pueda comprobar
+de nuevo sus bytes y digests; están ignorados por Git y no se empaquetan. El
+go2rtc propio de Camera.UI (PID 19110, configuración del host) se dejó activo.
+No se modificó la Mac mini M4, las cámaras reales, pairing, publicación HAP,
+Fase 4, npm, releases, PRs ni `main`.

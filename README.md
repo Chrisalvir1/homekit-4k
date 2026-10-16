@@ -3,15 +3,15 @@
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**Fase 3 reabierta por auditoría de trazabilidad — versión 0.3.0.** Las 30
-capturas anteriores se conservan como evidencia histórica, pero no cierran la
-fase porque los fixtures exactos no pueden vincularse a cada sesión. El informe
-actualizado y el inventario histórico están en
-[`docs/phase-3-validation.md`](docs/phase-3-validation.md) y
-[`docs/phase-3-evidence-history.json`](docs/phase-3-evidence-history.json).
-La matriz nueva requiere hash de MP4, manifiesto canónico, digest de origen,
-commit, `runId`, `attemptId` y `sessionId` por captura. No publica accesorios,
-no afirma passthrough y no inicia Fase 4.
+**Fase 3 completada en el laboratorio local — versión 0.3.0.** La matriz
+reproducible en Camera.UI 2.3.0 validó 12/12 rutas H.264/HEVC sobre RTP y
+FMP4; se conservaron también un fallo de preflight y un `UNKNOWN`. La evidencia
+incluye hashes del MP4 y manifiesto, digest de origen/salida y correlación por
+`runId`, `attemptId` y `sessionId`: [`docs/phase-3-evidence.json`](docs/phase-3-evidence.json).
+El método y sus límites están en [`docs/phase-3-validation.md`](docs/phase-3-validation.md).
+La clasificación observada es `REMUX_REPACKETIZATION`; passthrough, audio,
+HKSV, publicación de accesorios y compatibilidad con Apple Home no están
+validados. Fase 4 no se inició.
 
 ## Desarrollo
 
@@ -127,13 +127,10 @@ sesiones de medios ni construye servicios HAP. `VERIFIED_PASSTHROUGH` exige una
 traza de host correlacionada con la sesión y comparación de unidades comprimidas
 normalizadas; compatibilidad de códec sola sigue `UNKNOWN_NOT_VERIFIED`.
 
-**Fase 3 está reabierta por auditoría de trazabilidad.** La matriz capturada en
-Camera.UI 2.3.0 es histórica: los digests de origen de las 12 capturas finales
-no coinciden con el manifiesto versionado y los MP4 temporales ya no están
-disponibles para reconstruir su procedencia. Esos resultados no cuentan para el
-cierre. Se están endureciendo los ensambladores RTP y la captura, y la nueva
-matriz requerirá procedencia verificable por sesión. No se infiere compatibilidad
-HomeKit. Método y estado: `docs/phase-3-validation.md`.
+**Fase 3 se completó en el laboratorio local** con una matriz nueva de 12/12
+rutas verificadas por procedencia. Los 30 intentos históricos siguen separados
+de esta matriz. El inventario completo de intentos y sus límites están en
+`docs/phase-3-evidence.json` y `docs/phase-3-validation.md`.
 
 Los requisitos del usuario para una fase futura de pairing quedan registrados
 como pendientes; en esta fase no hay accesorios, QR, códigos de instalación ni

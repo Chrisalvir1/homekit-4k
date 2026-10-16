@@ -1,0 +1,2877 @@
+{
+  "schemaVersion": 1,
+  "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+  "runIds": [
+    "HK4K-PHASE3E-20261016T184427109-bcc1ef83-18cd-4b73-8224-86959ba60cf5",
+    "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18"
+  ],
+  "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+  "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+  "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+  "generatedAt": "2026-10-16T19:08:01.553Z",
+  "processingTraceState": "NOT_EXPOSED",
+  "expectedMatrix": [
+    {
+      "fixtureId": "h264-720p",
+      "format": "RTP"
+    },
+    {
+      "fixtureId": "h264-720p",
+      "format": "FMP4"
+    },
+    {
+      "fixtureId": "h264-1080p",
+      "format": "RTP"
+    },
+    {
+      "fixtureId": "h264-1080p",
+      "format": "FMP4"
+    },
+    {
+      "fixtureId": "h264-2k",
+      "format": "RTP"
+    },
+    {
+      "fixtureId": "h264-2k",
+      "format": "FMP4"
+    },
+    {
+      "fixtureId": "hevc-1080p",
+      "format": "RTP"
+    },
+    {
+      "fixtureId": "hevc-1080p",
+      "format": "FMP4"
+    },
+    {
+      "fixtureId": "hevc-2k",
+      "format": "RTP"
+    },
+    {
+      "fixtureId": "hevc-2k",
+      "format": "FMP4"
+    },
+    {
+      "fixtureId": "hevc-4k",
+      "format": "RTP"
+    },
+    {
+      "fixtureId": "hevc-4k",
+      "format": "FMP4"
+    }
+  ],
+  "matrix": [
+    {
+      "fixtureId": "h264-720p",
+      "format": "RTP",
+      "attemptId": "bb90a5a8-0c16-42e5-be27-191d4ae867dd"
+    },
+    {
+      "fixtureId": "h264-720p",
+      "format": "FMP4",
+      "attemptId": "b661fadb-6e9d-42e2-96dd-121062734c69"
+    },
+    {
+      "fixtureId": "h264-1080p",
+      "format": "RTP",
+      "attemptId": "72834700-2229-4d09-a265-5da8c2873d69"
+    },
+    {
+      "fixtureId": "h264-1080p",
+      "format": "FMP4",
+      "attemptId": "455c7e22-2b73-4e41-90a3-0ce784c9be3d"
+    },
+    {
+      "fixtureId": "h264-2k",
+      "format": "RTP",
+      "attemptId": "1d2e2cd8-6030-449f-8884-f9e5648ff13f"
+    },
+    {
+      "fixtureId": "h264-2k",
+      "format": "FMP4",
+      "attemptId": "9a009dd6-dac8-415e-8bc1-80228d8da4d1"
+    },
+    {
+      "fixtureId": "hevc-1080p",
+      "format": "RTP",
+      "attemptId": "ad3d3ca8-547e-44c2-9ff6-7d083ea2b468"
+    },
+    {
+      "fixtureId": "hevc-1080p",
+      "format": "FMP4",
+      "attemptId": "51781be1-8c3f-468e-a769-c562d5776a91"
+    },
+    {
+      "fixtureId": "hevc-2k",
+      "format": "RTP",
+      "attemptId": "a8765ade-31e6-4fe5-8418-173e898b7182"
+    },
+    {
+      "fixtureId": "hevc-2k",
+      "format": "FMP4",
+      "attemptId": "d356b500-f6df-4798-b0e2-09f50a0ed852"
+    },
+    {
+      "fixtureId": "hevc-4k",
+      "format": "RTP",
+      "attemptId": "5e929ff1-deec-44ec-be76-1600298a0581"
+    },
+    {
+      "fixtureId": "hevc-4k",
+      "format": "FMP4",
+      "attemptId": "90a9cbd3-342a-4543-a777-d704446a07f2"
+    }
+  ],
+  "attempts": [
+    {
+      "attemptId": "07f86e87-72ce-42cf-b4be-38624df46df9",
+      "runId": "HK4K-PHASE3E-20261016T184427109-bcc1ef83-18cd-4b73-8224-86959ba60cf5",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-720p",
+      "format": "RTP",
+      "startedAt": "2026-10-16T18:46:01.770Z",
+      "completedAt": "2026-10-16T18:46:01.778Z",
+      "result": "FAIL",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "provenanceState": "FAILED",
+      "fixtureFilename": "h264-720p.mp4",
+      "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+      "sourceAuCount": 150,
+      "sourceOutputState": "NOT_CAPTURED",
+      "failureReason": "FIXTURE_MANIFEST_MISSING: The canonical fixture manifest is not available in this plugin build.",
+      "provenanceReconstruction": {
+        "state": "RETAINED_ARTIFACT_MATCHES_CANONICAL",
+        "method": "POST_HOC_FIXTURE_ID_AND_SHA256",
+        "validatedAt": "2026-10-16T19:08:01.549Z"
+      }
+    },
+    {
+      "attemptId": "bb90a5a8-0c16-42e5-be27-191d4ae867dd",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-720p",
+      "format": "RTP",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-e035c5c2-4248-40e2-adea-c3322e566e15",
+      "startedAt": "2026-10-16T18:54:09.961Z",
+      "completedAt": "2026-10-16T18:54:15.029Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-720p.mp4",
+      "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+      "outputSequenceDigest": "f7245bfe11e0dfe982403c200e374108feee4a1136cbb4719746c957a7bbc866",
+      "sourceAuCount": 150,
+      "outputAuCount": 167,
+      "matchedAuCount": 120,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 120,
+      "matchDurationMs": 4000,
+      "distinctMatchedAuCount": 120,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-720p",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc"
+        },
+        "output": {
+          "kind": "OUTPUT_RTP_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-e035c5c2-4248-40e2-adea-c3322e566e15",
+          "fixtureId": "h264-720p",
+          "codec": "h264",
+          "auCount": 167,
+          "sequenceDigest": "f7245bfe11e0dfe982403c200e374108feee4a1136cbb4719746c957a7bbc866"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "bb90a5a8-0c16-42e5-be27-191d4ae867dd",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "RTP",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-720p",
+        "fixtureFilename": "h264-720p.mp4",
+        "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "packetCount": 3518,
+        "h264AccessUnitCount": 167,
+        "h264IncompleteAccessUnits": 0,
+        "h264LostPackets": 0,
+        "sourceAuCount": 150,
+        "outputAuCount": 167,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 120,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 47,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.718563,
+        "consecutiveMatchCount": 120,
+        "matchDurationMs": 4000,
+        "distinctMatchedAuCount": 120,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 30,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+        "outputSequenceDigest": "f7245bfe11e0dfe982403c200e374108feee4a1136cbb4719746c957a7bbc866",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-720p",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc"
+          },
+          "output": {
+            "kind": "OUTPUT_RTP_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-e035c5c2-4248-40e2-adea-c3322e566e15",
+            "fixtureId": "h264-720p",
+            "codec": "h264",
+            "auCount": 167,
+            "sequenceDigest": "f7245bfe11e0dfe982403c200e374108feee4a1136cbb4719746c957a7bbc866"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "RTP_START_STREAM",
+            "startedAt": "2026-10-16T18:54:09.961Z",
+            "durationMs": 31,
+            "timeoutMs": 8000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "RTP_CAPTURE",
+            "startedAt": "2026-10-16T18:54:09.992Z",
+            "durationMs": 5000,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T18:54:14.996Z",
+            "durationMs": 32,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-e035c5c2-4248-40e2-adea-c3322e566e15"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "RTP_START_STREAM",
+          "startedAt": "2026-10-16T18:54:09.961Z",
+          "durationMs": 31,
+          "timeoutMs": 8000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "startedAt": "2026-10-16T18:54:09.992Z",
+          "durationMs": 5000,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T18:54:14.996Z",
+          "durationMs": 32,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "fa7697c1-4c75-4d4b-af8f-bf6c24ce06bb",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-720p",
+      "format": "FMP4",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-5aa482b1-9e1b-4730-a665-89552eb9a4ad",
+      "startedAt": "2026-10-16T18:58:15.946Z",
+      "completedAt": "2026-10-16T18:58:22.449Z",
+      "result": "UNKNOWN",
+      "classification": "UNKNOWN_NOT_VERIFIED",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-720p.mp4",
+      "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+      "outputSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+      "sourceAuCount": 150,
+      "outputAuCount": 150,
+      "matchedAuCount": 0,
+      "mismatchedAuCount": 150,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 0,
+      "matchDurationMs": 0,
+      "distinctMatchedAuCount": 0,
+      "hasAlignedKeyframe": false,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-720p",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-5aa482b1-9e1b-4730-a665-89552eb9a4ad",
+          "fixtureId": "h264-720p",
+          "codec": "h264",
+          "auCount": 150,
+          "sequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd"
+        },
+        "comparison": "MISMATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "Output contains VCL AU digests that do not occur in the selected fixture; packaging-only classification is not supported."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "fa7697c1-4c75-4d4b-af8f-bf6c24ce06bb",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-720p",
+        "fixtureFilename": "h264-720p.mp4",
+        "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 5,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "h264",
+          "sampleEntry": "avc1",
+          "timescale": 90000,
+          "configurationDigest": "59ad59b9970f3ff715c92ab12671e23d3ffb7f2b36ddd7022981d33b8b7b642d"
+        },
+        "fmp4SampleCount": 150,
+        "sourceAuCount": 150,
+        "outputAuCount": 150,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 0,
+        "mismatchedAuCount": 150,
+        "mismatchCount": 150,
+        "unmatchedAuCount": 150,
+        "incompleteAuCount": 0,
+        "matchRatio": 0,
+        "consecutiveMatchCount": 0,
+        "matchDurationMs": 0,
+        "distinctMatchedAuCount": 0,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": false,
+        "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+        "outputSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-720p",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-5aa482b1-9e1b-4730-a665-89552eb9a4ad",
+            "fixtureId": "h264-720p",
+            "codec": "h264",
+            "auCount": 150,
+            "sequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd"
+          },
+          "comparison": "MISMATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "Output contains VCL AU digests that do not occur in the selected fixture; packaging-only classification is not supported."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "Output contains VCL AU digests that do not occur in the selected fixture; packaging-only classification is not supported.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "UNKNOWN_NOT_VERIFIED",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T18:58:15.947Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T18:58:15.947Z",
+            "durationMs": 338,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T18:58:16.285Z",
+            "durationMs": 123,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T18:58:16.410Z",
+            "durationMs": 1000,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T18:58:17.413Z",
+            "durationMs": 5004,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T18:58:22.420Z",
+            "durationMs": 28,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-5aa482b1-9e1b-4730-a665-89552eb9a4ad"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T18:58:15.947Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T18:58:15.947Z",
+          "durationMs": 338,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T18:58:16.285Z",
+          "durationMs": 123,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T18:58:16.410Z",
+          "durationMs": 1000,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T18:58:17.413Z",
+          "durationMs": 5004,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T18:58:22.420Z",
+          "durationMs": 28,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "72834700-2229-4d09-a265-5da8c2873d69",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-1080p",
+      "format": "RTP",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-8e5f6409-5057-4ae1-bbcc-fa6c731a5e71",
+      "startedAt": "2026-10-16T18:58:51.959Z",
+      "completedAt": "2026-10-16T18:58:57.014Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-1080p.mp4",
+      "fixtureFileSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "1be7b6cb397e36b81d521c78bc218690bc7bb901d27acadd1789776e31407358",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+      "outputSequenceDigest": "1d5744be744c3e8527e3c39566690e555aa91af8061b885b9549726bbbd1dee0",
+      "sourceAuCount": 150,
+      "outputAuCount": 162,
+      "matchedAuCount": 150,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 150,
+      "matchDurationMs": 5000,
+      "distinctMatchedAuCount": 150,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-1080p",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd"
+        },
+        "output": {
+          "kind": "OUTPUT_RTP_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-8e5f6409-5057-4ae1-bbcc-fa6c731a5e71",
+          "fixtureId": "h264-1080p",
+          "codec": "h264",
+          "auCount": 162,
+          "sequenceDigest": "1d5744be744c3e8527e3c39566690e555aa91af8061b885b9549726bbbd1dee0"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "72834700-2229-4d09-a265-5da8c2873d69",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "RTP",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-1080p",
+        "fixtureFilename": "h264-1080p.mp4",
+        "fixtureFileSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "1be7b6cb397e36b81d521c78bc218690bc7bb901d27acadd1789776e31407358",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "packetCount": 3528,
+        "h264AccessUnitCount": 162,
+        "h264IncompleteAccessUnits": 0,
+        "h264LostPackets": 0,
+        "sourceAuCount": 150,
+        "outputAuCount": 162,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 150,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 12,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.925926,
+        "consecutiveMatchCount": 150,
+        "matchDurationMs": 5000,
+        "distinctMatchedAuCount": 150,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 0,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "outputSequenceDigest": "1d5744be744c3e8527e3c39566690e555aa91af8061b885b9549726bbbd1dee0",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-1080p",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd"
+          },
+          "output": {
+            "kind": "OUTPUT_RTP_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-8e5f6409-5057-4ae1-bbcc-fa6c731a5e71",
+            "fixtureId": "h264-1080p",
+            "codec": "h264",
+            "auCount": 162,
+            "sequenceDigest": "1d5744be744c3e8527e3c39566690e555aa91af8061b885b9549726bbbd1dee0"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "RTP_START_STREAM",
+            "startedAt": "2026-10-16T18:58:51.960Z",
+            "durationMs": 21,
+            "timeoutMs": 8000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "RTP_CAPTURE",
+            "startedAt": "2026-10-16T18:58:51.981Z",
+            "durationMs": 5001,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T18:58:56.983Z",
+            "durationMs": 30,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-8e5f6409-5057-4ae1-bbcc-fa6c731a5e71"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "RTP_START_STREAM",
+          "startedAt": "2026-10-16T18:58:51.960Z",
+          "durationMs": 21,
+          "timeoutMs": 8000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "startedAt": "2026-10-16T18:58:51.981Z",
+          "durationMs": 5001,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T18:58:56.983Z",
+          "durationMs": 30,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "455c7e22-2b73-4e41-90a3-0ce784c9be3d",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-1080p",
+      "format": "FMP4",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-63285f02-fac7-44cb-9842-c937ba556623",
+      "startedAt": "2026-10-16T18:59:24.439Z",
+      "completedAt": "2026-10-16T18:59:30.756Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-1080p.mp4",
+      "fixtureFileSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "1be7b6cb397e36b81d521c78bc218690bc7bb901d27acadd1789776e31407358",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+      "outputSequenceDigest": "ce6e71951e12fa6c0f93ce9a8dda0eb50dbeb12690dbe05b545728db04bd4323",
+      "sourceAuCount": 150,
+      "outputAuCount": 150,
+      "matchedAuCount": 90,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 90,
+      "matchDurationMs": 3000,
+      "distinctMatchedAuCount": 90,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-1080p",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-63285f02-fac7-44cb-9842-c937ba556623",
+          "fixtureId": "h264-1080p",
+          "codec": "h264",
+          "auCount": 150,
+          "sequenceDigest": "ce6e71951e12fa6c0f93ce9a8dda0eb50dbeb12690dbe05b545728db04bd4323"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "455c7e22-2b73-4e41-90a3-0ce784c9be3d",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-1080p",
+        "fixtureFilename": "h264-1080p.mp4",
+        "fixtureFileSha256": "b20d1da4d592cd6e78b9c66d9523d78353e13d13d6175ed452bd365248f27385",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "1be7b6cb397e36b81d521c78bc218690bc7bb901d27acadd1789776e31407358",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 5,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "h264",
+          "sampleEntry": "avc1",
+          "timescale": 90000,
+          "configurationDigest": "59ad59b9970f3ff715c92ab12671e23d3ffb7f2b36ddd7022981d33b8b7b642d"
+        },
+        "fmp4SampleCount": 150,
+        "sourceAuCount": 150,
+        "outputAuCount": 150,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 90,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 60,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.6,
+        "consecutiveMatchCount": 90,
+        "matchDurationMs": 3000,
+        "distinctMatchedAuCount": 90,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 0,
+        "firstMatchedOutputIndex": 60,
+        "sourceSequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd",
+        "outputSequenceDigest": "ce6e71951e12fa6c0f93ce9a8dda0eb50dbeb12690dbe05b545728db04bd4323",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-1080p",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "54ded1cd82b4f7e89e2b3d03794c1ffe4f15d52e26e5ca9349d7fac7ec0546dd"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-63285f02-fac7-44cb-9842-c937ba556623",
+            "fixtureId": "h264-1080p",
+            "codec": "h264",
+            "auCount": 150,
+            "sequenceDigest": "ce6e71951e12fa6c0f93ce9a8dda0eb50dbeb12690dbe05b545728db04bd4323"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T18:59:24.439Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T18:59:24.439Z",
+            "durationMs": 248,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T18:59:24.687Z",
+            "durationMs": 36,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T18:59:24.723Z",
+            "durationMs": 1002,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T18:59:25.727Z",
+            "durationMs": 5001,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T18:59:30.731Z",
+            "durationMs": 25,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-63285f02-fac7-44cb-9842-c937ba556623"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T18:59:24.439Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T18:59:24.439Z",
+          "durationMs": 248,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T18:59:24.687Z",
+          "durationMs": 36,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T18:59:24.723Z",
+          "durationMs": 1002,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T18:59:25.727Z",
+          "durationMs": 5001,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T18:59:30.731Z",
+          "durationMs": 25,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "1d2e2cd8-6030-449f-8884-f9e5648ff13f",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-2k",
+      "format": "RTP",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-fb53a342-6b97-48a2-925a-b12c8d38ebf7",
+      "startedAt": "2026-10-16T19:00:11.457Z",
+      "completedAt": "2026-10-16T19:00:16.515Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-2k.mp4",
+      "fixtureFileSha256": "4568f0b90ce394b096cd30bb3c4bd5bbc2ce2e7c0a5f4a72e113df203bd50977",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "2d4f666ae449586bc32a53a5e3c10bb7b1a4ef22ce6071f65b7cf45f8fc31d25",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57",
+      "outputSequenceDigest": "370e51cde991bb7f60ce9ededb98cdf467f7ae89790b06fe701f8abb6d7de979",
+      "sourceAuCount": 150,
+      "outputAuCount": 179,
+      "matchedAuCount": 90,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 90,
+      "matchDurationMs": 3000,
+      "distinctMatchedAuCount": 90,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-2k",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57"
+        },
+        "output": {
+          "kind": "OUTPUT_RTP_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-fb53a342-6b97-48a2-925a-b12c8d38ebf7",
+          "fixtureId": "h264-2k",
+          "codec": "h264",
+          "auCount": 179,
+          "sequenceDigest": "370e51cde991bb7f60ce9ededb98cdf467f7ae89790b06fe701f8abb6d7de979"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "1d2e2cd8-6030-449f-8884-f9e5648ff13f",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "RTP",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-2k",
+        "fixtureFilename": "h264-2k.mp4",
+        "fixtureFileSha256": "4568f0b90ce394b096cd30bb3c4bd5bbc2ce2e7c0a5f4a72e113df203bd50977",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "2d4f666ae449586bc32a53a5e3c10bb7b1a4ef22ce6071f65b7cf45f8fc31d25",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "packetCount": 3876,
+        "h264AccessUnitCount": 179,
+        "h264IncompleteAccessUnits": 0,
+        "h264LostPackets": 0,
+        "sourceAuCount": 150,
+        "outputAuCount": 179,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 90,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 89,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.502793,
+        "consecutiveMatchCount": 90,
+        "matchDurationMs": 3000,
+        "distinctMatchedAuCount": 90,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 60,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57",
+        "outputSequenceDigest": "370e51cde991bb7f60ce9ededb98cdf467f7ae89790b06fe701f8abb6d7de979",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-2k",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57"
+          },
+          "output": {
+            "kind": "OUTPUT_RTP_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-fb53a342-6b97-48a2-925a-b12c8d38ebf7",
+            "fixtureId": "h264-2k",
+            "codec": "h264",
+            "auCount": 179,
+            "sequenceDigest": "370e51cde991bb7f60ce9ededb98cdf467f7ae89790b06fe701f8abb6d7de979"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "RTP_START_STREAM",
+            "startedAt": "2026-10-16T19:00:11.457Z",
+            "durationMs": 24,
+            "timeoutMs": 8000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "RTP_CAPTURE",
+            "startedAt": "2026-10-16T19:00:11.482Z",
+            "durationMs": 5000,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:00:16.483Z",
+            "durationMs": 32,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-fb53a342-6b97-48a2-925a-b12c8d38ebf7"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "RTP_START_STREAM",
+          "startedAt": "2026-10-16T19:00:11.457Z",
+          "durationMs": 24,
+          "timeoutMs": 8000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "startedAt": "2026-10-16T19:00:11.482Z",
+          "durationMs": 5000,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:00:16.483Z",
+          "durationMs": 32,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "9a009dd6-dac8-415e-8bc1-80228d8da4d1",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-2k",
+      "format": "FMP4",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-5e04d5db-079f-4ee9-a0d5-8516c5f6dbd3",
+      "startedAt": "2026-10-16T19:00:35.804Z",
+      "completedAt": "2026-10-16T19:00:42.711Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-2k.mp4",
+      "fixtureFileSha256": "4568f0b90ce394b096cd30bb3c4bd5bbc2ce2e7c0a5f4a72e113df203bd50977",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "2d4f666ae449586bc32a53a5e3c10bb7b1a4ef22ce6071f65b7cf45f8fc31d25",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57",
+      "outputSequenceDigest": "f42d0fe5528597aca3d291e5b2e6b4f60ac328d88d2b04160cb121f815b8cf1c",
+      "sourceAuCount": 150,
+      "outputAuCount": 150,
+      "matchedAuCount": 90,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 90,
+      "matchDurationMs": 3000,
+      "distinctMatchedAuCount": 90,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-2k",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-5e04d5db-079f-4ee9-a0d5-8516c5f6dbd3",
+          "fixtureId": "h264-2k",
+          "codec": "h264",
+          "auCount": 150,
+          "sequenceDigest": "f42d0fe5528597aca3d291e5b2e6b4f60ac328d88d2b04160cb121f815b8cf1c"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "9a009dd6-dac8-415e-8bc1-80228d8da4d1",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-2k",
+        "fixtureFilename": "h264-2k.mp4",
+        "fixtureFileSha256": "4568f0b90ce394b096cd30bb3c4bd5bbc2ce2e7c0a5f4a72e113df203bd50977",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "2d4f666ae449586bc32a53a5e3c10bb7b1a4ef22ce6071f65b7cf45f8fc31d25",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 5,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "h264",
+          "sampleEntry": "avc1",
+          "timescale": 90000,
+          "configurationDigest": "7d022d99072f0af486361838235bef882315701afe2ffa740a50ff5e97da4139"
+        },
+        "fmp4SampleCount": 150,
+        "sourceAuCount": 150,
+        "outputAuCount": 150,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 90,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 60,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.6,
+        "consecutiveMatchCount": 90,
+        "matchDurationMs": 3000,
+        "distinctMatchedAuCount": 90,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 0,
+        "firstMatchedOutputIndex": 60,
+        "sourceSequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57",
+        "outputSequenceDigest": "f42d0fe5528597aca3d291e5b2e6b4f60ac328d88d2b04160cb121f815b8cf1c",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-2k",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "1e396771c65880385520cba9d3aa284062460aeca160ad2221901800f38afb57"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-5e04d5db-079f-4ee9-a0d5-8516c5f6dbd3",
+            "fixtureId": "h264-2k",
+            "codec": "h264",
+            "auCount": 150,
+            "sequenceDigest": "f42d0fe5528597aca3d291e5b2e6b4f60ac328d88d2b04160cb121f815b8cf1c"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T19:00:35.804Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T19:00:35.804Z",
+            "durationMs": 770,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T19:00:36.574Z",
+            "durationMs": 97,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T19:00:36.671Z",
+            "durationMs": 1001,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T19:00:37.673Z",
+            "durationMs": 5002,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:00:42.677Z",
+            "durationMs": 33,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-5e04d5db-079f-4ee9-a0d5-8516c5f6dbd3"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T19:00:35.804Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T19:00:35.804Z",
+          "durationMs": 770,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T19:00:36.574Z",
+          "durationMs": 97,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T19:00:36.671Z",
+          "durationMs": 1001,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T19:00:37.673Z",
+          "durationMs": 5002,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:00:42.677Z",
+          "durationMs": 33,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "ad3d3ca8-547e-44c2-9ff6-7d083ea2b468",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "hevc-1080p",
+      "format": "RTP",
+      "codec": "HEVC",
+      "sessionId": "HK4K-MEDIA-4f9b0670-08c7-40a5-a3d6-5aa832b47c1c",
+      "startedAt": "2026-10-16T19:02:54.022Z",
+      "completedAt": "2026-10-16T19:02:59.067Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "hevc-1080p.mp4",
+      "fixtureFileSha256": "ba070de879e7d693cfbba73c1fda12beaefa6fcb4bbab3f467ab9a4fbc9eb7ff",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "164aa3587070424ddce7cd0c8861b05239f32db5d00b30d057cdd3caa734e773",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9",
+      "outputSequenceDigest": "f547575204bb5a2a3caba5418af7746fc35cef7124f035ec0d63d1c6be1812a9",
+      "sourceAuCount": 150,
+      "outputAuCount": 162,
+      "matchedAuCount": 132,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 132,
+      "matchDurationMs": 4400,
+      "distinctMatchedAuCount": 132,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "hevc-1080p",
+          "codec": "hevc",
+          "auCount": 150,
+          "parameterSetTypes": [
+            32,
+            33,
+            34
+          ],
+          "sequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9"
+        },
+        "output": {
+          "kind": "OUTPUT_RTP_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-4f9b0670-08c7-40a5-a3d6-5aa832b47c1c",
+          "fixtureId": "hevc-1080p",
+          "codec": "hevc",
+          "auCount": 162,
+          "sequenceDigest": "f547575204bb5a2a3caba5418af7746fc35cef7124f035ec0d63d1c6be1812a9"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "ad3d3ca8-547e-44c2-9ff6-7d083ea2b468",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "RTP",
+        "codec": "HEVC",
+        "status": "COMPLETE",
+        "fixtureId": "hevc-1080p",
+        "fixtureFilename": "hevc-1080p.mp4",
+        "fixtureFileSha256": "ba070de879e7d693cfbba73c1fda12beaefa6fcb4bbab3f467ab9a4fbc9eb7ff",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "164aa3587070424ddce7cd0c8861b05239f32db5d00b30d057cdd3caa734e773",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "packetCount": 2987,
+        "hevcAccessUnitCount": 162,
+        "hevcIncompleteAccessUnits": 0,
+        "hevcLostPackets": 0,
+        "hevcPacketizationTypes": {
+          "single": 0,
+          "aggregation": 6,
+          "fragmentation": 2981
+        },
+        "sourceAuCount": 150,
+        "outputAuCount": 162,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 132,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 30,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.814815,
+        "consecutiveMatchCount": 132,
+        "matchDurationMs": 4400,
+        "distinctMatchedAuCount": 132,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 0,
+        "firstMatchedOutputIndex": 30,
+        "sourceSequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9",
+        "outputSequenceDigest": "f547575204bb5a2a3caba5418af7746fc35cef7124f035ec0d63d1c6be1812a9",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "hevc-1080p",
+            "codec": "hevc",
+            "auCount": 150,
+            "parameterSetTypes": [
+              32,
+              33,
+              34
+            ],
+            "sequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9"
+          },
+          "output": {
+            "kind": "OUTPUT_RTP_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-4f9b0670-08c7-40a5-a3d6-5aa832b47c1c",
+            "fixtureId": "hevc-1080p",
+            "codec": "hevc",
+            "auCount": 162,
+            "sequenceDigest": "f547575204bb5a2a3caba5418af7746fc35cef7124f035ec0d63d1c6be1812a9"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "RTP_START_STREAM",
+            "startedAt": "2026-10-16T19:02:54.022Z",
+            "durationMs": 16,
+            "timeoutMs": 8000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "RTP_CAPTURE",
+            "startedAt": "2026-10-16T19:02:54.038Z",
+            "durationMs": 5001,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:02:59.042Z",
+            "durationMs": 25,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-4f9b0670-08c7-40a5-a3d6-5aa832b47c1c"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "RTP_START_STREAM",
+          "startedAt": "2026-10-16T19:02:54.022Z",
+          "durationMs": 16,
+          "timeoutMs": 8000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "startedAt": "2026-10-16T19:02:54.038Z",
+          "durationMs": 5001,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:02:59.042Z",
+          "durationMs": 25,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "51781be1-8c3f-468e-a769-c562d5776a91",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "hevc-1080p",
+      "format": "FMP4",
+      "codec": "HEVC",
+      "sessionId": "HK4K-MEDIA-a1b8845b-1332-4e8f-91ab-7891acb8b004",
+      "startedAt": "2026-10-16T19:03:25.788Z",
+      "completedAt": "2026-10-16T19:03:32.828Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "hevc-1080p.mp4",
+      "fixtureFileSha256": "ba070de879e7d693cfbba73c1fda12beaefa6fcb4bbab3f467ab9a4fbc9eb7ff",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "164aa3587070424ddce7cd0c8861b05239f32db5d00b30d057cdd3caa734e773",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9",
+      "outputSequenceDigest": "b560e6a5b47ce27036e55476d6b035129c5cfadc56eb1cc45af535bc09deb703",
+      "sourceAuCount": 150,
+      "outputAuCount": 150,
+      "matchedAuCount": 90,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 90,
+      "matchDurationMs": 3000,
+      "distinctMatchedAuCount": 90,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "hevc-1080p",
+          "codec": "hevc",
+          "auCount": 150,
+          "parameterSetTypes": [
+            32,
+            33,
+            34
+          ],
+          "sequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-a1b8845b-1332-4e8f-91ab-7891acb8b004",
+          "fixtureId": "hevc-1080p",
+          "codec": "hevc",
+          "auCount": 150,
+          "sequenceDigest": "b560e6a5b47ce27036e55476d6b035129c5cfadc56eb1cc45af535bc09deb703"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "51781be1-8c3f-468e-a769-c562d5776a91",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "HEVC",
+        "status": "COMPLETE",
+        "fixtureId": "hevc-1080p",
+        "fixtureFilename": "hevc-1080p.mp4",
+        "fixtureFileSha256": "ba070de879e7d693cfbba73c1fda12beaefa6fcb4bbab3f467ab9a4fbc9eb7ff",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "164aa3587070424ddce7cd0c8861b05239f32db5d00b30d057cdd3caa734e773",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 5,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "hevc",
+          "sampleEntry": "hvc1",
+          "timescale": 90000,
+          "configurationDigest": "770ce4882a8bf0e4a848fe066f2eed7190feebb18f1ddaf130ebaf678d99a3e1"
+        },
+        "fmp4SampleCount": 150,
+        "sourceAuCount": 150,
+        "outputAuCount": 150,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 90,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 60,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.6,
+        "consecutiveMatchCount": 90,
+        "matchDurationMs": 3000,
+        "distinctMatchedAuCount": 90,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 60,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9",
+        "outputSequenceDigest": "b560e6a5b47ce27036e55476d6b035129c5cfadc56eb1cc45af535bc09deb703",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "hevc-1080p",
+            "codec": "hevc",
+            "auCount": 150,
+            "parameterSetTypes": [
+              32,
+              33,
+              34
+            ],
+            "sequenceDigest": "2bf5efdc418e2d3fed3a561ecde76ba8eb78c4ad58f07ff25675830f535fd5b9"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-a1b8845b-1332-4e8f-91ab-7891acb8b004",
+            "fixtureId": "hevc-1080p",
+            "codec": "hevc",
+            "auCount": 150,
+            "sequenceDigest": "b560e6a5b47ce27036e55476d6b035129c5cfadc56eb1cc45af535bc09deb703"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T19:03:25.788Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T19:03:25.788Z",
+            "durationMs": 711,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T19:03:26.499Z",
+            "durationMs": 303,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T19:03:26.802Z",
+            "durationMs": 995,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T19:03:27.799Z",
+            "durationMs": 5002,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:03:32.802Z",
+            "durationMs": 25,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-a1b8845b-1332-4e8f-91ab-7891acb8b004"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T19:03:25.788Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T19:03:25.788Z",
+          "durationMs": 711,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T19:03:26.499Z",
+          "durationMs": 303,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T19:03:26.802Z",
+          "durationMs": 995,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T19:03:27.799Z",
+          "durationMs": 5002,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:03:32.802Z",
+          "durationMs": 25,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "a8765ade-31e6-4fe5-8418-173e898b7182",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "hevc-2k",
+      "format": "RTP",
+      "codec": "HEVC",
+      "sessionId": "HK4K-MEDIA-1fa70368-d2d7-4bbd-87b1-78cae7d560e3",
+      "startedAt": "2026-10-16T19:04:35.294Z",
+      "completedAt": "2026-10-16T19:04:40.314Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "hevc-2k.mp4",
+      "fixtureFileSha256": "8d1723d54372de2e12c085b4d4723928839f6304480a567a8da3d1fe88a44711",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "b9ed6254b3650f2b5cf3317e08c026ef20554f12fee6ff86391c7aa9869cb8cd",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf",
+      "outputSequenceDigest": "01a55184ad602cf6276c0cdb55a4185966d431b0a21e46cfa5b9e30726b3af82",
+      "sourceAuCount": 150,
+      "outputAuCount": 156,
+      "matchedAuCount": 120,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 120,
+      "matchDurationMs": 4000,
+      "distinctMatchedAuCount": 120,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "hevc-2k",
+          "codec": "hevc",
+          "auCount": 150,
+          "parameterSetTypes": [
+            32,
+            33,
+            34
+          ],
+          "sequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf"
+        },
+        "output": {
+          "kind": "OUTPUT_RTP_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-1fa70368-d2d7-4bbd-87b1-78cae7d560e3",
+          "fixtureId": "hevc-2k",
+          "codec": "hevc",
+          "auCount": 156,
+          "sequenceDigest": "01a55184ad602cf6276c0cdb55a4185966d431b0a21e46cfa5b9e30726b3af82"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "a8765ade-31e6-4fe5-8418-173e898b7182",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "RTP",
+        "codec": "HEVC",
+        "status": "COMPLETE",
+        "fixtureId": "hevc-2k",
+        "fixtureFilename": "hevc-2k.mp4",
+        "fixtureFileSha256": "8d1723d54372de2e12c085b4d4723928839f6304480a567a8da3d1fe88a44711",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "b9ed6254b3650f2b5cf3317e08c026ef20554f12fee6ff86391c7aa9869cb8cd",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "packetCount": 2891,
+        "hevcAccessUnitCount": 156,
+        "hevcIncompleteAccessUnits": 0,
+        "hevcLostPackets": 0,
+        "hevcPacketizationTypes": {
+          "single": 0,
+          "aggregation": 6,
+          "fragmentation": 2885
+        },
+        "sourceAuCount": 150,
+        "outputAuCount": 156,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 120,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 36,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.769231,
+        "consecutiveMatchCount": 120,
+        "matchDurationMs": 4000,
+        "distinctMatchedAuCount": 120,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 30,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf",
+        "outputSequenceDigest": "01a55184ad602cf6276c0cdb55a4185966d431b0a21e46cfa5b9e30726b3af82",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "hevc-2k",
+            "codec": "hevc",
+            "auCount": 150,
+            "parameterSetTypes": [
+              32,
+              33,
+              34
+            ],
+            "sequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf"
+          },
+          "output": {
+            "kind": "OUTPUT_RTP_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-1fa70368-d2d7-4bbd-87b1-78cae7d560e3",
+            "fixtureId": "hevc-2k",
+            "codec": "hevc",
+            "auCount": 156,
+            "sequenceDigest": "01a55184ad602cf6276c0cdb55a4185966d431b0a21e46cfa5b9e30726b3af82"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "RTP_START_STREAM",
+            "startedAt": "2026-10-16T19:04:35.294Z",
+            "durationMs": 14,
+            "timeoutMs": 8000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "RTP_CAPTURE",
+            "startedAt": "2026-10-16T19:04:35.308Z",
+            "durationMs": 5001,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:04:40.311Z",
+            "durationMs": 3,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-1fa70368-d2d7-4bbd-87b1-78cae7d560e3"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "RTP_START_STREAM",
+          "startedAt": "2026-10-16T19:04:35.294Z",
+          "durationMs": 14,
+          "timeoutMs": 8000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "startedAt": "2026-10-16T19:04:35.308Z",
+          "durationMs": 5001,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:04:40.311Z",
+          "durationMs": 3,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "d356b500-f6df-4798-b0e2-09f50a0ed852",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "hevc-2k",
+      "format": "FMP4",
+      "codec": "HEVC",
+      "sessionId": "HK4K-MEDIA-f40cae0b-f590-4d78-b366-1f666ec43a42",
+      "startedAt": "2026-10-16T19:05:00.352Z",
+      "completedAt": "2026-10-16T19:05:07.241Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "hevc-2k.mp4",
+      "fixtureFileSha256": "8d1723d54372de2e12c085b4d4723928839f6304480a567a8da3d1fe88a44711",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "b9ed6254b3650f2b5cf3317e08c026ef20554f12fee6ff86391c7aa9869cb8cd",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf",
+      "outputSequenceDigest": "3962b02bc906e3ff032383f10f2a148c4feeec30a82475b5169075c0e525918b",
+      "sourceAuCount": 150,
+      "outputAuCount": 150,
+      "matchedAuCount": 90,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 90,
+      "matchDurationMs": 3000,
+      "distinctMatchedAuCount": 90,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "hevc-2k",
+          "codec": "hevc",
+          "auCount": 150,
+          "parameterSetTypes": [
+            32,
+            33,
+            34
+          ],
+          "sequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-f40cae0b-f590-4d78-b366-1f666ec43a42",
+          "fixtureId": "hevc-2k",
+          "codec": "hevc",
+          "auCount": 150,
+          "sequenceDigest": "3962b02bc906e3ff032383f10f2a148c4feeec30a82475b5169075c0e525918b"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "d356b500-f6df-4798-b0e2-09f50a0ed852",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "HEVC",
+        "status": "COMPLETE",
+        "fixtureId": "hevc-2k",
+        "fixtureFilename": "hevc-2k.mp4",
+        "fixtureFileSha256": "8d1723d54372de2e12c085b4d4723928839f6304480a567a8da3d1fe88a44711",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "b9ed6254b3650f2b5cf3317e08c026ef20554f12fee6ff86391c7aa9869cb8cd",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 5,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "hevc",
+          "sampleEntry": "hvc1",
+          "timescale": 90000,
+          "configurationDigest": "070864e6314da67f120ce1efbf7e39cab81e9dd62cf4d846b51ccf5c1295eada"
+        },
+        "fmp4SampleCount": 150,
+        "sourceAuCount": 150,
+        "outputAuCount": 150,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 90,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 60,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.6,
+        "consecutiveMatchCount": 90,
+        "matchDurationMs": 3000,
+        "distinctMatchedAuCount": 90,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 60,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf",
+        "outputSequenceDigest": "3962b02bc906e3ff032383f10f2a148c4feeec30a82475b5169075c0e525918b",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "hevc-2k",
+            "codec": "hevc",
+            "auCount": 150,
+            "parameterSetTypes": [
+              32,
+              33,
+              34
+            ],
+            "sequenceDigest": "cb4d60fe1bfe5814870cd8ad25b12427a125bbb1f71c1039356ad54770fa1dbf"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-f40cae0b-f590-4d78-b366-1f666ec43a42",
+            "fixtureId": "hevc-2k",
+            "codec": "hevc",
+            "auCount": 150,
+            "sequenceDigest": "3962b02bc906e3ff032383f10f2a148c4feeec30a82475b5169075c0e525918b"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T19:05:00.352Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T19:05:00.352Z",
+            "durationMs": 553,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T19:05:00.905Z",
+            "durationMs": 303,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T19:05:01.208Z",
+            "durationMs": 1000,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T19:05:02.209Z",
+            "durationMs": 5001,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:05:07.213Z",
+            "durationMs": 28,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-f40cae0b-f590-4d78-b366-1f666ec43a42"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T19:05:00.352Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T19:05:00.352Z",
+          "durationMs": 553,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T19:05:00.905Z",
+          "durationMs": 303,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T19:05:01.208Z",
+          "durationMs": 1000,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T19:05:02.209Z",
+          "durationMs": 5001,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:05:07.213Z",
+          "durationMs": 28,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "5e929ff1-deec-44ec-be76-1600298a0581",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "hevc-4k",
+      "format": "RTP",
+      "codec": "HEVC",
+      "sessionId": "HK4K-MEDIA-47bf1019-05a9-48f1-b988-825515717ce8",
+      "startedAt": "2026-10-16T19:05:51.200Z",
+      "completedAt": "2026-10-16T19:05:56.241Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "hevc-4k.mp4",
+      "fixtureFileSha256": "2e6641446232cd975cd056d23953bcbb8522eb626bea89a0f89ba83381fc7d06",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "1042b47f88259d517ef1902972a758d6d22c1d813bbd924fcefc85d73099f6ef",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84",
+      "outputSequenceDigest": "d20d69d386100a6c1ddb463c08ae54d92a332014785f0c8c31987a83a559dd11",
+      "sourceAuCount": 120,
+      "outputAuCount": 125,
+      "matchedAuCount": 101,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 101,
+      "matchDurationMs": 4208,
+      "distinctMatchedAuCount": 101,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "hevc-4k",
+          "codec": "hevc",
+          "auCount": 120,
+          "parameterSetTypes": [
+            32,
+            33,
+            34
+          ],
+          "sequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84"
+        },
+        "output": {
+          "kind": "OUTPUT_RTP_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-47bf1019-05a9-48f1-b988-825515717ce8",
+          "fixtureId": "hevc-4k",
+          "codec": "hevc",
+          "auCount": 125,
+          "sequenceDigest": "d20d69d386100a6c1ddb463c08ae54d92a332014785f0c8c31987a83a559dd11"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "5e929ff1-deec-44ec-be76-1600298a0581",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "RTP",
+        "codec": "HEVC",
+        "status": "COMPLETE",
+        "fixtureId": "hevc-4k",
+        "fixtureFilename": "hevc-4k.mp4",
+        "fixtureFileSha256": "2e6641446232cd975cd056d23953bcbb8522eb626bea89a0f89ba83381fc7d06",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "1042b47f88259d517ef1902972a758d6d22c1d813bbd924fcefc85d73099f6ef",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "packetCount": 2910,
+        "hevcAccessUnitCount": 125,
+        "hevcIncompleteAccessUnits": 0,
+        "hevcLostPackets": 0,
+        "hevcPacketizationTypes": {
+          "single": 0,
+          "aggregation": 6,
+          "fragmentation": 2904
+        },
+        "sourceAuCount": 120,
+        "outputAuCount": 125,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 101,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 24,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.808,
+        "consecutiveMatchCount": 101,
+        "matchDurationMs": 4208,
+        "distinctMatchedAuCount": 101,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 0,
+        "firstMatchedOutputIndex": 24,
+        "sourceSequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84",
+        "outputSequenceDigest": "d20d69d386100a6c1ddb463c08ae54d92a332014785f0c8c31987a83a559dd11",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "hevc-4k",
+            "codec": "hevc",
+            "auCount": 120,
+            "parameterSetTypes": [
+              32,
+              33,
+              34
+            ],
+            "sequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84"
+          },
+          "output": {
+            "kind": "OUTPUT_RTP_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-47bf1019-05a9-48f1-b988-825515717ce8",
+            "fixtureId": "hevc-4k",
+            "codec": "hevc",
+            "auCount": 125,
+            "sequenceDigest": "d20d69d386100a6c1ddb463c08ae54d92a332014785f0c8c31987a83a559dd11"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "RTP_START_STREAM",
+            "startedAt": "2026-10-16T19:05:51.200Z",
+            "durationMs": 16,
+            "timeoutMs": 8000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "RTP_CAPTURE",
+            "startedAt": "2026-10-16T19:05:51.216Z",
+            "durationMs": 5001,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:05:56.219Z",
+            "durationMs": 22,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-47bf1019-05a9-48f1-b988-825515717ce8"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "RTP_START_STREAM",
+          "startedAt": "2026-10-16T19:05:51.200Z",
+          "durationMs": 16,
+          "timeoutMs": 8000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "RTP_CAPTURE",
+          "startedAt": "2026-10-16T19:05:51.216Z",
+          "durationMs": 5001,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:05:56.219Z",
+          "durationMs": 22,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "90a9cbd3-342a-4543-a777-d704446a07f2",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "hevc-4k",
+      "format": "FMP4",
+      "codec": "HEVC",
+      "sessionId": "HK4K-MEDIA-51c496cf-c557-4607-a2ff-1a75c2ea3894",
+      "startedAt": "2026-10-16T19:07:03.012Z",
+      "completedAt": "2026-10-16T19:07:09.265Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "hevc-4k.mp4",
+      "fixtureFileSha256": "2e6641446232cd975cd056d23953bcbb8522eb626bea89a0f89ba83381fc7d06",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "1042b47f88259d517ef1902972a758d6d22c1d813bbd924fcefc85d73099f6ef",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84",
+      "outputSequenceDigest": "5db2e04476e21dcacca6ca68b8408a6418883c3977cdc94ecfbc86442c302cae",
+      "sourceAuCount": 120,
+      "outputAuCount": 144,
+      "matchedAuCount": 96,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 96,
+      "matchDurationMs": 4000,
+      "distinctMatchedAuCount": 96,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "hevc-4k",
+          "codec": "hevc",
+          "auCount": 120,
+          "parameterSetTypes": [
+            32,
+            33,
+            34
+          ],
+          "sequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-51c496cf-c557-4607-a2ff-1a75c2ea3894",
+          "fixtureId": "hevc-4k",
+          "codec": "hevc",
+          "auCount": 144,
+          "sequenceDigest": "5db2e04476e21dcacca6ca68b8408a6418883c3977cdc94ecfbc86442c302cae"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "90a9cbd3-342a-4543-a777-d704446a07f2",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "HEVC",
+        "status": "COMPLETE",
+        "fixtureId": "hevc-4k",
+        "fixtureFilename": "hevc-4k.mp4",
+        "fixtureFileSha256": "2e6641446232cd975cd056d23953bcbb8522eb626bea89a0f89ba83381fc7d06",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "1042b47f88259d517ef1902972a758d6d22c1d813bbd924fcefc85d73099f6ef",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 6,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "hevc",
+          "sampleEntry": "hvc1",
+          "timescale": 90000,
+          "configurationDigest": "bc969f58adbdd73740032969fec1a2eef8e5ab63c2de434a59d9b1025dc1899f"
+        },
+        "fmp4SampleCount": 144,
+        "sourceAuCount": 120,
+        "outputAuCount": 144,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 96,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 48,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.666667,
+        "consecutiveMatchCount": 96,
+        "matchDurationMs": 4000,
+        "distinctMatchedAuCount": 96,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 24,
+        "firstMatchedOutputIndex": 0,
+        "sourceSequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84",
+        "outputSequenceDigest": "5db2e04476e21dcacca6ca68b8408a6418883c3977cdc94ecfbc86442c302cae",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "hevc-4k",
+            "codec": "hevc",
+            "auCount": 120,
+            "parameterSetTypes": [
+              32,
+              33,
+              34
+            ],
+            "sequenceDigest": "bf9bff251db2ace41168bd1653951575eeb786a76ba39df199162d490b2d3b84"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-51c496cf-c557-4607-a2ff-1a75c2ea3894",
+            "fixtureId": "hevc-4k",
+            "codec": "hevc",
+            "auCount": 144,
+            "sequenceDigest": "5db2e04476e21dcacca6ca68b8408a6418883c3977cdc94ecfbc86442c302cae"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T19:07:03.012Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T19:07:03.012Z",
+            "durationMs": 232,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T19:07:03.244Z",
+            "durationMs": 1,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T19:07:03.245Z",
+            "durationMs": 984,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T19:07:04.230Z",
+            "durationMs": 5003,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:07:09.236Z",
+            "durationMs": 29,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-51c496cf-c557-4607-a2ff-1a75c2ea3894"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T19:07:03.012Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T19:07:03.012Z",
+          "durationMs": 232,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T19:07:03.244Z",
+          "durationMs": 1,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T19:07:03.245Z",
+          "durationMs": 984,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T19:07:04.230Z",
+          "durationMs": 5003,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:07:09.236Z",
+          "durationMs": 29,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    },
+    {
+      "attemptId": "b661fadb-6e9d-42e2-96dd-121062734c69",
+      "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+      "cameraId": "a969bd56-d726-462f-b6f8-eac6c74da673",
+      "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+      "fixtureId": "h264-720p",
+      "format": "FMP4",
+      "codec": "H264",
+      "sessionId": "HK4K-MEDIA-d71daf0d-2269-4725-a882-552de8c61ea8",
+      "startedAt": "2026-10-16T19:07:43.591Z",
+      "completedAt": "2026-10-16T19:07:49.874Z",
+      "result": "PASS",
+      "classification": "REMUX_REPACKETIZATION",
+      "provenanceState": "VERIFIED",
+      "fixtureFilename": "h264-720p.mp4",
+      "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+      "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+      "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+      "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+      "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+      "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+      "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+      "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+      "outputSequenceDigest": "b15ed2f974556b17e29f75e1fdb924d8e560c9499019b75b35d37cb50d0374b4",
+      "sourceAuCount": 150,
+      "outputAuCount": 150,
+      "matchedAuCount": 120,
+      "mismatchedAuCount": 0,
+      "incompleteAuCount": 0,
+      "lostPacketCount": 0,
+      "consecutiveMatchCount": 120,
+      "matchDurationMs": 4000,
+      "distinctMatchedAuCount": 120,
+      "hasAlignedKeyframe": true,
+      "processingTraceState": "NOT_EXPOSED",
+      "bitstreamEvidence": {
+        "source": {
+          "kind": "SOURCE_BITSTREAM",
+          "state": "OBSERVED",
+          "fixtureId": "h264-720p",
+          "codec": "h264",
+          "auCount": 150,
+          "parameterSetTypes": [
+            7,
+            8
+          ],
+          "sequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc"
+        },
+        "output": {
+          "kind": "OUTPUT_FMP4_BITSTREAM",
+          "state": "OBSERVED",
+          "sessionId": "HK4K-MEDIA-d71daf0d-2269-4725-a882-552de8c61ea8",
+          "fixtureId": "h264-720p",
+          "codec": "h264",
+          "auCount": 150,
+          "sequenceDigest": "b15ed2f974556b17e29f75e1fdb924d8e560c9499019b75b35d37cb50d0374b4"
+        },
+        "comparison": "MATCHED",
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+      },
+      "mediaEvidence": {
+        "runId": "HK4K-PHASE3E-20261016T185345868-33bf0fd1-413c-4f5d-9dc5-a9f30eed0c18",
+        "attemptId": "b661fadb-6e9d-42e2-96dd-121062734c69",
+        "sourceId": "3b772f78-7126-4f26-8f82-14e0f4978bb2",
+        "format": "FMP4",
+        "codec": "H264",
+        "status": "COMPLETE",
+        "fixtureId": "h264-720p",
+        "fixtureFilename": "h264-720p.mp4",
+        "fixtureFileSha256": "c1fa01d94e334f4bd047fadc1d6789fd67bc6556e7d7e714e03545356b16d8c5",
+        "fixtureManifestSha256": "8ec82f51093aaca602ac750d264ee43d8424526b4c688a77e087d08d7a78c011",
+        "fixtureManifestGitBlobId": "aef3cd2bbd0890696335fda08eaa54148230df20",
+        "manifestCommit": "203cdde9574004cb035a4f9fa604d1d68c355c74",
+        "generatorVersion": "homekit4k-fixture-generator/1.2.0",
+        "generationRecipeDigest": "c3624fb6c9bc0cdc0a524789ff3bbca6f07acc937659e0f618a855ffeae342e3",
+        "ffmpegVersion": "ffmpeg version 8.1-Jellyfin Copyright (c) 2000-2026 the FFmpeg developers",
+        "provenanceState": "VERIFIED",
+        "fragmentCount": 5,
+        "fmp4Track": {
+          "trackId": 1,
+          "codec": "h264",
+          "sampleEntry": "avc1",
+          "timescale": 90000,
+          "configurationDigest": "6a91fa8871ff5efcc18b3fe258ecc8491deaef7db6639374c7bc09455e1c6e84"
+        },
+        "fmp4SampleCount": 150,
+        "sourceAuCount": 150,
+        "outputAuCount": 150,
+        "parserCodecBasis": "HOST_DECLARATION",
+        "matchedAuCount": 120,
+        "mismatchedAuCount": 0,
+        "mismatchCount": 0,
+        "unmatchedAuCount": 30,
+        "incompleteAuCount": 0,
+        "matchRatio": 0.8,
+        "consecutiveMatchCount": 120,
+        "matchDurationMs": 4000,
+        "distinctMatchedAuCount": 120,
+        "lostPacketCount": 0,
+        "hasAlignedKeyframe": true,
+        "firstMatchedSourceIndex": 0,
+        "firstMatchedOutputIndex": 30,
+        "sourceSequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc",
+        "outputSequenceDigest": "b15ed2f974556b17e29f75e1fdb924d8e560c9499019b75b35d37cb50d0374b4",
+        "bitstreamEvidence": {
+          "source": {
+            "kind": "SOURCE_BITSTREAM",
+            "state": "OBSERVED",
+            "fixtureId": "h264-720p",
+            "codec": "h264",
+            "auCount": 150,
+            "parameterSetTypes": [
+              7,
+              8
+            ],
+            "sequenceDigest": "f608c1ad8ec107ef50d7da8d5e24c5241416ae4f4195f90dea9e4eb6b5769bcc"
+          },
+          "output": {
+            "kind": "OUTPUT_FMP4_BITSTREAM",
+            "state": "OBSERVED",
+            "sessionId": "HK4K-MEDIA-d71daf0d-2269-4725-a882-552de8c61ea8",
+            "fixtureId": "h264-720p",
+            "codec": "h264",
+            "auCount": 150,
+            "sequenceDigest": "b15ed2f974556b17e29f75e1fdb924d8e560c9499019b75b35d37cb50d0374b4"
+          },
+          "comparison": "MATCHED",
+          "processingTraceState": "NOT_EXPOSED",
+          "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed."
+        },
+        "processingTraceState": "NOT_EXPOSED",
+        "reason": "At least 30 consecutive normalized source/output AUs, including a keyframe, match for one correlated session. The compressed video content was preserved; internal processing trace is not exposed.",
+        "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+        "classification": "REMUX_REPACKETIZATION",
+        "stageTimings": [
+          {
+            "stage": "SESSION_CREATE",
+            "startedAt": "2026-10-16T19:07:43.591Z",
+            "durationMs": 0,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "START_STREAM",
+            "startedAt": "2026-10-16T19:07:43.591Z",
+            "durationMs": 270,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_INIT_SEGMENT",
+            "startedAt": "2026-10-16T19:07:43.861Z",
+            "durationMs": 2,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "WAIT_FIRST_FRAGMENT",
+            "startedAt": "2026-10-16T19:07:43.864Z",
+            "durationMs": 970,
+            "timeoutMs": 15000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "CAPTURE_FRAGMENTS",
+            "startedAt": "2026-10-16T19:07:44.836Z",
+            "durationMs": 5000,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          },
+          {
+            "stage": "STOP_SESSION",
+            "startedAt": "2026-10-16T19:07:49.839Z",
+            "durationMs": 35,
+            "timeoutMs": 5000,
+            "status": "COMPLETE"
+          }
+        ],
+        "sessionId": "HK4K-MEDIA-d71daf0d-2269-4725-a882-552de8c61ea8"
+      },
+      "pipelineTrace": "NOT_EXPOSED_BY_CAMERA_UI",
+      "sampleStatus": "COMPLETE",
+      "stageTimings": [
+        {
+          "stage": "SESSION_CREATE",
+          "startedAt": "2026-10-16T19:07:43.591Z",
+          "durationMs": 0,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "START_STREAM",
+          "startedAt": "2026-10-16T19:07:43.591Z",
+          "durationMs": 270,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_INIT_SEGMENT",
+          "startedAt": "2026-10-16T19:07:43.861Z",
+          "durationMs": 2,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "WAIT_FIRST_FRAGMENT",
+          "startedAt": "2026-10-16T19:07:43.864Z",
+          "durationMs": 970,
+          "timeoutMs": 15000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "CAPTURE_FRAGMENTS",
+          "startedAt": "2026-10-16T19:07:44.836Z",
+          "durationMs": 5000,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        },
+        {
+          "stage": "STOP_SESSION",
+          "startedAt": "2026-10-16T19:07:49.839Z",
+          "durationMs": 35,
+          "timeoutMs": 5000,
+          "status": "COMPLETE"
+        }
+      ],
+      "sourceOutputState": "OBSERVED"
+    }
+  ]
+}
