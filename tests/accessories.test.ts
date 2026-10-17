@@ -137,6 +137,8 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.match(pairing?.manualCode ?? '', /^\d{3}-\d{2}-\d{3}$/u);
     assert.match(await manager.pairingQr('lab-camera'), /^data:image\/svg\+xml;base64,/u);
     const accessory = FakeAccessory.instances.at(-1)!;
+    assert.equal(accessory.displayName, 'Synthetic camera - HomeKit 4K');
+    assert.doesNotMatch(accessory.displayName, /[^\p{L}\p{N} '\-.,!?()]/u);
     const information = accessory.services[0]!;
     assert.equal(information.characteristics.get('manufacturer')?.value, 'Chrisalvir');
     assert.equal(information.characteristics.get('model')?.value, 'HomeKit 4K Camera');

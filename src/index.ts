@@ -61,6 +61,12 @@ export default class HomeKit4K extends BasePlugin {
   async onCameraAdded(camera: CameraDevice): Promise<void> {
     if (this.stopping) return;
     this.host.attach(camera);
+    // Camera.UI can deliver camera assignments before the lifecycle start event
+    // finishes. Wait for stores and HAP initialization before reconciling an
+    // explicitly exported accessory, otherwise an assigned camera can race
+    // startup and hit the HAP runtime before it is ready.
+    await this.start();
+    if (this.stopping) return;
     try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
     try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error); }
     await this.mqtt.refresh();

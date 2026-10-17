@@ -445,7 +445,7 @@ export class CameraAccessoryManager {
     const identity = await this.identities.getOrCreate(cameraId);
     const username = accessoryUsername(identity.accessoryId);
     const hapUuid = runtime.uuid.generate(identity.accessoryId);
-    const accessory = new runtime.Accessory(`${camera.name} — HomeKit 4K`, hapUuid);
+    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
     accessory.category = 17; // HAP Categories.IP_CAMERA
     const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
     info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');

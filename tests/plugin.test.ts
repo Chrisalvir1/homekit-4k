@@ -9,8 +9,15 @@ test('real SDK entry instantiates, contract validates, metadata stays live and n
   try {
     const h = mockHost(t.root); const plugin = new HomeKit4K(h.logger, h.api, h.storage);
     assert.deepEqual(getContractValidationErrors(contract), []); validateContractConsistency(contract);
-    await plugin.start();
-    const camera = mockCamera(); await plugin.configureCameras([camera]);
+    // Camera.UI can assign a camera before it emits the lifecycle start event.
+    // The first assignment must await startup before the accessory manager sees it.
+    const camera = mockCamera(); const hapStates: boolean[] = [];
+    const reconcile = plugin.accessories.cameraAvailable.bind(plugin.accessories);
+    plugin.accessories.cameraAvailable = async id => { hapStates.push(plugin.hap.initialized); await reconcile(id); };
+    await plugin.configureCameras([camera]);
+    assert.equal(plugin.hap.initialized, true, JSON.stringify({ hap: plugin.hap.state, errors: h.logs }));
+    assert.ok(hapStates.length >= 1);
+    assert.ok(hapStates.every(Boolean));
     let snapshot = await plugin.admin.snapshot();
     assert.equal(snapshot.overview.cameras, 1); assert.equal(snapshot.overview.activeSessions, 0);
     assert.equal(snapshot.cameras[0]!.homekitState, 'NOT_PUBLISHED');
@@ -23,6 +30,8 @@ test('real SDK entry instantiates, contract validates, metadata stays live and n
     const identity = await plugin.identities.getOrCreate(camera.id);
     await plugin.onCameraReleased(camera.id);
     assert.deepEqual(await plugin.identities.getOrCreate(camera.id), identity);
+    const messages = (await plugin.admin.snapshot()).diagnostics.map(item => item.message);
+    assert.equal(messages.includes('HAP runtime is not initialized'), false);
     await Promise.all([plugin.stop(), plugin.stop()]);
     assert.equal(h.events.listenerCount(API_EVENT.SHUTDOWN), 0);
   } finally { await t.close(); }

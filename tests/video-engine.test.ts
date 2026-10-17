@@ -37,6 +37,20 @@ test('SourceInspector keeps Camera.UI declarations distinct from probed metadata
   assert.equal(JSON.stringify(inspected).includes('sdp'), false);
 });
 
+test('SourceInspector derives H.264 dimensions from the probed SPS when Camera.UI omits framesize', () => {
+  const result = new SourceInspector().inspect({ sourceId: 'lab', role: 'DEFAULT', probe: {
+    sdp: 'v=0\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n', audio: [],
+    video: [{ codec: 'H264', ffmpegCodec: 'h264', direction: 'recvonly', properties: {
+      clockRate: 90_000, payloadType: 96, fmtpInfo: { payload: 96,
+        config: 'packetization-mode=1;profile-level-id=42001f;sprop-parameter-sets=Z0IAH5WoFAFuQA==,aM4G4g==' },
+    } }],
+  } });
+  assert.equal(result.width?.value, 1280);
+  assert.equal(result.height?.value, 720);
+  assert.equal(result.width?.provenance, 'PROBED');
+  assert.equal(result.height?.provenance, 'PROBED');
+});
+
 test('SourceSelector records fallback and never invents route compatibility', () => {
   const selector = new SourceSelector();
   const high = source('HEVC', 'HIGH', 'high-src'); const low = source('H264', 'LOW', 'low-src');
