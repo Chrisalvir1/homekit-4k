@@ -127,7 +127,7 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     const initial = (await manager.snapshot())[0]!;
     assert.equal(initial.published, true); assert.equal(initial.paired, false);
     assert.equal(initial.videoCodec, 'H264'); assert.equal(initial.width, 1280); assert.equal(initial.height, 720);
-    assert.equal(initial.processing, 'UNKNOWN_NOT_VERIFIED'); assert.equal(initial.audio, 'NOT_ADVERTISED_UNVERIFIED');
+    assert.equal(initial.processing, 'UNKNOWN_NOT_VERIFIED'); assert.equal(initial.audio, 'PCMA_8KHZ_ADVERTISED_UNVERIFIED');
     assert.deepEqual(initial.ptz, { available: true, enabled: false, patrolEnabled: false, capabilities: fixture.ptz.capabilities,
       nativePresets: ['Gate', 'Driveway', 'Home'], positions: [null, null, null, null, null], patrolIntervalSeconds: 15,
       position: { pan: 0.2, tilt: -0.1, zoom: 0.3 } });

@@ -30,7 +30,7 @@ export class DiagnosticBundleExporter {
       'mqtt-diagnostics.json': json(safe.mqtt ?? null),
       'video-diagnostics.json': json(safe.videoDiagnostics), 'audio-diagnostics.json': json(safe.audioDiagnostics),
       'plugin.log': safe.diagnostics.map(e => json(e).replaceAll('\n', '')).join('\n'),
-      'diagnostic-summary.txt': 'HOMEKIT 4K — development build\nThis bundle contains bounded metadata, accessory/PTZ state, and MQTT connection status. It contains no HAP PIN/setup URI, broker password, media payload, frame, local fixture path, or credentials. Video processing remains UNKNOWN_NOT_VERIFIED unless source-to-output evidence passes the documented threshold. HomeKit live audio is not advertised in this build.\n',
+      'diagnostic-summary.txt': 'HOMEKIT 4K — development build\nThis bundle contains bounded metadata, accessory/PTZ state, and MQTT connection status. It contains no HAP PIN/setup URI, broker password, media payload, frame, local fixture path, or credentials. Video processing remains UNKNOWN_NOT_VERIFIED unless source-to-output evidence passes the documented threshold. HAP advertises PCMA mono 8 kHz live audio; end-to-end playback remains unverified.\n',
     };
     if (Object.values(contents).reduce((sum, content) => sum + Buffer.byteLength(content), 0) > 8_000_000) throw new Error('Diagnostic input exceeds size limit');
     const entries = Object.fromEntries(Object.entries(contents).map(([name, content]) => [name, strToU8(content)]));

@@ -149,8 +149,8 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     { type: 'submit', key: 'enableHomeKitCamera', title: language === 'EN' ? 'Publish selected camera to HomeKit' : 'Publicar la cámara seleccionada en HomeKit',
       group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT',
       description: language === 'EN'
-        ? 'Publishes one independent HAP IP camera with a fresh probe and stable identity. It does not pair automatically; use the QR/manual code below. The current live route is H.264 video-only; processing remains UNKNOWN_NOT_VERIFIED.'
-        : 'Publica una cámara IP HAP independiente con una sonda reciente e identidad estable. No la empareja automáticamente; usa el QR/código manual de abajo. La ruta actual ofrece solo video H.264; el procesamiento queda UNKNOWN_NOT_VERIFIED.',
+        ? 'Publishes one independent HAP IP camera with a fresh probe and stable identity. It does not pair automatically; use the QR/manual code below. The route offers H.264 video and advertises PCMA 8 kHz mono audio; live audio and processing remain unverified until observed in Apple Home.'
+        : 'Publica una cámara IP HAP independiente con sonda reciente e identidad estable. No la empareja automáticamente; usa el QR/código manual de abajo. Ofrece video H.264 y anuncia audio PCMA mono 8 kHz; el audio en vivo y el procesamiento siguen sin verificarse hasta observarlos en Apple Home.',
       onClick: async (config: Record<string, unknown>) => {
         const cameraId = typeof config.homeKitCameraId === 'string' ? config.homeKitCameraId.trim() : '';
         const sourceId = typeof config.homeKitSourceId === 'string' ? config.homeKitSourceId.trim() : '';

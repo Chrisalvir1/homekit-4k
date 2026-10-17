@@ -42,12 +42,14 @@ test('HomeKit manual setup codes use the expected 3-2-3 form and reject reserved
 
 test('branded HomeKit QR is a high-correction SVG with a yellow house and never prints the setup URI as text', async () => {
   const uri = 'X-HM://0123456789ABC';
-  const dataUrl = await brandedHomeKitSetupQr(uri);
+  const dataUrl = await brandedHomeKitSetupQr(uri, '123-45-678', 'Lab Camera');
   assert.match(dataUrl, /^data:image\/svg\+xml;base64,/u);
   const svg = Buffer.from(dataUrl.split(',')[1]!, 'base64').toString('utf8');
   assert.match(svg, /viewBox="0 0 \d+ \d+"/u); assert.match(svg, /stroke="#F2B705"/u); assert.match(svg, /fill="#F2B705"/u);
+  assert.match(svg, /123-45-678/u); assert.match(svg, /Lab Camera/u); assert.match(svg, /APPLE HOMEKIT HAP/u);
   assert.ok(!svg.includes(uri));
   await assert.rejects(brandedHomeKitSetupQr('rtsp://bad'), /invalid format/);
+  await assert.rejects(brandedHomeKitSetupQr(uri, 'invalid', 'Lab Camera'), /PIN format/);
 });
 
 test('per-camera accessory config persists selected source and exactly five safe PTZ slots', async () => {

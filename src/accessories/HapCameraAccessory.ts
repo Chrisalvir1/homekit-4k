@@ -27,7 +27,8 @@ export interface CameraStreamState {
 }
 
 type OutgoingVideo = { socket: ReturnType<typeof createSocket>; port: number; ssrc: number; srtp: SrtpContext };
-type PreparedSession = { address: string; targetPort: number; video: OutgoingVideo };
+type OutgoingAudio = { socket: ReturnType<typeof createSocket>; port: number; ssrc: number; srtp: SrtpContext };
+type PreparedSession = { address: string; videoTargetPort: number; audioTargetPort: number; video: OutgoingVideo; audio: OutgoingAudio };
 type RunningSession = PreparedSession & { input: RtpSession; subscriptions: Array<{ dispose(): void }> };
 
 function errorValue(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }
@@ -52,13 +53,13 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
 
   options(): CameraStreamingOptions {
     const fps = this.selected.inspection.fps?.value ?? 30;
-    // No HomeKit audio codec is advertised until a source-to-AAC-ELD/Opus
-    // conversion has passed the audio fidelity tests. This is a video-only
-    // configuration; the fallback Opus declaration in hap-nodejs is disabled.
+    // Camera.UI converts the selected source audio to G.711 A-law (PCMA) at
+    // 8 kHz for HomeKit. AAC input metadata is not itself proof of a live route.
     return { supportedCryptoSuites: [SRTP_AES_CM_128_HMAC_SHA1_80],
       video: { codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
         resolutions: [[this.selected.inspection.width!.value, this.selected.inspection.height!.value,
-          Math.min(60, Math.max(1, Math.round(fps)))]] } };
+          Math.min(60, Math.max(1, Math.round(fps)))]] },
+      audio: { codecs: [{ type: 'PCMA', audioChannels: 1, bitrate: 0, samplerate: 8 }], comfort_noise: false } };
   }
 
   handleSnapshotRequest(request: { height: number; width: number }, callback: (error?: Error, buffer?: Buffer) => void): void {
@@ -74,23 +75,31 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
 
   private async prepare(request: PrepareStreamRequest): Promise<PrepareStreamResponse> {
     if (this.prepared.has(request.sessionID) || this.running.has(request.sessionID)) throw new Error('Duplicate HAP stream session ID');
-    if (request.video.srtpCryptoSuite !== SRTP_AES_CM_128_HMAC_SHA1_80) throw new Error('HAP selected an unsupported video SRTP suite');
+    if (request.video.srtpCryptoSuite !== SRTP_AES_CM_128_HMAC_SHA1_80 ||
+      request.audio.srtpCryptoSuite !== SRTP_AES_CM_128_HMAC_SHA1_80) throw new Error('HAP selected an unsupported SRTP suite');
     const family = request.addressVersion === 'ipv6' ? 'udp6' : 'udp4';
-    const socket = await bindUdp(family);
-    const endpoint = socket.address();
-    if (typeof endpoint === 'string') { socket.close(); throw new Error('UDP endpoint allocation did not return a socket address'); }
+    const videoSocket = await bindUdp(family);
+    const audioSocket = await bindUdp(family).catch(error => { videoSocket.close(); throw error; });
+    const videoEndpoint = videoSocket.address(); const audioEndpoint = audioSocket.address();
+    if (typeof videoEndpoint === 'string' || typeof audioEndpoint === 'string') {
+      videoSocket.close(); audioSocket.close(); throw new Error('UDP endpoint allocation did not return socket addresses');
+    }
 
-    // HomeKit's prepare request contains controller-side key material. Generate
-    // independent accessory-to-controller master material for the response.
-    const masterKey = randomBytes(16);
-    const masterSalt = randomBytes(14);
-    const ssrc = randomBytes(4).readUInt32BE(0) || 1;
-    const video: OutgoingVideo = { socket, port: endpoint.port, ssrc, srtp: new SrtpContext(masterKey, masterSalt) };
-    this.prepared.set(request.sessionID, { address: request.targetAddress, targetPort: request.video.port, video });
-    const responseKey = Buffer.from(masterKey);
-    const responseSalt = Buffer.from(masterSalt);
-    masterKey.fill(0); masterSalt.fill(0);
-    return { video: { port: video.port, ssrc: video.ssrc, srtp_key: responseKey, srtp_salt: responseSalt } };
+    // HomeKit's prepare request contains controller-side key material. Use
+    // independent accessory-to-controller keys and SSRCs for both RTP tracks.
+    const videoKey = randomBytes(16); const videoSalt = randomBytes(14);
+    const audioKey = randomBytes(16); const audioSalt = randomBytes(14);
+    const video: OutgoingVideo = { socket: videoSocket, port: videoEndpoint.port,
+      ssrc: randomBytes(4).readUInt32BE(0) || 1, srtp: new SrtpContext(videoKey, videoSalt) };
+    const audio: OutgoingAudio = { socket: audioSocket, port: audioEndpoint.port,
+      ssrc: randomBytes(4).readUInt32BE(0) || 1, srtp: new SrtpContext(audioKey, audioSalt) };
+    this.prepared.set(request.sessionID, { address: request.targetAddress, videoTargetPort: request.video.port,
+      audioTargetPort: request.audio.port, video, audio });
+    const responseVideoKey = Buffer.from(videoKey); const responseVideoSalt = Buffer.from(videoSalt);
+    const responseAudioKey = Buffer.from(audioKey); const responseAudioSalt = Buffer.from(audioSalt);
+    videoKey.fill(0); videoSalt.fill(0); audioKey.fill(0); audioSalt.fill(0);
+    return { video: { port: video.port, ssrc: video.ssrc, srtp_key: responseVideoKey, srtp_salt: responseVideoSalt },
+      audio: { port: audio.port, ssrc: audio.ssrc, srtp_key: responseAudioKey, srtp_salt: responseAudioSalt } };
   }
 
   handleStreamRequest(request: StreamingRequest, callback: (error?: Error) => void): void {
@@ -104,15 +113,21 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   private async start(request: Extract<StreamingRequest, { type: 'start' }>, callback: (error?: Error) => void): Promise<void> {
     const prepared = this.prepared.get(request.sessionID);
     if (!prepared) { callback(new Error('HAP stream was not prepared')); return; }
+    if (request.audio.codec !== 'PCMA' || request.audio.sample_rate !== 8 || request.audio.channel !== 1 || request.audio.packet_time <= 0) {
+      const error = new Error('The negotiated HomeKit audio format is not the supported PCMA 8 kHz mono route');
+      this.report(error.message, error, request.sessionID); await this.stopSession(request.sessionID); callback(error); return;
+    }
     if (request.video.width !== this.selected.inspection.width?.value || request.video.height !== this.selected.inspection.height?.value) {
       const error = new Error('The negotiated HAP dimensions do not match the probed Camera.UI source; refusing an implicit video resize');
       this.report(error.message, error); await this.stopSession(request.sessionID); callback(error); return;
     }
-    const sourceUrl = this.selected.source.generateRTSPUrl({ video: true, audio: false, backchannel: false, gop: true });
+    const sourceUrl = this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true });
     const input = this.selected.source.createRtpSession(sourceUrl);
     const running: RunningSession = { ...prepared, input, subscriptions: [] };
     running.subscriptions.push(input.onVideoRtp.subscribe(packet =>
-      this.forward(packet, running.video, request.video.pt, running.address, running.targetPort, request.sessionID)));
+      this.forward(packet, running.video, request.video.pt, running.address, running.videoTargetPort, request.sessionID)));
+    running.subscriptions.push(input.onAudioRtp.subscribe(packet =>
+      this.forward(packet, running.audio, request.audio.pt, running.address, running.audioTargetPort, request.sessionID)));
     running.subscriptions.push(input.onError.subscribe(error => {
       this.report('Camera.UI RTP source failed during HAP live session', error, request.sessionID);
       void this.stopSession(request.sessionID).catch(stopError => this.report('HAP RTP cleanup failed', errorValue(stopError), request.sessionID));
@@ -120,7 +135,9 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
     this.running.set(request.sessionID, running);
     try {
       await input.startStream({ video: { codec: 'h264', mtu: request.video.mtu,
-        payloadType: request.video.pt, ssrc: running.video.ssrc } });
+        payloadType: request.video.pt, ssrc: running.video.ssrc }, audio: { codec: 'pcma', mtu: request.video.mtu,
+        payloadType: request.audio.pt, ssrc: running.audio.ssrc, sampleRate: 8_000, channels: 1,
+        frameDuration: request.audio.packet_time } });
       this.prepared.delete(request.sessionID);
       callback();
     } catch (error) {
@@ -129,7 +146,7 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
     }
   }
 
-  private forward(packet: RtpPacket, track: OutgoingVideo, payloadType: number, address: string, port: number, sessionId: string): void {
+  private forward(packet: RtpPacket, track: OutgoingVideo | OutgoingAudio, payloadType: number, address: string, port: number, sessionId: string): void {
     try {
       const output = packet.clone();
       output.header.payloadType = payloadType;
@@ -148,8 +165,8 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
       for (const subscription of running.subscriptions) {
         try { subscription.dispose(); } catch (error) { this.report('HAP RTP subscription cleanup failed', errorValue(error), sessionId); }
       }
-      try { await running.input.stop(); } finally { this.destroyTrack(running.video, sessionId); }
-    } else if (prepared) this.destroyTrack(prepared.video, sessionId);
+      try { await running.input.stop(); } finally { this.destroyTrack(running.video, sessionId); this.destroyTrack(running.audio, sessionId); }
+    } else if (prepared) { this.destroyTrack(prepared.video, sessionId); this.destroyTrack(prepared.audio, sessionId); }
   }
 
   async close(): Promise<void> {

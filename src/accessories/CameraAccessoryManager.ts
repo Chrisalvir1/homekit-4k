@@ -36,7 +36,7 @@ export interface AccessoryView {
   width?: number;
   height?: number;
   processing: 'UNKNOWN_NOT_VERIFIED';
-  audio: 'NOT_ADVERTISED_UNVERIFIED';
+  audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED';
   entities: Array<{ id: string; type: string; name: string; capabilities: string[] }>;
   ptz?: { available: boolean; enabled: boolean; patrolEnabled: boolean; capabilities: string[];
     nativePresets?: string[]; positions: Array<({ name: string; position: { pan: number; tilt: number; zoom: number }; includeInPatrol: boolean } | null)>;
@@ -46,8 +46,19 @@ export interface AccessoryView {
 
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
 
-export async function brandedHomeKitSetupQr(setupUri: string): Promise<string> {
+function escapeXml(value: string): string {
+  return value.replace(/[&<>"']/gu, character => {
+    if (character === '&') return '&amp;';
+    if (character === '<') return '&lt;';
+    if (character === '>') return '&gt;';
+    if (character === '"') return '&quot;';
+    return '&apos;';
+  });
+}
+
+export async function brandedHomeKitSetupQr(setupUri: string, manualCode = '--- -- ---', accessoryName = 'HOMEKIT 4K'): Promise<string> {
   if (!/^X-HM:\/\/[A-Z0-9]{9}[A-Z0-9]{4}$/u.test(setupUri)) throw new Error('HAP setup URI has an invalid format');
+  if (manualCode !== '--- -- ---' && !PIN_FORMAT.test(manualCode)) throw new Error('HAP returned an invalid setup PIN format');
   const qr = await QRCode.toString(setupUri, { type: 'svg', errorCorrectionLevel: 'H', margin: 4,
     color: { dark: '#171717', light: '#FFFFFF' } });
   const match = qr.match(/viewBox="0 0 (\d+) (\d+)"/u);
@@ -58,7 +69,10 @@ export async function brandedHomeKitSetupQr(setupUri: string): Promise<string> {
   const x = (width - side) / 2; const y = (height - side) / 2;
   const iconX = width / 2; const iconY = height / 2;
   const brand = `<rect x="${x}" y="${y}" width="${side}" height="${side}" rx="1.3" fill="#FFFFFF" stroke="#F2B705" stroke-width="0.6"/><path d="M${iconX - 3.1} ${iconY - 0.2}L${iconX} ${iconY - 3.1}L${iconX + 3.1} ${iconY - 0.2}V${iconY + 3.1}H${iconX + 1.0}V${iconY + 0.8}H${iconX - 1.0}V${iconY + 3.1}H${iconX - 3.1}Z" fill="#F2B705"/>`;
-  const svg = qr.replace('</svg>', `${brand}</svg>`);
+  const qrSvg = qr.replace('</svg>', `${brand}</svg>`);
+  const qrContents = qrSvg.replace(/^.*?<svg[^>]*>/su, '').replace(/<\/svg>\s*$/u, '');
+  const safeName = escapeXml(accessoryName.trim().slice(0, 48) || 'HOMEKIT 4K');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="490" height="575" viewBox="0 0 490 575" role="img" aria-label="Apple HomeKit setup for ${safeName}"><rect x="10" y="10" width="470" height="555" rx="42" fill="#F3F5F9" stroke="#D7DCE5" stroke-width="2"/><rect x="22" y="22" width="446" height="531" rx="34" fill="#FFFFFF"/><path d="M48 80L77 54L106 80V106H86V87H68V106H48Z" fill="#F2B705"/><path d="M45 80L77 50L109 80" fill="none" stroke="#D99700" stroke-width="5" stroke-linejoin="round"/><text x="435" y="73" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="30" font-weight="700" letter-spacing="8" fill="#172033">${escapeXml(manualCode)}</text><text x="126" y="102" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="600" fill="#253047">${safeName}</text><rect x="48" y="125" width="394" height="394" rx="30" fill="#FFFFFF" stroke="#E4E8EE" stroke-width="2"/><svg x="68" y="145" width="354" height="354" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${qrContents}</svg><rect x="48" y="526" width="240" height="32" rx="16" fill="#E7EBF2"/><text x="168" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#687890">APPLE HOMEKIT HAP</text><rect x="300" y="526" width="142" height="32" rx="16" fill="#141B2A"/><text x="371" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">QR HOMEKIT</text></svg>`;
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
@@ -148,7 +162,7 @@ export class CameraAccessoryManager {
       await this.unpublish(cameraId);
       const paired = await this.storedPairingState(cameraId);
       this.statuses.set(cameraId, { cameraId, name: cameraId, published: false, paired, entities: [],
-        processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED', error: 'Camera.UI unassigned this camera.' });
+        processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', error: 'Camera.UI unassigned this camera.' });
     });
   }
 
@@ -392,7 +406,8 @@ export class CameraAccessoryManager {
 
   async pairingQr(cameraId: string): Promise<string> {
     const pairing = await this.pairing(cameraId);
-    return pairing ? brandedHomeKitSetupQr(pairing.setupUri) : '';
+    const name = this.host.cameraDevice(cameraId)?.name ?? 'HOMEKIT 4K';
+    return pairing ? brandedHomeKitSetupQr(pairing.setupUri, pairing.manualCode, name) : '';
   }
 
   async snapshot(): Promise<AccessoryView[]> {
@@ -406,13 +421,13 @@ export class CameraAccessoryManager {
         return { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId, published: true,
           paired: live.paired, sourceId: live.sourceId, videoCodec: inspected.codec?.value,
           width: inspected.width?.value, height: inspected.height?.value,
-          processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId),
+          processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId),
           ptz: await this.ptzInfo(cameraId),
           ...(live.error ? { error: live.error } : {}) } satisfies AccessoryView;
       }
       const status = this.statuses.get(cameraId) ?? { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId,
         published: false, paired: await this.storedPairingState(cameraId), processing: 'UNKNOWN_NOT_VERIFIED',
-        audio: 'NOT_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId) } satisfies AccessoryView;
+        audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId) } satisfies AccessoryView;
       return { ...status, paired: status.paired || await this.storedPairingState(cameraId),
         entities: this.entityView(cameraId), ptz: await this.ptzInfo(cameraId) };
     }));
@@ -614,7 +629,7 @@ export class CameraAccessoryManager {
       catch (error) {
         this.statuses.set(cameraId, { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId,
           published: false, paired: await this.storedPairingState(cameraId), entities: this.entityView(cameraId),
-          processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED',
+          processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED',
           error: error instanceof Error ? error.message : 'Unable to refresh accessory configuration' });
         this.diagnostics.error(error);
       }
@@ -635,7 +650,7 @@ export class CameraAccessoryManager {
       const camera = this.host.cameraDevice(cameraId);
       if (camera) this.statuses.set(cameraId, { cameraId, name: camera.name, published: false,
         paired: this.statuses.get(cameraId)?.paired ?? false, entities: this.entityView(cameraId),
-        processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED' });
+        processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED' });
       return;
     }
     const info = this.runtime().AccessoryInfo.load(live.username);
@@ -644,7 +659,7 @@ export class CameraAccessoryManager {
     this.statuses.set(cameraId, { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId, published: true,
       paired: live.paired, sourceId: live.sourceId, videoCodec: inspection.codec?.value,
       width: inspection.width?.value, height: inspection.height?.value, processing: 'UNKNOWN_NOT_VERIFIED',
-      audio: 'NOT_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId), ...(live.error ? { error: live.error } : {}) });
+      audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId), ...(live.error ? { error: live.error } : {}) });
   }
 
   private findPtz(cameraId: string): SensorLike | undefined {
