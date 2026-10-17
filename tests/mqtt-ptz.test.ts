@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { stat } from 'node:fs/promises';
+import { test } from 'node:test';
+import { connect as mqttConnect } from 'mqtt';
+import type { SensorLike } from '@camera.ui/sdk';
+import { CameraAccessoryManager } from '../src/accessories/CameraAccessoryManager.ts';
+import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
+import { Diagnostics } from '../src/diagnostics/Diagnostics.ts';
+import { MqttPtzBridge } from '../src/mqtt/MqttPtzBridge.ts';
+import { MqttSettingsStore } from '../src/mqtt/MqttSettingsStore.ts';
+import { temporary } from './helpers.ts';
+
+class FakeMqttClient extends EventEmitter {
+  connected = false;
+  ended = false;
+  readonly published: Array<{ topic: string; payload: string; retain: boolean }> = [];
+  readonly subscriptions: string[] = [];
+  publish(topic: string, payload: string, options: { retain: boolean }, callback?: (error?: Error) => void) {
+    this.published.push({ topic, payload, retain: options.retain }); callback?.();
+  }
+  subscribe(topic: string, _options: unknown, callback?: (error?: Error) => void) {
+    this.subscriptions.push(topic); callback?.();
+  }
+  end(_force: boolean, callback?: () => void) { this.ended = true; this.connected = false; callback?.(); }
+  setConnected(value: boolean) { this.connected = value; }
+}
+
+class FakeObservable<T> {
+  private readonly listeners = new Set<(value: T) => void>();
+  subscribe(listener: (value: T) => void) { this.listeners.add(listener); return { dispose: () => { this.listeners.delete(listener); } }; }
+  emit(value: T) { for (const listener of this.listeners) listener(value); }
+}
+
+function fakeSensor(id: string, type: string, values: Record<string, unknown>, capabilities: string[] = []): SensorLike {
+  const propertyChanged = new FakeObservable<{ property: string; value: unknown; timestamp: number }>();
+  const capabilitiesChanged = new FakeObservable<string[]>();
+  const connectedChanged = new FakeObservable<boolean>();
+  const assignmentChanged = new FakeObservable<readonly string[]>();
+  const sensor = { id, type, name: id, displayName: id, connected: true, assignedCameraIds: ['lab-camera'], capabilities,
+    onPropertyChanged: propertyChanged, onCapabilitiesChanged: capabilitiesChanged, onConnectedChanged: connectedChanged,
+    onAssignmentChanged: assignmentChanged, hasCapability: (capability: string) => capabilities.includes(capability),
+    getValue: (property: string) => values[property], getValues: () => values,
+    updateValue: async (property: string, value: unknown) => { values[property] = value; propertyChanged.emit({ property, value, timestamp: Date.now() }); },
+  } as unknown as SensorLike;
+  return sensor;
+}
+
+test('MQTT credentials persist privately, remain absent from public state, and invalid broker settings fail closed', async () => {
+  const t = await temporary();
+  try {
+    const store = new MqttSettingsStore(t.root);
+    assert.equal((await store.get()).host, '');
+    await store.update({ host: '127.0.0.1', port: 8883, tls: true, username: 'lab-user', password: 'lab-only-secret',
+      baseTopic: 'homekit4k/lab', discoveryPrefix: 'homeassistant' });
+    const publicView = await store.publicView();
+    assert.deepEqual(publicView, { host: '127.0.0.1', port: 8883, tls: true, username: 'lab-user',
+      baseTopic: 'homekit4k/lab', discoveryPrefix: 'homeassistant' });
+    assert.equal('password' in publicView, false);
+    assert.equal('discoveryIds' in publicView, false);
+    const fileStat = await stat(`${t.root}/mqtt/settings.json`);
+    assert.equal(fileStat.mode & 0o777, 0o600);
+    await assert.rejects(store.update({ host: 'mqtt://127.0.0.1' }), /hostname or IP/u);
+    await assert.rejects(store.update({ port: 65536 }), /port/u);
+    await assert.rejects(store.update({ baseTopic: 'homekit4k//unsafe' }), /topic prefix/u);
+    assert.equal((await store.get()).password, 'lab-only-secret');
+  } finally { await t.close(); }
+});
+
+test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camera, applies commands, and ignores retained commands', async () => {
+  const t = await temporary();
+  try {
+    const client = new FakeMqttClient();
+    let patrolEnabled = false;
+    const listeners = new Set<(cameraId: string, value: boolean) => void>();
+    const accessoryManager = {
+      snapshot: async () => [{ cameraId: 'lab-camera', name: 'Synthetic camera', published: true, paired: false,
+        processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED', entities: [],
+        ptz: { available: true, enabled: true, patrolEnabled, capabilities: ['pan', 'tilt', 'absolutePosition', 'velocityControl'],
+          positions: [{ name: 'Front', position: { pan: 0, tilt: 0, zoom: 0 }, includeInPatrol: true },
+            { name: 'Driveway', position: { pan: 0.2, tilt: 0, zoom: 0 }, includeInPatrol: true }, null, null, null],
+          defaultPositionSlot: 1, patrolIntervalSeconds: 15 } }],
+      onPtzPatrolStateChanged: (listener: (cameraId: string, value: boolean) => void) => {
+        listeners.add(listener); return () => { listeners.delete(listener); };
+      },
+      setPtzPatrolEnabled: async (_cameraId: string, value: boolean) => {
+        patrolEnabled = value; for (const listener of listeners) listener('lab-camera', value);
+      },
+    } as unknown as CameraAccessoryManager;
+    const values: Array<{ property: string; value: unknown }> = [];
+    const light = fakeSensor('camera-light', 'light', { on: false, brightness: 0 }, ['brightness']);
+    const motion = fakeSensor('camera-motion', 'motion', { detected: false });
+    const siren = fakeSensor('camera-siren', 'siren', { active: false, volume: 0 }, ['volume']);
+    const battery = fakeSensor('camera-battery', 'battery', { level: 82, charging: 'NOT_CHARGING', low: false }, ['charging', 'lowBattery']);
+    const nativePtz = fakeSensor('camera-ptz', 'ptz', { presets: ['Home', 'Driveway'], position: { pan: 0, tilt: 0, zoom: 0 } }, ['presets']);
+    const originalLightUpdate = light.updateValue.bind(light);
+    Object.defineProperty(light, 'updateValue', { value: async (property: string, value: unknown) => {
+      values.push({ property, value }); await originalLightUpdate(property, value);
+    } });
+    const sirenWrites: Array<{ property: string; value: unknown }> = [];
+    const originalSirenUpdate = siren.updateValue.bind(siren);
+    Object.defineProperty(siren, 'updateValue', { value: async (property: string, value: unknown) => {
+      sirenWrites.push({ property, value }); await originalSirenUpdate(property, value);
+    } });
+    const cameraUi = { allSensors: () => [light, motion, siren, battery, nativePtz],
+      cameraDevice: (id: string) => id === 'lab-camera' ? { id, name: 'Synthetic camera' } : undefined } as unknown as CameraUiAdapter;
+    const injectedConnect = ((options: { host?: string; port?: number; protocol?: string }) => {
+      assert.equal(options.host, '127.0.0.1'); assert.equal(options.port, 1883); assert.equal(options.protocol, 'mqtt');
+      queueMicrotask(() => { client.setConnected(true); client.emit('connect'); });
+      return client;
+    }) as unknown as typeof mqttConnect;
+    const bridge = new MqttPtzBridge(cameraUi, accessoryManager, new Diagnostics(), t.root, injectedConnect);
+    await bridge.settings.update({ discoveryIds: ['lab-camera'] });
+    await bridge.configure({ host: '127.0.0.1' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const discovery = client.published.filter(item => item.topic.startsWith('homeassistant/switch/') && item.topic.endsWith('/patrol/config') && item.payload);
+    assert.equal(discovery.length, 1);
+    assert.equal(discovery[0]!.retain, true);
+    const payload = JSON.parse(discovery[0]!.payload) as { name: string; unique_id: string; command_topic: string; state_topic: string };
+    assert.equal(payload.name, 'PTZ Patrol — Synthetic camera');
+    assert.equal(payload.unique_id.startsWith('homekit4k_'), true);
+    assert.match(payload.command_topic, /^homekit4k\/.+\/patrol\/set$/u);
+    assert.match(payload.state_topic, /^homekit4k\/.+\/patrol\/state$/u);
+    assert.ok(client.published.some(item => item.topic === 'homeassistant/switch/lab-camera/ptz_enabled/config' && item.payload === ''),
+      'migration must remove the former Camera.UI native-preset switch');
+    assert.ok(client.published.some(item => item.topic === payload.state_topic && item.payload === 'OFF' && item.retain));
+    assert.ok(client.subscriptions.includes('homekit4k/+/patrol/set'));
+    assert.ok(client.subscriptions.includes('homekit4k/entities/+/set'));
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config')).length, 1);
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config')).length, 1);
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/binary_sensor/') && item.topic.endsWith('/config')).length, 2);
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/sensor/') && item.topic.endsWith('/config')).length, 2);
+    assert.equal(client.published.filter(item => item.topic.includes('camera-ptz')).length, 0, 'PTZ must not create per-property or per-preset MQTT entities');
+
+    client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: true });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(patrolEnabled, false, 'retained commands must never replay as a PTZ action');
+    client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(patrolEnabled, true);
+    assert.ok(client.published.some(item => item.topic === payload.state_topic && item.payload === 'ON' && item.retain));
+
+    const lightDiscovery = client.published.find(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config'))!;
+    const lightConfig = JSON.parse(lightDiscovery.payload) as { command_topic: string };
+    client.emit('message', lightConfig.command_topic, Buffer.from('{"state":"ON","brightness":128}'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(values, [{ property: 'on', value: true }, { property: 'brightness', value: 50 }]);
+    assert.ok(client.published.some(item => item.payload.includes('"state":"ON"') && item.topic.includes('/entities/')));
+    const sirenDiscovery = client.published.find(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config'))!;
+    const sirenConfig = JSON.parse(sirenDiscovery.payload) as { command_topic: string };
+    client.emit('message', sirenConfig.command_topic, Buffer.from('{"state":"ON","volume_level":0.5}'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(sirenWrites, [{ property: 'active', value: true }, { property: 'volume', value: 50 }]);
+    assert.deepEqual(await bridge.snapshot(), { configured: true, connected: true, discoveryPrefix: 'homeassistant',
+      baseTopic: 'homekit4k', entities: 6, ptzSwitches: 1 });
+    await bridge.close(); await bridge.close();
+    assert.equal(client.ended, true);
+  } finally { await t.close(); }
+});
+
+test('MQTT bridge does not advertise patrol from native Camera.UI presets without saved-position movement and stop capabilities', async () => {
+  const t = await temporary();
+  try {
+    const client = new FakeMqttClient();
+    const accessoryManager = {
+      snapshot: async () => [{ cameraId: 'lab-camera', name: 'Synthetic camera', published: false, paired: false,
+        processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED', entities: [],
+        ptz: { available: true, enabled: false, patrolEnabled: false, capabilities: ['pan', 'presets'],
+          positions: [{ name: 'Manual 1', position: { pan: 0, tilt: 0, zoom: 0 }, includeInPatrol: true },
+            { name: 'Manual 2', position: { pan: 0, tilt: 0, zoom: 0 }, includeInPatrol: true }, null, null, null],
+          defaultPositionSlot: 1, patrolIntervalSeconds: 15 } }],
+      onPtzPatrolStateChanged: () => () => undefined,
+    } as unknown as CameraAccessoryManager;
+    const cameraUi = { allSensors: () => [], cameraDevice: () => undefined } as unknown as CameraUiAdapter;
+    const injectedConnect = ((_options: unknown) => {
+      queueMicrotask(() => { client.setConnected(true); client.emit('connect'); });
+      return client;
+    }) as unknown as typeof mqttConnect;
+    const bridge = new MqttPtzBridge(cameraUi, accessoryManager, new Diagnostics(), t.root, injectedConnect);
+    await bridge.configure({ host: '127.0.0.1' });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/switch/') && item.topic.endsWith('/config')).length, 0);
+    assert.equal((await bridge.snapshot()).ptzSwitches, 0);
+    await bridge.close();
+  } finally { await t.close(); }
+});

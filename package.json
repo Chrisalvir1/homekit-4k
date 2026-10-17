@@ -1,9 +1,9 @@
 {
   "name": "@chrisalvir/camera-ui-homekit-4k",
-  "displayName": "HOMEKIT 4K \u2014 by Chrisalvir",
+  "displayName": "HOMEKIT 4K — by Chrisalvir",
   "version": "0.4.0",
   "private": true,
-  "description": "Independent Camera.UI integration. Phase 4: native audio engine in development; no accessory publication.",
+  "description": "Camera.UI integration that exports selected cameras as independent HomeKit accessories.",
   "author": "Chrisalvir",
   "license": "UNLICENSED",
   "type": "module",
@@ -13,6 +13,7 @@
     "dist",
     "vendor/hap-nodejs",
     "docs",
+    "logo.png",
     "README.md"
   ],
   "engines": {
@@ -46,11 +47,14 @@
     "@camera.ui/sdk": "1.4.1",
     "@homebridge/hap-nodejs": "file:vendor/hap-nodejs",
     "@noble/ciphers": "2.4.0",
-    "fflate": "0.8.3"
+    "fflate": "0.8.3",
+    "mqtt": "5.16.0",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "@camera.ui/cli": "0.0.116",
     "@types/node": "24.10.0",
+    "@types/qrcode": "1.5.6",
     "eslint": "10.11.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.71.0"

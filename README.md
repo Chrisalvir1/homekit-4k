@@ -1,16 +1,34 @@
 # HOMEKIT 4K — by Chrisalvir
 
+![HOMEKIT 4K — by Chrisalvir](logo.png)
+
 Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
-**Fase 4 en desarrollo — versión 0.4.0.** Motor de audio con políticas de live
-y recording separadas del video, inspección de reloj RTP y diagnósticos.
-No publica accesorios HomeKit. Estado y evidencia: [docs/phase-4-validation.md](docs/phase-4-validation.md).
+**Fase 4 en desarrollo — versión 0.4.0.** Esta rama conecta una cámara
+seleccionada de Camera.UI con un accesorio HomeKit independiente usando H.264.
+El audio sigue sin anunciarse hasta validar una ruta compatible de extremo a
+extremo. La integración aún requiere pruebas en Camera.UI real; no se considera
+lista para otros usuarios ni para distribución. Estado y evidencia:
+[docs/phase-4-validation.md](docs/phase-4-validation.md).
 
 Fase 3 quedó cerrada mediante PR #2 y tag `v0.3.0`, con 12/12 rutas de video
 como `REMUX_REPACKETIZATION`; passthrough interno sigue sin verificarse. Se
 conservan [los 14 intentos nuevos](docs/phase-3-evidence.json) y el inventario
 histórico por separado.
+
+## Home Assistant y PTZ
+
+La rama incluye una integración MQTT en desarrollo para descubrir en Home
+Assistant las entidades de sensores que Camera.UI declara y un único switch
+PTZ por cámara. Ese switch controla `patrolEnabled` y recorre solo posiciones
+guardadas por HomeKit 4K y habilitadas para patrulla; al apagarlo manda STOP y
+regresa a la posición predeterminada guardada. Los presets nativos de
+Camera.UI no se usan para patrullar. El broker MQTT/Home Assistant real y una
+cámara PTZ física todavía no se han validado; consulta
+[la nota de integración](docs/home-assistant-mqtt.md). La vista en vivo junto
+al joystick está bloqueada como `BLOCKED_BY_CAMERA_UI_ADMIN_SDK`; PTZ no está
+completo para operar hasta resolverlo.
 
 ## Desarrollo
 

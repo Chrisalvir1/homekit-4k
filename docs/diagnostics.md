@@ -72,3 +72,16 @@ decodificación independiente hasta que el laboratorio verifica el audio real.
 No se exportan payloads, grabaciones, rutas locales, URLs, claves ni frames.
 Las muestras sintéticas temporales se separan físicamente del directorio de
 diagnósticos y se eliminan al terminar las mediciones.
+
+## MQTT y PTZ
+
+El estado administrativo de MQTT informa si hay broker configurado/conectado,
+el prefijo de discovery, el tema base y los conteos de entidades y switches PTZ;
+omite usuario/contraseña. Fallos del broker, discovery o comandos se agrupan
+bajo el componente `mqtt`, sin registrar el payload de comandos ni credenciales.
+El estado PTZ incluye capabilities declaradas, las cinco posiciones guardadas,
+cuáles participan en patrulla, la posición predeterminada y el valor persistido
+`patrolEnabled`. Este estado confirma el ciclo de control del plugin, no que la
+cámara haya terminado físicamente de moverse. No se guarda video en los
+diagnósticos. La vista en vivo junto al joystick queda bloqueada por
+`BLOCKED_BY_CAMERA_UI_ADMIN_SDK`.

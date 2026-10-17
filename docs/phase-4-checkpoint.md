@@ -59,4 +59,38 @@ The synthetic harness validates PCMA→Opus, PCMU→Opus, PCMA→AAC, PCMU→AAC
 
 ## Scope guardrails
 
-The Mac mini M4 production pilot is a future separately authorized phase. During Phase 4 do not connect to it or use real cameras. No HomeKit accessories, QR/pairing, Apple Home, real HKSV/iCloud, talkback, PTZ, npm, release, tag, PR or merge are authorized in Phase 4. Stop at Phase 4 and wait for approval.
+The Mac mini M4 production pilot is a future separately authorized phase. The original Phase 4 audio matrix did not connect to it or use real cameras; its authorization excluded PTZ and Home Assistant testing. The user later requested a Home Assistant PTZ patrol switch, implemented in the current worktree as an unvalidated addendum described below. Do not use the Mac mini M4 or production cameras for that work. No npm, release, tag, PR or merge is authorized here.
+
+## Corrección PTZ registrada después de este checkpoint
+
+“Zonas PTZ” son posiciones guardadas por HomeKit 4K, no zonas de detección.
+Cada cámara tiene hasta cinco posiciones con nombre editable, inclusión en
+patrulla y una predeterminada. El switch MQTT controla `patrolEnabled` y usa
+únicamente esas posiciones; OFF manda STOP y vuelve al default. Los presets
+nativos de Camera.UI son informativos y no participan en la patrulla.
+
+La interfaz live view + joystick queda como
+`BLOCKED_BY_CAMERA_UI_ADMIN_SDK`. SDK 1.4.1 ofrece JPEG y FMP4, pero el esquema
+Admin no ofrece reproductor ni componentes personalizados. No se simula video
+en vivo ni se crea un servidor/plugin UI alternativo.
+
+## Worktree update 2026-10-16 — MQTT/PTZ clarification and live-view blocker
+
+- Branch remains `phase/4-audio-engine`; this work is local and uncommitted. No
+  install into Camera.UI, host change, commit, push, release or merge was done.
+- Added Camera.UI sensor-to-Home-Assistant MQTT discovery and one retained PTZ
+  patrol switch per camera. Under the latest correction, patrol requires SDK
+  `absolutePosition` and `velocityControl`, at least two saved positions
+  included in patrol, and a saved default. ON cycles only HomeKit 4K positions;
+  OFF stops velocity and commands the saved default. A retained command is
+  ignored. These are unit/simulated-broker results, not real HA or PTZ hardware
+  validation.
+- Live view beside the PTZ joystick is blocked by the installed Admin schema;
+  do not simulate it or add a plugin-owned server/alternate UI.
+- Latest `pnpm check`: build, typecheck, lint and 123/123 tests passed. Latest
+  V8 coverage: 80.90% lines, 76.98% branches, 80.30% functions. Camera.UI bundle
+  and smoke passed at 4.11 MB; the logo was included. Smoke used SDK injection,
+  not a running host.
+- No real Home Assistant broker or physical PTZ camera was used. The Mac mini
+  M4 and production cameras remain untouched. Audio matrix conclusions above
+  are unchanged; Phase 4 remains unaccepted.

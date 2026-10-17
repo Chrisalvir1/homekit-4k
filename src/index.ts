@@ -15,6 +15,8 @@ import { UnavailableRecordingAdapter } from './recording/RecordingAdapter.ts';
 import { NativeVideoEngine } from './media/NativeVideoEngine.ts';
 import { NativeAudioEngine } from './audio/NativeAudioEngine.ts';
 import { CameraUiAudioAdapter } from './camera-ui/CameraUiAudioAdapter.ts';
+import { CameraAccessoryManager } from './accessories/CameraAccessoryManager.ts';
+import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
 /** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
@@ -27,6 +29,8 @@ export default class HomeKit4K extends BasePlugin {
   readonly video: NativeVideoEngine;
   readonly audio: NativeAudioEngine;
   readonly recording = new UnavailableRecordingAdapter();
+  readonly accessories: CameraAccessoryManager;
+  readonly mqtt: MqttPtzBridge;
   readonly admin: AdminController;
   private unbind: () => void;
   private stopping?: Promise<void>;
@@ -43,8 +47,10 @@ export default class HomeKit4K extends BasePlugin {
         message: `Synthetic audio capture ${evidence.result}`, details: evidence }));
     this.identities = new IdentityStore(api.storagePath);
     this.flags = new FeatureFlagStore(api.storagePath);
+    this.accessories = new CameraAccessoryManager(this.host, this.hap, this.identities, this.video, this.diagnostics, api.storagePath);
+    this.mqtt = new MqttPtzBridge(this.host, this.accessories, this.diagnostics, api.storagePath);
     this.admin = new AdminController(this.host, this.sessions, this.diagnostics, this.flags, this.version,
-      new DiagnosticBundleExporter(api.storagePath), this.hap, this.video, undefined, this.audio);
+      new DiagnosticBundleExporter(api.storagePath), this.hap, this.video, undefined, this.audio, this.accessories, this.mqtt);
     this.unbind = this.host.lifecycle(() => this.start().catch(error => this.diagnostics.error(error)),
       () => this.stop().catch(error => this.diagnostics.error(error)));
   }
@@ -56,25 +62,40 @@ export default class HomeKit4K extends BasePlugin {
     if (this.stopping) return;
     this.host.attach(camera);
     try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
+    try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error); }
+    await this.mqtt.refresh();
   }
   async onCameraReleased(cameraId: string): Promise<void> {
     const results = await this.sessions.closeCamera(cameraId);
     for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
+    try { await this.accessories.cameraUnavailable(cameraId); } catch (error) { this.diagnostics.error(error); }
     this.host.release(cameraId);
+    await this.mqtt.refresh();
     // Persisted identity intentionally retained across unassignment/reassignment.
   }
   async configureSensors(sensors: SensorLike[]): Promise<void> { for (const sensor of sensors) await this.onSensorAdded(sensor); }
-  async onSensorAdded(sensor: SensorLike): Promise<void> { if (!this.stopping) this.host.sensorAdded(sensor); }
-  async onSensorReleased(id: string): Promise<void> { this.host.sensorReleased(id); }
+  async onSensorAdded(sensor: SensorLike): Promise<void> {
+    if (this.stopping) return;
+    this.host.sensorAdded(sensor);
+    try { await this.accessories.sensorsChanged(); } catch (error) { this.diagnostics.error(error); }
+    await this.mqtt.refresh();
+  }
+  async onSensorReleased(id: string): Promise<void> {
+    this.host.sensorReleased(id);
+    try { await this.accessories.sensorsChanged(); } catch (error) { this.diagnostics.error(error); }
+    await this.mqtt.refresh();
+  }
   start(): Promise<void> {
     if (this.stopping) return this.stopping;
     this.starting ??= (async () => {
       for (const initialize of [() => this.diagnostics.initializeModes(), () => this.identities.migrate(),
-        () => this.flags.snapshot(), () => this.hap.initialize()]) {
+        () => this.flags.snapshot(), () => this.hap.initialize(this.api.storagePath)]) {
         try { await initialize(); } catch (error) { this.diagnostics.error(error); }
       }
       if (this.stopping) return;
-      this.diagnostics.logger.log({ message: 'HOMEKIT 4K core startup complete; no automatic media or accessory publication',
+      try { await this.accessories.start(); } catch (error) { this.diagnostics.error(error); }
+      try { await this.mqtt.start(); } catch (error) { this.diagnostics.error(error); }
+      this.diagnostics.logger.log({ message: 'HOMEKIT 4K ready; camera accessories publish only after explicit Admin action',
         severity: 'INFO', component: 'core', stage: 'startup',
         details: { node: process.version, sdk: this.admin.runtime.sdkVersion, cameraUi: this.admin.runtime.cameraUiVersion,
           hapInspection: this.hap.state, hapVersion: this.hap.version, hapCryptoProvider: this.hap.cryptoProvider,
@@ -87,6 +108,8 @@ export default class HomeKit4K extends BasePlugin {
     this.stopping ??= Promise.resolve().then(async () => {
       this.unbind();
       await this.starting?.catch(error => this.diagnostics.error(error));
+      await this.mqtt.close().catch(error => this.diagnostics.error(error));
+      await this.accessories.close().catch(error => this.diagnostics.error(error));
       const results = await this.sessions.closeAll();
       for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
       await Promise.allSettled([this.audio.close(), this.hap.close(), this.recording.close()]);

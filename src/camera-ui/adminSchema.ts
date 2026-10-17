@@ -15,9 +15,10 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     const value: unknown = storage.values.diagnosticCameraId;
     return typeof value === 'string' && value.trim() ? value.trim() : undefined;
   };
-  const sections = ['overview', 'cameras', 'sessions', 'videoDiagnostics', 'audioDiagnostics', 'diagnostics', 'versions', 'featureFlags'] as const;
+  const sections = ['overview', 'cameras', 'sessions', 'accessories', 'videoDiagnostics', 'audioDiagnostics', 'diagnostics', 'versions', 'featureFlags'] as const;
   const sectionTitles: Record<(typeof sections)[number], string> = {
-    overview: 'RESUMEN', cameras: 'CÁMARAS', sessions: 'SESIONES', videoDiagnostics: 'MOTOR DE VIDEO', audioDiagnostics: 'MOTOR DE AUDIO',
+    overview: 'RESUMEN', cameras: 'CÁMARAS', sessions: 'SESIONES', accessories: 'HOMEKIT Y EMPAREJAMIENTO',
+    videoDiagnostics: 'MOTOR DE VIDEO', audioDiagnostics: 'MOTOR DE AUDIO',
     diagnostics: 'DIAGNÓSTICOS', versions: 'VERSIONES', featureFlags: 'BANDERAS EXPERIMENTALES',
   };
   const fields: JsonSchema[] = [
@@ -135,6 +136,149 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
           await storage.setValue('videoFixturePath', '');
         }
       } },
+    { type: 'string', key: 'homeKitCameraId', title: language === 'EN' ? 'Exact Camera.UI camera ID' : 'ID exacto de la cámara Camera.UI',
+      group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT', store: true, defaultValue: '',
+      description: language === 'EN'
+        ? 'Use the exact ID of the one Camera.UI camera to export as its own HomeKit accessory. This does not add or modify a Camera.UI camera.'
+        : 'Escribe el ID exacto de una cámara de Camera.UI para exportarla como accesorio HomeKit independiente. No agrega ni modifica cámaras de Camera.UI.' },
+    { type: 'string', key: 'homeKitSourceId', title: language === 'EN' ? 'Exact video source ID' : 'ID exacto de la fuente de video',
+      group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT', store: true, defaultValue: '',
+      description: language === 'EN'
+        ? 'Select the source ID shown in CAMERAS. Export requires a live Camera.UI probe confirming H.264 and dimensions; HEVC and unverified metadata are rejected.'
+        : 'Elige el ID de fuente que aparece en CÁMARAS. La exportación exige una sonda activa de Camera.UI que confirme H.264 y resolución; se rechaza HEVC o metadata sin verificar.' },
+    { type: 'submit', key: 'enableHomeKitCamera', title: language === 'EN' ? 'Publish selected camera to HomeKit' : 'Publicar la cámara seleccionada en HomeKit',
+      group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT',
+      description: language === 'EN'
+        ? 'Publishes one independent HAP IP camera with a fresh probe and stable identity. It does not pair automatically; use the QR/manual code below. The current live route is H.264 video-only; processing remains UNKNOWN_NOT_VERIFIED.'
+        : 'Publica una cámara IP HAP independiente con una sonda reciente e identidad estable. No la empareja automáticamente; usa el QR/código manual de abajo. La ruta actual ofrece solo video H.264; el procesamiento queda UNKNOWN_NOT_VERIFIED.',
+      onClick: async (config: Record<string, unknown>) => {
+        const cameraId = typeof config.homeKitCameraId === 'string' ? config.homeKitCameraId.trim() : '';
+        const sourceId = typeof config.homeKitSourceId === 'string' ? config.homeKitSourceId.trim() : '';
+        await admin.enableHomeKitCamera(cameraId, sourceId);
+        return { toast: { type: 'success', message: language === 'EN'
+          ? 'The HomeKit camera is published on the local network. Pair it with the QR or manual code below.'
+          : 'La cámara HomeKit está publicada en la red local. Empareja con el QR o código manual de abajo.' } };
+      } },
+    { type: 'string', key: 'homeKitPairingState', title: language === 'EN' ? 'Accessory and pairing state' : 'Estado del accesorio y emparejamiento',
+      group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', format: 'textarea', readonly: true, store: false,
+      description: language === 'EN' ? 'Shows published/paired state and verified source metadata. No PIN or setup URI is included here.'
+        : 'Muestra el estado publicado/emparejado y los datos verificados de la fuente. Aquí no se incluye el PIN ni el setup URI.',
+      onGet: async () => JSON.stringify((await admin.snapshot()).accessories.filter(item =>
+        item.cameraId === storage.values.homeKitCameraId), null, 2) },
+    { type: 'string', key: 'homeKitPairingQr', title: language === 'EN' ? 'HomeKit setup QR' : 'QR de configuración HomeKit',
+      group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', format: 'image', readonly: true, store: false,
+      description: language === 'EN' ? 'Scan this code in Apple Home while the accessory is unpaired. It contains the accessory setup URI.'
+        : 'Escanea este código en Apple Home mientras el accesorio no esté emparejado. Contiene el setup URI del accesorio.',
+      onGet: async () => admin.accessoryPairingQr(String(storage.values.homeKitCameraId ?? '')) },
+    { type: 'string', key: 'homeKitPairingCode', title: language === 'EN' ? 'Manual HomeKit setup code' : 'Código manual de HomeKit',
+      group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', readonly: true, store: false,
+      description: language === 'EN' ? 'Enter this eight-digit code in Apple Home if QR scanning is unavailable. Hidden after pairing.'
+        : 'Introduce este código de ocho dígitos en Apple Home si no puedes escanear el QR. Se oculta al emparejar.',
+      onGet: async () => (await admin.accessoryPairing(String(storage.values.homeKitCameraId ?? '')))?.manualCode ?? '' },
+    { type: 'submit', key: 'disableHomeKitCamera', title: language === 'EN' ? 'Stop publishing selected accessory' : 'Dejar de publicar el accesorio seleccionado',
+      group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO',
+      description: language === 'EN' ? 'Stops the HAP server for this camera and keeps its identity/pairing data for later re-enable.'
+        : 'Detiene el servidor HAP de esta cámara y conserva su identidad y datos de emparejamiento para volver a habilitarla.',
+      onClick: async (config: Record<string, unknown>) => {
+        const cameraId = typeof config.homeKitCameraId === 'string' ? config.homeKitCameraId.trim() : '';
+        await admin.disableHomeKitCamera(cameraId);
+        return { toast: { type: 'success', message: language === 'EN' ? 'HomeKit accessory unpublished.' : 'Accesorio HomeKit dejado de publicar.' } };
+      } },
+    { type: 'submit', key: 'unlinkHomeKitCamera', title: language === 'EN' ? 'Clear local HomeKit pairing' : 'Borrar el emparejamiento HomeKit local',
+      group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', color: 'warn',
+      description: language === 'EN'
+        ? 'Unpublishes the accessory and clears its local HAP pairing records. Remove the tile from Apple Home on the iPhone separately if it remains there.'
+        : 'Deja de publicar el accesorio y borra sus registros de emparejamiento HAP locales. Si el mosaico sigue en Apple Home, elimínalo también desde el iPhone.',
+      onClick: async (config: Record<string, unknown>) => {
+        const cameraId = typeof config.homeKitCameraId === 'string' ? config.homeKitCameraId.trim() : '';
+        await admin.unlinkHomeKitCamera(cameraId);
+        return { toast: { type: 'success', message: language === 'EN'
+          ? 'Local HAP pairing data cleared. Check Apple Home on the iPhone for any remaining tile.'
+          : 'Se borraron los datos HAP locales. Revisa Apple Home en el iPhone y elimina el mosaico si todavía aparece.' } };
+      } },
+    { type: 'string', key: 'homeKitPtzUiBlocker', title: language === 'EN' ? 'PTZ live-view interface status' : 'Estado de interfaz PTZ con video en vivo',
+      group: 'PTZ', readonly: true, store: false,
+      description: language === 'EN'
+        ? 'This Admin SDK cannot render the required live player. Position editing and manual movement stay unavailable here until Camera.UI provides an officially supported live-view extension.'
+        : 'Este SDK del Admin no puede mostrar el reproductor en vivo requerido. La edición de posiciones y el movimiento manual permanecen deshabilitados aquí hasta que Camera.UI ofrezca una extensión oficial de video en vivo.',
+      onGet: async () => 'BLOCKED_BY_CAMERA_UI_ADMIN_SDK' },
+    { type: 'string', key: 'homeKitPtzState', title: language === 'EN' ? 'PTZ capability and saved positions' : 'Capacidades PTZ y posiciones guardadas',
+      group: 'PTZ', format: 'textarea', readonly: true, store: false,
+      description: language === 'EN' ? 'Shows SDK-declared axes and operations, the current position, five HomeKit 4K position slots, patrol selection and the default return slot. Native Camera.UI presets are informational only.'
+        : 'Muestra ejes y operaciones declarados por el SDK, posición actual, cinco espacios HomeKit 4K, selección de patrulla y retorno predeterminado. Los presets nativos de Camera.UI son solo informativos.',
+      onGet: async () => JSON.stringify(await admin.ptzInfo(String(storage.values.homeKitCameraId ?? '')) ??
+        { available: false, enabled: false, patrolEnabled: false, capabilities: [], positions: [null, null, null, null, null], patrolIntervalSeconds: 15 }, null, 2) },
+    { type: 'boolean', key: 'homeKitPtzPatrolEnabled', title: language === 'EN' ? 'PTZ patrol enabled' : 'Patrullaje PTZ activado',
+      group: 'PTZ', store: false,
+      description: language === 'EN' ? 'ON patrols only saved HomeKit 4K positions marked for patrol. OFF sends STOP and commands the saved default position; a missing default is reported as incomplete.'
+        : 'ACTIVADO recorre solo posiciones HomeKit 4K guardadas y marcadas para patrulla. APAGADO envía STOP y ordena volver a la posición predeterminada; si falta, informa configuración incompleta.',
+      onGet: async () => (await admin.ptzInfo(String(storage.values.homeKitCameraId ?? '')))?.patrolEnabled ?? false,
+      onSet: async value => {
+        if (typeof value !== 'boolean') throw new Error('PTZ patrol state must be enabled or disabled');
+        await admin.setPtzPatrolEnabled(String(storage.values.homeKitCameraId ?? ''), value);
+      } },
+    { type: 'boolean', key: 'homeKitPtzEnabled', title: language === 'EN' ? 'Enable PTZ commands' : 'Habilitar comandos PTZ',
+      group: 'PTZ', store: false, defaultValue: false,
+      description: language === 'EN' ? 'Turns this plugin’s PTZ controls on or off. It succeeds only when the assigned Camera.UI sensor declares relativeMove or absolutePosition.'
+        : 'Activa o desactiva los controles PTZ de este plugin. Solo se habilita si el sensor Camera.UI asignado declara relativeMove o absolutePosition.',
+      onGet: async () => (await admin.ptzInfo(String(storage.values.homeKitCameraId ?? '')))?.enabled ?? false,
+      onSet: async value => {
+        if (typeof value !== 'boolean') throw new Error('PTZ state must be enabled or disabled');
+        await admin.setPtzEnabled(String(storage.values.homeKitCameraId ?? ''), value);
+      } },
+    { type: 'string', key: 'homeKitPtzAutotrackingNote', title: language === 'EN' ? 'Person / animal / vehicle tracking' : 'Seguimiento de personas / animales / vehículos',
+      group: 'PTZ', readonly: true, store: false,
+      description: language === 'EN'
+        ? 'Camera.UI SDK exposes current autotracking settings as read-only. HOMEKIT 4K will not change tracking labels or start a duplicate detector until the SDK provides a supported write/control API.'
+        : 'El SDK de Camera.UI expone los ajustes actuales de seguimiento como solo lectura. HOMEKIT 4K no cambiará las etiquetas ni iniciará un detector duplicado hasta que el SDK ofrezca un control de escritura compatible.',
+      onGet: async () => language === 'EN' ? 'Read-only through the current Camera.UI SDK.' : 'Solo lectura en la versión actual del SDK Camera.UI.' },
+    { type: 'string', key: 'homeKitMqttHost', title: language === 'EN' ? 'MQTT broker host' : 'Host del broker MQTT', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: '', description: language === 'EN' ? 'Hostname or IP address only. Leave empty to disable MQTT. HomeKit 4K never starts a broker.'
+        : 'Solo nombre de host o dirección IP. Déjalo vacío para desactivar MQTT. HomeKit 4K nunca inicia un broker.',
+      onGet: async () => (await admin.mqttSettings())?.host ?? '' },
+    { type: 'number', key: 'homeKitMqttPort', title: language === 'EN' ? 'MQTT broker port' : 'Puerto del broker MQTT', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: 1883, minimum: 1, maximum: 65535, step: 1,
+      description: language === 'EN' ? 'TCP port exposed by your existing MQTT broker.' : 'Puerto TCP del broker MQTT que ya tienes configurado.',
+      onGet: async () => (await admin.mqttSettings())?.port ?? 1883 },
+    { type: 'boolean', key: 'homeKitMqttTls', title: language === 'EN' ? 'Use TLS' : 'Usar TLS', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: false, description: language === 'EN' ? 'Enable mqtts:// for an existing TLS-enabled broker.'
+        : 'Activa mqtts:// para un broker existente con TLS habilitado.', onGet: async () => (await admin.mqttSettings())?.tls ?? false },
+    { type: 'string', key: 'homeKitMqttUsername', title: language === 'EN' ? 'MQTT username (optional)' : 'Usuario MQTT (opcional)', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: '', description: language === 'EN' ? 'Optional broker account name.' : 'Nombre opcional de la cuenta del broker.',
+      onGet: async () => (await admin.mqttSettings())?.username ?? '' },
+    { type: 'string', key: 'homeKitMqttPassword', title: language === 'EN' ? 'MQTT password (optional)' : 'Contraseña MQTT (opcional)', group: 'MQTT / HOME ASSISTANT',
+      format: 'password', store: false, defaultValue: '', description: language === 'EN' ? 'Saved in a local owner-only file; never included in diagnostics. Leave blank to keep the saved value.'
+        : 'Se guarda en un archivo local solo accesible por el propietario y nunca se incluye en diagnósticos. Déjala vacía para conservar el valor guardado.',
+      onGet: async () => '' },
+    { type: 'boolean', key: 'homeKitMqttClearPassword', title: language === 'EN' ? 'Clear saved MQTT password' : 'Borrar la contraseña MQTT guardada', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: false, description: language === 'EN' ? 'Select only when removing the saved broker password.'
+        : 'Actívalo solo para eliminar la contraseña del broker guardada.' },
+    { type: 'string', key: 'homeKitMqttBaseTopic', title: language === 'EN' ? 'MQTT topic prefix' : 'Prefijo de temas MQTT', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: 'homekit4k', description: language === 'EN' ? 'Base path for Home Assistant entity states/commands and one PTZ patrol switch per camera.'
+        : 'Ruta base para los estados/comandos de entidades de Home Assistant y un switch de patrullaje PTZ por cámara.',
+      onGet: async () => (await admin.mqttSettings())?.baseTopic ?? 'homekit4k' },
+    { type: 'string', key: 'homeKitHaDiscoveryPrefix', title: language === 'EN' ? 'Home Assistant discovery prefix' : 'Prefijo de descubrimiento de Home Assistant', group: 'MQTT / HOME ASSISTANT',
+      store: false, defaultValue: 'homeassistant', description: language === 'EN' ? 'Usually homeassistant; change only if your Home Assistant MQTT integration uses another prefix.'
+        : 'Normalmente homeassistant; cámbialo solo si la integración MQTT de Home Assistant usa otro prefijo.',
+      onGet: async () => (await admin.mqttSettings())?.discoveryPrefix ?? 'homeassistant' },
+    { type: 'string', key: 'homeKitMqttState', title: language === 'EN' ? 'MQTT and Home Assistant status' : 'Estado MQTT y Home Assistant',
+      group: 'MQTT / HOME ASSISTANT', format: 'textarea', readonly: true, store: false,
+      description: language === 'EN' ? 'Connection state, discovered Camera.UI entity count, and one PTZ patrol switch per compatible camera. No credentials are shown.'
+        : 'Estado de conexión, entidades de Camera.UI descubiertas y un switch PTZ por cámara compatible. No muestra credenciales.',
+      onGet: async () => JSON.stringify((await admin.snapshot()).mqtt, null, 2) },
+    { type: 'submit', key: 'saveHomeKitMqtt', title: language === 'EN' ? 'Save MQTT settings and connect' : 'Guardar ajustes MQTT y conectar',
+      group: 'MQTT / HOME ASSISTANT', description: language === 'EN' ? 'Connects to your configured broker, discovers Camera.UI entities such as light, siren, motion, and battery, plus one retained PTZ patrol switch per camera using HomeKit 4K saved positions.'
+        : 'Conecta con el broker configurado, descubre entidades de Camera.UI como luz, sirena, movimiento y batería, y publica un único switch retained de patrullaje PTZ por cámara que usa posiciones guardadas por HomeKit 4K.',
+      onClick: async config => {
+        const settings = { host: String(config.homeKitMqttHost ?? '').trim(), port: Number(config.homeKitMqttPort ?? 1883),
+          tls: config.homeKitMqttTls === true, username: String(config.homeKitMqttUsername ?? '').trim() || undefined,
+          password: typeof config.homeKitMqttPassword === 'string' ? config.homeKitMqttPassword : undefined,
+          baseTopic: String(config.homeKitMqttBaseTopic ?? 'homekit4k'),
+          discoveryPrefix: String(config.homeKitHaDiscoveryPrefix ?? 'homeassistant') };
+        if (config.homeKitMqttClearPassword === true) await admin.clearMqttPassword(settings);
+        else await admin.configureMqtt(settings);
+        return { toast: { type: 'success', message: language === 'EN' ? 'MQTT settings saved; connection status is shown below.' : 'Ajustes MQTT guardados; el estado de conexión aparece abajo.' } };
+      } },
     { type: 'submit', key: 'exportDiagnosticBundle', title: 'Exportar paquete de diagnóstico de HomeKit 4K', group: 'DIAGNÓSTICOS',
       description: 'Prepara un archivo ZIP con información del plugin, aplicando la eliminación de datos sensibles antes de ofrecer la descarga desde Camera.UI.',
       onClick: async () => {
@@ -225,6 +369,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     const groups: Record<string, string> = {
       'ADMINISTRACIÓN HOMEKIT 4K': 'HOMEKIT 4K ADMIN', 'MODO DE DIAGNÓSTICO': 'DIAGNOSTIC MODE',
       'BANDERAS EXPERIMENTALES': 'EXPERIMENTAL FLAGS', 'MOTOR DE VIDEO': 'VIDEO ENGINE', 'MOTOR DE AUDIO': 'AUDIO ENGINE', 'DIAGNÓSTICOS': 'DIAGNOSTICS',
+      'MQTT / HOME ASSISTANT': 'MQTT / HOME ASSISTANT',
     };
     const enumLabels: Record<string, Record<string, string>> = {
       diagnosticModeSelection: { OFF: 'OFF — no extra diagnostics', NORMAL: 'NORMAL — routine activity', VERBOSE: 'VERBOSE — more context', TRACE: 'TEMPORARY TRACE — maximum detail, expires automatically' },

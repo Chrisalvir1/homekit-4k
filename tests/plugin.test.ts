@@ -35,6 +35,11 @@ test('admin schemas expose only supported fields; export uses host temporary dow
     const fields = plugin.storageSchema;
     assert.ok(fields.some(f => f.key === 'admin.overview'));
     assert.ok(fields.every(f => ['string', 'number', 'boolean', 'button', 'submit'].includes(f.type)));
+    const ptzUiBlocker = fields.find(f => f.key === 'homeKitPtzUiBlocker');
+    assert.equal(ptzUiBlocker?.type, 'string');
+    if (ptzUiBlocker?.type === 'string') assert.equal(await ptzUiBlocker.onGet?.(), 'BLOCKED_BY_CAMERA_UI_ADMIN_SDK');
+    assert.equal(fields.some(f => /^homeKitPtz(?:Move|zoom|Stop|Preset)|^saveHomeKitPtzPreset|^setHomeKitPtzDefault|^deleteHomeKitPtzPosition|^moveHomeKitPtzPreset|^returnHomeKitPtzDefault/u.test(f.key)), false,
+      'Admin must not expose PTZ position editing or movement without its required live video interface');
     const exportField = fields.find(f => f.key === 'exportDiagnosticBundle');
     assert.equal(exportField?.type, 'submit');
     const disableFlags = fields.find(f => f.key === 'disableExperimentalFlags');

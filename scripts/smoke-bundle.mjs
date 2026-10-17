@@ -16,7 +16,11 @@ const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-bundle-smoke-'));
 const previousDirectory = process.cwd();
 try {
   // CLI archives runtime files and removes staging files after ZIP creation.
-  for (const [name, content] of Object.entries(unzipSync(await readFile(join(root, 'bundle.zip'))))) {
+  const archive = unzipSync(await readFile(join(root, 'bundle.zip')));
+  const logo = archive['logo.png'];
+  assert.ok(logo, 'Camera.UI package must contain the plugin icon');
+  assert.equal(Buffer.from(logo.subarray(0, 8)).toString('hex'), '89504e470d0a1a0a');
+  for (const [name, content] of Object.entries(archive)) {
     assert.ok(!name.startsWith('/') && !name.split('/').includes('..'));
     if (name.endsWith('/')) continue;
     const target = join(temporary, name);

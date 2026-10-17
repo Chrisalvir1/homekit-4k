@@ -22,6 +22,9 @@ import { verifyFixtureEvidence, FixtureVerificationError, type VerifiedFixtureEv
 import { buildInfo, fixtureBuildInfo, fixtureManifestBase64 } from '../generated/build-info.ts';
 import { NativePassthroughVerifier } from '../media/NativePassthroughVerifier.ts';
 import type { VideoEvidence } from '../types/media.ts';
+import type { CameraAccessoryManager, PairingView } from '../accessories/CameraAccessoryManager.ts';
+import type { MqttPtzBridge } from '../mqtt/MqttPtzBridge.ts';
+import type { MqttSettings } from '../mqtt/MqttSettingsStore.ts';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
 import { withTimeout } from '../sessions/resilience.ts';
 import { TimeoutError } from '../errors/errors.ts';
@@ -43,7 +46,9 @@ export class AdminController {
   constructor(private readonly host: CameraUiAdapter, private readonly sessions: SessionManager,
     private readonly diagnostics: Diagnostics, private readonly flags: FeatureFlagStore,
     private readonly version: VersionManager, private readonly exporter: DiagnosticBundleExporter,
-    private readonly hap?: InspectableHapAdapter, private readonly video?: NativeVideoEngine, runId?: string, private readonly audio?: NativeAudioEngine) {
+    private readonly hap?: InspectableHapAdapter, private readonly video?: NativeVideoEngine, runId?: string,
+    private readonly audio?: NativeAudioEngine, private readonly accessories?: CameraAccessoryManager,
+    private readonly mqtt?: MqttPtzBridge) {
     this.mediaLabRunId = runId ?? `HK4K-PHASE3E-${new Date().toISOString().replace(/[-:.]/gu, '').replace('Z', '')}-${randomUUID()}`;
   }
   async snapshot(): Promise<AdminSnapshot> {
@@ -94,7 +99,87 @@ export class AdminController {
         available: this.hap.available, cryptoProvider: this.hap.cryptoProvider,
         hapVersion: this.hap.version, symbols: [...this.hap.capabilities] } : undefined,
       cameras: cameras.length, activeSessions: sessions.length + (this.audio?.snapshot().activeJobs ?? 0) }, cameras, sessions, videoDiagnostics, audioDiagnostics: this.audio?.snapshot() ?? null,
-      diagnostics: this.diagnostics.snapshot(), versions: this.version.snapshot(), featureFlags };
+      diagnostics: this.diagnostics.snapshot(), versions: this.version.snapshot(), featureFlags,
+      accessories: this.accessories ? await this.accessories.snapshot() : [], mqtt: this.mqtt ? await this.mqtt.snapshot() : null };
+  }
+
+  async enableHomeKitCamera(cameraId: string, sourceId: string): Promise<void> {
+    if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
+    await this.accessories.enable(cameraId, sourceId);
+  }
+  async disableHomeKitCamera(cameraId: string): Promise<void> {
+    if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
+    await this.accessories.disable(cameraId);
+  }
+  async unlinkHomeKitCamera(cameraId: string): Promise<void> {
+    if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
+    await this.accessories.unlink(cameraId);
+  }
+  async accessoryPairing(cameraId: string): Promise<PairingView | undefined> {
+    return this.accessories?.pairing(cameraId);
+  }
+  async accessoryPairingQr(cameraId: string): Promise<string> {
+    return this.accessories?.pairingQr(cameraId) ?? '';
+  }
+  async ptzInfo(cameraId: string) { return this.accessories?.ptzInfo(cameraId); }
+  async setPtzEnabled(cameraId: string, enabled: boolean): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.setPtzEnabled(cameraId, enabled);
+    await this.mqtt?.refresh();
+  }
+  async setPtzPatrolEnabled(cameraId: string, enabled: boolean): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ patrol is unavailable');
+    await this.accessories.setPtzPatrolEnabled(cameraId, enabled);
+    await this.mqtt?.refresh();
+  }
+  async setPtzPresetIncludedInPatrol(cameraId: string, slot: number, included: boolean): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.setPtzPresetIncludedInPatrol(cameraId, slot, included);
+    await this.mqtt?.refresh();
+  }
+  async movePtzRelative(cameraId: string, panDelta: number, tiltDelta: number, zoomDelta: number): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.movePtzRelative(cameraId, panDelta, tiltDelta, zoomDelta);
+  }
+  async jogPtz(cameraId: string, pan: number, tilt: number, zoom: number): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.jogPtz(cameraId, pan, tilt, zoom);
+  }
+  async stopPtz(cameraId: string): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.stopPtz(cameraId);
+  }
+  async savePtzPreset(cameraId: string, slot: number, name: string): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.savePtzPreset(cameraId, slot, name);
+    await this.mqtt?.refresh();
+  }
+  async deletePtzPreset(cameraId: string, slot: number): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.deletePtzPreset(cameraId, slot);
+    await this.mqtt?.refresh();
+  }
+  async setDefaultPtzPreset(cameraId: string, slot: number): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.setDefaultPtzPreset(cameraId, slot);
+    await this.mqtt?.refresh();
+  }
+  async moveToPtzPreset(cameraId: string, slot: number): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.moveToPtzPreset(cameraId, slot);
+  }
+  async moveToDefaultPtzPreset(cameraId: string): Promise<void> {
+    if (!this.accessories) throw new Error('PTZ integration is unavailable');
+    await this.accessories.moveToDefaultPtzPreset(cameraId);
+  }
+  async configureMqtt(settings: Partial<MqttSettings>): Promise<void> {
+    if (!this.mqtt) throw new Error('MQTT bridge is unavailable');
+    await this.mqtt.configure(settings);
+  }
+  async mqttSettings() { return this.mqtt?.settings.publicView() ?? null; }
+  async clearMqttPassword(settings: Omit<Partial<MqttSettings>, 'password'>): Promise<void> {
+    if (!this.mqtt) throw new Error('MQTT bridge is unavailable');
+    await this.mqtt.clearPasswordAndConfigure(settings);
   }
   private recordMediaLabAttempt(attempt: MediaLabAttempt): void {
     const index = this.mediaLabAttempts.findIndex(item => item.attemptId === attempt.attemptId);

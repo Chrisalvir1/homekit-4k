@@ -184,3 +184,22 @@ archivo decodificable fallaron la señal sintética y las rutas Opus-input y
 AAC-input terminaron en validaciones fallidas. El video comparado conservó
 sus access units comprimidas, pero no se midió sincronía A/V en una línea de
 tiempo común. No se inicia Fase 5.
+
+## Requisito posterior: MQTT y patrullaje PTZ
+
+Después de esa matriz, el usuario precisó que Home Assistant debe recibir las
+entidades Camera.UI que el SDK exponga y tener un solo switch PTZ por cámara.
+El switch `patrolEnabled` recorre hasta cinco posiciones guardadas por HomeKit
+4K e incluidas en el recorrido. Al apagarlo, envía STOP y vuelve a la posición
+predeterminada guardada. Este comportamiento queda implementado en el árbol de
+trabajo actual con tests y broker simulado, pero no se incluyó en la matriz de
+audio descrita arriba ni se ha validado contra un broker/Home Assistant real o
+una cámara PTZ física. No cambia los resultados de audio ni convierte Fase 4
+en completada.
+
+El usuario añadió después una condición de usabilidad para PTZ: video en vivo
+junto al joystick para orientar la cámara, guardar hasta cinco posiciones y
+definir el retorno predeterminado. El formulario SDK actual no tiene un
+componente de video en vivo; el preview queda
+**BLOCKED_BY_CAMERA_UI_ADMIN_SDK** y los controles PTZ de este árbol no deben
+presentarse como una experiencia completa.

@@ -147,6 +147,26 @@ export class CameraUiAdapter {
     if (!source) throw new Error('Unknown synthetic audio source');
     return source;
   }
+  cameraDevice(cameraId: string): CameraDevice | undefined { return this.assigned.get(cameraId); }
+  cameraSource(cameraId: string, sourceId: string): CameraDeviceSource | undefined {
+    return this.assigned.get(cameraId)?.sources.find(source => source._id === sourceId);
+  }
+  sensorsForCamera(cameraId: string): SensorLike[] {
+    return [...this.sensors.values()].filter(sensor => sensor.assignedCameraIds.includes(cameraId));
+  }
+  /** Current sensor handles delivered to this plugin by Camera.UI. */
+  allSensors(): SensorLike[] { return [...this.sensors.values()]; }
+  async snapshotJpeg(cameraId: string, width?: number, height?: number): Promise<Buffer | undefined> {
+    const camera = this.assigned.get(cameraId);
+    const source = camera?.snapshotSource ?? camera?.streamSource;
+    if (!source) return undefined;
+    const result = await source.snapshot(true);
+    if (!result) return undefined;
+    // Camera.UI's snapshot API does not accept requested dimensions. Do not
+    // imply a resize; HAP's snapshot callback can return the host JPEG as-is.
+    void width; void height;
+    return Buffer.from(result);
+  }
   videoSources(cameraId: string): CameraVideoSourceRef[] {
     const camera = this.assigned.get(cameraId);
     if (!camera) return [];

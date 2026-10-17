@@ -25,6 +25,17 @@ a schema 1 sin regenerar IDs. No importa identidades del plugin oficial. La
 desasignación conserva identidad. La protección asume storagePath privado y no
 manipulado concurrentemente por procesos no confiables del mismo usuario.
 
+## MQTT y Home Assistant
+
+MQTT es una conexión saliente al broker que el administrador configura; el
+plugin no abre un broker, puerto ni listener de red. TLS es opcional según la
+configuración del broker. El usuario y la contraseña se guardan en
+`mqtt/settings.json` mediante el almacén atómico con permisos 0600 y no aparecen
+en el estado público del Admin ni en mensajes de diagnóstico. Dejar vacío el
+host desactiva la conexión. El plugin publica solo estados escalares admitidos
+por el SDK y comandos explícitos de esas entidades; no publica imágenes,
+payloads de detección, credenciales de cámara o URLs de fuentes.
+
 ## SecretRedactor
 
 Obligatorio antes del sink y antes del ZIP. El exportador solo acepta metadatos

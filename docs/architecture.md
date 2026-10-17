@@ -22,6 +22,7 @@ logs y descargas está en `camera-ui/`. El resto del núcleo usa tipos propios.
 | FeatureFlagStore | Persistencia global y override por cámara; OFF por defecto |
 | VersionManager | Metadatos generados y stable/beta; sin red ni updater |
 | DiagnosticBundleExporter | ZIP real redactado, tamaño y retención acotados |
+| MqttPtzBridge / MqttEntityMapper | Descubrimiento MQTT de entidades Camera.UI y un switch de patrullaje PTZ por cámara; broker real pendiente de validar |
 
 ## Límites
 
@@ -131,3 +132,29 @@ reescribe. La captura explícita sintética conserva evidencia de video RTP.
 CLASSIC_CAMERA_AUDIO, MULTI_TIER_RTP_AUDIO, WEBRTC_AUDIO, SECURE_VIDEO_AUDIO y
 HKSV_RECORDING_AUDIO son contratos distintos; raw RTP no prueba sus transportes
 HomeKit, SRTP, WebRTC o SFrame.
+
+## Home Assistant y presets PTZ — implementación pendiente de validación real
+
+`MqttEntityMapper` toma únicamente propiedades y capacidades descritas por
+`sensorMeta` del SDK. Convierte propiedades escalares compatibles a sensores,
+interruptores, luces o sirenas MQTT; omite sensores PTZ de ese mapeo genérico y
+no exporta objetos de detección crudos. Los comandos soportados vuelven a
+Camera.UI mediante `sensor.updateValue`.
+
+`MqttPtzBridge` publica discovery retained para entidades Camera.UI y ofrece
+como máximo un switch `PTZ Patrol` por cámara. Solo publica ese switch si el SDK
+expone `absolutePosition` y `velocityControl`, al menos dos posiciones guardadas
+por HomeKit 4K e incluidas en la patrulla, y una posición predeterminada válida.
+`patrolEnabled` se persiste como estado independiente. ON recorre las posiciones
+guardadas habilitadas; OFF cancela pasos pendientes, envía velocidad cero y
+ordena el regreso a la posición predeterminada. Los presets nativos de
+Camera.UI no forman parte de la ruta.
+
+La orden de regreso confirma que se envió la posición; el contrato inspeccionado
+no confirma que el movimiento físico haya terminado ni mide la posición final.
+Discovery, comandos y recorrido están cubiertos con pruebas unitarias y un
+broker simulado; MQTT real y cámara PTZ física quedan pendientes. La interfaz
+live-view + joystick sigue `BLOCKED_BY_CAMERA_UI_ADMIN_SDK`: el esquema Admin
+del SDK 1.4.1 no define reproductor de video ni componente personalizado.
+Detalle y límites:
+[`home-assistant-mqtt.md`](home-assistant-mqtt.md).

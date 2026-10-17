@@ -5,6 +5,9 @@ Dependencias directas de runtime:
 | Dependencia | Versión | Motivo / licencia declarada |
 |---|---|---|
 | @camera.ui/sdk | 1.4.1 | Contrato oficial y BasePlugin / MIT |
+| mqtt | 5.16.0 | Cliente MQTT saliente y discovery Home Assistant / MIT |
+| qrcode | 1.5.4 | Render local de QR HomeKit / MIT |
+| @homebridge/hap-nodejs | 2.2.3-homekit4k.1 | Fork local vendorizado HAP / Apache-2.0 |
 | fflate | 0.8.3 | ZIP sin procesos externos / MIT |
 | @noble/ciphers | 2.4.0 | HAP ChaCha20-Poly1305 portable / MIT |
 
@@ -42,13 +45,13 @@ externo es proporcionado por Camera.UI; el smoke inyecta el SDK instalado en un
 directorio temporal y no simula que exista un host real.
 Esto no sustituye una carga en una instalación real de Camera.UI.
 
-No se ha inicializado Git automáticamente. No hay push, PR, tag, release o
-publicación. El nombre npm está reservado conceptualmente; no se verificó
-propiedad/disponibilidad del scope y no se cambió por otro.
+El nombre npm está reservado conceptualmente; no se verificó
+propiedad/disponibilidad del scope y no se cambió por otro. La publicación
+sigue sin estar autorizada.
 
 El CLI requiere os/cpu explícitos. Se declara darwin/arm64 por el entorno pedido
 y verificado en desarrollo; otras plataformas no están anunciadas como probadas.
-No se genera un logo PNG: falta una identidad gráfica aprobada y es opcional.
+El logo aprobado se incluye como `logo.png` en el paquete.
 
 ## Fase 3: motor nativo de video
 
@@ -134,9 +137,19 @@ scripts OFF. Camera.UI descubre el paquete en su arranque normal. Esto se utiliz
 porque la API installPluginSchema 2.3.0 solo acepta nombre y versión de registro;
 no se encontró upload de bundles locales. No se publica npm para sortearlo.
 
-La rama de trabajo es phase/2-camera-ui-integration. main y v0.1.0 son el estado
-aprobado de Fase 1; no se modifican. El informe de Fase 1 conserva su contexto
-histórico previo a inicializar Git.
+El historial de esta sección describe el trabajo de Fase 2. La rama activa del
+proyecto evolucionó a `phase/4-audio-engine`; `main` y `v0.1.0` pertenecen al
+respaldo de Fase 1.
+
+## MQTT y PTZ
+
+Las pruebas `tests/mqtt-ptz.test.ts` usan un broker simulado para verificar
+discovery, comandos de luz/sirena, entidades escalares y un único switch PTZ
+por cámara. `tests/accessories.test.ts` verifica el recorrido de posiciones
+HomeKit 4K guardadas, el STOP y el regreso al default. Son pruebas del plugin,
+no una integración probada con Home Assistant o hardware PTZ. Consulta
+[la guía y sus límites](home-assistant-mqtt.md) antes de considerar la función
+lista para uso real.
 
 ## Audio sintético — Fase 4
 
