@@ -12,6 +12,7 @@ function aesCtr(key: Buffer, iv: Buffer, input: Buffer): Buffer {
 /** RFC 3711 AES-CM PRF key derivation for the default KDR=0 profile. */
 export function deriveSrtpSessionKeys(masterKey: Buffer, masterSalt: Buffer): {
   encryptionKey: Buffer; authenticationKey: Buffer; sessionSalt: Buffer;
+  srtcpEncryptionKey: Buffer; srtcpAuthenticationKey: Buffer; srtcpSessionSalt: Buffer;
 } {
   if (masterKey.length !== 16 || masterSalt.length !== 14) throw new RangeError('SRTP AES-128 requires a 16-byte master key and 14-byte master salt');
   const derive = (label: number, bytes: number): Buffer => {
@@ -22,16 +23,23 @@ export function deriveSrtpSessionKeys(masterKey: Buffer, masterSalt: Buffer): {
     iv[7] = iv[7]! ^ label;
     return aesCtr(masterKey, iv, Buffer.alloc(bytes));
   };
-  return { encryptionKey: derive(0x00, 16), authenticationKey: derive(0x01, 20), sessionSalt: derive(0x02, 14) };
+  return {
+    encryptionKey: derive(0x00, 16), authenticationKey: derive(0x01, 20), sessionSalt: derive(0x02, 14),
+    srtcpEncryptionKey: derive(0x03, 16), srtcpAuthenticationKey: derive(0x04, 20), srtcpSessionSalt: derive(0x05, 14),
+  };
 }
 
-/** Outbound SRTP AES_CM_128_HMAC_SHA1_80 (RFC 3711, KDR=0). */
+/** Outbound SRTP/SRTCP AES_CM_128_HMAC_SHA1_80 (RFC 3711, KDR=0). */
 export class SrtpContext {
   private readonly encryptionKey: Buffer;
   private readonly authenticationKey: Buffer;
   private readonly sessionSalt: Buffer;
+  private readonly srtcpEncryptionKey: Buffer;
+  private readonly srtcpAuthenticationKey: Buffer;
+  private readonly srtcpSessionSalt: Buffer;
   private roc = 0;
   private highestSequence?: number;
+  private srtcpIndex = 0;
 
   constructor(masterKey: Buffer, masterSalt: Buffer) {
     if (masterKey.length !== 16 || masterSalt.length !== 14) throw new RangeError('SRTP AES-128 requires a 16-byte master key and 14-byte master salt');
@@ -39,6 +47,9 @@ export class SrtpContext {
     this.encryptionKey = keys.encryptionKey;
     this.authenticationKey = keys.authenticationKey;
     this.sessionSalt = keys.sessionSalt;
+    this.srtcpEncryptionKey = keys.srtcpEncryptionKey;
+    this.srtcpAuthenticationKey = keys.srtcpAuthenticationKey;
+    this.srtcpSessionSalt = keys.srtcpSessionSalt;
   }
 
   protect(rtpPacket: Buffer): Buffer {
@@ -51,7 +62,7 @@ export class SrtpContext {
 
     const protectedPacket = Buffer.from(rtpPacket);
     const payload = rtpPacket.subarray(payloadOffset);
-    const encryptedPayload = aesCtr(this.encryptionKey, this.packetIv(ssrc, packetIndex), payload);
+    const encryptedPayload = aesCtr(this.encryptionKey, this.packetIv(this.sessionSalt, ssrc, packetIndex), payload);
     encryptedPayload.copy(protectedPacket, payloadOffset);
     const rocBytes = Buffer.alloc(4);
     rocBytes.writeUInt32BE(roc);
@@ -59,16 +70,32 @@ export class SrtpContext {
     return Buffer.concat([protectedPacket, tag]);
   }
 
+  protectRtcp(rtcpPacket: Buffer): Buffer {
+    if (rtcpPacket.length < 8 || rtcpPacket[0]! >> 6 !== 2) throw new RangeError('Invalid RTCP v2 packet');
+    const ssrc = rtcpPacket.readUInt32BE(4);
+    const index = ++this.srtcpIndex & 0x7fffffff;
+    const encryptedPayload = aesCtr(this.srtcpEncryptionKey, this.packetIv(this.srtcpSessionSalt, ssrc, BigInt(index)), rtcpPacket.subarray(8));
+    const indexWord = Buffer.alloc(4);
+    indexWord.writeUInt32BE((0x80000000 | index) >>> 0, 0);
+    const body = Buffer.concat([rtcpPacket.subarray(0, 8), encryptedPayload, indexWord]);
+    const tag = createHmac('sha1', this.srtcpAuthenticationKey).update(body).digest().subarray(0, AUTH_TAG_BYTES);
+    return Buffer.concat([body, tag]);
+  }
+
   close(): void {
     this.encryptionKey.fill(0);
     this.authenticationKey.fill(0);
     this.sessionSalt.fill(0);
+    this.srtcpEncryptionKey.fill(0);
+    this.srtcpAuthenticationKey.fill(0);
+    this.srtcpSessionSalt.fill(0);
     this.roc = 0;
     this.highestSequence = undefined;
+    this.srtcpIndex = 0;
   }
 
-  private packetIv(ssrc: number, packetIndex: bigint): Buffer {
-    const salt = BigInt(`0x${this.sessionSalt.toString('hex')}`) << 16n;
+  private packetIv(saltBytes: Buffer, ssrc: number, packetIndex: bigint): Buffer {
+    const salt = BigInt(`0x${saltBytes.toString('hex')}`) << 16n;
     const value = salt ^ (BigInt(ssrc) << 64n) ^ (packetIndex << 16n);
     const iv = Buffer.alloc(16);
     iv.writeBigUInt64BE((value >> 64n) & 0xffffffffffffffffn, 0);
