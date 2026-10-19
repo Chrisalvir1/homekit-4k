@@ -242,7 +242,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         bitrateKbps: Math.min(64, request.audio.max_bit_rate ?? 48), variableBitrate: request.audio.bit_rate === 0,
         videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
         transcodeVideo: true, h264VideoToolbox: this.runtime.h264VideoToolbox,
-        fps: request.video.fps, maxBitrateKbps: request.video.max_bit_rate };
+        fps: request.video.fps, maxBitrateKbps: request.video.max_bit_rate,
+        width: request.video.width, height: request.video.height };
       let resolveReady!: () => void;
       const ready = new Promise<void>(resolve => { resolveReady = resolve; });
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
@@ -283,7 +284,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           catch (error) { failure(safeError(error)); }
         }
       }, 1_000); session.rtcp.unref();
-      this.report(`HomeKit negotiated H264 audio ${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; RTP clock ${codec === 'OPUS' ? 48000 : 24000}; video 1080p normalized`, undefined, request.sessionID);
+      this.report(`HomeKit negotiated H264 live: audio=${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; video=${request.video.width}x${request.video.height} @ ${request.video.fps}fps maxBitrate=${request.video.max_bit_rate}kbps mtu=${request.video.mtu} (target=${session.address})`, undefined, request.sessionID);
     } catch (error) { await this.stopSession(request.sessionID); throw safeError(error); }
   }
   async stopSession(id: string): Promise<void> {

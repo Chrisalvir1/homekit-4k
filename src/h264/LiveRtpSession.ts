@@ -4,18 +4,22 @@ import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioR
 
 export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
-  transcodeVideo?: boolean; h264VideoToolbox?: boolean; fps?: number; maxBitrateKbps?: number }
+  transcodeVideo?: boolean; h264VideoToolbox?: boolean; fps?: number; maxBitrateKbps?: number;
+  width?: number; height?: number }
 export interface H264LiveSession { start(): Promise<void>; close(): Promise<void> }
 export function liveArgs(input: string, profile: H264LiveProfile, videoPort: number, audioPort: number): string[] {
-  const video = `rtp://127.0.0.1:${videoPort}?rtcpport=${videoPort}&pkt_size=${profile.mtu - 10}`;
-  const audio = `rtp://127.0.0.1:${audioPort}?rtcpport=${audioPort}&pkt_size=${profile.mtu - 10}`;
+  const pktSize = Math.min(profile.mtu - 10, 1188);
+  const video = `rtp://127.0.0.1:${videoPort}?rtcpport=${videoPort}&pkt_size=${pktSize}`;
+  const audio = `rtp://127.0.0.1:${audioPort}?rtcpport=${audioPort}&pkt_size=${pktSize}`;
   const fps = Math.min(30, Math.max(15, profile.fps ?? 15));
   const gop = fps * 2;
   const bitrate = profile.maxBitrateKbps ? `${Math.min(profile.maxBitrateKbps, 2996)}k` : '2000k';
+  const width = profile.width ?? 1920;
+  const height = profile.height ?? 1080;
   const videoArgs = profile.transcodeVideo
     ? [
         '-map', '0:v:0', '-an',
-        '-vf', 'scale=1920:1080',
+        '-vf', `scale=${width}:${height}`,
         ...(profile.h264VideoToolbox
           ? ['-c:v', 'h264_videotoolbox', '-b:v', bitrate, '-profile:v', 'main', '-level', '40', '-realtime', '1', '-g', String(gop), '-r', String(fps)]
           : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-b:v', bitrate, '-profile:v', 'main', '-level', '4.0', '-g', String(gop), '-r', String(fps)]),

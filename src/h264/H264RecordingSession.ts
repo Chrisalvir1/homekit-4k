@@ -37,8 +37,12 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const runtime = await inspectH264AudioRuntime(this.binaryPath);
       const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: true });
       if (this.audioEnabled) {
-        const observed = await probeH264Audio(input, runtime.binary);
-        this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels });
+        try {
+          const observed = await probeH264Audio(input, runtime.binary);
+          this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels });
+        } catch (probeError) {
+          this.report('h264-audio-input-fallback', { message: probeError instanceof Error ? probeError.message : String(probeError) });
+        }
       }
       if (this.stopping) throw new Error('H264 recording startup cancelled');
       const fragmentUs = options.fragDuration ?? 4_000_000;

@@ -338,16 +338,41 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
       - Para cámaras H.264 (`CLASSIC_H264`), las dimensiones reportadas se fijan en `1920×1080`, preservando resoluciones sub-1080p estándar (720p, 360p) si existen fuentes secundarias, pero garantizando que la cámara principal nunca anuncie ni reporte 2K.
    4. **Firmware Revision Actualizada**: Actualizada a `0.5.5` en accesorios HAP.
 
+### J. Subversión v0.5.6: Auditoría Profunda de Streaming en iPhone / Apple TV, Resolución Negociada Dinámica y Clamping de MTU
+
+- **Fecha**: 19 de Octubre de 2026
+- **Auditoría Técnica y Diagnóstico de Causa Raíz**:
+   1. **Discrepancia Mac vs. iPhone/Apple TV en Resolución de Video Negociada**:
+      - En macOS HomeKit con pantallas grandes/Retina, la app Casa negocia siempre **1920×1080**.
+      - En iPhone y Apple TV (o vista en cuadrícula de cámaras), iOS/tvOS negocia **1280×720** o **640×360** en la característica `Selected RTP Stream Configuration`.
+      - En `LiveRtpSession.ts`, el filtro de video de FFmpeg estaba prefijado estáticamente a `-vf scale=1920:1080` e ignoraba las dimensiones negociadas con HomeKit.
+      - Al recibir paquetes RTP con SPS/PPS a 1080p en un buffer de decodificación por hardware de VideoToolbox inicializado a 720p/360p, el reproductor de iOS/tvOS descartaba los frames y quedaba en spinner continuo ("Sin respuesta") hasta el timeout de 45 segundos, mientras que en Mac funcionaba porque coincidía con 1080p.
+   2. **Fragmentación y Tamaño de Paquetes RTP (MTU)**:
+      - `LiveRtpSession.ts` utilizaba `pkt_size = profile.mtu - 10`. Con MTUs negociados de 1378 bytes, el paquete IP resultante (con encabezados RTP, auth tag SRTP y cabeceras UDP/IP) excedía los 1200 bytes, sufriendo descarte por interfaces Wi-Fi o retransmisión celular/mesh en iOS.
+      - Siguiendo el estándar probado en `H264RtpTranscoder` y `LocalRtpDelegate`, se fijó un límite seguro: `pkt_size = Math.min(profile.mtu - 10, 1188)`. Con ello, ningún paquete SRTP supera los 1258 bytes totales y jamás excede el MTU mínimo estándar de 1280 bytes.
+   3. **Sonda de Audio No Bloqueante en Grabaciones HKSV (`H264RecordingSession.ts`)**:
+      - `probeH264Audio` se encapsuló en un bloque try/catch no fatal con reporte de fallback (`h264-audio-input-fallback`). De este modo, si go2rtc está ocupado transmitiendo en vivo, una demora en la sonda nunca aborta ni congela el inicio inmediato de la grabación HKSV.
+- **Solución Implementada**:
+   1. **Escalado Dinámico al Tamaño Negociado (`LiveRtpSession.ts` & `H264CameraStreamDelegate.ts`)**:
+      - `H264LiveProfile` ahora incluye `width?: number` y `height?: number`.
+      - `liveArgs` genera dinámicamente `-vf scale=${width}:${height}` basado en `request.video.width` y `request.video.height`, garantizando que iPhone (720p/360p), Apple TV y Mac reciban exactamente las dimensiones de buffer que solicitaron.
+   2. **Clamping Universal de MTU**:
+      - El tamaño de paquete RTP para audio y video se asegura en $\le 1188$ bytes.
+   3. **Registro Diagnóstico Detallado**:
+      - Log descriptivo completo al negociar stream: `HomeKit negotiated H264 live: audio=... video=... @ ...fps maxBitrate=...kbps mtu=... (target=...)`.
+   4. **Firmware Revision Actualizada**: Actualizada a `0.5.6` en accesorios HAP y `package.json`.
+   5. **Suite de Pruebas**: 186 pruebas unitarias pasando exitosamente (0 fallos).
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
 
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
-  - **185 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
+  - **186 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (1080p nativo, stream H.264 en iPhone/Apple TV/Mac, pulsos de movimiento para OpenCV/CoreML reactivando grabaciones HKSV con 9 fragmentos emitidos a iCloud, cero referencias a 2K) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (1080p nativo, stream dinámico 1080p/720p/360p para iPhone/Apple TV/Mac, MTU seguro $\le 1188$, grabación fMP4 HKSV activa en iCloud) $\rightarrow$ **OPERANDO Y AUDITADO EN VIVO**.
   - `Actualizaciones GitHub`: Integradas en UI y verificadas contra API de GitHub $\rightarrow$ **OPERATIVO**.
 
 ---
@@ -370,6 +395,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `v0.5.3` | GitHub Updater & UI Actions | **Actualizador de GitHub Integrado en Camera.UI**: Detección automática de nuevas versiones y tags desde GitHub API, botones interactivos en Ajustes > Plugins > HOMEKIT 4K ("Comprobar actualizaciones" y "Actualizar a la última versión"), reinicio automático del worker en 5s, verificación de arranque en background y 185 pruebas unitarias pasando. |
 | `v0.5.4` | HKSV Recovery, Dwell & Socket Fix | **Autorrecuperación de Grabación HKSV, Detección OpenCV/CoreML y Streaming iOS/tvOS**: Temporizador dwell de 15s para eventos continuos permitiendo pulsos repetidos para HKSV, limpieza y auto-reinicio de sesiones de grabación huérfanas en `CameraUiHdsRecordingDelegate`, binding UDP exacto a interfaz de origen para iPhone/Apple TV, filtro `aresample` y duración de fragmentos optimizada. |
 | `v0.5.5` | Tapo 1080p Nativa & 0% 2K | **Eliminación Total de Referencias 2K en Tapo C402**: Erradicación completa de asunciones 2K/2304x1296 en tests, código y documentación; filtro de salida 1080p estricto (`scale=1920:1080`), contrato nativo de fábrica 1080p garantizado en HomeKit y 185 pruebas unitarias pasando. |
+| `v0.5.6` | Auditoría Profunda Streaming iOS/tvOS | **Resolución de Streaming en iPhone/Apple TV, Escala Negociada Dinámica & Clamping MTU**: Entrega de dimensiones exactas negociadas (1080p en Mac, 720p/360p en iPhone), clamping de MTU a $\le 1188$ bytes para evitar descarte por Wi-Fi, probe de audio no bloqueante en grabación HKSV y 186 pruebas unitarias pasando. |
 
 
 

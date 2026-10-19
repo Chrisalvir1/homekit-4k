@@ -34,6 +34,14 @@ test('H264 profiles copy video, negotiate audio bitrate and never force an inter
   assert.ok(!recording.includes('anullsrc')); assert.ok(!h264RecordingArgs('local', false, 96, 1000).includes('-map:a'));
 });
 
+test('H264 liveArgs scales to negotiated resolution and clamps MTU packet size to 1188', () => {
+  const iphoneProfile: H264LiveProfile = { ...profile, transcodeVideo: true, width: 1280, height: 720, mtu: 1378 };
+  const args = liveArgs('rtsp://127.0.0.1/native', iphoneProfile, 3000, 3002);
+  assert.ok(args.includes('scale=1280:720'), 'Must scale to iPhone negotiated 720p resolution');
+  const videoDest = args[args.indexOf('-f') + 2]!;
+  assert.ok(videoDest.includes('pkt_size=1188'), 'Must clamp pkt_size to 1188 bytes for MTU safety');
+});
+
 test('H264 compound sender reports use common NTP/CNAME, Opus 48kHz and native video 90kHz', () => {
   const now = 1_700_000_000_123;
   const audio = h264SenderReport({ ssrc: 10, stats: { timestamp: 1000, at: now - 20, packets: 5, octets: 100 } }, 48000, 'same', now);
