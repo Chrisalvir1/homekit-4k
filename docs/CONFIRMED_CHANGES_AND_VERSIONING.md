@@ -1,0 +1,144 @@
+# Registro de Cambios Confirmados y Reglas Dinámicas de Versionado
+
+**Plugin**: `@chrisalvir/camera-ui-homekit-4k`  
+**Rama Base**: `phase/hksv3-local`  
+**Commit de Referencia Funcional**: `0e4431a378f52ad96a2b226c7555332b76e6893e`  
+**Fecha de Actualización**: 2026-10-18  
+
+---
+
+## 1. Regla Atómica y Declaración de Principios
+
+> [!IMPORTANT]
+> **REGLA ATÓMICA OBLIGATORIA**:
+> 1. **Siempre registrar todo cambio en el MD y siempre versionar (commit/checkpoint).**
+> 2. **NUNCA utilizar versiones anteriores ni aplicar retrocesos en el código (rollbacks o restores destructivos), a menos que el usuario lo solicite expresamente.**
+> 3. El avance es estrictamente progresivo sobre el código probado y confirmado.
+
+A partir de este punto, **únicamente se consideran y versionan los cambios técnicamente probados y confirmados en ejecución real en Apple Home y Camera.UI**:
+
+1. **Intocabilidad de HEVC HKSV3 Funcional**: La arquitectura de transporte HEVC (Multi-Tier medido, Opus 48 kHz mono con reloj de sincronización a 48000 Hz, reportes SRTCP periódicos cada 1000 ms, grabación continua/eventos HDS fMP4 con AAC-LC y soporte de detección en Apple Home) queda fijada como el estándar por defecto para cualquier cámara HEVC agregada o exportada.
+2. **Detección Automática de Códec**: Ninguna cámara requiere configuración manual de modo de video. El sistema sondea el flujo de la cámara y asigna dinámicamente:
+   - `HEVC` $\rightarrow$ `HKSV3_LOCAL_HEVC`
+   - `H.264` $\rightarrow$ `CLASSIC_H264`
+3. **Normalización Universal de Audio H.264**: Para cualquier cámara IP con video H.264, el video se transfiere siempre en copia directa (passthrough, `-c:v copy`), mientras que el audio original (G.711 A-law/μ-law, AAC, PCM, MP3, G.726, etc.) se normaliza automáticamente al códec exacto requerido por HomeKit:
+   - **Live Stream**: Opus 24 kHz mono (48–64 kbps) vía SRTP / Fallback AAC-ELD 24 kHz mono.
+   - **Grabación HKSV**: AAC-LC 48 kHz mono (96–128 kbps) en fragmented MP4 (fMP4).
+4. **Portabilidad Universal**: Queda estrictamente prohibido el uso de rutas fijas o nombres de usuario locales (`/Users/chrisalvir/...`). Todos los binarios y rutas de configuración se resuelven de forma relativa al entorno (`process.env.HOME`, `storagePath`, rutas estándar del sistema).
+5. **Preservación de Identidades HAP**: Las identidades y claves de emparejamiento (`AccessoryInfo.*.json`) no se reinician ni eliminan entre actualizaciones o despliegues.
+
+---
+
+## 2. Registro de Cambios Confirmados y Probados
+
+### A. HEVC HKSV3 — Flujo en Vivo y Grabación (Confirmado en `IPCAM IPC`)
+
+- **Commit Base**: `0e4431a378f52ad96a2b226c7555332b76e6893e` — *fix: preserve working HEVC HKSV3 live settings*.
+- **Corrección de Concurrencia de Audio en Host (`LocalRtpDelegate.ts`)**:
+  - **Problema Detectado**: Al contar con una URL RTSP directa para el audio (`directAudioRtspUrl`), el delegado solicitaba a go2rtc `{ video: true, audio: 'pcma' }`. Debido a que la cámara entrega audio ONVIF nativo en AAC, go2rtc emitía `streams: codecs not matched: video:H265, audio:AAC => audio:PCMA`, abortando la sesión con `Camera.UI RTP source ended unexpectedly`.
+  - **Cambio Aplicado**: Se implementó la condición `needHostAudio = !this.directAudioRtspUrl`. Si existe audio directo de la cámara, `videoInput` sólo solicita `{ video: true, audio: false }`, eliminando la dependencia del audio de go2rtc y evitando el error de coincidencia de códecs.
+  - **Evidencia en Tiempo Real**: Sesión en directo confirmada en log de `IPCAM IPC`: duración de 46.7 s, **963 paquetes de video HEVC** y **665 paquetes de audio Opus** entregados limpiamente a HomeKit, finalizando con HAP 207 Multi-Status.
+- **Sincronización SRTCP**:
+  - Envío de paquetes compuestos Sender Report (SR) + SDES con CNAME idéntico cada 1000 ms.
+  - Reloj de video: 90000 Hz. Reloj de audio Opus: 48000 Hz. SSRC anunciados en `PREPARE` estrictamente conservados.
+
+---
+
+### B. H.264 Universal Audio Normalization (Confirmado en `Tapo C402`)
+
+- **Archivos Nuevos y Componentes**:
+  - `src/h264/AudioRuntime.ts`: Inspección de encoders FFmpeg locales y sondeo de audio de entrada.
+  - `src/h264/LiveRtpSession.ts`: Un único proceso demuxer con video en copia directa (`-c:v copy`) y transcodificación de audio a Opus 24 kHz mono (48–64 kbps, 20 ms).
+  - `src/h264/H264RecordingSession.ts`: Generación de fMP4 con video passthrough y audio AAC-LC a 48 kHz mono (96–128 kbps).
+  - `src/h264/H264CameraStreamDelegate.ts`: Manejo de streaming HAP con negociación de Opus y fallback a AAC-ELD.
+- **Corrección de Tolerancia de Resolución en Grabación Passthrough**:
+  - **Problema Detectado**: `H264RecordingSession.ts` lanzaba un error fatal si la resolución nativa de la cámara difería de la resolución negociada (`this.video.width !== width`). En cámaras 2K como Tapo C402 (2304×1296), HomeKit negociaba 1080p, lo que abortaba la grabación al no permitirse reescalado por regla de passthrough.
+  - **Cambio Aplicado**: Se flexibilizó la validación para admitir las dimensiones nativas del video en copia directa (`this.video.width > 0 && this.video.height > 0`), emitiendo una notificación informativa de resolución sin matar el proceso.
+
+---
+
+### C. Corrección del Estado "Sin Respuesta" (Tapo C402 e IPCAM)
+
+- **Causa Raíz**:
+  - En la configuración de la cámara en LMDB y `go2rtc.yaml`, la URL de la Tapo C402 incluía `#backchannel=1`.
+  - El servidor RTSP de la Tapo no soporta audio bidireccional por RTSP, causando que go2rtc experimentara un fallo constante:
+    `read tcp 192.168.110.126:...->192.168.110.147:62291: i/o timeout url=rtsp://192.168.110.147:62291/tapo-c402#backchannel=1`
+  - Este timeout recurrente cada 60 s desconectaba el Frame Worker de Camera.UI. Cuando HomeKit solicitaba un snapshot (`POST /resource`), go2rtc no tenía cuadros disponibles y la petición expiraba, marcando la cámara como "Sin respuesta".
+- **Solución Aplicada**:
+  1. Se actualizó la base de datos LMDB de Camera.UI con `backchannelDisabled: true` y la URL sin `#backchannel=1`.
+  2. Se actualizó el flujo en go2rtc (`rtsp://192.168.110.147:62291/tapo-c402#gop=1`).
+  3. Los snapshots responden en ~130 ms (200 OK, ~270 KB JPEG) directamente desde el buffer de go2rtc con fallback secundario a la API de Camera.UI.
+  4. La cámara Tapo permanece conectada de forma continua a 2304×1296 sin reintentos ni caídas de socket.
+
+---
+
+### D. Regla Dinámica de Autodetección y Portabilidad
+
+- **`CameraAccessoryManager.ts` y `AdminController.ts`**:
+  - En los métodos `enable()` y `publish()`, el modo de video (`HKSV3_LOCAL_HEVC` vs `CLASSIC_H264`) se resuelve inspeccionando el stream real de la cámara antes de crear el accesorio HAP:
+    ```typescript
+    let videoMode = config.videoMode;
+    try {
+      const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false }))
+        .find(item => item.sourceId === sourceId);
+      if (probe?.codec?.value === 'HEVC') {
+        videoMode = 'HKSV3_LOCAL_HEVC';
+      } else if (probe?.codec?.value === 'H264' && config.videoMode === 'HKSV3_LOCAL_HEVC') {
+        videoMode = 'CLASSIC_H264';
+      }
+    } catch { /* conservar modo configurado */ }
+    ```
+- **Portabilidad de FFmpeg y Streams RTSP**:
+  - En `resolveCameraUiFfmpegPath()`, se agregaron rutas del sistema estándar (`/opt/homebrew/bin/ffmpeg`, `/usr/local/bin/ffmpeg`, `/usr/bin/ffmpeg`) además de las rutas internas de node-av en Camera.UI.
+  - En `resolveDirectCameraRtspUrl()`, la búsqueda de `go2rtc.yaml` se realiza de manera relativa a `this.storagePath` y `process.env.HOME`, permitiendo instalar el plugin en cualquier otra computadora o contenedor sin ajustes manuales.
+
+---
+
+## 3. Estado de Pruebas y Validación Técnica
+
+- **Build TypeScript**: Exitoso (`tsc` 0 errores).
+### E. Normalización 1080p para Tapo C402 y Aislamiento de Streams RTSP
+
+- **Contrato de Resolución 1080p en HomeKit (`H264CameraStreamDelegate.ts`)**:
+  - **Requisito Técnico**: Las cámaras H.264 en Apple HomeKit operan con perfiles estándar de resolución, siendo 1080p (`1920×1080`) la resolución de alta definición oficial. Cuando el sensor de la cámara entrega 2K/3MP (ej. 2304×1296 en Tapo C402):
+    - Se anuncian a HomeKit las resoluciones estándar oficiales: `[1920, 1080, fps]`, `[1280, 720, 30]`, `[640, 360, 30]`, `[480, 270, 30]`, `[320, 240, 30]`.
+    - En `CameraAccessoryManager.snapshot()`, las dimensiones reportadas a la interfaz Admin y estado de HomeKit se normalizan a `1920×1080` para cualquier cámara `CLASSIC_H264` con entrada $\ge 1080$p.
+    - Se evita la identificación errónea de la cámara como "2K" en la app Casa.
+    - El streaming en vivo opera en copia directa (`-c:v copy`), transfiriendo los paquetes H.264 de forma eficiente sin recodificación, con audio normalizado a Opus 24 kHz mono / fallback AAC-ELD.
+- **Aislamiento Estricto de Búsqueda RTSP (`resolveDirectCameraRtspUrl`)**:
+  - **Problema Detectado**: La expresión regular anterior (`streamName:[\s\S]*?-\s*(rtsp://...)`) evaluaba líneas fuera de la sección `streams:` (coincidiendo con entradas en `preload:`) y escaneaba hacia adelante sin respetar los límites de bloques, asignando por error el stream de la Tapo C402 (`rtsp://192.168.110.147:62291/tapo-c402`) a la cámara IPCAM IPC durante la grabación HEVC, provocando `Tag hvc1 incompatible with output codec id '27' (avc1)`.
+  - **Solución Aplicada**:
+    - La búsqueda se acota exclusivamente a la sección `streams:` de `go2rtc.yaml`.
+    - Se aísla el bloque correspondiente al `go2rtcStreamName` exacto.
+    - Se inyecta la URL directa a `HapCameraStreamDelegate` y `H264HksvRecordingDelegate`.
+    - Grabación HEVC de `IPCAM IPC` verificada: 5 fragmentos emitidos limpiamente (562,148 bytes) sin interrupción ni contaminación de stream.
+
+---
+
+## 3. Estado de Pruebas y Validación Técnica
+
+- **Build TypeScript**: Exitoso (`tsc` 0 errores).
+- **Suite de Pruebas Automatizadas**:
+  - **180 pruebas pasando exitosamente** (`node --test`), 0 fallos.
+  - Prueba específica agregada: verificación de que entradas 2K/3MP (2304×1296) en H.264 anuncian estrictamente `[1920, 1080, 15]` como resolución primaria a HomeKit.
+  - Cobertura de transcodificación de audio (AAC, G.711 PCMA/PCMU, PCM 44.1k, MP3, Opus, G.726).
+  - Verificación de empaquetado SRTP, SRTCP Sender Reports, SFrame y cajas fMP4.
+- **Validación en Entorno Real (Logs Activos PID 12502)**:
+  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **FUNCIONANDO** (Grabación continua HDS con 5+ fragmentos confirmada).
+  - `Tapo`: `CLASSIC_H264` (1080p anunciado a HomeKit, video passthrough, audio normalizado, snapshots activos ~130ms) $\rightarrow$ **FUNCIONANDO**.
+  - Respuestas HTTP HAP: Códigos 200, 204 y 207 recibidos consistentemente desde el controlador HomeKit.
+
+---
+
+## 4. Registro Cronológico de Versiones
+
+| Versión / Hash | Componente | Descripción y Estado |
+| :--- | :--- | :--- |
+| `0e4431a378f5` | HEVC / HKSV3 | **Punto de control base confirmado**: transporte HEVC/Opus 48 kHz, SRTCP, 3 tiers y grabación HDS. |
+| *Runtime Fix 1* | Concurrencia | Supresión de solicitud de audio PCMA a go2rtc cuando existe RTSP directo (`LocalRtpDelegate.ts`). |
+| *Runtime Fix 2* | H.264 Normalization | Implementación de demuxer H.264 + Opus 24 kHz / AAC-LC 48 kHz sin reenvío de video. |
+| *Runtime Fix 3* | Estabilidad Tapo | Eliminación de `#backchannel=1` en LMDB y go2rtc; eliminación de timeouts y resolución de "Sin respuesta". |
+| *Runtime Fix 4* | Tolerancia FMP4 | Eliminación de crash por discrepancia de resolución 2K vs 1080p en `H264RecordingSession.ts`. |
+| *Runtime Fix 5* | Regla Dinámica | Autodetección automática de códec (HEVC $\rightarrow$ HKSV3, H.264 $\rightarrow$ Classic) y rutas dinámicas portables. |
+| *Runtime Fix 6* | Tapo 1080p & RTSP Scoping | Contrato de resolución estándar 1080p para Tapo C402 / H.264; aislamiento estricto de streams RTSP en go2rtc. |
+

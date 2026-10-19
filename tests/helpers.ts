@@ -28,5 +28,7 @@ export function mockHost(root: string) {
   return { api, logger, storage, events, logs, downloads: () => downloadCount };
 }
 export function mockCamera(id = 'camera-1'): CameraDevice {
-  return { id, name: 'Development fixture', connected: true, sources: [{ _id: 'source-main', name: 'main', videoCodec: 'H264', audioCodecs: ['PCMA'] }] } as unknown as CameraDevice;
+  return { id, name: 'Development fixture', connected: true,
+    createStorage: (schemas: unknown[]) => ({ schemas, values: {} }),
+    sources: [{ _id: 'source-main', name: 'main', videoCodec: 'H264', audioCodecs: ['PCMA'] }] } as unknown as CameraDevice;
 }

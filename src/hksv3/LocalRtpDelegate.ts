@@ -356,16 +356,17 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     }
     const sameSource = this.audioSourceId === tier.sourceId;
     const audioSource = sameSource ? source : this.host.cameraSource(this.cameraId, this.audioSourceId);
-    if (!audioSource) throw new Error('Measured Camera.UI camera audio source is no longer available');
-    const videoUrl = sameSource
+    if (!audioSource && !this.directAudioRtspUrl) throw new Error('Measured Camera.UI camera audio source is no longer available');
+    const needHostAudio = !this.directAudioRtspUrl;
+    const videoUrl = (sameSource && needHostAudio)
       ? (source.generateRTSPUrl ? source.generateRTSPUrl({ video: true, audio: 'pcma', backchannel: false, gop: true }) : undefined)
       : (source.generateRTSPUrl ? source.generateRTSPUrl({ video: true, audio: false, backchannel: false, gop: true }) : undefined);
-    const audioUrl = sameSource
-      ? videoUrl
-      : (audioSource.generateRTSPUrl ? audioSource.generateRTSPUrl({ video: false, audio: 'pcma', backchannel: false }) : undefined);
+    const audioUrl = needHostAudio
+      ? (sameSource ? videoUrl : (audioSource?.generateRTSPUrl ? audioSource.generateRTSPUrl({ video: false, audio: 'pcma', backchannel: false }) : undefined))
+      : undefined;
     const videoInput = source.createRtpSession(videoUrl);
-    const audioInput = sameSource ? videoInput : audioSource.createRtpSession(audioUrl);
-    const running: Running = { ...prepared, inputs: [videoInput, ...(sameSource ? [] : [audioInput])],
+    const audioInput = needHostAudio && !sameSource && audioSource ? audioSource.createRtpSession(audioUrl) : (needHostAudio ? videoInput : undefined);
+    const running: Running = { ...prepared, inputs: [videoInput, ...(audioInput && audioInput !== videoInput ? [audioInput] : [])],
       subscriptions: [], cancelled: false, startedAt: Date.now(), videoPackets: 0, audioPackets: 0, audioFirstPacketReported: false,
       hevcBootstrap: { sawAp: false, sawVps: false, sawSps: false, sawPps: false, sawIdr: false, reported: false } };
     // Register ownership before *any* await. HomeKit can send STOP only a few
@@ -445,14 +446,16 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       const videoOptions = { video: { mtu: 1200, payloadType: VIDEO_PAYLOAD_TYPE, ssrc: running.video.ssrc } };
       const audioOptions = { audio: { codec: 'pcma' as const, mtu: 1200, payloadType: 8, ssrc: running.audio.ssrc,
         sampleRate: 8_000, channels: 1, frameDuration: 20 } };
-      running.subscriptions.push(audioInput.onAudioRtp.subscribe(packet => {
-        if (!isCurrent()) return;
-        try { running.audioTranscoder?.pushRtp(packet.payload, 'PCMA'); }
-        catch (error) { onTranscodeError(error instanceof Error ? error : new Error(String(error))); }
-      }));
+      if (audioInput) {
+        running.subscriptions.push(audioInput.onAudioRtp.subscribe(packet => {
+          if (!isCurrent()) return;
+          try { running.audioTranscoder?.pushRtp(packet.payload, 'PCMA'); }
+          catch (error) { onTranscodeError(error instanceof Error ? error : new Error(String(error))); }
+        }));
+      }
       const audioStart = running.audioTranscoder.start(prepared.audio.ssrc);
-      const videoStart = videoInput.startStream({ ...videoOptions, ...(sameSource ? audioOptions : {}) });
-      const separateAudioStart = sameSource ? Promise.resolve() : audioInput.startStream(audioOptions);
+      const videoStart = videoInput.startStream({ ...videoOptions, ...(sameSource && needHostAudio ? audioOptions : {}) });
+      const separateAudioStart = needHostAudio && !sameSource && audioInput ? audioInput.startStream(audioOptions) : Promise.resolve();
       // Start the native HEVC source concurrently with audio-only conversion.
       await Promise.all([audioStart, videoStart, separateAudioStart]);
       if (running.cancelled || this.running.get(sessionId) !== running) {

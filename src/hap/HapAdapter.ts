@@ -49,7 +49,7 @@ export class InspectableHapAdapter implements HapAdapter {
         throw new HomeKit4KError('HAP has no permitted ChaCha20-Poly1305 provider', {
           code: 'HAP_CRYPTO_UNAVAILABLE', component: 'hap', stage: 'crypto-provider' });
       }
-      this.capabilities = ['Accessory', 'Service', 'Characteristic', 'CameraController']
+      this.capabilities = ['Accessory', 'Service', 'Characteristic', 'CameraController', 'SecureVideoController']
         .filter(name => typeof (hap as unknown as Record<string, unknown>)[name] === 'function');
       this.module = hap;
       this.initialized = true;

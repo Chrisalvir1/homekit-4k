@@ -48,4 +48,3 @@ export declare namespace _definitions {
     export { Services, Characteristics, };
 }
 //# sourceMappingURL=index.d.ts.map
-export declare function getCryptoProviderName(): "NATIVE" | "PORTABLE" | "UNAVAILABLE";

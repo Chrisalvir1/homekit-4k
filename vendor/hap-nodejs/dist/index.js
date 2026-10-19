@@ -6,7 +6,6 @@ const tslib_1 = require("tslib");
 require("source-map-support/register"); // registering node-source-map-support for typescript stack traces
 require("./lib/definitions"); // must be loaded before Characteristic and Service class
 const debug_1 = tslib_1.__importDefault(require("debug"));
-const node_fs_1 = require("node:fs");
 /**
  * @group Utils
  */
@@ -43,7 +42,8 @@ const debug = (0, debug_1.default)("HAP-NodeJS:Advertiser");
  * @group Utils
  */
 function HAPLibraryVersion() {
-    const packageJson = JSON.parse((0, node_fs_1.readFileSync)(require.resolve("../package.json"), "utf-8"));
+    // eslint-disable-next-line @typescript-eslint/no-var-requires, @typescript-eslint/no-require-imports
+    const packageJson = require("../package.json");
     const { version } = packageJson;
     return version;
 }

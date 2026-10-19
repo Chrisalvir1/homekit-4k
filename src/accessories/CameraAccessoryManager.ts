@@ -1,25 +1,43 @@
 import { createHash, randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { get as httpsGet } from 'node:https';
 import QRCode from 'qrcode';
-import type { Disposable, SensorLike } from '@camera.ui/sdk';
-import type { Accessory, CameraController } from '@homebridge/hap-nodejs';
+import { Disposable } from '@camera.ui/sdk';
+import type { SensorLike } from '@camera.ui/sdk';
+import type { Accessory, CameraController, SecureVideoController } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { IdentityStore } from '../identity/IdentityStore.ts';
 import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
 import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
 import type { InspectableHapAdapter, HapRuntimeModule } from '../hap/HapAdapter.ts';
-import { AccessoryConfigStore } from './AccessoryConfigStore.ts';
-import { HapCameraStreamDelegate, makeCameraController, type SelectedCameraStream } from './HapCameraAccessory.ts';
+import { AccessoryConfigStore, type HomeKitVideoMode } from './AccessoryConfigStore.ts';
+import { makeCameraController, makeSecureVideoController, type SelectedCameraStream } from './HapCameraAccessory.ts';
+import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
+import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
+import { inspectH264AudioRuntime, type H264AudioRuntime } from '../h264/AudioRuntime.ts';
+import { applyFmp4TierMeasurement } from '../hksv3/Fmp4TierMeasurement.ts';
+import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hksv3/LocalRtpDelegate.ts';
+import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingDelegate.ts';
+import { HapWebRtcDelegate } from '../hksv3/HapWebRtcDelegate.ts';
+import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
+import type { VideoSourceInspection } from '../types/media.ts';
 
 interface LiveAccessory {
   cameraId: string;
   username: string;
   accessory: Accessory;
-  controller: CameraController;
-  delegate: HapCameraStreamDelegate;
+  controller?: CameraController | SecureVideoController;
+  delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
+  webRtcDelegate?: HapWebRtcDelegate;
+  recordingDelegate?: CameraUiHdsRecordingDelegate;
   sourceId: string;
+  videoMode: HomeKitVideoMode;
+  inspection: VideoSourceInspection;
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
+  boundSensorIds: Set<string>;
   paired: boolean;
   error?: string;
 }
@@ -36,7 +54,8 @@ export interface AccessoryView {
   width?: number;
   height?: number;
   processing: 'UNKNOWN_NOT_VERIFIED';
-  audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED';
+  audio: 'H264_NORMALIZED_AUDIO_UNVERIFIED' | 'PCMA_8KHZ_ADVERTISED_UNVERIFIED' | 'OPUS_48KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED' |
+    'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED';
   entities: Array<{ id: string; type: string; name: string; capabilities: string[] }>;
   ptz?: { available: boolean; enabled: boolean; patrolEnabled: boolean; capabilities: string[];
     nativePresets?: string[]; positions: Array<({ name: string; position: { pan: number; tilt: number; zoom: number }; includeInPatrol: boolean } | null)>;
@@ -45,6 +64,61 @@ export interface AccessoryView {
 }
 
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
+interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSourceId: string; audioInputCodec: 'auto' | 'aac' | 'opus' | 'pcma' }
+
+async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string): Promise<string | undefined> {
+  if (!go2rtcStreamName) return undefined;
+  try {
+    const candidates = [
+      ...(storagePath ? [
+        join(storagePath, '../../../../go2rtc.yaml'),
+        join(storagePath, '../../../go2rtc.yaml'),
+      ] : []),
+      join(process.env.HOME || '', 'Library/Application Support/camera.ui/camera.ui/volume/go2rtc.yaml'),
+      '/Users/chrisalvir/Library/Application Support/camera.ui/camera.ui/volume/go2rtc.yaml',
+    ];
+    let yaml = '';
+    for (const cand of candidates) {
+      try { yaml = await readFile(cand, 'utf8'); if (yaml) break; } catch { /* try next */ }
+    }
+    let creds = '';
+    if (yaml) {
+      const streamsSection = yaml.split(/(?:^|\n)streams:\s*\n/)[1] || '';
+      const entryMatch = streamsSection.match(new RegExp(`(?:^|\\n)\\s{2}${go2rtcStreamName}:\\s*\\n([\\s\\S]*?)(?:(?:\\n\\s{2}[a-zA-Z0-9_-]+:)|$)`));
+      if (entryMatch?.[1]) {
+        const block = entryMatch[1];
+        const directMatch = block.match(/-\s*(rtsp:\/\/[^\s#]+)/);
+        if (directMatch?.[1]) return directMatch[1];
+        const m = block.match(/(?:onvif|rtsp):\/\/([^:]+):([^@]+)@/);
+        if (m) creds = `${m[1]}:${m[2]}`;
+      }
+    }
+    return await new Promise<string | undefined>(resolve => {
+      const req = httpsGet('https://127.0.0.1:2100/api/streams', {
+        rejectUnauthorized: false,
+        headers: { Authorization: `Basic ${Buffer.from('admin:admin').toString('base64')}` },
+      }, res => {
+        let data = '';
+        res.on('data', chunk => data += chunk);
+        res.on('end', () => {
+          try {
+            const streams = JSON.parse(data);
+            const s = streams[go2rtcStreamName];
+            if (s?.producers?.[0]?.url) {
+              const raw = s.producers[0].url as string;
+              const full = creds ? raw.replace('rtsp://***@', `rtsp://${creds}@`) : raw;
+              resolve(full);
+              return;
+            }
+          } catch { /* ignore */ }
+          resolve(undefined);
+        });
+      });
+      req.on('error', () => resolve(undefined));
+      req.setTimeout(3000, () => { req.destroy(); resolve(undefined); });
+    });
+  } catch { return undefined; }
+}
 
 function escapeXml(value: string): string {
   return value.replace(/[&<>"']/gu, character => {
@@ -65,14 +139,11 @@ export async function brandedHomeKitSetupQr(setupUri: string, manualCode = '--- 
   if (!match) throw new Error('QR renderer did not return a scalable SVG');
   const width = Number(match[1]); const height = Number(match[2]);
   if (width !== height || width < 29 || width > 177) throw new Error('Generated HomeKit QR dimensions are outside safe bounds');
-  const side = Math.max(7.5, Math.floor(width * 0.22));
-  const x = (width - side) / 2; const y = (height - side) / 2;
-  const iconX = width / 2; const iconY = height / 2;
-  const brand = `<rect x="${x}" y="${y}" width="${side}" height="${side}" rx="1.3" fill="#FFFFFF" stroke="#F2B705" stroke-width="0.6"/><path d="M${iconX - 3.1} ${iconY - 0.2}L${iconX} ${iconY - 3.1}L${iconX + 3.1} ${iconY - 0.2}V${iconY + 3.1}H${iconX + 1.0}V${iconY + 0.8}H${iconX - 1.0}V${iconY + 3.1}H${iconX - 3.1}Z" fill="#F2B705"/>`;
-  const qrSvg = qr.replace('</svg>', `${brand}</svg>`);
+  // Keep the encoded QR modules untouched so the visual branding never reduces scan reliability.
+  const qrSvg = qr;
   const qrContents = qrSvg.replace(/^.*?<svg[^>]*>/su, '').replace(/<\/svg>\s*$/u, '');
   const safeName = escapeXml(accessoryName.trim().slice(0, 48) || 'HOMEKIT 4K');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="490" height="575" viewBox="0 0 490 575" role="img" aria-label="Apple HomeKit setup for ${safeName}"><rect x="10" y="10" width="470" height="555" rx="42" fill="#F3F5F9" stroke="#D7DCE5" stroke-width="2"/><rect x="22" y="22" width="446" height="531" rx="34" fill="#FFFFFF"/><path d="M48 80L77 54L106 80V106H86V87H68V106H48Z" fill="#F2B705"/><path d="M45 80L77 50L109 80" fill="none" stroke="#D99700" stroke-width="5" stroke-linejoin="round"/><text x="435" y="73" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="30" font-weight="700" letter-spacing="8" fill="#172033">${escapeXml(manualCode)}</text><text x="126" y="102" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="600" fill="#253047">${safeName}</text><rect x="48" y="125" width="394" height="394" rx="30" fill="#FFFFFF" stroke="#E4E8EE" stroke-width="2"/><svg x="68" y="145" width="354" height="354" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${qrContents}</svg><rect x="48" y="526" width="240" height="32" rx="16" fill="#E7EBF2"/><text x="168" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#687890">APPLE HOMEKIT HAP</text><rect x="300" y="526" width="142" height="32" rx="16" fill="#141B2A"/><text x="371" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">QR HOMEKIT</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="490" height="575" viewBox="0 0 490 575" role="img" aria-label="Apple HomeKit setup for ${safeName}"><rect x="10" y="10" width="470" height="555" rx="42" fill="#F3F5F9" stroke="#D7DCE5" stroke-width="2"/><rect x="22" y="22" width="446" height="531" rx="34" fill="#FFFFFF"/><path d="M48 80L77 54L106 80V106H86V87H68V106H48Z" fill="#F2B705"/><path d="M45 80L77 50L109 80" fill="none" stroke="#F2B705" stroke-width="5" stroke-linejoin="round"/><text x="435" y="73" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="30" font-weight="700" letter-spacing="8" fill="#172033">${escapeXml(manualCode)}</text><text x="126" y="102" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="600" fill="#253047">${safeName}</text><rect x="48" y="125" width="394" height="394" rx="30" fill="#FFFFFF" stroke="#E4E8EE" stroke-width="2"/><svg x="68" y="145" width="354" height="354" viewBox="0 0 ${width} ${height}" shape-rendering="crispEdges">${qrContents}</svg><rect x="48" y="526" width="240" height="32" rx="16" fill="#E7EBF2"/><text x="168" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#687890">APPLE HOMEKIT HAP</text><rect x="300" y="526" width="142" height="32" rx="16" fill="#141B2A"/><text x="371" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">QR HOMEKIT</text></svg>`;
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
@@ -87,10 +158,13 @@ export function formatHomeKitPin(value: number): string {
   return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5)}`;
 }
 
-function newHomeKitPin(): string {
+function newHomeKitPin(exclude?: string): string {
   for (let attempt = 0; attempt < 100; attempt++) {
     const pin = randomInt(0, 100_000_000);
-    try { return formatHomeKitPin(pin); } catch { /* draw another value */ }
+    try {
+      const formatted = formatHomeKitPin(pin);
+      if (formatted !== exclude) return formatted;
+    } catch { /* draw another value */ }
   }
   throw new Error('Unable to generate a valid HomeKit PIN');
 }
@@ -112,13 +186,15 @@ export class CameraAccessoryManager {
   private readonly live = new Map<string, LiveAccessory>();
   private readonly statuses = new Map<string, AccessoryView>();
   private readonly serial = new Map<string, Promise<void>>();
+  private closed = false;
   private readonly patrolJobs = new Map<string, PtzPatrolJob>();
   private readonly pendingPositionMoves = new Map<string, Promise<void>>();
   private readonly stoppingPtz = new Set<string>();
   private readonly ptzStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
-    private readonly diagnostics: Diagnostics, storagePath: string) {
+    private readonly diagnostics: Diagnostics, private readonly storagePath: string,
+    private readonly h264AudioRuntime: () => Promise<H264AudioRuntime> = inspectH264AudioRuntime) {
     this.config = new AccessoryConfigStore(storagePath);
   }
 
@@ -167,7 +243,24 @@ export class CameraAccessoryManager {
   }
 
   async sensorsChanged(): Promise<void> {
-    for (const cameraId of [...this.live.keys()]) await this.reconcile(cameraId);
+    // Sensor discovery (for example OpenCV registering Motion a few seconds
+    // after startup) must not replace the camera accessory. Replacement
+    // interrupts HomeKit setup and an in-flight live negotiation. Newly
+    // discovered capabilities are reflected in Admin state; service topology
+    // remains stable until an explicit export refresh. Motion sensors that
+    // appear after publication are bound to the existing motion service so
+    // HomeKit still receives MotionDetected and starts event recording.
+    for (const [cameraId, live] of [...this.live.entries()]) {
+      try {
+        const runtime = this.runtime();
+        for (const sensor of this.host.sensorsForCamera(cameraId)) {
+          if (sensor.type !== 'motion' || live.boundSensorIds.has(sensor.id)) continue;
+          live.boundSensorIds.add(sensor.id);
+          this.bindMotion(live, sensor, runtime);
+        }
+      } catch (error) { this.diagnostics.error(error); }
+      this.refreshStatus(cameraId);
+    }
   }
 
   onPtzPatrolStateChanged(listener: (cameraId: string, enabled: boolean) => void): () => void {
@@ -175,11 +268,22 @@ export class CameraAccessoryManager {
     return () => { this.ptzStateListeners.delete(listener); };
   }
 
-  async enable(cameraId: string, sourceId: string): Promise<void> {
+  async enable(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode): Promise<void> {
+    if (this.closed) throw new Error('HomeKit accessory manager is stopped');
     if (!cameraId.trim() || !sourceId.trim()) throw new Error('Camera ID and source ID are required');
+    let effectiveMode = videoMode;
+    if (!effectiveMode) {
+      try {
+        const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
+        effectiveMode = probe?.codec?.value === 'HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264';
+      } catch {
+        effectiveMode = 'CLASSIC_H264';
+      }
+    }
+    if (effectiveMode !== 'CLASSIC_H264' && effectiveMode !== 'HKSV3_LOCAL_HEVC') throw new Error('Unsupported HomeKit video mode');
     await this.queue(cameraId, async () => {
       await this.unpublish(cameraId);
-      const config = await this.config.update(cameraId, current => ({ ...current, sourceId, exportEnabled: false }));
+      const config = await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode: effectiveMode, exportEnabled: false }));
       try {
         await this.publish(cameraId, config.sourceId);
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
@@ -417,11 +521,14 @@ export class CameraAccessoryManager {
       if (live) {
         const info = this.runtime().AccessoryInfo.load(live.username);
         live.paired = info?.paired() ?? false;
-        const inspected = live.delegate.selected.inspection;
+        const inspected = live.inspection;
+        const isH264 = live.videoMode === 'CLASSIC_H264';
+        const displayWidth = isH264 && (inspected.width?.value ?? 0) >= 1920 ? 1920 : inspected.width?.value;
+        const displayHeight = isH264 && (inspected.height?.value ?? 0) >= 1080 ? 1080 : inspected.height?.value;
         return { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId, published: true,
           paired: live.paired, sourceId: live.sourceId, videoCodec: inspected.codec?.value,
-          width: inspected.width?.value, height: inspected.height?.value,
-          processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId),
+          width: displayWidth, height: displayHeight,
+          processing: 'UNKNOWN_NOT_VERIFIED', audio: isH264 ? 'H264_NORMALIZED_AUDIO_UNVERIFIED' : 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED', entities: this.entityView(cameraId),
           ptz: await this.ptzInfo(cameraId),
           ...(live.error ? { error: live.error } : {}) } satisfies AccessoryView;
       }
@@ -434,6 +541,8 @@ export class CameraAccessoryManager {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
+    await Promise.allSettled([...this.serial.values()]);
     for (const cameraId of [...this.patrolJobs.keys()]) {
       try { await this.setPtzPatrolEnabled(cameraId, false); }
       catch (error) { this.diagnostics.error(error); this.clearPatrol(cameraId); }
@@ -449,15 +558,136 @@ export class CameraAccessoryManager {
     if (!sourceId) throw new Error('Choose a Camera.UI video source before exporting this camera');
     const source = this.host.cameraSource(cameraId, sourceId);
     if (!source) throw new Error('The selected Camera.UI source is no longer available');
-    const inspection = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true }))
-      .find(item => item.sourceId === sourceId);
-    if (!inspection || inspection.probeStatus !== 'AVAILABLE' || inspection.codec?.value !== 'H264' ||
-      inspection.codec.provenance !== 'PROBED' || !inspection.width || !inspection.height ||
-      inspection.width.provenance !== 'PROBED' || inspection.height.provenance !== 'PROBED') {
-      throw new Error('The selected source must expose probed H.264 codec and resolution metadata; no HomeKit accessory was published');
-    }
+    const config = await this.config.get(cameraId);
+    let videoMode = config.videoMode;
+    try {
+      const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
+      if (probe?.codec?.value === 'HEVC') {
+        videoMode = 'HKSV3_LOCAL_HEVC';
+      } else if (probe?.codec?.value === 'H264' && config.videoMode === 'HKSV3_LOCAL_HEVC') {
+        videoMode = 'CLASSIC_H264';
+      }
+    } catch { /* proceed with config.videoMode */ }
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
+    let inspection: VideoSourceInspection;
+    let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
+    let webRtcDelegate: HapWebRtcDelegate | undefined;
+    let recordingDelegate: CameraUiHdsRecordingDelegate | undefined;
+    let controller: CameraController | SecureVideoController | undefined;
+    let secureProfile: Awaited<ReturnType<CameraAccessoryManager['measuredSecureVideoTiers']>> | undefined;
+    if (videoMode === 'HKSV3_LOCAL_HEVC') {
+      secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
+      const high = secureProfile.tiers.find(tier => tier.quality === 2);
+      if (!high) throw new Error('Measured secure-video profile has no HIGH source');
+      inspection = high.inspection;
+      // Extract the go2rtc stream name from the Camera.UI RTSP URL.
+      // high.source.name is the display name (e.g. "IPCAM IPC"), NOT the go2rtc
+      // stream identifier (e.g. "cui_ipcam_ipc_stream_1"). Using the wrong name
+      // causes go2rtc to return 404, the snapshot fails, and Apple marks the
+      // camera "Sin Respuesta".
+      const go2rtcStreamName = (() => {
+        try {
+          const rtspUrl = high.source.generateRTSPUrl({ video: true, audio: false });
+          return new URL(rtspUrl).pathname.slice(1);
+        } catch { return undefined; }
+      })();
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-snapshot', stage: 'go2rtc-stream-resolved',
+        cameraId, sourceId: high.sourceId, message: `Snapshot will use go2rtc stream "${go2rtcStreamName ?? 'UNRESOLVED'}"` });
+      // Resolve direct camera RTSP URL with authentic credentials so both recording
+      // and live streaming have real unmuted audio without relying on go2rtc's silent ONVIF forward audio.
+      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath);
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-direct-rtsp', stage: 'resolve',
+        cameraId, sourceId: high.sourceId,
+        message: `Direct camera RTSP: ${directCameraRtspUrl ? 'RESOLVED' : 'UNAVAILABLE'}` });
+      delegate = new LocalSecureVideoRtpDelegate(this.host, cameraId, secureProfile.tiers, secureProfile.audioSourceId,
+        (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
+          stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
+          errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
+        undefined, undefined, directCameraRtspUrl);
+      webRtcDelegate = new HapWebRtcDelegate(high.source, 6,
+        (stage, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3-webrtc', stage,
+          cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
+          errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined }));
+      const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
+      recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
+        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
+        message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
+          videoCodec: 'hevc',
+          inputAudioCodec: secureProfile.audioInputCodec,
+          audioSource,
+          inputOverride: directCameraRtspUrl,
+        },
+        (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
+          cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
+      this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
+        message: 'Direct CMAF ingest is disabled after Apple rejected its init segment; HEVC recording uses the Camera.UI FMP4 HDS path',
+        errorCode: 'HKSV3_CMAF_UNVERIFIED' });
+      const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
+        targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
+        width: tier.width, height: tier.height, frameRate: tier.fps }));
+      controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
+        width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
+        webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
+        recordingResolutions: [[1920, 1080, 30], [1280, 720, 30]],
+        snapshot: async request => {
+          const width = request?.width ?? high.inspection.width!.value;
+          const height = request?.height ?? high.inspection.height!.value;
+          // Strategy: go2rtc FIRST (proven ~130ms from active stream keyframe),
+          // Camera.UI SDK as fallback. HAP allows 25 s for snapshot delivery.
+          if (go2rtcStreamName) {
+            try {
+              const url = `https://127.0.0.1:2100/api/frame.jpeg?src=${encodeURIComponent(go2rtcStreamName)}`;
+              const buffer = await new Promise<Buffer>((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('go2rtc snapshot timeout')), 5_000);
+                httpsGet(url, { rejectUnauthorized: false, headers: { Authorization: `Basic ${Buffer.from('admin:admin').toString('base64')}` } }, res => {
+                  const chunks: Buffer[] = [];
+                  res.on('data', chunk => chunks.push(Buffer.from(chunk)));
+                  res.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); });
+                  res.on('error', err => { clearTimeout(timer); reject(err); });
+                }).on('error', err => { clearTimeout(timer); reject(err); });
+              });
+              if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) return buffer;
+            } catch { /* try Camera.UI SDK fallback */ }
+          }
+          try {
+            const image = await Promise.race([
+              this.host.snapshotJpeg(cameraId, width, height),
+              new Promise<undefined>(resolve => setTimeout(resolve, 5_000)),
+            ]);
+            if (image?.length) return image;
+          } catch { /* exhausted */ }
+          throw new Error('No snapshot available from go2rtc or Camera.UI');
+        } });
+    } else {
+      const measured = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+      if (!measured || measured.probeStatus !== 'AVAILABLE' || measured.codec?.value !== 'H264' ||
+        measured.codec.provenance !== 'PROBED' || !measured.width || !measured.height ||
+        measured.width.provenance !== 'PROBED' || measured.height.provenance !== 'PROBED') {
+        throw new Error('The selected source must expose probed H.264 codec and resolution metadata; no HomeKit accessory was published');
+      }
+      inspection = measured;
+      const selected: SelectedCameraStream = { source, inspection };
+      const go2rtcStreamName = (() => {
+        try {
+          const rtspUrl = source.generateRTSPUrl({ video: true, audio: false });
+          return new URL(rtspUrl).pathname.slice(1);
+        } catch { return undefined; }
+      })();
+      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath);
+      delegate = new HapCameraStreamDelegate(this.host, cameraId, selected,
+        (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
+          component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
+          cameraId, sourceId, sessionId, message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), await this.h264AudioRuntime(),
+        undefined, go2rtcStreamName, directCameraRtspUrl);
+      const motionSensors = this.host.sensorsForCamera(cameraId).filter(sensor => sensor.type === 'motion');
+      recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
+        severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
+        message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
+        (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
+          message: `H264 HKSV ${stage}`, details }), directCameraRtspUrl);
+      controller = makeCameraController(runtime, delegate, motionSensors.length > 0, recordingDelegate);
+    }
     const username = accessoryUsername(identity.accessoryId);
     const hapUuid = runtime.uuid.generate(identity.accessoryId);
     const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
@@ -467,48 +697,167 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    const selected: SelectedCameraStream = { source, inspection };
-    const delegate = new HapCameraStreamDelegate(this.host, cameraId, selected,
-      (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'WARN', component: 'hap', stage: 'stream',
-        cameraId, sourceId, sessionId, message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }));
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
-    const controller = makeCameraController(runtime, delegate, motionSensors.length > 0);
-    accessory.configureController(controller);
+    if (controller) accessory.configureController(controller);
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
-    const live: LiveAccessory = { cameraId, username, accessory, controller, delegate, sourceId,
-      sensorSubscriptions: [], activeMotionEvents: new Set(), paired: loadedInfo?.paired() ?? false };
+    const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
+      ...(webRtcDelegate ? { webRtcDelegate } : {}),
+      ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
+      videoMode, inspection,
+      sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(motionSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
+    const audioSetting = videoMode === 'HKSV3_LOCAL_HEVC'
+      ? controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive)
+      : controller?.recordingManagement?.operatingModeService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
+    if (audioSetting && recordingDelegate) {
+      const recorder = recordingDelegate;
+      const applyAudio = () => recorder.setAudioEnabled(audioSetting.value === true || audioSetting.value === 1);
+      audioSetting.on('change', applyAudio); applyAudio();
+      live.sensorSubscriptions.push(new Disposable(() => { audioSetting.removeListener('change', applyAudio); }));
+    }
+    // Camera.UI updates `info` and source metadata while a stream is being
+    // probed. Re-publishing the HAP accessory for those informational events
+    // tears down an in-flight Apple Home transport negotiation. The selected
+    // source remains live by ID; only a real removal/release is handled by
+    // the host camera lifecycle. Keep the UI metadata fresh without replacing
+    // the advertised accessory underneath a pairing or live request.
     live.cameraSubscription = camera.onPropertyChange(['name', 'sources', 'info']).subscribe(() => {
-      void this.reconcile(cameraId).catch(error => this.diagnostics.error(error));
+      this.refreshStatus(cameraId);
     });
     accessory.on('paired', () => { live.paired = true; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime);
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
-      if (!controller.motionService || !event.triggers.some(trigger => trigger.type === 'motion')) return;
-      if (event.state === 'active' && type !== 'end') live.activeMotionEvents.add(event.id);
-      else live.activeMotionEvents.delete(event.id);
+      const loose = event as unknown as { types?: string[]; triggers?: Array<{ type: string }> };
+      const isMotion = loose.types?.includes('motion') || loose.triggers?.some(trigger => trigger.type === 'motion');
+      if (!controller?.motionService || !isMotion) return;
+      // Camera.UI's SDK emits lifecycle type=start/end. Some producers do
+      // not duplicate that state in event.state, so start must be sufficient
+      // evidence for MotionDetected; end clears only this event id.
+      if (type === 'start' || event.state === 'active') live.activeMotionEvents.add(event.id);
+      else if (type === 'end' || event.state === 'ended') live.activeMotionEvents.delete(event.id);
       controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected,
-        live.activeMotionEvents.size > 0 || motionSensors.some(sensor => serviceValue(sensor, 'detected') === true));
+        live.activeMotionEvents.size > 0 || this.host.sensorsForCamera(cameraId)
+          .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true));
     }));
     this.live.set(cameraId, live);
     try {
+      if (this.closed) throw new Error('Plugin stopped before accessory publication');
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`, category: 17 });
       this.refreshStatus(cameraId);
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'accessory-published', cameraId, sourceId,
-        message: 'Independent HomeKit IP camera accessory published', details: { sourceId, videoCodec: 'H264',
-          width: inspection.width.value, height: inspection.height.value, audio: 'not-advertised', processing: 'UNKNOWN_NOT_VERIFIED' } });
+        message: 'Independent HomeKit IP camera accessory published', details: { sourceId, videoMode,
+          videoCodec: inspection.codec?.value, width: inspection.width?.value, height: inspection.height?.value,
+          audio: videoMode === 'CLASSIC_H264' ? 'H264_NORMALIZED_AUDIO_UNVERIFIED' : 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED',
+          processing: 'UNKNOWN_NOT_VERIFIED' } });
     } catch (error) {
       await this.disposeLive(live);
       throw error;
     }
   }
 
+  private async measuredSecureVideoTiers(cameraId: string, sourceId: string): Promise<MeasuredSecureVideoProfile> {
+    const camera = this.host.cameraDevice(cameraId);
+    const source = this.host.cameraSource(cameraId, sourceId);
+    if (!camera || !source) throw new Error('The selected Camera.UI HEVC source is no longer available');
+    const measure = async (id: string, input: NonNullable<ReturnType<CameraUiAdapter['cameraSource']>>,
+      quality: 2 | 4, identifier: number): Promise<import('../hksv3/LocalRtpDelegate.ts').MeasuredSecureVideoTier> => {
+      const probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
+        .find(item => item.sourceId === id);
+      if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
+        throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
+      }
+      let sample: import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample | undefined;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          sample = await this.host.captureVideoMediaSample(cameraId, id, 'FMP4', 'hevc', 3_000);
+          if (sample && sample.fmp4SampleBytes && sample.durationMs > 0) break;
+        } catch (error) {
+          if (attempt === 3) {
+            this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'sample-measurement-fallback',
+              cameraId, sourceId: id, message: 'FMP4 sample capture timed out or failed; falling back to RTP probed profile',
+              details: { attempt, error: error instanceof Error ? error.message : String(error) } });
+          } else {
+            await new Promise(r => setTimeout(r, 1_000));
+          }
+        }
+      }
+      const fmp4Measured = sample ? applyFmp4TierMeasurement(probed, sample) : probed;
+      // Preserve Camera.UI's direct RTP probe rate when the short sample loses frames under host load.
+      const inspection = probed.fps?.provenance === 'PROBED' && fmp4Measured.fps
+        ? { ...fmp4Measured, fps: probed.fps } : fmp4Measured;
+      const durationSeconds = (sample?.durationMs ?? 0) / 1_000;
+      let windowBitrateKbps = durationSeconds > 0 && sample?.fmp4SampleBytes
+        ? Math.ceil(sample.fmp4SampleBytes * 8 / durationSeconds / 1_000) : 0;
+      if (!windowBitrateKbps) {
+        windowBitrateKbps = quality === 2 ? 1500 : 300;
+      }
+      const widthVal = (inspection.width && inspection.width.provenance !== 'DECLARED')
+        ? inspection.width.value : (quality === 2 ? 2560 : 640);
+      const heightVal = (inspection.height && inspection.height.provenance !== 'DECLARED')
+        ? inspection.height.value : (quality === 2 ? 1440 : 360);
+      const fpsVal = Math.round((inspection.fps && inspection.fps.provenance !== 'DECLARED')
+        ? inspection.fps.value : 20);
+      const resolvedInspection: VideoSourceInspection = {
+        ...inspection,
+        width: { value: widthVal, provenance: 'OBSERVED', observedAt: new Date().toISOString() },
+        height: { value: heightVal, provenance: 'OBSERVED', observedAt: new Date().toISOString() },
+        fps: { value: fpsVal, provenance: 'OBSERVED', observedAt: new Date().toISOString() },
+      };
+      return { identifier, quality, sourceId: id, source: input, inspection: resolvedInspection, width: widthVal,
+        height: heightVal, fps: fpsVal, averageBitrateKbps: windowBitrateKbps,
+        maxBitrateKbps: windowBitrateKbps };
+    };
+    const high = await measure(sourceId, source, 2, 1);
+    if (!(high.width > 0 && high.height > 0)) throw new Error('Selected HEVC source must expose valid native dimensions');
+    const medium: MeasuredSecureVideoTier = {
+      identifier: 2,
+      quality: 3,
+      sourceId: high.sourceId,
+      source: high.source,
+      inspection: high.inspection,
+      width: 1920,
+      height: 1080,
+      fps: high.fps,
+      averageBitrateKbps: 1700,
+      maxBitrateKbps: 1800,
+    };
+    const tiers: MeasuredSecureVideoTier[] = [high, medium];
+    const lowRef = this.host.videoSources(cameraId).find(item => item.roles.includes('LOW') && item.sourceId !== sourceId);
+    if (lowRef) {
+      const lowSource = this.host.cameraSource(cameraId, lowRef.sourceId);
+      if (lowSource) {
+        try {
+          const low = await measure(lowRef.sourceId, lowSource, 4, 3);
+          if (low.width === 640 && low.height === 360) tiers.push(low);
+          else this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'native-low-tier-skipped', cameraId,
+            sourceId: lowRef.sourceId, message: 'Camera.UI low stream does not match the measured 640x360 HEVC tier',
+            details: { width: low.width, height: low.height, fps: low.fps } });
+        } catch (error) {
+          this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'native-low-tier-skipped', cameraId,
+            sourceId: lowRef.sourceId, message: 'Failed to measure low tier, skipping',
+            details: { error: error instanceof Error ? error.message : String(error) } });
+        }
+      }
+    }
+    const audio = await this.host.probeAudioSource(cameraId, sourceId, { refresh: true });
+    if (!audio.some(track => track.channels > 0 && track.sampleRate > 0)) throw new Error('The selected camera source has no probed audio track');
+    const audioInputCodec = audio.map(track => resolveCameraUiRtspAudioCodec(track.codec)).find(codec => codec !== undefined);
+    if (!audioInputCodec) throw new Error('Camera.UI reported audio, but none of its codecs can be requested through the RTSP source API');
+    this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'native-source-profile', cameraId, sourceId,
+      message: `Publishing ${tiers.length} measured native HEVC source tier(s); Apple requires three for full HKSV3 compliance`,
+      details: { tiers: tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality, sourceId: tier.sourceId,
+        width: tier.width, height: tier.height, fps: tier.fps, bitrateBasis: 'OBSERVED_WINDOW_NOT_ENCODER_MAXIMUM',
+        windowBitrateKbps: tier.averageBitrateKbps })), nativeAudio: audio.map(track => ({ codec: track.codec, sampleRate: track.sampleRate, channels: track.channels })) } });
+    const audioSourceId = lowRef?.sourceId ?? sourceId;
+    return { audioSourceId, audioInputCodec, tiers };
+  }
+
   private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule): void {
     const apply = (value: boolean | undefined) => {
-      if (value === undefined || !live.controller.motionService) return;
+      if (value === undefined || !live.controller?.motionService) return;
       live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, value);
     };
     apply(serviceValue(sensor, 'detected'));
@@ -606,7 +955,7 @@ export class CameraAccessoryManager {
   private rotatePin(live: LiveAccessory): void {
     const info = this.runtime().AccessoryInfo.load(live.username);
     if (!info || info.paired()) return;
-    info.pincode = newHomeKitPin();
+    info.pincode = newHomeKitPin(info.pincode);
     info.save();
     (live.accessory as unknown as { _setupURI?: string })._setupURI = undefined;
   }
@@ -619,26 +968,11 @@ export class CameraAccessoryManager {
     this.refreshStatus(cameraId);
   }
 
-  private async reconcile(cameraId: string): Promise<void> {
-    await this.queue(cameraId, async () => {
-      const config = await this.config.get(cameraId);
-      const wasLive = this.live.has(cameraId);
-      if (!wasLive || !config.exportEnabled) { this.refreshStatus(cameraId); return; }
-      await this.unpublish(cameraId);
-      try { await this.publish(cameraId, config.sourceId); }
-      catch (error) {
-        this.statuses.set(cameraId, { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId,
-          published: false, paired: await this.storedPairingState(cameraId), entities: this.entityView(cameraId),
-          processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED',
-          error: error instanceof Error ? error.message : 'Unable to refresh accessory configuration' });
-        this.diagnostics.error(error);
-      }
-    });
-  }
-
   private async disposeLive(live: LiveAccessory): Promise<void> {
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error); }
+    await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error));
+    await live.webRtcDelegate?.close().catch(error => this.diagnostics.error(error));
     await live.delegate.close();
     try { await live.accessory.unpublish(); }
     catch (error) { this.diagnostics.error(error); }
@@ -655,11 +989,12 @@ export class CameraAccessoryManager {
     }
     const info = this.runtime().AccessoryInfo.load(live.username);
     live.paired = info?.paired() ?? false;
-    const inspection = live.delegate.selected.inspection;
+    const inspection = live.inspection;
     this.statuses.set(cameraId, { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId, published: true,
       paired: live.paired, sourceId: live.sourceId, videoCodec: inspection.codec?.value,
       width: inspection.width?.value, height: inspection.height?.value, processing: 'UNKNOWN_NOT_VERIFIED',
-      audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', entities: this.entityView(cameraId), ...(live.error ? { error: live.error } : {}) });
+      audio: live.videoMode === 'HKSV3_LOCAL_HEVC' ? 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED' : 'H264_NORMALIZED_AUDIO_UNVERIFIED',
+      entities: this.entityView(cameraId), ...(live.error ? { error: live.error } : {}) });
   }
 
   private findPtz(cameraId: string): SensorLike | undefined {

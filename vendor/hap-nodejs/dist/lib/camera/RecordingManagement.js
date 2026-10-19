@@ -250,8 +250,13 @@ class RecordingManagement {
         const type = message.type;
         const target = message.target;
         const reason = message.reason;
-        if (target !== "controller" || type !== "ipcamera.recording") {
-            debug("[HDS %s] Received data send with unexpected target: %s or type: %d. Rejecting...", connection.remoteAddress, target, type);
+        // only the recording data stream is ours; other types (e.g. the secure video "ipcamera.snapshot" relay) are
+        // owned by other handlers registered on the same data stream, so leave them alone instead of rejecting
+        if (type !== "ipcamera.recording") {
+            return;
+        }
+        if (target !== "controller") {
+            debug("[HDS %s] Received data send with unexpected target: %s. Rejecting...", connection.remoteAddress, target);
             connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, datastream_1.HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
                 status: 5 /* HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE */,
             });

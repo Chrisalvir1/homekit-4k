@@ -384,11 +384,59 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static BufferActivityCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventSequenceNumber;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferUploadCommand;
+    /**
+     * @group Characteristic Definitions
+     */
     static ButtonEvent;
     /**
      * @group Characteristic Definitions
      */
+    static CameraCapabilitiesConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificate;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificateStatus;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCSR;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKey;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKeyID;
+    /**
+     * @group Characteristic Definitions
+     */
     static CameraOperatingModeIndicator;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraRecordingPublishingPoint;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraZones;
     /**
      * @group Characteristic Definitions
      */
@@ -457,6 +505,10 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static ContactSensorState;
+    /**
+     * @group Characteristic Definitions
+     */
+    static ContributingSensors;
     /**
      * @group Characteristic Definitions
      */
@@ -736,6 +788,10 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static MotionEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static MultifunctionButton;
     /**
      * @group Characteristic Definitions
@@ -927,6 +983,10 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static RTPStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
     static Saturation;
     /**
      * @group Characteristic Definitions
@@ -964,6 +1024,10 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static SelectedSleepConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SensorUUID;
     /**
      * @group Characteristic Definitions
      */
@@ -1071,6 +1135,10 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static StreamingEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static StreamingStatus;
     /**
      * @group Characteristic Definitions
@@ -1088,6 +1156,10 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedAudioStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedAudioStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1144,6 +1216,10 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedVideoStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedVideoStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1314,6 +1390,38 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static WaterLevel;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCNumberOfActiveSessions;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCProvideAnswer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCReoffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSolicitOffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedAudioStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedVideoStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCUpdateSession;
     /**
      * @group Characteristic Definitions
      */

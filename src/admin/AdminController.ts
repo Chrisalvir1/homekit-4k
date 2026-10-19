@@ -23,6 +23,7 @@ import { buildInfo, fixtureBuildInfo, fixtureManifestBase64 } from '../generated
 import { NativePassthroughVerifier } from '../media/NativePassthroughVerifier.ts';
 import type { VideoEvidence } from '../types/media.ts';
 import type { CameraAccessoryManager, PairingView } from '../accessories/CameraAccessoryManager.ts';
+import type { HomeKitVideoMode } from '../accessories/AccessoryConfigStore.ts';
 import type { MqttPtzBridge } from '../mqtt/MqttPtzBridge.ts';
 import type { MqttSettings } from '../mqtt/MqttSettingsStore.ts';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
@@ -68,7 +69,8 @@ export class AdminController {
       startedAt: sample.startedAt, durationMs: sample.durationMs, videoOnly: sample.videoOnly, status: sample.status,
       failureStage: sample.failureStage, cleanupError: sample.cleanupError, error: sample.error,
       packetCount: sample.packetCount, fragmentCount: sample.fragmentCount, fmp4Track: sample.fmp4Track,
-      fmp4SampleCount: sample.fmp4SampleCount,
+      fmp4SampleCount: sample.fmp4SampleCount, videoInfo: sample.videoInfo ? structuredClone(sample.videoInfo) : undefined,
+      measuredFps: sample.measuredFps,
       h264AccessUnitCount: sample.h264AccessUnitCount, h264IncompleteAccessUnits: sample.h264IncompleteAccessUnits,
       h264LostPackets: sample.h264LostPackets, hevcAccessUnitCount: sample.hevcAccessUnitCount,
       hevcIncompleteAccessUnits: sample.hevcIncompleteAccessUnits, hevcLostPackets: sample.hevcLostPackets,
@@ -103,9 +105,9 @@ export class AdminController {
       accessories: this.accessories ? await this.accessories.snapshot() : [], mqtt: this.mqtt ? await this.mqtt.snapshot() : null };
   }
 
-  async enableHomeKitCamera(cameraId: string, sourceId: string): Promise<void> {
+  async enableHomeKitCamera(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode): Promise<void> {
     if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
-    await this.accessories.enable(cameraId, sourceId);
+    await this.accessories.enable(cameraId, sourceId, videoMode);
   }
   async disableHomeKitCamera(cameraId: string): Promise<void> {
     if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
@@ -191,7 +193,7 @@ export class AdminController {
       message: `Camera.UI media lab attempt ${attempt.result.toLowerCase()}`,
       details: structuredClone(attempt) });
   }
-  startAudioLab(cameraId: string, sourceId: string, fixtureId: string, videoFixtureId: string, recording: boolean, labDirectory: string, recordingBackend: 'RTP_AAC_MONO' | 'HOST_FMP4' = 'RTP_AAC_MONO'): string {
+  startAudioLab(cameraId: string, sourceId: string, fixtureId: string, videoFixtureId: string, recording: boolean, labDirectory: string, recordingBackend: 'RTP_OPUS_MONO' | 'HOST_FMP4_AAC_EXPERIMENTAL' = 'RTP_OPUS_MONO'): string {
     if (!this.audio || !labDirectory.trim()) throw new Error('Audio engine or synthetic lab directory unavailable');
     const manifestBytes = Buffer.from(audioFixtureManifestBase64, 'base64');
     const manifest = JSON.parse(manifestBytes.toString('utf8'));
@@ -332,7 +334,8 @@ export class AdminController {
           manifestCommit: sample.manifestCommit, generatorVersion: sample.generatorVersion,
           generationRecipeDigest: sample.generationRecipeDigest, ffmpegVersion: sample.ffmpegVersion,
           provenanceState: sample.provenanceState, packetCount: sample.packetCount, fragmentCount: sample.fragmentCount,
-          fmp4Track: sample.fmp4Track, fmp4SampleCount: sample.fmp4SampleCount,
+          fmp4Track: sample.fmp4Track, fmp4SampleCount: sample.fmp4SampleCount, videoInfo: sample.videoInfo,
+          measuredFps: sample.measuredFps,
           h264AccessUnitCount: sample.h264AccessUnitCount, h264IncompleteAccessUnits: sample.h264IncompleteAccessUnits,
           h264LostPackets: sample.h264LostPackets, hevcAccessUnitCount: sample.hevcAccessUnitCount,
           hevcIncompleteAccessUnits: sample.hevcIncompleteAccessUnits, hevcLostPackets: sample.hevcLostPackets,

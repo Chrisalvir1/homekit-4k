@@ -10,7 +10,8 @@ export function makeFmp4Init(): Buffer {
   const mdhd = fullBox('mdhd', 0, Buffer.concat([Buffer.alloc(8), Buffer.from([0, 0, 3, 0]), Buffer.alloc(8)]));
   const hdlr = fullBox('hdlr', 0, Buffer.concat([Buffer.alloc(4), Buffer.from('vide'), Buffer.alloc(12)]));
   const avcC = box('avcC', Buffer.from([1, 0x64, 0, 0x1f, 0xff, 0xe1, 0, 2, 0x67, 0x64, 1, 0, 1, 0x68]));
-  const sampleEntry = box('avc1', Buffer.concat([Buffer.alloc(78), avcC]));
+  const visualEntry = Buffer.alloc(78); visualEntry.writeUInt16BE(1920, 24); visualEntry.writeUInt16BE(1080, 26);
+  const sampleEntry = box('avc1', Buffer.concat([visualEntry, avcC]));
   const stsd = fullBox('stsd', 0, Buffer.concat([Buffer.from([0, 0, 0, 1]), sampleEntry]));
   const trak = box('trak', Buffer.concat([tkhd, box('mdia', Buffer.concat([mdhd, hdlr, box('minf', box('stbl', stsd))]))]));
   const trex = fullBox('trex', 0, Buffer.concat([Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, 4]), Buffer.alloc(4)]));

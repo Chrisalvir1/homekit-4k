@@ -1,0 +1,242 @@
+import type { CameraDeviceSource } from '@camera.ui/sdk';
+import type { CameraRecordingConfiguration, CameraRecordingDelegate, RecordingPacket } from '@homebridge/hap-nodejs';
+import { AudioOnlyFmp4Session, type CameraUiRtspAudioCodec, type RecordingFmp4Session } from './AudioOnlyFmp4Session.ts';
+import { normalizeFragmentTfdt, prependProducerReferenceTime } from './RecordingTiming.ts';
+import { Fmp4Inspector } from '../media/Fmp4Inspector.ts';
+
+interface RecordingConsumer { queue: Buffer[]; wake?: (value: Buffer | null) => void; closed: boolean; error?: Error }
+interface TimedFragment { data: Buffer; at: number }
+
+/** HAP HDS event recording backed by Camera.UI's fragmented-MP4 source. */
+export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
+  private active = false;
+  private stopped = false;
+  private configuration?: CameraRecordingConfiguration;
+  private session?: RecordingFmp4Session;
+  private audioEnabled = true;
+  private collectorAbort?: AbortController;
+  private startPromise?: Promise<void>;
+  private restartPromise = Promise.resolve();
+  private readonly prebuffer: TimedFragment[] = [];
+  private readonly receivedAt = new WeakMap<Buffer, number>();
+  private readonly consumers = new Set<RecordingConsumer>();
+  private activeStreamId?: number;
+
+  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void = () => undefined,
+    private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
+    private readonly options: { videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; sessionFactory?: (audioEnabled: boolean) => RecordingFmp4Session } = {},
+    private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
+    if (!Number.isSafeInteger(maxPrebufferMs) || maxPrebufferMs < 0 || maxPrebufferMs > 30_000 ||
+      !Number.isSafeInteger(maxQueue) || maxQueue < 1 || maxQueue > 32) throw new RangeError('Invalid HDS recording buffer limits');
+  }
+
+  setAudioEnabled(enabled: boolean): void {
+    if (this.audioEnabled === enabled) return;
+    this.audioEnabled = enabled;
+    if (this.active) void this.enqueue(async () => { await this.stopSession(); await this.startSession(); })
+      .catch(error => this.report('audio-setting', asError(error)));
+  }
+
+  updateRecordingActive(active: boolean): void {
+    if (this.stopped || this.active === active) return;
+    this.active = active;
+    this.diagnostic('recording-active', { active });
+    if (active) void this.ensureSession().catch(error => this.report('start', asError(error)));
+    else void this.enqueue(() => this.stopSession());
+  }
+
+  updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void {
+    const previous = this.configuration;
+    this.configuration = configuration;
+    if (!this.active) return;
+    if (previous && configuration && this.session &&
+      previous.videoCodec.type === configuration.videoCodec.type &&
+      previous.audioCodec.type === configuration.audioCodec.type &&
+      previous.mediaContainerConfiguration.fragmentLength === configuration.mediaContainerConfiguration.fragmentLength) {
+      return;
+    }
+    void this.enqueue(async () => { await this.stopSession(); if (this.active && this.configuration) await this.startSession(); })
+      .catch(error => this.report('reconfigure', asError(error)));
+  }
+
+  async *handleRecordingStreamRequest(streamId: number, signal?: AbortSignal): AsyncGenerator<RecordingPacket> {
+    if (this.stopped || !this.active || !this.configuration) throw new Error('HKSV recording is not active or configured');
+    if (this.activeStreamId !== undefined) throw new Error(`HDS stream ${this.activeStreamId} is already active`);
+    this.activeStreamId = streamId;
+    let emittedFragments = 0;
+    let emittedBytes = 0;
+    let consumer: RecordingConsumer | undefined;
+    try {
+      await this.ensureSession();
+      const session = this.session;
+      if (!session) throw new Error('Camera.UI FMP4 recording session is unavailable');
+      const initial = await waitFor(session.initSegment, signal, 35_000, 'Init segment timeout');
+      if (!initial.length) throw new Error('Camera.UI returned an empty FMP4 initialization segment');
+      this.diagnostic('hds-stream-start', { streamId, initBytes: initial.length, videoCodec: this.options.videoCodec ?? 'h264',
+        audioCodec: this.audioEnabled ? 'aac-lc' : 'none', bufferedFragments: this.prebuffer.length });
+      const buffered = [...this.prebuffer];
+      consumer = { queue: [], closed: false }; this.consumers.add(consumer);
+      const offsets = new Map<number, bigint>();
+      const video = this.options.videoCodec === 'hevc' ? Fmp4Inspector.inspectInit(initial) : undefined;
+      const prepare = (data: Buffer) => {
+        if (!video) return data;
+        const samples = Fmp4Inspector.inspectFragment(data, video);
+        if (!samples.keyframeIndices.includes(0)) throw new Error('HDS HEVC fragment must start on a keyframe');
+        const duration = samples.durations.reduce((sum, value) => sum + value, 0) / video.timescale * 1000;
+        return prependProducerReferenceTime(normalizeFragmentTfdt(data, offsets), (this.receivedAt.get(data) ?? Date.now()) - duration);
+      };
+      yield { data: Buffer.from(initial), isLast: false };
+      emittedBytes += initial.length;
+      for (const fragment of buffered) {
+        if (signal?.aborted) return;
+        const data = prepare(fragment.data); emittedFragments++; emittedBytes += data.length;
+        yield { data, isLast: false };
+      }
+      while (!signal?.aborted && !consumer.closed) {
+        const fragment = await this.nextFragment(consumer, signal);
+        if (!fragment) return;
+        const data = prepare(fragment); emittedFragments++; emittedBytes += data.length;
+        yield { data, isLast: false };
+      }
+    } catch (error) {
+      if (signal?.aborted) return;
+      throw error;
+    } finally {
+      this.diagnostic('hds-stream-end', { streamId, emittedFragments, emittedBytes, aborted: signal?.aborted ?? false });
+      if (consumer) this.closeConsumer(consumer);
+      if (this.activeStreamId === streamId) this.activeStreamId = undefined;
+    }
+  }
+
+  acknowledgeStream(streamId: number): void { if (this.activeStreamId === streamId) this.activeStreamId = undefined; }
+
+  closeRecordingStream(streamId: number): void {
+    if (this.activeStreamId !== streamId) return;
+    this.activeStreamId = undefined;
+    for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
+  }
+
+  async close(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true; this.active = false;
+    for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
+    await this.enqueue(() => this.stopSession());
+  }
+
+  private async ensureSession(): Promise<void> {
+    await this.restartPromise;
+    if (this.session) return;
+    if (this.startPromise) return this.startPromise;
+    this.startPromise = this.enqueue(() => this.startSession()).finally(() => { this.startPromise = undefined; });
+    return this.startPromise;
+  }
+
+  private enqueue(task: () => Promise<void>): Promise<void> {
+    const next = this.restartPromise.then(task, task);
+    this.restartPromise = next.catch(() => undefined);
+    return next;
+  }
+
+  private async startSession(): Promise<void> {
+    if (this.stopped || !this.active || !this.configuration || this.session) return;
+    const configuration = this.configuration;
+    if (configuration.videoCodec.type !== 0) throw new Error('Unsupported HAP recording configuration');
+    if (configuration.audioCodec.type !== 0) throw new Error('Camera.UI FMP4 AAC route is verified only for AAC-LC recording');
+    const codec = this.options.videoCodec ?? 'h264';
+    const session = this.options.sessionFactory?.(this.audioEnabled) ?? (codec === 'hevc'
+      ? new AudioOnlyFmp4Session(this.source, codec, this.audioEnabled, undefined, this.options.inputOverride, 'aac', (stage, details) => this.diagnostic?.(stage, details), this.options.inputAudioCodec ?? 'auto', this.options.audioSource)
+      : this.source.createFmp4Session({ video: true, audio: this.audioEnabled, backchannel: false, gop: true }));
+    this.session = session;
+    const collector = new AbortController(); this.collectorAbort = collector;
+    try {
+      await session.startStream({ boxMode: true,
+        fragDuration: configuration.mediaContainerConfiguration.fragmentLength * 1000,
+        supportedVideoCodecs: [codec], supportedAudioCodecs: ['aac'] });
+      const init = await waitFor(session.initSegment, undefined, 45_000, 'Init segment timeout');
+      if (codec === 'hevc' ? !containsBoxType(init, 'hvc1') && !containsBoxType(init, 'hev1')
+        : !containsBoxType(init, 'avc1') && !containsBoxType(init, 'avc3')) throw new Error(`FMP4 recording output has no ${codec} sample entry`);
+      if (this.audioEnabled && !containsBoxType(init, 'mp4a')) throw new Error('FMP4 recording output has no AAC sample entry');
+      this.diagnostic('hds-source-ready', { videoCodec: codec, audioCodec: this.audioEnabled ? 'aac-lc' : 'none', initBytes: init.length });
+      void this.collect(session, collector);
+    } catch (error) {
+      if (this.session === session) this.session = undefined;
+      this.collectorAbort = undefined;
+      await session.stop().catch(stopError => this.report('failed-start-cleanup', asError(stopError)));
+      throw error;
+    }
+  }
+
+  private async collect(session: RecordingFmp4Session, abort: AbortController): Promise<void> {
+    try {
+      for await (const fragment of session.streamBoxes(abort.signal)) {
+        if (abort.signal.aborted || this.session !== session) break;
+        const copy = Buffer.from(fragment); const now = Date.now();
+        this.receivedAt.set(copy, now);
+        this.prebuffer.push({ data: copy, at: now });
+        const prebufferLength = Math.max(0, Math.min(this.configuration?.prebufferLength ?? this.maxPrebufferMs, this.maxPrebufferMs));
+        const fragmentLength = Math.max(500, this.configuration?.mediaContainerConfiguration.fragmentLength ?? 4_000);
+        const maxPrebufferFragments = Math.max(1, Math.ceil(prebufferLength / fragmentLength));
+        while (this.prebuffer.length && (this.prebuffer.length > maxPrebufferFragments ||
+          now - this.prebuffer[0]!.at > this.maxPrebufferMs ||
+          this.prebuffer.reduce((sum, part) => sum + part.data.length, 0) > 64 * 1024 * 1024)) this.prebuffer.shift();
+        for (const consumer of this.consumers) this.push(consumer, copy);
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) {
+        const failure = asError(error); this.report('fragment-stream', failure);
+        for (const consumer of this.consumers) { consumer.error = failure; consumer.wake?.(null); consumer.wake = undefined; }
+      }
+    }
+  }
+
+  private push(consumer: RecordingConsumer, fragment: Buffer): void {
+    if (consumer.closed) return;
+    if (consumer.wake) { const wake = consumer.wake; consumer.wake = undefined; wake(fragment); return; }
+    if (consumer.queue.length >= this.maxQueue) { consumer.error = new Error('HDS fragment consumer exceeded bounded queue'); consumer.queue.length = 0; return; }
+    consumer.queue.push(fragment);
+  }
+
+  private async nextFragment(consumer: RecordingConsumer, signal?: AbortSignal): Promise<Buffer | undefined> {
+    if (consumer.error) throw new Error(consumer.error.message, { cause: consumer.error });
+    if (consumer.closed || signal?.aborted) return undefined;
+    if (consumer.queue.length) return consumer.queue.shift();
+    let next: Buffer | null;
+    try {
+      next = await waitFor(new Promise<Buffer | null>(resolve => { consumer.wake = resolve; }), signal, 15_000, 'Fragment timeout');
+    } catch (error) {
+      if (signal?.aborted || consumer.closed) return undefined;
+      throw error;
+    }
+    const failure = consumer.error as Error | undefined;
+    if (!next && failure) throw new Error(failure.message, { cause: failure });
+    return next ?? undefined;
+  }
+
+  private closeConsumer(consumer: RecordingConsumer): void {
+    this.consumers.delete(consumer); consumer.closed = true; consumer.queue.length = 0;
+    const wake = consumer.wake; consumer.wake = undefined; wake?.(null);
+  }
+
+  private async stopSession(): Promise<void> {
+    const session = this.session;
+    this.session = undefined;
+    this.collectorAbort?.abort(); this.collectorAbort = undefined;
+    this.prebuffer.length = 0;
+    if (session) await session.stop().catch(error => this.report('stop', asError(error)));
+  }
+}
+
+function containsBoxType(buffer: Buffer, type: string): boolean {
+  const needle = Buffer.from(type, 'ascii');
+  for (let i = 4; i <= buffer.length - needle.length; i++) if (buffer.subarray(i, i + needle.length).equals(needle)) return true;
+  return false;
+}
+function asError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }
+async function waitFor<T>(promise: Promise<T>, signal: AbortSignal | undefined, timeoutMs: number, label: string): Promise<T> {
+  if (signal?.aborted) throw new Error(`${label}: aborted`);
+  let timer: ReturnType<typeof setTimeout> | undefined; let onAbort: (() => void) | undefined;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(label)), timeoutMs); });
+  const aborted = new Promise<never>((_, reject) => { if (signal) { onAbort = () => reject(new Error(`${label}: aborted`)); signal.addEventListener('abort', onAbort, { once: true }); } });
+  try { return await Promise.race([promise, timeout, aborted]); }
+  finally { if (timer) clearTimeout(timer); if (signal && onAbort) signal.removeEventListener('abort', onAbort); }
+}

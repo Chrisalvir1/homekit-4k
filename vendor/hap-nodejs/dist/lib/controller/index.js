@@ -6,4 +6,5 @@ tslib_1.__exportStar(require("./AdaptiveLightingController"), exports);
 tslib_1.__exportStar(require("./RemoteController"), exports);
 tslib_1.__exportStar(require("./CameraController"), exports);
 tslib_1.__exportStar(require("./DoorbellController"), exports);
+tslib_1.__exportStar(require("./SecureVideoController"), exports);
 //# sourceMappingURL=index.js.map

@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { CharacteristicValue, Nullable, ServiceJsonObject, WithUUID } from "../types";
 import { CharacteristicWarning } from "./Accessory";
 import { Characteristic, CharacteristicChange, SerializedCharacteristic } from "./Characteristic";
-import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from "./definitions";
+import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CameraWebRTCStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from "./definitions";
 import { IdentifierCache } from "./model/IdentifierCache";
 import { HAPConnection } from "./util/eventedhttp";
 import { HapStatusError } from "./util/hapStatusError";
@@ -117,6 +117,34 @@ export declare class Service extends EventEmitter {
     /**
      * @group Service Definitions
      */
+    static CameraBufferManagement: typeof CameraBufferManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraCapabilities: typeof CameraCapabilities;
+    /**
+     * @group Service Definitions
+     */
+    static CameraClientCertificateManagement: typeof CameraClientCertificateManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraGlobalOperatingMode: typeof CameraGlobalOperatingMode;
+    /**
+     * @group Service Definitions
+     */
+    static CameraKeyManagement: typeof CameraKeyManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraMotionZones: typeof CameraMotionZones;
+    /**
+     * @group Service Definitions
+     */
+    static CameraMultiTierRTPStreamManagement: typeof CameraMultiTierRTPStreamManagement;
+    /**
+     * @group Service Definitions
+     */
     static CameraOperatingMode: typeof CameraOperatingMode;
     /**
      * @group Service Definitions
@@ -126,6 +154,10 @@ export declare class Service extends EventEmitter {
      * @group Service Definitions
      */
     static CameraRTPStreamManagement: typeof CameraRTPStreamManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraWebRTCStreamManagement: typeof CameraWebRTCStreamManagement;
     /**
      * @group Service Definitions
      */

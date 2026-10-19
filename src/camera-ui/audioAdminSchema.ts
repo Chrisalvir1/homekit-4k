@@ -13,8 +13,8 @@ export function audioAdminSchema(admin: AdminController, storage: DeviceStorage,
       description: text('Selecciona el fixture que realmente está sirviendo el origen loopback. Se comprueban SHA, códec y canales antes de capturar.', 'Select the fixture actually served by loopback. SHA, codec and channels are checked before capture.'),
       enum: ['pcma-8k-mono', 'pcmu-8k-mono', 'opus-48k-mono', 'aac-48k-mono', 'pcm-8k-mono', 'pcm-16k-mono', 'pcm-48k-mono'], defaultValue: 'pcma-8k-mono', store: true },
     { type: 'string', key: 'audioLabTarget', group, title: text('Salida de audio del laboratorio', 'Laboratory audio output'),
-      description: text('Opus comprueba el componente RTP a 48 kHz y 20 ms; AAC comprueba la pista FMP4. No ejecuta WebRTC, Multi-Tier RTP, SFrame ni HKSV de Apple.', 'Opus checks the RTP component at 48 kHz and 20 ms; AAC checks the FMP4 track. This does not run WebRTC, Multi-Tier RTP, SFrame or Apple HKSV.'),
-      enum: ['LIVE_OPUS_COMPONENT', 'RECORDING_AAC_COMPONENT'], enumLabels: { LIVE_OPUS_COMPONENT: text('Opus RTP — componente de live', 'Opus RTP — live component'), RECORDING_AAC_COMPONENT: text('AAC FMP4 — componente de grabación', 'AAC FMP4 — recording component') }, defaultValue: 'LIVE_OPUS_COMPONENT', store: true },
+      description: text('Live y grabación solicitan Opus a 48 kHz desde el audio de la fuente. Esta prueba mide el componente RTP y empaqueta una copia Ogg solo para análisis; no ejecuta HKSV, la grabación por eventos ni el contenedor de Apple.', 'Live and recording request 48 kHz Opus from the source audio. This test measures the RTP component and wraps a copy in Ogg for analysis only; it does not run HKSV, event recording, or Apple’s container.'),
+      enum: ['LIVE_OPUS_COMPONENT', 'RECORDING_OPUS_COMPONENT'], enumLabels: { LIVE_OPUS_COMPONENT: text('Opus RTP — componente de live', 'Opus RTP — live component'), RECORDING_OPUS_COMPONENT: text('Opus RTP — componente de grabación', 'Opus RTP — recording component') }, defaultValue: 'LIVE_OPUS_COMPONENT', store: true },
     { type: 'string', key: 'audioVideoFixtureId', group, title: text('Video que acompaña la señal', 'Video accompanying the signal'),
       description: text('Elige el video sintético del origen. Sus unidades comprimidas se comparan con Fase 3 para detectar reencode accidental.', 'Select the source synthetic video. Compressed access units are compared with Phase 3 to detect accidental video reencoding.'),
       enum: ['h264-1080p', 'hevc-1080p'], defaultValue: 'h264-1080p', store: true },
@@ -24,9 +24,9 @@ export function audioAdminSchema(admin: AdminController, storage: DeviceStorage,
       description: text('Encola unos cinco segundos de RTP/FMP4 en Camera.UI real. La señal/pitch queda pendiente de decodificación independiente; reloj correcto por sí solo no prueba ausencia de distorsión. Consulta MOTOR DE AUDIO para ver TODOS los intentos.', 'Queue about five seconds of real Camera.UI RTP/FMP4. Signal/pitch remains pending independent decoding; a valid clock alone does not prove undistorted audio. Inspect AUDIO ENGINE for ALL attempts.'),
       onClick: async (config: Record<string, unknown>) => {
         try {
-          const target = read(config, 'audioLabTarget'); if (!['LIVE_OPUS_COMPONENT', 'RECORDING_AAC_COMPONENT'].includes(target)) throw new Error(text('Salida de audio inválida', 'Invalid audio output'));
+          const target = read(config, 'audioLabTarget'); if (!['LIVE_OPUS_COMPONENT', 'RECORDING_OPUS_COMPONENT'].includes(target)) throw new Error(text('Salida de audio inválida', 'Invalid audio output'));
           const attempt = admin.startAudioLab(read(config, 'audioCameraId'), read(config, 'audioSourceId'), read(config, 'audioFixtureId'),
-            read(config, 'audioVideoFixtureId'), target === 'RECORDING_AAC_COMPONENT', read(config, 'audioLabDirectory'));
+            read(config, 'audioVideoFixtureId'), target === 'RECORDING_OPUS_COMPONENT', read(config, 'audioLabDirectory'));
           return { toast: { type: 'success' as const, message: text(`Captura encolada: ${attempt}`, `Capture queued: ${attempt}`) } };
         } finally { await storage.setValue('audioLabDirectory', ''); }
       } },

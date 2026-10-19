@@ -6,12 +6,15 @@ Plugin independiente previsto: `@chrisalvir/camera-ui-homekit-4k`.
 Repositorio previsto: `homekit-4k`.
 
 **Fase 4 en desarrollo — versión 0.4.0.** Esta rama publica una cámara
-seleccionada de Camera.UI como accesorio HomeKit independiente con video H.264
-y anuncia PCMA mono a 8 kHz para audio en vivo. La primera prueba en Apple Home
-confirmó video, pero no audio; la ruta PCMA acaba de integrarse y sigue
-pendiente de validación en el iPhone. El HAP incluido solo soporta H.264 en su
-controlador RTP, así que HEVC 4K aún no está disponible para Apple Home. El
-plugin no se considera listo para otros usuarios ni para distribución. Estado y evidencia:
+seleccionada de Camera.UI como accesorio HomeKit independiente con video H.264.
+Para Live anuncia Opus mono (16/24 kHz negociados) y AAC-ELD mono a 24 kHz;
+transcodifica solo el audio desde la entrada PCMA mono/8 kHz y protege la salida
+con SRTP. Las rutas sintéticas locales de ambos codecs pasan verificación de
+perfil, RTP y duración; falta probar qué selecciona y reproduce Apple Home tras
+SRTP, y si la señal de audio de la fuente real es inteligible. La grabación H.264
+HKSV con audio no está implementada. El HAP incluido solo soporta H.264 en su
+controlador RTP, así que HEVC 4K aún no está disponible para Apple Home. El plugin
+no se considera listo para otros usuarios ni para distribución. Estado y evidencia:
 [docs/phase-4-validation.md](docs/phase-4-validation.md).
 
 Fase 3 quedó cerrada mediante PR #2 y tag `v0.3.0`, con 12/12 rutas de video

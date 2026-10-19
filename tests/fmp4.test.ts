@@ -8,6 +8,7 @@ import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 test('FMP4 inspector identifies video track, codec configuration and extracts bounded trun samples', () => {
   const init = Fmp4Inspector.inspectInit(makeFmp4Init());
   assert.equal(init.trackId, 1); assert.equal(init.codec, 'h264'); assert.equal(init.sampleEntry, 'avc1'); assert.equal(init.timescale, 768);
+  assert.equal(init.width, 1920); assert.equal(init.height, 1080);
   assert.match(init.configurationDigest, /^[a-f0-9]{64}$/);
   const samples = [Buffer.from([0, 0, 0, 2, 0x65, 0x88]), Buffer.from([0, 0, 0, 2, 0x41, 0x9a])];
   const parsed = Fmp4Inspector.inspectFragment(makeFmp4Fragment(samples), init);

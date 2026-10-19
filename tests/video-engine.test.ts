@@ -62,7 +62,7 @@ test('SourceSelector records fallback and never invents route compatibility', ()
   assert.equal(new VideoCapabilityResolver().resolve(high, { ...route, supportedCodecs: ['H264', 'HEVC'] }), 'SUPPORTED');
 });
 
-test('VideoPolicy defaults unknown, explains incompatible source, and requires explicit consent', () => {
+test('VideoPolicy defaults unknown and rejects incompatible video without offering transcoding', () => {
   const policy = new VideoPolicy();
   const input = source('HEVC', 'HIGH');
   const noRoute = policy.decidePlan(input, { cameraId: 'cam', requestedRole: 'HIGH', requestedRoute: 'SECURE_VIDEO' });
@@ -70,9 +70,10 @@ test('VideoPolicy defaults unknown, explains incompatible source, and requires e
   assert.equal(noRoute.reasonCode, 'ROUTE_NOT_READY'); assert.equal(noRoute.allowed, false);
   const incompatible = policy.decidePlan(input, { cameraId: 'cam', requestedRole: 'HIGH', requestedRoute: 'CLASSIC_CAMERA',
     routeCapabilities: { ...route, supportedCodecs: ['H264'] } });
-  assert.equal(incompatible.processing, StreamProcessingMode.VIDEO_TRANSCODING);
-  assert.equal(incompatible.allowed, false); assert.equal(incompatible.requiresConsent, true);
+  assert.equal(incompatible.processing, StreamProcessingMode.UNKNOWN_NOT_VERIFIED);
+  assert.equal(incompatible.allowed, false); assert.equal(incompatible.requiresConsent, false);
   assert.equal(incompatible.reasonCode, 'WHY_INCOMPATIBLE');
+  assert.match(incompatible.reason, /only audio may be transcoded/);
   const compatible = policy.decidePlan(source('H264', 'HIGH'), { cameraId: 'cam', requestedRole: 'HIGH',
     requestedRoute: 'CLASSIC_CAMERA', routeCapabilities: route });
   assert.equal(compatible.processing, StreamProcessingMode.UNKNOWN_NOT_VERIFIED);

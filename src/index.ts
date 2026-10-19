@@ -17,6 +17,7 @@ import { NativeAudioEngine } from './audio/NativeAudioEngine.ts';
 import { CameraUiAudioAdapter } from './camera-ui/CameraUiAudioAdapter.ts';
 import { CameraAccessoryManager } from './accessories/CameraAccessoryManager.ts';
 import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
+import { cameraSettingsSchema } from './camera-ui/cameraSettingsSchema.ts';
 /** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
@@ -67,6 +68,12 @@ export default class HomeKit4K extends BasePlugin {
     // startup and hit the HAP runtime before it is ready.
     await this.start();
     if (this.stopping) return;
+    camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
+      const source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+      const codec = source?.codec?.value;
+      if (codec !== 'H264' && codec !== 'HEVC') throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
+      await this.accessories.enable(camera.id, sourceId, codec === 'HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264');
+    }));
     try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
     try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error); }
     await this.mqtt.refresh();

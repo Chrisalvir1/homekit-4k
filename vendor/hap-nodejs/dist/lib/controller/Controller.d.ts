@@ -1,4 +1,5 @@
 import { Service } from "../Service";
+import type { ResourceRequestReason } from "./CameraController";
 /**
  * A ControllerServiceMap represents all services used by a Controller.
  * It is up to the Controller to choose unique and persistent names for its services.
@@ -172,4 +173,25 @@ export interface SerializableController<M extends ControllerServiceMap = Control
  * @group Controller API
  */
 export declare function isSerializableController(controller: Controller): controller is SerializableController;
+/**
+ * A Controller which serves the camera snapshots requested through the HAP image resource request.
+ * An {@link Accessory} routes those requests to the last configured controller implementing this interface.
+ *
+ * @group Controller API
+ */
+export interface SnapshotController<M extends ControllerServiceMap = ControllerServiceMap> extends Controller<M> {
+    /**
+     * @param height - requested image height
+     * @param width - requested image width
+     * @param accessoryName - display name of the accessory, for log output
+     * @param reason - reason of the request, if supplied by the controller
+     * @returns the JPEG image, or rejects with a {@link HAPStatus}
+     */
+    handleSnapshotRequest(height: number, width: number, accessoryName?: string, reason?: ResourceRequestReason): Promise<Buffer>;
+}
+/**
+ * @param controller
+ * @group Controller API
+ */
+export declare function isSnapshotController(controller: Controller): controller is SnapshotController;
 //# sourceMappingURL=Controller.d.ts.map

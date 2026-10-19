@@ -25,8 +25,11 @@ export class VideoPolicy {
       allowed: false, requiresConsent: false, reasonCode: 'CODEC_UNKNOWN',
       reason: 'Codec or target route capability is unknown; no stream is opened.' };
     if (compatibility === 'UNSUPPORTED') return { ...base,
-      processing: StreamProcessingMode.VIDEO_TRANSCODING, allowed: false, requiresConsent: true,
-      reasonCode: 'WHY_INCOMPATIBLE', reason: 'WHY_INCOMPATIBLE: route does not accept the source codec; video transcoding would be required and is never automatic.' };
+      // Video transcoding is outside the product policy. Do not present it as
+      // a selectable plan or ask for consent to enable it. The classifier can
+      // still report VIDEO_TRANSCODING when runtime evidence proves it occurred.
+      processing: StreamProcessingMode.UNKNOWN_NOT_VERIFIED, allowed: false, requiresConsent: false,
+      reasonCode: 'WHY_INCOMPATIBLE', reason: 'WHY_INCOMPATIBLE: route does not accept the source codec; video is rejected because only audio may be transcoded.' };
     return { ...base, processing: StreamProcessingMode.UNKNOWN_NOT_VERIFIED, allowed: false,
       requiresConsent: false, reasonCode: 'EVIDENCE_INSUFFICIENT',
       reason: 'Codec compatibility is declared, but no output bitstream evidence or live route exists; passthrough remains unverified.' };

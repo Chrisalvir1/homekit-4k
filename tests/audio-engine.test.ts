@@ -45,13 +45,14 @@ test('RTP clock verifier derives 960/1920/2880 ticks, wraps counters, detects th
   assert.throws(() => verifier.verify(packets(), 0));
   const malformed = packets(); malformed[0]!.packetDurationMs = NaN; assert.throws(() => verifier.verify(malformed, 48000));
 });
-test('audio policies separate live Opus from recording AAC and preserve the video decision boundary', () => {
+test('HKSV3 live and recording audio both require Opus and preserve the video decision boundary', () => {
   const capabilities = new AudioCapabilityResolver(), policy = new AudioPolicy();
   const live = policy.live(source, capabilities.laboratoryTarget('WEBRTC_AUDIO')!);
   assert.equal(live.allowed, true); assert.equal(live.resample, true); assert.equal(live.encode, true);
   assert.equal(live.output.rtpClockRate, 48000); assert.equal(live.video, 'KEEP_EXISTING_VIDEO_POLICY');
   const recording = policy.recording(source, capabilities.laboratoryTarget('HKSV_RECORDING_AUDIO')!);
-  assert.equal(recording.allowed, true); assert.equal(recording.output.codec, 'AAC');
+  assert.equal(recording.allowed, true); assert.equal(recording.output.codec, 'OPUS');
+  assert.equal(recording.output.sampleRate, 48000); assert.equal(recording.output.rtpClockRate, undefined);
   assert.equal(policy.live(source, recording.output).allowed, false);
   assert.equal(policy.recording(source, live.output).allowed, false);
   assert.equal(policy.live({ ...source, codec: 'UNKNOWN' }, live.output).allowed, false);
@@ -75,6 +76,7 @@ test('RTP inspector detects missing audio, invalid payload type and preserves UN
 });
 test('AAC AudioSpecificConfig distinguishes LC/ELD and rejects unsupported/ambiguous configurations', () => {
   assert.deepEqual(inspectAudioSpecificConfig(Uint8Array.from([0x11, 0x88])), { objectType: 2, profile: 'AAC_LC', sampleRate: 48000, channels: 1, samplesPerFrame: 1024 });
+  assert.deepEqual(inspectAudioSpecificConfig(Uint8Array.from([0xf8, 0xec, 0x20, 0x00])), { objectType: 39, profile: 'AAC_ELD', sampleRate: 24000, channels: 1, samplesPerFrame: 512 });
   assert.throws(() => inspectAudioSpecificConfig(Uint8Array.from([0xff])));
   assert.throws(() => inspectAudioSpecificConfig(Uint8Array.from([0x29, 0x88]))); // SBR is not LC
 });

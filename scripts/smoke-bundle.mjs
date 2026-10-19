@@ -9,6 +9,7 @@ import { unzipSync } from 'fflate';
 const require = createRequire(import.meta.url);
 const root = resolve('bundle');
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+const pinnedHap = JSON.parse(await readFile(new URL('../vendor/hap-nodejs/package.json', import.meta.url), 'utf8'));
 assert.equal(manifest.name, '@chrisalvir/camera-ui-homekit-4k');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
 assert.equal(manifest.dependencies['@homebridge/hap-nodejs'], 'file:dist/vendor/hap-nodejs');
@@ -35,7 +36,7 @@ try {
   const contract = require(join(temporary, 'contract.cjs')).contract;
   assert.deepEqual(getContractValidationErrors(contract), []);
   assert.equal(JSON.parse(await readFile(join(temporary, 'dist/vendor/hap-nodejs/package.json'), 'utf8')).version,
-    '2.2.3-homekit4k.1');
+    pinnedHap.version);
   const Plugin = require(join(temporary, manifest.main)).default;
   process.chdir(temporary); // Same cwd contract as the real host's NodePluginRuntime.
   const storagePath = join(temporary, 'storage');

@@ -13,6 +13,7 @@ export declare class ControllerStorage {
     private trackedControllers;
     private controllerData;
     private restoredAccessories?;
+    private restoring;
     private parent?;
     private linkedAccessories?;
     private queuedSaveTimeout?;

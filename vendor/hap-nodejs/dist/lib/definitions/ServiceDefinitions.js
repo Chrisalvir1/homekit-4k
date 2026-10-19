@@ -2,8 +2,8 @@
 // THIS FILE IS AUTO-GENERATED - DO NOT MODIFY
 // V=888
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SiriEndpoint = exports.Siri = exports.ServiceLabel = exports.SecuritySystem = exports.ProtocolInformation = exports.PowerManagement = exports.Pairing = exports.Outlet = exports.OccupancySensor = exports.NFCAccess = exports.MotionSensor = exports.Microphone = exports.LockMechanism = exports.LockManagement = exports.LightSensor = exports.Lightbulb = exports.LeakSensor = exports.IrrigationSystem = exports.InputSource = exports.HumiditySensor = exports.HumidifierDehumidifier = exports.HeaterCooler = exports.GarageDoorOpener = exports.FirmwareUpdate = exports.FilterMaintenance = exports.Faucet = exports.Fanv2 = exports.Fan = exports.Doorbell = exports.Door = exports.Diagnostics = exports.DataStreamTransportManagement = exports.ContactSensor = exports.CloudRelay = exports.CarbonMonoxideSensor = exports.CarbonDioxideSensor = exports.CameraRTPStreamManagement = exports.CameraRecordingManagement = exports.CameraOperatingMode = exports.Battery = exports.AudioStreamManagement = exports.Assistant = exports.AssetUpdate = exports.AirQualitySensor = exports.AirPurifier = exports.AccessoryRuntimeInformation = exports.AccessoryMetrics = exports.AccessoryInformation = exports.AccessControl = exports.AccessCode = void 0;
-exports.WindowCovering = exports.Window = exports.WiFiTransport = exports.WiFiSatellite = exports.WiFiRouter = exports.Valve = exports.Tunnel = exports.TransferTransportManagement = exports.ThreadTransport = exports.Thermostat = exports.TemperatureSensor = exports.TelevisionSpeaker = exports.Television = exports.TargetControlManagement = exports.TargetControl = exports.TapManagement = exports.Switch = exports.StatelessProgrammableSwitch = exports.StatefulProgrammableSwitch = exports.Speaker = exports.SmokeSensor = exports.SmartSpeaker = exports.Slats = void 0;
+exports.OccupancySensor = exports.NFCAccess = exports.MotionSensor = exports.Microphone = exports.LockMechanism = exports.LockManagement = exports.LightSensor = exports.Lightbulb = exports.LeakSensor = exports.IrrigationSystem = exports.InputSource = exports.HumiditySensor = exports.HumidifierDehumidifier = exports.HeaterCooler = exports.GarageDoorOpener = exports.FirmwareUpdate = exports.FilterMaintenance = exports.Faucet = exports.Fanv2 = exports.Fan = exports.Doorbell = exports.Door = exports.Diagnostics = exports.DataStreamTransportManagement = exports.ContactSensor = exports.CloudRelay = exports.CarbonMonoxideSensor = exports.CarbonDioxideSensor = exports.CameraWebRTCStreamManagement = exports.CameraRTPStreamManagement = exports.CameraRecordingManagement = exports.CameraOperatingMode = exports.CameraMultiTierRTPStreamManagement = exports.CameraMotionZones = exports.CameraKeyManagement = exports.CameraGlobalOperatingMode = exports.CameraClientCertificateManagement = exports.CameraCapabilities = exports.CameraBufferManagement = exports.Battery = exports.AudioStreamManagement = exports.Assistant = exports.AssetUpdate = exports.AirQualitySensor = exports.AirPurifier = exports.AccessoryRuntimeInformation = exports.AccessoryMetrics = exports.AccessoryInformation = exports.AccessControl = exports.AccessCode = void 0;
+exports.WindowCovering = exports.Window = exports.WiFiTransport = exports.WiFiSatellite = exports.WiFiRouter = exports.Valve = exports.Tunnel = exports.TransferTransportManagement = exports.ThreadTransport = exports.Thermostat = exports.TemperatureSensor = exports.TelevisionSpeaker = exports.Television = exports.TargetControlManagement = exports.TargetControl = exports.TapManagement = exports.Switch = exports.StatelessProgrammableSwitch = exports.StatefulProgrammableSwitch = exports.Speaker = exports.SmokeSensor = exports.SmartSpeaker = exports.Slats = exports.SiriEndpoint = exports.Siri = exports.ServiceLabel = exports.SecuritySystem = exports.ProtocolInformation = exports.PowerManagement = exports.Pairing = exports.Outlet = void 0;
 const Characteristic_1 = require("../Characteristic");
 const Service_1 = require("../Service");
 /**
@@ -210,6 +210,129 @@ class Battery extends Service_1.Service {
 exports.Battery = Battery;
 Service_1.Service.Battery = Battery;
 /**
+ * Service "Camera Buffer Management"
+ * @since iOS 27
+ */
+class CameraBufferManagement extends Service_1.Service {
+    static UUID = "00008000-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraBufferManagement.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.BufferActivityCommand);
+        this.addCharacteristic(Characteristic_1.Characteristic.BufferEventCommand);
+        this.addCharacteristic(Characteristic_1.Characteristic.BufferEventSequenceNumber);
+        this.addCharacteristic(Characteristic_1.Characteristic.BufferUploadCommand);
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraRecordingPublishingPoint);
+    }
+}
+exports.CameraBufferManagement = CameraBufferManagement;
+Service_1.Service.CameraBufferManagement = CameraBufferManagement;
+/**
+ * Service "Camera Capabilities"
+ * @since iOS 27
+ */
+class CameraCapabilities extends Service_1.Service {
+    static UUID = "00008010-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraCapabilities.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraCapabilitiesConfiguration);
+        this.addCharacteristic(Characteristic_1.Characteristic.Version);
+        // Optional Characteristics
+        this.addOptionalCharacteristic(Characteristic_1.Characteristic.ManuallyDisabled);
+    }
+}
+exports.CameraCapabilities = CameraCapabilities;
+Service_1.Service.CameraCapabilities = CameraCapabilities;
+/**
+ * Service "Camera Client Certificate Management"
+ * @since iOS 27
+ */
+class CameraClientCertificateManagement extends Service_1.Service {
+    static UUID = "00008080-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraClientCertificateManagement.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraClientCertificate);
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraClientCertificateStatus);
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraClientCSR);
+    }
+}
+exports.CameraClientCertificateManagement = CameraClientCertificateManagement;
+Service_1.Service.CameraClientCertificateManagement = CameraClientCertificateManagement;
+/**
+ * Service "Camera Global Operating Mode"
+ * @since iOS 27
+ */
+class CameraGlobalOperatingMode extends Service_1.Service {
+    static UUID = "00008032-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraGlobalOperatingMode.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraOperatingModeIndicator);
+        this.addCharacteristic(Characteristic_1.Characteristic.HomeKitCameraActive);
+        this.addCharacteristic(Characteristic_1.Characteristic.StreamingEnabled);
+        // Optional Characteristics
+        this.addOptionalCharacteristic(Characteristic_1.Characteristic.ManuallyDisabled);
+        this.addOptionalCharacteristic(Characteristic_1.Characteristic.NightVision);
+        this.addOptionalCharacteristic(Characteristic_1.Characteristic.ThirdPartyCameraActive);
+    }
+}
+exports.CameraGlobalOperatingMode = CameraGlobalOperatingMode;
+Service_1.Service.CameraGlobalOperatingMode = CameraGlobalOperatingMode;
+/**
+ * Service "Camera Key Management"
+ * @since iOS 27
+ */
+class CameraKeyManagement extends Service_1.Service {
+    static UUID = "00008050-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraKeyManagement.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraKey);
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraKeyID);
+    }
+}
+exports.CameraKeyManagement = CameraKeyManagement;
+Service_1.Service.CameraKeyManagement = CameraKeyManagement;
+/**
+ * Service "Camera Motion Zones"
+ * @since iOS 27
+ */
+class CameraMotionZones extends Service_1.Service {
+    static UUID = "00008021-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraMotionZones.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.Active);
+        this.addCharacteristic(Characteristic_1.Characteristic.CameraZones);
+        this.addCharacteristic(Characteristic_1.Characteristic.Version);
+    }
+}
+exports.CameraMotionZones = CameraMotionZones;
+Service_1.Service.CameraMotionZones = CameraMotionZones;
+/**
+ * Service "Camera Multi-Tier RTP Stream Management"
+ * @since iOS 27
+ */
+class CameraMultiTierRTPStreamManagement extends Service_1.Service {
+    static UUID = "00008031-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraMultiTierRTPStreamManagement.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.RTPStreamingControl);
+        this.addCharacteristic(Characteristic_1.Characteristic.SensorUUID);
+        this.addCharacteristic(Characteristic_1.Characteristic.SetupEndpoints);
+        this.addCharacteristic(Characteristic_1.Characteristic.StatusActive);
+        this.addCharacteristic(Characteristic_1.Characteristic.StreamingEnabled);
+        this.addCharacteristic(Characteristic_1.Characteristic.SupportedAudioStreamTiers);
+        this.addCharacteristic(Characteristic_1.Characteristic.SupportedRTPConfiguration);
+        this.addCharacteristic(Characteristic_1.Characteristic.SupportedVideoStreamTiers);
+    }
+}
+exports.CameraMultiTierRTPStreamManagement = CameraMultiTierRTPStreamManagement;
+Service_1.Service.CameraMultiTierRTPStreamManagement = CameraMultiTierRTPStreamManagement;
+/**
  * Service "Camera Operating Mode"
  */
 class CameraOperatingMode extends Service_1.Service {
@@ -269,6 +392,30 @@ class CameraRTPStreamManagement extends Service_1.Service {
 }
 exports.CameraRTPStreamManagement = CameraRTPStreamManagement;
 Service_1.Service.CameraRTPStreamManagement = CameraRTPStreamManagement;
+/**
+ * Service "Camera WebRTC Stream Management"
+ * @since iOS 27
+ */
+class CameraWebRTCStreamManagement extends Service_1.Service {
+    static UUID = "00008033-0000-1000-8000-0026BB765291";
+    constructor(displayName, subtype) {
+        super(displayName, CameraWebRTCStreamManagement.UUID, subtype);
+        // Required Characteristics
+        this.addCharacteristic(Characteristic_1.Characteristic.SensorUUID);
+        this.addCharacteristic(Characteristic_1.Characteristic.StatusActive);
+        this.addCharacteristic(Characteristic_1.Characteristic.StreamingEnabled);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCNumberOfActiveSessions);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCProvideAnswer);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCReoffer);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCSolicitOffer);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCStreamingControl);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCSupportedAudioStreamTiers);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCSupportedVideoStreamTiers);
+        this.addCharacteristic(Characteristic_1.Characteristic.WebRTCUpdateSession);
+    }
+}
+exports.CameraWebRTCStreamManagement = CameraWebRTCStreamManagement;
+Service_1.Service.CameraWebRTCStreamManagement = CameraWebRTCStreamManagement;
 /**
  * Service "Carbon Dioxide Sensor"
  */
@@ -757,6 +904,8 @@ class MotionSensor extends Service_1.Service {
         // Required Characteristics
         this.addCharacteristic(Characteristic_1.Characteristic.MotionDetected);
         // Optional Characteristics
+        this.addOptionalCharacteristic(Characteristic_1.Characteristic.ContributingSensors);
+        this.addOptionalCharacteristic(Characteristic_1.Characteristic.MotionEnabled);
         this.addOptionalCharacteristic(Characteristic_1.Characteristic.Name);
         this.addOptionalCharacteristic(Characteristic_1.Characteristic.StatusActive);
         this.addOptionalCharacteristic(Characteristic_1.Characteristic.StatusFault);

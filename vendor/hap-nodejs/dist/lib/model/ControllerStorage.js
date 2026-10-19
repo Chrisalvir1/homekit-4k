@@ -21,6 +21,10 @@ class ControllerStorage {
     trackedControllers = []; // used to track controllers before data was loaded from disk
     controllerData = {};
     restoredAccessories; // indexed by accessory UUID
+    // deserializing a controller updates its characteristics, which can report state changes (its own, or
+    // those of another controller listening on a shared service) before the restore is complete.
+    // Those must not overwrite the stored data with a partially restored state.
+    restoring = false;
     parent;
     linkedAccessories;
     queuedSaveTimeout;
@@ -88,6 +92,9 @@ class ControllerStorage {
         }
     }
     handleStateChange(controller) {
+        if (this.restoring) {
+            return;
+        }
         const id = controller.controllerId();
         const serialized = controller.serialize();
         hksvDebug("handleStateChange acc=%s ctrl=%s hasSerialized=%s initialized=%s hasParent=%s", this.accessoryUUID, id, !!serialized, this.initialized, !!this.parent);
@@ -121,12 +128,17 @@ class ControllerStorage {
         const controllerData = this.controllerData[controller.controllerId()];
         hksvDebug("restoreController acc=%s ctrl=%s hasStoredData=%s", this.accessoryUUID, controller.controllerId(), !!controllerData);
         if (controllerData) {
+            const wasRestoring = this.restoring;
+            this.restoring = true;
             try {
                 controller.deserialize(controllerData.data);
             }
             catch (error) {
                 console.warn(`Could not initialize controller of type '${controller.controllerId()}' from data stored on disk. Resetting to default: ${error.stack}`);
                 controller.handleFactoryReset();
+            }
+            finally {
+                this.restoring = wasRestoring;
             }
             controllerData.purgeOnNextLoad = undefined;
         }
@@ -147,10 +159,16 @@ class ControllerStorage {
             data.forEach(saved => this.controllerData[saved.type] = saved.controllerData);
         }
         const restoredControllers = [];
-        this.trackedControllers.forEach(controller => {
-            this.restoreController(controller);
-            restoredControllers.push(controller.controllerId());
-        });
+        this.restoring = true;
+        try {
+            this.trackedControllers.forEach(controller => {
+                this.restoreController(controller);
+                restoredControllers.push(controller.controllerId());
+            });
+        }
+        finally {
+            this.restoring = false;
+        }
         this.trackedControllers.splice(0, this.trackedControllers.length); // clear tracking list
         let purgedData = false;
         Object.entries(this.controllerData).forEach(([id, data]) => {

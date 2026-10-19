@@ -1,7 +1,7 @@
 import { EventEmitter } from "events";
 import { CharacteristicJsonObject, CharacteristicValue, Nullable, PartialAllowingNull, VoidCallback } from "../types";
 import { CharacteristicWarningType } from "./Accessory";
-import type { AccessCodeControlPoint, AccessCodeSupportedConfiguration, AccessControlLevel, AccessoryFlags, AccessoryIdentifier, Active, ActiveIdentifier, ActivityInterval, AdministratorOnlyAccess, AirParticulateDensity, AirParticulateSize, AirPlayEnable, AirQuality, AppMatchingIdentifier, AssetUpdateReadiness, AudioFeedback, BatteryLevel, Brightness, ButtonEvent, CameraOperatingModeIndicator, CarbonDioxideDetected, CarbonDioxideLevel, CarbonDioxidePeakLevel, CarbonMonoxideDetected, CarbonMonoxideLevel, CarbonMonoxidePeakLevel, CCAEnergyDetectThreshold, CCASignalDetectThreshold, CharacteristicValueActiveTransitionCount, CharacteristicValueTransitionControl, ChargingState, ClosedCaptions, ColorTemperature, ConfigurationState, ConfiguredName, ConnectionHealthMonitor, ContactSensorState, CoolingThresholdTemperature, CryptoHash, CurrentAirPurifierState, CurrentAmbientLightLevel, CurrentDoorState, CurrentFanState, CurrentHeaterCoolerState, CurrentHeatingCoolingState, CurrentHorizontalTiltAngle, CurrentHumidifierDehumidifierState, CurrentMediaState, CurrentPosition, CurrentRelativeHumidity, CurrentSlatState, CurrentTemperature, CurrentTiltAngle, CurrentTransport, CurrentVerticalTiltAngle, CurrentVisibilityState, DataStreamHAPTransport, DataStreamHAPTransportInterrupt, DiagonalFieldOfView, DigitalZoom, DisplayOrder, EventRetransmissionMaximum, EventSnapshotsActive, EventTransmissionCounters, FilterChangeIndication, FilterLifeLevel, FirmwareRevision, FirmwareUpdateProtocolList, FirmwareUpdateReadiness, FirmwareUpdateStatus, HardwareFinish, HardwareRevision, HeartBeat, HeatingThresholdTemperature, HoldPosition, HomeKitCameraActive, Hue, Identifier, Identify, ImageMirroring, ImageRotation, InputDeviceType, InputSourceType, InUse, IsConfigured, LeakDetected, ListPairings, LockControlPoint, LockCurrentState, LockLastKnownAction, LockManagementAutoSecurityTimeout, LockPhysicalControls, LockTargetState, Logs, MACRetransmissionMaximum, MACTransmissionCounters, ManagedNetworkEnable, ManuallyDisabled, Manufacturer, MatterFirmwareRevisionNumber, MatterFirmwareUpdateStatus, MaximumTransmitPower, MediaAccessControlLevel, MetricsBufferFullState, Model, MotionDetected, MultifunctionButton, Mute, Name, NetworkAccessViolationControl, NetworkClientProfileControl, NetworkClientStatusControl, NFCAccessControlPoint, NFCAccessSupportedConfiguration, NightVision, NitrogenDioxideDensity, ObstructionDetected, OccupancyDetected, On, OperatingStateResponse, OpticalZoom, OutletInUse, OzoneDensity, PairingFeatures, PairSetup, PairVerify, PasswordSetting, PeriodicSnapshotsActive, PictureMode, Ping, PM10Density, PM2_5Density, PositionState, PowerModeSelection, PreferredWiFiList, ProductData, ProgrammableSwitchEvent, ProgrammableSwitchOutputState, ProgramMode, ReceivedSignalStrengthIndication, ReceiverSensitivity, RecordingAudioActive, RelativeHumidityDehumidifierThreshold, RelativeHumidityHumidifierThreshold, RelayControlPoint, RelayEnabled, RelayState, RemainingDuration, RemoteKey, ResetFilterIndication, RotationDirection, RotationSpeed, RouterStatus, Saturation, SecuritySystemAlarmType, SecuritySystemCurrentState, SecuritySystemTargetState, SelectedAudioStreamConfiguration, SelectedCameraRecordingConfiguration, SelectedDiagnosticsModes, SelectedRTPStreamConfiguration, SelectedSessionKeepaliveConfigurationList, SelectedSleepConfiguration, SerialNumber, ServiceLabelIndex, ServiceLabelNamespace, SetDuration, SetupDataStreamTransport, SetupEndpoints, SetupTransferTransport, SignalToNoiseRatio, SiriEnable, SiriEndpointSessionStatus, SiriEngineVersion, SiriInputType, SiriLightOnUse, SiriListening, SiriTouchToUse, SlatType, SleepDiscoveryMode, SleepInterval, SmokeDetected, SoftwareRevision, StagedFirmwareVersion, StatusActive, StatusFault, StatusJammed, StatusLowBattery, StatusTampered, StreamingStatus, SulphurDioxideDensity, SupportedAssetTypes, SupportedAudioRecordingConfiguration, SupportedAudioStreamConfiguration, SupportedCameraRecordingConfiguration, SupportedCharacteristicValueTransitionConfiguration, SupportedDataStreamTransportConfiguration, SupportedDiagnosticsModes, SupportedDiagnosticsSnapshot, SupportedFirmwareUpdateConfiguration, SupportedMetrics, SupportedRouterConfiguration, SupportedRTPConfiguration, SupportedSessionKeepaliveConfigurationList, SupportedSleepConfiguration, SupportedTransferTransportConfiguration, SupportedVideoRecordingConfiguration, SupportedVideoStreamConfiguration, SwingMode, TapType, TargetAirPurifierState, TargetControlList, TargetControlSupportedConfiguration, TargetDoorState, TargetFanState, TargetHeaterCoolerState, TargetHeatingCoolingState, TargetHorizontalTiltAngle, TargetHumidifierDehumidifierState, TargetMediaState, TargetPosition, TargetRelativeHumidity, TargetTemperature, TargetTiltAngle, TargetVerticalTiltAngle, TargetVisibilityState, TemperatureDisplayUnits, ThirdPartyCameraActive, ThreadControlPoint, ThreadNodeCapabilities, ThreadOpenThreadVersion, ThreadStatus, Token, TransmitPower, TunnelConnectionTimeout, TunneledAccessoryAdvertising, TunneledAccessoryConnected, TunneledAccessoryStateNumber, ValveType, Version, VideoAnalysisActive, VOCDensity, Volume, VolumeControlType, VolumeSelector, WakeConfiguration, WANConfigurationList, WANStatusList, WaterLevel, WiFiCapabilities, WiFiConfigurationControl, WiFiSatelliteStatus } from "./definitions";
+import type { AccessCodeControlPoint, AccessCodeSupportedConfiguration, AccessControlLevel, AccessoryFlags, AccessoryIdentifier, Active, ActiveIdentifier, ActivityInterval, AdministratorOnlyAccess, AirParticulateDensity, AirParticulateSize, AirPlayEnable, AirQuality, AppMatchingIdentifier, AssetUpdateReadiness, AudioFeedback, BatteryLevel, Brightness, BufferActivityCommand, BufferEventCommand, BufferEventSequenceNumber, BufferUploadCommand, ButtonEvent, CameraCapabilitiesConfiguration, CameraClientCertificate, CameraClientCertificateStatus, CameraClientCSR, CameraKey, CameraKeyID, CameraOperatingModeIndicator, CameraRecordingPublishingPoint, CameraZones, CarbonDioxideDetected, CarbonDioxideLevel, CarbonDioxidePeakLevel, CarbonMonoxideDetected, CarbonMonoxideLevel, CarbonMonoxidePeakLevel, CCAEnergyDetectThreshold, CCASignalDetectThreshold, CharacteristicValueActiveTransitionCount, CharacteristicValueTransitionControl, ChargingState, ClosedCaptions, ColorTemperature, ConfigurationState, ConfiguredName, ConnectionHealthMonitor, ContactSensorState, ContributingSensors, CoolingThresholdTemperature, CryptoHash, CurrentAirPurifierState, CurrentAmbientLightLevel, CurrentDoorState, CurrentFanState, CurrentHeaterCoolerState, CurrentHeatingCoolingState, CurrentHorizontalTiltAngle, CurrentHumidifierDehumidifierState, CurrentMediaState, CurrentPosition, CurrentRelativeHumidity, CurrentSlatState, CurrentTemperature, CurrentTiltAngle, CurrentTransport, CurrentVerticalTiltAngle, CurrentVisibilityState, DataStreamHAPTransport, DataStreamHAPTransportInterrupt, DiagonalFieldOfView, DigitalZoom, DisplayOrder, EventRetransmissionMaximum, EventSnapshotsActive, EventTransmissionCounters, FilterChangeIndication, FilterLifeLevel, FirmwareRevision, FirmwareUpdateProtocolList, FirmwareUpdateReadiness, FirmwareUpdateStatus, HardwareFinish, HardwareRevision, HeartBeat, HeatingThresholdTemperature, HoldPosition, HomeKitCameraActive, Hue, Identifier, Identify, ImageMirroring, ImageRotation, InputDeviceType, InputSourceType, InUse, IsConfigured, LeakDetected, ListPairings, LockControlPoint, LockCurrentState, LockLastKnownAction, LockManagementAutoSecurityTimeout, LockPhysicalControls, LockTargetState, Logs, MACRetransmissionMaximum, MACTransmissionCounters, ManagedNetworkEnable, ManuallyDisabled, Manufacturer, MatterFirmwareRevisionNumber, MatterFirmwareUpdateStatus, MaximumTransmitPower, MediaAccessControlLevel, MetricsBufferFullState, Model, MotionDetected, MotionEnabled, MultifunctionButton, Mute, Name, NetworkAccessViolationControl, NetworkClientProfileControl, NetworkClientStatusControl, NFCAccessControlPoint, NFCAccessSupportedConfiguration, NightVision, NitrogenDioxideDensity, ObstructionDetected, OccupancyDetected, On, OperatingStateResponse, OpticalZoom, OutletInUse, OzoneDensity, PairingFeatures, PairSetup, PairVerify, PasswordSetting, PeriodicSnapshotsActive, PictureMode, Ping, PM10Density, PM2_5Density, PositionState, PowerModeSelection, PreferredWiFiList, ProductData, ProgrammableSwitchEvent, ProgrammableSwitchOutputState, ProgramMode, ReceivedSignalStrengthIndication, ReceiverSensitivity, RecordingAudioActive, RelativeHumidityDehumidifierThreshold, RelativeHumidityHumidifierThreshold, RelayControlPoint, RelayEnabled, RelayState, RemainingDuration, RemoteKey, ResetFilterIndication, RotationDirection, RotationSpeed, RouterStatus, RTPStreamingControl, Saturation, SecuritySystemAlarmType, SecuritySystemCurrentState, SecuritySystemTargetState, SelectedAudioStreamConfiguration, SelectedCameraRecordingConfiguration, SelectedDiagnosticsModes, SelectedRTPStreamConfiguration, SelectedSessionKeepaliveConfigurationList, SelectedSleepConfiguration, SensorUUID, SerialNumber, ServiceLabelIndex, ServiceLabelNamespace, SetDuration, SetupDataStreamTransport, SetupEndpoints, SetupTransferTransport, SignalToNoiseRatio, SiriEnable, SiriEndpointSessionStatus, SiriEngineVersion, SiriInputType, SiriLightOnUse, SiriListening, SiriTouchToUse, SlatType, SleepDiscoveryMode, SleepInterval, SmokeDetected, SoftwareRevision, StagedFirmwareVersion, StatusActive, StatusFault, StatusJammed, StatusLowBattery, StatusTampered, StreamingEnabled, StreamingStatus, SulphurDioxideDensity, SupportedAssetTypes, SupportedAudioRecordingConfiguration, SupportedAudioStreamConfiguration, SupportedAudioStreamTiers, SupportedCameraRecordingConfiguration, SupportedCharacteristicValueTransitionConfiguration, SupportedDataStreamTransportConfiguration, SupportedDiagnosticsModes, SupportedDiagnosticsSnapshot, SupportedFirmwareUpdateConfiguration, SupportedMetrics, SupportedRouterConfiguration, SupportedRTPConfiguration, SupportedSessionKeepaliveConfigurationList, SupportedSleepConfiguration, SupportedTransferTransportConfiguration, SupportedVideoRecordingConfiguration, SupportedVideoStreamConfiguration, SupportedVideoStreamTiers, SwingMode, TapType, TargetAirPurifierState, TargetControlList, TargetControlSupportedConfiguration, TargetDoorState, TargetFanState, TargetHeaterCoolerState, TargetHeatingCoolingState, TargetHorizontalTiltAngle, TargetHumidifierDehumidifierState, TargetMediaState, TargetPosition, TargetRelativeHumidity, TargetTemperature, TargetTiltAngle, TargetVerticalTiltAngle, TargetVisibilityState, TemperatureDisplayUnits, ThirdPartyCameraActive, ThreadControlPoint, ThreadNodeCapabilities, ThreadOpenThreadVersion, ThreadStatus, Token, TransmitPower, TunnelConnectionTimeout, TunneledAccessoryAdvertising, TunneledAccessoryConnected, TunneledAccessoryStateNumber, ValveType, Version, VideoAnalysisActive, VOCDensity, Volume, VolumeControlType, VolumeSelector, WakeConfiguration, WANConfigurationList, WANStatusList, WaterLevel, WebRTCNumberOfActiveSessions, WebRTCProvideAnswer, WebRTCReoffer, WebRTCSolicitOffer, WebRTCStreamingControl, WebRTCSupportedAudioStreamTiers, WebRTCSupportedVideoStreamTiers, WebRTCUpdateSession, WiFiCapabilities, WiFiConfigurationControl, WiFiSatelliteStatus } from "./definitions";
 import { HAPStatus } from "./HAPServer";
 import { IdentifierCache } from "./model/IdentifierCache";
 import { HAPConnection } from "./util/eventedhttp";
@@ -396,11 +396,59 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static BufferActivityCommand: typeof BufferActivityCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventCommand: typeof BufferEventCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventSequenceNumber: typeof BufferEventSequenceNumber;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferUploadCommand: typeof BufferUploadCommand;
+    /**
+     * @group Characteristic Definitions
+     */
     static ButtonEvent: typeof ButtonEvent;
     /**
      * @group Characteristic Definitions
      */
+    static CameraCapabilitiesConfiguration: typeof CameraCapabilitiesConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificate: typeof CameraClientCertificate;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificateStatus: typeof CameraClientCertificateStatus;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCSR: typeof CameraClientCSR;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKey: typeof CameraKey;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKeyID: typeof CameraKeyID;
+    /**
+     * @group Characteristic Definitions
+     */
     static CameraOperatingModeIndicator: typeof CameraOperatingModeIndicator;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraRecordingPublishingPoint: typeof CameraRecordingPublishingPoint;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraZones: typeof CameraZones;
     /**
      * @group Characteristic Definitions
      */
@@ -469,6 +517,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static ContactSensorState: typeof ContactSensorState;
+    /**
+     * @group Characteristic Definitions
+     */
+    static ContributingSensors: typeof ContributingSensors;
     /**
      * @group Characteristic Definitions
      */
@@ -748,6 +800,10 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static MotionEnabled: typeof MotionEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static MultifunctionButton: typeof MultifunctionButton;
     /**
      * @group Characteristic Definitions
@@ -939,6 +995,10 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static RTPStreamingControl: typeof RTPStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
     static Saturation: typeof Saturation;
     /**
      * @group Characteristic Definitions
@@ -976,6 +1036,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SelectedSleepConfiguration: typeof SelectedSleepConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SensorUUID: typeof SensorUUID;
     /**
      * @group Characteristic Definitions
      */
@@ -1083,6 +1147,10 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static StreamingEnabled: typeof StreamingEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static StreamingStatus: typeof StreamingStatus;
     /**
      * @group Characteristic Definitions
@@ -1100,6 +1168,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedAudioStreamConfiguration: typeof SupportedAudioStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedAudioStreamTiers: typeof SupportedAudioStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1156,6 +1228,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedVideoStreamConfiguration: typeof SupportedVideoStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedVideoStreamTiers: typeof SupportedVideoStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1326,6 +1402,38 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static WaterLevel: typeof WaterLevel;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCNumberOfActiveSessions: typeof WebRTCNumberOfActiveSessions;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCProvideAnswer: typeof WebRTCProvideAnswer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCReoffer: typeof WebRTCReoffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSolicitOffer: typeof WebRTCSolicitOffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCStreamingControl: typeof WebRTCStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedAudioStreamTiers: typeof WebRTCSupportedAudioStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedVideoStreamTiers: typeof WebRTCSupportedVideoStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCUpdateSession: typeof WebRTCUpdateSession;
     /**
      * @group Characteristic Definitions
      */

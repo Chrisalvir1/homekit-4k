@@ -4,7 +4,7 @@ import { AudioEvidenceStore } from './AudioSessionEvidence.ts';
 import type { AudioSessionEvidence, AudioFixtureIdentity } from './AudioSessionEvidence.ts';
 import type { AudioSourceInspection, AudioTarget } from './AudioTypes.ts';
 export interface AudioLabRequest { cameraId: string; sourceId: string; input: AudioSourceInspection; target: AudioTarget;
-  fixture: AudioFixtureIdentity; videoFixtureId: string; labDirectory: string; recordingBackend?: 'RTP_AAC_MONO' | 'HOST_FMP4' }
+  fixture: AudioFixtureIdentity; videoFixtureId: string; labDirectory: string; recordingBackend?: 'RTP_OPUS_MONO' | 'HOST_FMP4_AAC_EXPERIMENTAL' }
 export interface AudioCapturePort { capture(request: AudioLabRequest, identity: { runId: string; attemptId: string; sessionId: string }, signal: AbortSignal): Promise<AudioSessionEvidence> }
 export class NativeAudioEngine {
   readonly evidence = new AudioEvidenceStore();
@@ -23,7 +23,7 @@ export class NativeAudioEngine {
     const record = (e: AudioSessionEvidence) => { const safe = this.evidence.record(e); try { this.emit(safe); } catch { /* A log sink cannot break capture cleanup or evidence retention. */ } };
     const initial: AudioSessionEvidence = { schemaVersion: 1, runId: this.runId, attemptId, sessionId,
       cameraId: request.cameraId, sourceId: request.sourceId, provenanceState: 'NOT_CHECKED', fixture: request.fixture, route: request.target.route,
-      transport: request.target.route === 'HKSV_RECORDING_AUDIO' ? 'CAMERA_UI_FMP4' : 'CAMERA_UI_RAW_RTP',
+      transport: request.target.codec === 'OPUS' ? 'CAMERA_UI_RAW_RTP' : 'CAMERA_UI_FMP4',
       inputCodec: request.input.codec, inputSampleRate: request.fixture.sampleRate, inputChannels: request.fixture.channels,
       requestedCodec: request.target.codec, inputDuration: request.fixture.durationMs,
       resampling: 'NOT_EXPOSED', encoding: 'NOT_EXPOSED', videoProcessing: 'UNKNOWN_NOT_VERIFIED',

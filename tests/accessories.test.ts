@@ -57,6 +57,7 @@ class FakeAccessory {
   readonly services: FakeService[] = [];
   readonly handlers = new Map<string, Array<() => void>>();
   private setupUri = 'X-HM://012345678ABCD';
+  _setupURI?: string;
   constructor(readonly displayName: string, readonly UUID: string) { FakeAccessory.instances.push(this); }
   getService(Type: new (...args: never[]) => FakeService) { return this.services.find(service => service instanceof Type); }
   addService(Type: new (...args: never[]) => FakeService, ...args: never[]) {
@@ -68,7 +69,7 @@ class FakeAccessory {
     const record = FakeAccessoryInfo.load(info.username) ?? FakeAccessoryInfo.create(info.username);
     record.pincode = info.pincode; record.save();
   }
-  setupURI() { return this.setupUri; }
+  setupURI() { return this._setupURI ?? this.setupUri; }
   async unpublish() {}
   emit(event: string) { for (const handler of this.handlers.get(event) ?? []) handler(); }
 }
@@ -122,12 +123,14 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     const fixture = hostFixture();
     const adapter = { available: true, module: fakeHap } as unknown as InspectableHapAdapter;
     const diagnostics = new Diagnostics();
-    const manager = new CameraAccessoryManager(fixture.host, adapter, new IdentityStore(t.root), fixture.video, diagnostics, t.root);
+    const manager = new CameraAccessoryManager(fixture.host, adapter, new IdentityStore(t.root), fixture.video, diagnostics, t.root,
+      async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
     await manager.enable('lab-camera', 'loopback-h264');
     const initial = (await manager.snapshot())[0]!;
     assert.equal(initial.published, true); assert.equal(initial.paired, false);
     assert.equal(initial.videoCodec, 'H264'); assert.equal(initial.width, 1280); assert.equal(initial.height, 720);
-    assert.equal(initial.processing, 'UNKNOWN_NOT_VERIFIED'); assert.equal(initial.audio, 'PCMA_8KHZ_ADVERTISED_UNVERIFIED');
+    assert.equal(initial.processing, 'UNKNOWN_NOT_VERIFIED'); assert.equal(initial.audio,
+      'H264_NORMALIZED_AUDIO_UNVERIFIED');
     assert.deepEqual(initial.ptz, { available: true, enabled: false, patrolEnabled: false, capabilities: fixture.ptz.capabilities,
       nativePresets: ['Gate', 'Driveway', 'Home'], positions: [null, null, null, null, null], patrolIntervalSeconds: 15,
       position: { pan: 0.2, tilt: -0.1, zoom: 0.3 } });
@@ -137,6 +140,7 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.match(pairing?.manualCode ?? '', /^\d{3}-\d{2}-\d{3}$/u);
     assert.match(await manager.pairingQr('lab-camera'), /^data:image\/svg\+xml;base64,/u);
     const accessory = FakeAccessory.instances.at(-1)!;
+    const firstManualCode = pairing!.manualCode;
     assert.equal(accessory.displayName, 'Synthetic camera - HomeKit 4K');
     assert.doesNotMatch(accessory.displayName, /[^\p{L}\p{N} '\-.,!?()]/u);
     const information = accessory.services[0]!;
@@ -150,7 +154,11 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.equal(await manager.pairingQr('lab-camera'), '');
 
     info.setPaired(false); accessory.emit('unpaired');
-    assert.match((await manager.pairing('lab-camera'))?.manualCode ?? '', /^\d{3}-\d{2}-\d{3}$/u);
+    const renewedPairing = await manager.pairing('lab-camera');
+    assert.match(renewedPairing?.manualCode ?? '', /^\d{3}-\d{2}-\d{3}$/u);
+    assert.notEqual(renewedPairing?.manualCode, firstManualCode, 'unpairing must rotate the manual setup code');
+    assert.equal(accessory._setupURI, undefined, 'unpairing must invalidate the cached setup URI before the next QR read');
+    assert.match(await manager.pairingQr('lab-camera'), /^data:image\/svg\+xml;base64,/u);
     await manager.setPtzEnabled('lab-camera', true);
     await manager.savePtzPreset('lab-camera', 0, 'Gate');
     fixture.setPosition({ pan: -0.7, tilt: 0.5, zoom: 0.8 });

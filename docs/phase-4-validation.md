@@ -2,6 +2,18 @@
 
 Estado: EN DESARROLLO. Versión: 0.4.0. Rama: phase/4-audio-engine.
 
+## Actualización de implementación — 2026-10-17
+
+La ruta H.264 Live ahora ofrece negociación Opus o AAC-ELD/24 kHz mono y
+transcodifica audio PCMA/PCMU de Camera.UI con FFmpeg del host; el proceso no
+recibe video. AAC-ELD pasa prueba local de FMP4 y RTP con perfil objeto 39,
+`frame_length=480`, reloj de 24 kHz y 20 ms por AU. HAP escoge el codec negociado;
+el plugin no puede detectar automáticamente que el audio seleccionado quedó
+silencioso. Las pruebas de SRTP/selección HAP usan transporte simulado y no
+demuestran reproducción en Apple Home. La entrada G.711/8 kHz puede limitar la
+fidelidad de la señal. No se agregó aún grabación H.264 HKSV ni HKSV3 por eventos
+con audio, así que Fase 4 sigue EN DESARROLLO y no se declara lista para Fase 2.
+
 ## Cierre de Fase 3
 
 PR #2: https://github.com/Chrisalvir1/homekit-4k/pull/2

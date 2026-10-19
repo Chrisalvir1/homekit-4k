@@ -16,7 +16,7 @@ export interface VideoDiagnosticSnapshot {
 }
 export type VideoMediaLabSampleSummary = Pick<import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample,
   'sessionId' | 'cameraId' | 'sourceId' | 'format' | 'codec' | 'startedAt' | 'durationMs' | 'videoOnly' | 'status' |
-  'failureStage' | 'cleanupError' | 'error' | 'packetCount' | 'fragmentCount' | 'fmp4Track' | 'fmp4SampleCount' |
+  'failureStage' | 'cleanupError' | 'error' | 'packetCount' | 'fragmentCount' | 'fmp4Track' | 'fmp4SampleCount' | 'videoInfo' | 'measuredFps' |
   'h264AccessUnitCount' | 'h264IncompleteAccessUnits' | 'h264LostPackets' | 'hevcAccessUnitCount' |
   'hevcIncompleteAccessUnits' | 'hevcLostPackets' | 'hevcPacketizationTypes' | 'fixtureId' | 'sourceAuCount' |
   'runId' | 'attemptId' | 'provenanceState' | 'fixtureFilename' | 'fixtureFileSha256' | 'fixtureManifestSha256' |

@@ -2,12 +2,12 @@
 // THIS FILE IS AUTO-GENERATED - DO NOT MODIFY
 // V=888
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CurrentRelativeHumidity = exports.CurrentPosition = exports.CurrentMediaState = exports.CurrentHumidifierDehumidifierState = exports.CurrentHorizontalTiltAngle = exports.CurrentHeatingCoolingState = exports.CurrentHeaterCoolerState = exports.CurrentFanState = exports.CurrentDoorState = exports.CurrentAmbientLightLevel = exports.CurrentAirPurifierState = exports.CryptoHash = exports.CoolingThresholdTemperature = exports.ContactSensorState = exports.ConnectionHealthMonitor = exports.ConfiguredName = exports.ConfigurationState = exports.ColorTemperature = exports.ClosedCaptions = exports.ChargingState = exports.CharacteristicValueTransitionControl = exports.CharacteristicValueActiveTransitionCount = exports.CCASignalDetectThreshold = exports.CCAEnergyDetectThreshold = exports.CarbonMonoxidePeakLevel = exports.CarbonMonoxideLevel = exports.CarbonMonoxideDetected = exports.CarbonDioxidePeakLevel = exports.CarbonDioxideLevel = exports.CarbonDioxideDetected = exports.CameraOperatingModeIndicator = exports.ButtonEvent = exports.Brightness = exports.BatteryLevel = exports.AudioFeedback = exports.AssetUpdateReadiness = exports.AppMatchingIdentifier = exports.AirQuality = exports.AirPlayEnable = exports.AirParticulateSize = exports.AirParticulateDensity = exports.AdministratorOnlyAccess = exports.ActivityInterval = exports.ActiveIdentifier = exports.Active = exports.AccessoryIdentifier = exports.AccessoryFlags = exports.AccessControlLevel = exports.AccessCodeSupportedConfiguration = exports.AccessCodeControlPoint = void 0;
-exports.MatterFirmwareRevisionNumber = exports.Manufacturer = exports.ManuallyDisabled = exports.ManagedNetworkEnable = exports.MACTransmissionCounters = exports.MACRetransmissionMaximum = exports.Logs = exports.LockTargetState = exports.LockPhysicalControls = exports.LockManagementAutoSecurityTimeout = exports.LockLastKnownAction = exports.LockCurrentState = exports.LockControlPoint = exports.ListPairings = exports.LeakDetected = exports.IsConfigured = exports.InUse = exports.InputSourceType = exports.InputDeviceType = exports.ImageRotation = exports.ImageMirroring = exports.Identify = exports.Identifier = exports.Hue = exports.HomeKitCameraActive = exports.HoldPosition = exports.HeatingThresholdTemperature = exports.HeartBeat = exports.HardwareRevision = exports.HardwareFinish = exports.FirmwareUpdateStatus = exports.FirmwareUpdateReadiness = exports.FirmwareUpdateProtocolList = exports.FirmwareRevision = exports.FilterLifeLevel = exports.FilterChangeIndication = exports.EventTransmissionCounters = exports.EventSnapshotsActive = exports.EventRetransmissionMaximum = exports.DisplayOrder = exports.DigitalZoom = exports.DiagonalFieldOfView = exports.DataStreamHAPTransportInterrupt = exports.DataStreamHAPTransport = exports.CurrentVisibilityState = exports.CurrentVerticalTiltAngle = exports.CurrentTransport = exports.CurrentTiltAngle = exports.CurrentTemperature = exports.CurrentSlatState = void 0;
-exports.ResetFilterIndication = exports.RemoteKey = exports.RemainingDuration = exports.RelayState = exports.RelayEnabled = exports.RelayControlPoint = exports.RelativeHumidityHumidifierThreshold = exports.RelativeHumidityDehumidifierThreshold = exports.RecordingAudioActive = exports.ReceiverSensitivity = exports.ReceivedSignalStrengthIndication = exports.ProgramMode = exports.ProgrammableSwitchOutputState = exports.ProgrammableSwitchEvent = exports.ProductData = exports.PreferredWiFiList = exports.PowerModeSelection = exports.PositionState = exports.PM2_5Density = exports.PM10Density = exports.Ping = exports.PictureMode = exports.PeriodicSnapshotsActive = exports.PasswordSetting = exports.PairVerify = exports.PairSetup = exports.PairingFeatures = exports.OzoneDensity = exports.OutletInUse = exports.OpticalZoom = exports.OperatingStateResponse = exports.On = exports.OccupancyDetected = exports.ObstructionDetected = exports.NitrogenDioxideDensity = exports.NightVision = exports.NFCAccessSupportedConfiguration = exports.NFCAccessControlPoint = exports.NetworkClientStatusControl = exports.NetworkClientProfileControl = exports.NetworkAccessViolationControl = exports.Name = exports.Mute = exports.MultifunctionButton = exports.MotionDetected = exports.Model = exports.MetricsBufferFullState = exports.MediaAccessControlLevel = exports.MaximumTransmitPower = exports.MatterFirmwareUpdateStatus = void 0;
-exports.SupportedFirmwareUpdateConfiguration = exports.SupportedDiagnosticsSnapshot = exports.SupportedDiagnosticsModes = exports.SupportedDataStreamTransportConfiguration = exports.SupportedCharacteristicValueTransitionConfiguration = exports.SupportedCameraRecordingConfiguration = exports.SupportedAudioStreamConfiguration = exports.SupportedAudioRecordingConfiguration = exports.SupportedAssetTypes = exports.SulphurDioxideDensity = exports.StreamingStatus = exports.StatusTampered = exports.StatusLowBattery = exports.StatusJammed = exports.StatusFault = exports.StatusActive = exports.StagedFirmwareVersion = exports.SoftwareRevision = exports.SmokeDetected = exports.SleepInterval = exports.SleepDiscoveryMode = exports.SlatType = exports.SiriTouchToUse = exports.SiriListening = exports.SiriLightOnUse = exports.SiriInputType = exports.SiriEngineVersion = exports.SiriEndpointSessionStatus = exports.SiriEnable = exports.SignalToNoiseRatio = exports.SetupTransferTransport = exports.SetupEndpoints = exports.SetupDataStreamTransport = exports.SetDuration = exports.ServiceLabelNamespace = exports.ServiceLabelIndex = exports.SerialNumber = exports.SelectedSleepConfiguration = exports.SelectedSessionKeepaliveConfigurationList = exports.SelectedRTPStreamConfiguration = exports.SelectedDiagnosticsModes = exports.SelectedCameraRecordingConfiguration = exports.SelectedAudioStreamConfiguration = exports.SecuritySystemTargetState = exports.SecuritySystemCurrentState = exports.SecuritySystemAlarmType = exports.Saturation = exports.RouterStatus = exports.RotationSpeed = exports.RotationDirection = void 0;
-exports.WiFiCapabilities = exports.WaterLevel = exports.WANStatusList = exports.WANConfigurationList = exports.WakeConfiguration = exports.VolumeSelector = exports.VolumeControlType = exports.Volume = exports.VOCDensity = exports.VideoAnalysisActive = exports.Version = exports.ValveType = exports.TunneledAccessoryStateNumber = exports.TunneledAccessoryConnected = exports.TunneledAccessoryAdvertising = exports.TunnelConnectionTimeout = exports.TransmitPower = exports.Token = exports.ThreadStatus = exports.ThreadOpenThreadVersion = exports.ThreadNodeCapabilities = exports.ThreadControlPoint = exports.ThirdPartyCameraActive = exports.TemperatureDisplayUnits = exports.TargetVisibilityState = exports.TargetVerticalTiltAngle = exports.TargetTiltAngle = exports.TargetTemperature = exports.TargetRelativeHumidity = exports.TargetPosition = exports.TargetMediaState = exports.TargetHumidifierDehumidifierState = exports.TargetHorizontalTiltAngle = exports.TargetHeatingCoolingState = exports.TargetHeaterCoolerState = exports.TargetFanState = exports.TargetDoorState = exports.TargetControlSupportedConfiguration = exports.TargetControlList = exports.TargetAirPurifierState = exports.TapType = exports.SwingMode = exports.SupportedVideoStreamConfiguration = exports.SupportedVideoRecordingConfiguration = exports.SupportedTransferTransportConfiguration = exports.SupportedSleepConfiguration = exports.SupportedSessionKeepaliveConfigurationList = exports.SupportedRTPConfiguration = exports.SupportedRouterConfiguration = exports.SupportedMetrics = void 0;
-exports.WiFiSatelliteStatus = exports.WiFiConfigurationControl = void 0;
+exports.ContributingSensors = exports.ContactSensorState = exports.ConnectionHealthMonitor = exports.ConfiguredName = exports.ConfigurationState = exports.ColorTemperature = exports.ClosedCaptions = exports.ChargingState = exports.CharacteristicValueTransitionControl = exports.CharacteristicValueActiveTransitionCount = exports.CCASignalDetectThreshold = exports.CCAEnergyDetectThreshold = exports.CarbonMonoxidePeakLevel = exports.CarbonMonoxideLevel = exports.CarbonMonoxideDetected = exports.CarbonDioxidePeakLevel = exports.CarbonDioxideLevel = exports.CarbonDioxideDetected = exports.CameraZones = exports.CameraRecordingPublishingPoint = exports.CameraOperatingModeIndicator = exports.CameraKeyID = exports.CameraKey = exports.CameraClientCSR = exports.CameraClientCertificateStatus = exports.CameraClientCertificate = exports.CameraCapabilitiesConfiguration = exports.ButtonEvent = exports.BufferUploadCommand = exports.BufferEventSequenceNumber = exports.BufferEventCommand = exports.BufferActivityCommand = exports.Brightness = exports.BatteryLevel = exports.AudioFeedback = exports.AssetUpdateReadiness = exports.AppMatchingIdentifier = exports.AirQuality = exports.AirPlayEnable = exports.AirParticulateSize = exports.AirParticulateDensity = exports.AdministratorOnlyAccess = exports.ActivityInterval = exports.ActiveIdentifier = exports.Active = exports.AccessoryIdentifier = exports.AccessoryFlags = exports.AccessControlLevel = exports.AccessCodeSupportedConfiguration = exports.AccessCodeControlPoint = void 0;
+exports.ListPairings = exports.LeakDetected = exports.IsConfigured = exports.InUse = exports.InputSourceType = exports.InputDeviceType = exports.ImageRotation = exports.ImageMirroring = exports.Identify = exports.Identifier = exports.Hue = exports.HomeKitCameraActive = exports.HoldPosition = exports.HeatingThresholdTemperature = exports.HeartBeat = exports.HardwareRevision = exports.HardwareFinish = exports.FirmwareUpdateStatus = exports.FirmwareUpdateReadiness = exports.FirmwareUpdateProtocolList = exports.FirmwareRevision = exports.FilterLifeLevel = exports.FilterChangeIndication = exports.EventTransmissionCounters = exports.EventSnapshotsActive = exports.EventRetransmissionMaximum = exports.DisplayOrder = exports.DigitalZoom = exports.DiagonalFieldOfView = exports.DataStreamHAPTransportInterrupt = exports.DataStreamHAPTransport = exports.CurrentVisibilityState = exports.CurrentVerticalTiltAngle = exports.CurrentTransport = exports.CurrentTiltAngle = exports.CurrentTemperature = exports.CurrentSlatState = exports.CurrentRelativeHumidity = exports.CurrentPosition = exports.CurrentMediaState = exports.CurrentHumidifierDehumidifierState = exports.CurrentHorizontalTiltAngle = exports.CurrentHeatingCoolingState = exports.CurrentHeaterCoolerState = exports.CurrentFanState = exports.CurrentDoorState = exports.CurrentAmbientLightLevel = exports.CurrentAirPurifierState = exports.CryptoHash = exports.CoolingThresholdTemperature = void 0;
+exports.ProductData = exports.PreferredWiFiList = exports.PowerModeSelection = exports.PositionState = exports.PM2_5Density = exports.PM10Density = exports.Ping = exports.PictureMode = exports.PeriodicSnapshotsActive = exports.PasswordSetting = exports.PairVerify = exports.PairSetup = exports.PairingFeatures = exports.OzoneDensity = exports.OutletInUse = exports.OpticalZoom = exports.OperatingStateResponse = exports.On = exports.OccupancyDetected = exports.ObstructionDetected = exports.NitrogenDioxideDensity = exports.NightVision = exports.NFCAccessSupportedConfiguration = exports.NFCAccessControlPoint = exports.NetworkClientStatusControl = exports.NetworkClientProfileControl = exports.NetworkAccessViolationControl = exports.Name = exports.Mute = exports.MultifunctionButton = exports.MotionEnabled = exports.MotionDetected = exports.Model = exports.MetricsBufferFullState = exports.MediaAccessControlLevel = exports.MaximumTransmitPower = exports.MatterFirmwareUpdateStatus = exports.MatterFirmwareRevisionNumber = exports.Manufacturer = exports.ManuallyDisabled = exports.ManagedNetworkEnable = exports.MACTransmissionCounters = exports.MACRetransmissionMaximum = exports.Logs = exports.LockTargetState = exports.LockPhysicalControls = exports.LockManagementAutoSecurityTimeout = exports.LockLastKnownAction = exports.LockCurrentState = exports.LockControlPoint = void 0;
+exports.StagedFirmwareVersion = exports.SoftwareRevision = exports.SmokeDetected = exports.SleepInterval = exports.SleepDiscoveryMode = exports.SlatType = exports.SiriTouchToUse = exports.SiriListening = exports.SiriLightOnUse = exports.SiriInputType = exports.SiriEngineVersion = exports.SiriEndpointSessionStatus = exports.SiriEnable = exports.SignalToNoiseRatio = exports.SetupTransferTransport = exports.SetupEndpoints = exports.SetupDataStreamTransport = exports.SetDuration = exports.ServiceLabelNamespace = exports.ServiceLabelIndex = exports.SerialNumber = exports.SensorUUID = exports.SelectedSleepConfiguration = exports.SelectedSessionKeepaliveConfigurationList = exports.SelectedRTPStreamConfiguration = exports.SelectedDiagnosticsModes = exports.SelectedCameraRecordingConfiguration = exports.SelectedAudioStreamConfiguration = exports.SecuritySystemTargetState = exports.SecuritySystemCurrentState = exports.SecuritySystemAlarmType = exports.Saturation = exports.RTPStreamingControl = exports.RouterStatus = exports.RotationSpeed = exports.RotationDirection = exports.ResetFilterIndication = exports.RemoteKey = exports.RemainingDuration = exports.RelayState = exports.RelayEnabled = exports.RelayControlPoint = exports.RelativeHumidityHumidifierThreshold = exports.RelativeHumidityDehumidifierThreshold = exports.RecordingAudioActive = exports.ReceiverSensitivity = exports.ReceivedSignalStrengthIndication = exports.ProgramMode = exports.ProgrammableSwitchOutputState = exports.ProgrammableSwitchEvent = void 0;
+exports.ThreadOpenThreadVersion = exports.ThreadNodeCapabilities = exports.ThreadControlPoint = exports.ThirdPartyCameraActive = exports.TemperatureDisplayUnits = exports.TargetVisibilityState = exports.TargetVerticalTiltAngle = exports.TargetTiltAngle = exports.TargetTemperature = exports.TargetRelativeHumidity = exports.TargetPosition = exports.TargetMediaState = exports.TargetHumidifierDehumidifierState = exports.TargetHorizontalTiltAngle = exports.TargetHeatingCoolingState = exports.TargetHeaterCoolerState = exports.TargetFanState = exports.TargetDoorState = exports.TargetControlSupportedConfiguration = exports.TargetControlList = exports.TargetAirPurifierState = exports.TapType = exports.SwingMode = exports.SupportedVideoStreamTiers = exports.SupportedVideoStreamConfiguration = exports.SupportedVideoRecordingConfiguration = exports.SupportedTransferTransportConfiguration = exports.SupportedSleepConfiguration = exports.SupportedSessionKeepaliveConfigurationList = exports.SupportedRTPConfiguration = exports.SupportedRouterConfiguration = exports.SupportedMetrics = exports.SupportedFirmwareUpdateConfiguration = exports.SupportedDiagnosticsSnapshot = exports.SupportedDiagnosticsModes = exports.SupportedDataStreamTransportConfiguration = exports.SupportedCharacteristicValueTransitionConfiguration = exports.SupportedCameraRecordingConfiguration = exports.SupportedAudioStreamTiers = exports.SupportedAudioStreamConfiguration = exports.SupportedAudioRecordingConfiguration = exports.SupportedAssetTypes = exports.SulphurDioxideDensity = exports.StreamingStatus = exports.StreamingEnabled = exports.StatusTampered = exports.StatusLowBattery = exports.StatusJammed = exports.StatusFault = exports.StatusActive = void 0;
+exports.WiFiSatelliteStatus = exports.WiFiConfigurationControl = exports.WiFiCapabilities = exports.WebRTCUpdateSession = exports.WebRTCSupportedVideoStreamTiers = exports.WebRTCSupportedAudioStreamTiers = exports.WebRTCStreamingControl = exports.WebRTCSolicitOffer = exports.WebRTCReoffer = exports.WebRTCProvideAnswer = exports.WebRTCNumberOfActiveSessions = exports.WaterLevel = exports.WANStatusList = exports.WANConfigurationList = exports.WakeConfiguration = exports.VolumeSelector = exports.VolumeControlType = exports.Volume = exports.VOCDensity = exports.VideoAnalysisActive = exports.Version = exports.ValveType = exports.TunneledAccessoryStateNumber = exports.TunneledAccessoryConnected = exports.TunneledAccessoryAdvertising = exports.TunnelConnectionTimeout = exports.TransmitPower = exports.Token = exports.ThreadStatus = void 0;
 const Characteristic_1 = require("../Characteristic");
 /**
  * Characteristic "Access Code Control Point"
@@ -323,6 +323,70 @@ class Brightness extends Characteristic_1.Characteristic {
 exports.Brightness = Brightness;
 Characteristic_1.Characteristic.Brightness = Brightness;
 /**
+ * Characteristic "Buffer Activity Command"
+ * @since iOS 27
+ */
+class BufferActivityCommand extends Characteristic_1.Characteristic {
+    static UUID = "00008017-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Buffer Activity Command", BufferActivityCommand.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pw" /* Perms.PAIRED_WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.BufferActivityCommand = BufferActivityCommand;
+Characteristic_1.Characteristic.BufferActivityCommand = BufferActivityCommand;
+/**
+ * Characteristic "Buffer Event Command"
+ * @since iOS 27
+ */
+class BufferEventCommand extends Characteristic_1.Characteristic {
+    static UUID = "00008014-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Buffer Event Command", BufferEventCommand.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.BufferEventCommand = BufferEventCommand;
+Characteristic_1.Characteristic.BufferEventCommand = BufferEventCommand;
+/**
+ * Characteristic "Buffer Event Sequence Number"
+ * @since iOS 27
+ */
+class BufferEventSequenceNumber extends Characteristic_1.Characteristic {
+    static UUID = "00008015-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Buffer Event Sequence Number", BufferEventSequenceNumber.UUID, {
+            format: "uint32" /* Formats.UINT32 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.BufferEventSequenceNumber = BufferEventSequenceNumber;
+Characteristic_1.Characteristic.BufferEventSequenceNumber = BufferEventSequenceNumber;
+/**
+ * Characteristic "Buffer Upload Command"
+ * @since iOS 27
+ */
+class BufferUploadCommand extends Characteristic_1.Characteristic {
+    static UUID = "00008013-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Buffer Upload Command", BufferUploadCommand.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.BufferUploadCommand = BufferUploadCommand;
+Characteristic_1.Characteristic.BufferUploadCommand = BufferUploadCommand;
+/**
  * Characteristic "Button Event"
  */
 class ButtonEvent extends Characteristic_1.Characteristic {
@@ -338,6 +402,102 @@ class ButtonEvent extends Characteristic_1.Characteristic {
 }
 exports.ButtonEvent = ButtonEvent;
 Characteristic_1.Characteristic.ButtonEvent = ButtonEvent;
+/**
+ * Characteristic "Camera Capabilities"
+ * @since iOS 27
+ */
+class CameraCapabilitiesConfiguration extends Characteristic_1.Characteristic {
+    static UUID = "00008011-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Capabilities", CameraCapabilitiesConfiguration.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraCapabilitiesConfiguration = CameraCapabilitiesConfiguration;
+Characteristic_1.Characteristic.CameraCapabilitiesConfiguration = CameraCapabilitiesConfiguration;
+/**
+ * Characteristic "Camera Client Certificate"
+ * @since iOS 27
+ */
+class CameraClientCertificate extends Characteristic_1.Characteristic {
+    static UUID = "00008082-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Client Certificate", CameraClientCertificate.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "tw" /* Perms.TIMED_WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraClientCertificate = CameraClientCertificate;
+Characteristic_1.Characteristic.CameraClientCertificate = CameraClientCertificate;
+/**
+ * Characteristic "Camera Client Certificate Status"
+ * @since iOS 27
+ */
+class CameraClientCertificateStatus extends Characteristic_1.Characteristic {
+    static UUID = "00008083-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Client Certificate Status", CameraClientCertificateStatus.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraClientCertificateStatus = CameraClientCertificateStatus;
+Characteristic_1.Characteristic.CameraClientCertificateStatus = CameraClientCertificateStatus;
+/**
+ * Characteristic "Camera Client CSR"
+ * @since iOS 27
+ */
+class CameraClientCSR extends Characteristic_1.Characteristic {
+    static UUID = "00008081-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Client CSR", CameraClientCSR.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraClientCSR = CameraClientCSR;
+Characteristic_1.Characteristic.CameraClientCSR = CameraClientCSR;
+/**
+ * Characteristic "Camera Key"
+ * @since iOS 27
+ */
+class CameraKey extends Characteristic_1.Characteristic {
+    static UUID = "00008051-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Key", CameraKey.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pw" /* Perms.PAIRED_WRITE */, "tw" /* Perms.TIMED_WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraKey = CameraKey;
+Characteristic_1.Characteristic.CameraKey = CameraKey;
+/**
+ * Characteristic "Camera Key ID"
+ * @since iOS 27
+ */
+class CameraKeyID extends Characteristic_1.Characteristic {
+    static UUID = "00008052-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Key ID", CameraKeyID.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraKeyID = CameraKeyID;
+Characteristic_1.Characteristic.CameraKeyID = CameraKeyID;
 /**
  * Characteristic "Camera Operating Mode Indicator"
  */
@@ -356,6 +516,38 @@ class CameraOperatingModeIndicator extends Characteristic_1.Characteristic {
 }
 exports.CameraOperatingModeIndicator = CameraOperatingModeIndicator;
 Characteristic_1.Characteristic.CameraOperatingModeIndicator = CameraOperatingModeIndicator;
+/**
+ * Characteristic "Camera Recording Publishing Point"
+ * @since iOS 27
+ */
+class CameraRecordingPublishingPoint extends Characteristic_1.Characteristic {
+    static UUID = "00008016-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Recording Publishing Point", CameraRecordingPublishingPoint.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraRecordingPublishingPoint = CameraRecordingPublishingPoint;
+Characteristic_1.Characteristic.CameraRecordingPublishingPoint = CameraRecordingPublishingPoint;
+/**
+ * Characteristic "Camera Zones"
+ * @since iOS 27
+ */
+class CameraZones extends Characteristic_1.Characteristic {
+    static UUID = "00008022-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Camera Zones", CameraZones.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.CameraZones = CameraZones;
+Characteristic_1.Characteristic.CameraZones = CameraZones;
 /**
  * Characteristic "Carbon Dioxide Detected"
  */
@@ -662,6 +854,22 @@ class ContactSensorState extends Characteristic_1.Characteristic {
 }
 exports.ContactSensorState = ContactSensorState;
 Characteristic_1.Characteristic.ContactSensorState = ContactSensorState;
+/**
+ * Characteristic "Contributing Sensors"
+ * @since iOS 27
+ */
+class ContributingSensors extends Characteristic_1.Characteristic {
+    static UUID = "00008086-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Contributing Sensors", ContributingSensors.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.ContributingSensors = ContributingSensors;
+Characteristic_1.Characteristic.ContributingSensors = ContributingSensors;
 /**
  * Characteristic "Cooling Threshold Temperature"
  */
@@ -1935,6 +2143,23 @@ class MotionDetected extends Characteristic_1.Characteristic {
 exports.MotionDetected = MotionDetected;
 Characteristic_1.Characteristic.MotionDetected = MotionDetected;
 /**
+ * Characteristic "Motion Enabled"
+ * @since iOS 27
+ */
+class MotionEnabled extends Characteristic_1.Characteristic {
+    static UUID = "00008087-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Motion Enabled", MotionEnabled.UUID, {
+            format: "bool" /* Formats.BOOL */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "tw" /* Perms.TIMED_WRITE */],
+            adminOnlyAccess: [1 /* Access.WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.MotionEnabled = MotionEnabled;
+Characteristic_1.Characteristic.MotionEnabled = MotionEnabled;
+/**
  * Characteristic "Multifunction Button"
  */
 class MultifunctionButton extends Characteristic_1.Characteristic {
@@ -2772,6 +2997,22 @@ class RouterStatus extends Characteristic_1.Characteristic {
 exports.RouterStatus = RouterStatus;
 Characteristic_1.Characteristic.RouterStatus = RouterStatus;
 /**
+ * Characteristic "RTP Streaming Control"
+ * @since iOS 27
+ */
+class RTPStreamingControl extends Characteristic_1.Characteristic {
+    static UUID = "00008045-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("RTP Streaming Control", RTPStreamingControl.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.RTPStreamingControl = RTPStreamingControl;
+Characteristic_1.Characteristic.RTPStreamingControl = RTPStreamingControl;
+/**
  * Characteristic "Saturation"
  */
 class Saturation extends Characteristic_1.Characteristic {
@@ -2948,6 +3189,22 @@ class SelectedSleepConfiguration extends Characteristic_1.Characteristic {
 }
 exports.SelectedSleepConfiguration = SelectedSleepConfiguration;
 Characteristic_1.Characteristic.SelectedSleepConfiguration = SelectedSleepConfiguration;
+/**
+ * Characteristic "Sensor UUID"
+ * @since iOS 27
+ */
+class SensorUUID extends Characteristic_1.Characteristic {
+    static UUID = "0000805B-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Sensor UUID", SensorUUID.UUID, {
+            format: "data" /* Formats.DATA */,
+            perms: ["pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.SensorUUID = SensorUUID;
+Characteristic_1.Characteristic.SensorUUID = SensorUUID;
 /**
  * Characteristic "Serial Number"
  */
@@ -3412,6 +3669,23 @@ class StatusTampered extends Characteristic_1.Characteristic {
 exports.StatusTampered = StatusTampered;
 Characteristic_1.Characteristic.StatusTampered = StatusTampered;
 /**
+ * Characteristic "Streaming Enabled"
+ * @since iOS 27
+ */
+class StreamingEnabled extends Characteristic_1.Characteristic {
+    static UUID = "00008041-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Streaming Enabled", StreamingEnabled.UUID, {
+            format: "bool" /* Formats.BOOL */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "tw" /* Perms.TIMED_WRITE */],
+            adminOnlyAccess: [1 /* Access.WRITE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.StreamingEnabled = StreamingEnabled;
+Characteristic_1.Characteristic.StreamingEnabled = StreamingEnabled;
+/**
  * Characteristic "Streaming Status"
  */
 class StreamingStatus extends Characteristic_1.Characteristic {
@@ -3489,6 +3763,22 @@ class SupportedAudioStreamConfiguration extends Characteristic_1.Characteristic 
 }
 exports.SupportedAudioStreamConfiguration = SupportedAudioStreamConfiguration;
 Characteristic_1.Characteristic.SupportedAudioStreamConfiguration = SupportedAudioStreamConfiguration;
+/**
+ * Characteristic "Supported Audio Stream Tiers"
+ * @since iOS 27
+ */
+class SupportedAudioStreamTiers extends Characteristic_1.Characteristic {
+    static UUID = "00008044-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Supported Audio Stream Tiers", SupportedAudioStreamTiers.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.SupportedAudioStreamTiers = SupportedAudioStreamTiers;
+Characteristic_1.Characteristic.SupportedAudioStreamTiers = SupportedAudioStreamTiers;
 /**
  * Characteristic "Supported Camera Recording Configuration"
  */
@@ -3702,6 +3992,22 @@ class SupportedVideoStreamConfiguration extends Characteristic_1.Characteristic 
 }
 exports.SupportedVideoStreamConfiguration = SupportedVideoStreamConfiguration;
 Characteristic_1.Characteristic.SupportedVideoStreamConfiguration = SupportedVideoStreamConfiguration;
+/**
+ * Characteristic "Supported Video Stream Tiers"
+ * @since iOS 27
+ */
+class SupportedVideoStreamTiers extends Characteristic_1.Characteristic {
+    static UUID = "00008043-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("Supported Video Stream Tiers", SupportedVideoStreamTiers.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.SupportedVideoStreamTiers = SupportedVideoStreamTiers;
+Characteristic_1.Characteristic.SupportedVideoStreamTiers = SupportedVideoStreamTiers;
 /**
  * Characteristic "Swing Mode"
  */
@@ -4465,6 +4771,136 @@ class WaterLevel extends Characteristic_1.Characteristic {
 }
 exports.WaterLevel = WaterLevel;
 Characteristic_1.Characteristic.WaterLevel = WaterLevel;
+/**
+ * Characteristic "WebRTC Number Of Active Sessions"
+ * @since iOS 27
+ */
+class WebRTCNumberOfActiveSessions extends Characteristic_1.Characteristic {
+    static UUID = "00008057-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Number Of Active Sessions", WebRTCNumberOfActiveSessions.UUID, {
+            format: "uint8" /* Formats.UINT8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+            minValue: 0,
+            maxValue: 255,
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCNumberOfActiveSessions = WebRTCNumberOfActiveSessions;
+Characteristic_1.Characteristic.WebRTCNumberOfActiveSessions = WebRTCNumberOfActiveSessions;
+/**
+ * Characteristic "WebRTC Provide Answer"
+ * @since iOS 27
+ */
+class WebRTCProvideAnswer extends Characteristic_1.Characteristic {
+    static UUID = "00008054-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Provide Answer", WebRTCProvideAnswer.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCProvideAnswer = WebRTCProvideAnswer;
+Characteristic_1.Characteristic.WebRTCProvideAnswer = WebRTCProvideAnswer;
+/**
+ * Characteristic "WebRTC Reoffer"
+ * @since iOS 27
+ */
+class WebRTCReoffer extends Characteristic_1.Characteristic {
+    static UUID = "00008058-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Reoffer", WebRTCReoffer.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCReoffer = WebRTCReoffer;
+Characteristic_1.Characteristic.WebRTCReoffer = WebRTCReoffer;
+/**
+ * Characteristic "WebRTC Solicit Offer"
+ * @since iOS 27
+ */
+class WebRTCSolicitOffer extends Characteristic_1.Characteristic {
+    static UUID = "00008053-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Solicit Offer", WebRTCSolicitOffer.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCSolicitOffer = WebRTCSolicitOffer;
+Characteristic_1.Characteristic.WebRTCSolicitOffer = WebRTCSolicitOffer;
+/**
+ * Characteristic "WebRTC Streaming Control"
+ * @since iOS 27
+ */
+class WebRTCStreamingControl extends Characteristic_1.Characteristic {
+    static UUID = "00008056-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Streaming Control", WebRTCStreamingControl.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCStreamingControl = WebRTCStreamingControl;
+Characteristic_1.Characteristic.WebRTCStreamingControl = WebRTCStreamingControl;
+/**
+ * Characteristic "WebRTC Supported Audio Stream Tiers"
+ * @since iOS 27
+ */
+class WebRTCSupportedAudioStreamTiers extends Characteristic_1.Characteristic {
+    static UUID = "0000805A-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Supported Audio Stream Tiers", WebRTCSupportedAudioStreamTiers.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCSupportedAudioStreamTiers = WebRTCSupportedAudioStreamTiers;
+Characteristic_1.Characteristic.WebRTCSupportedAudioStreamTiers = WebRTCSupportedAudioStreamTiers;
+/**
+ * Characteristic "WebRTC Supported Video Stream Tiers"
+ * @since iOS 27
+ */
+class WebRTCSupportedVideoStreamTiers extends Characteristic_1.Characteristic {
+    static UUID = "00008059-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Supported Video Stream Tiers", WebRTCSupportedVideoStreamTiers.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["ev" /* Perms.NOTIFY */, "pr" /* Perms.PAIRED_READ */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCSupportedVideoStreamTiers = WebRTCSupportedVideoStreamTiers;
+Characteristic_1.Characteristic.WebRTCSupportedVideoStreamTiers = WebRTCSupportedVideoStreamTiers;
+/**
+ * Characteristic "WebRTC Update Session"
+ * @since iOS 27
+ */
+class WebRTCUpdateSession extends Characteristic_1.Characteristic {
+    static UUID = "0000805C-0000-1000-8000-0026BB765291";
+    constructor() {
+        super("WebRTC Update Session", WebRTCUpdateSession.UUID, {
+            format: "tlv8" /* Formats.TLV8 */,
+            perms: ["pr" /* Perms.PAIRED_READ */, "pw" /* Perms.PAIRED_WRITE */, "wr" /* Perms.WRITE_RESPONSE */],
+        });
+        this.value = this.getDefaultValue();
+    }
+}
+exports.WebRTCUpdateSession = WebRTCUpdateSession;
+Characteristic_1.Characteristic.WebRTCUpdateSession = WebRTCUpdateSession;
 /**
  * Characteristic "Wi-Fi Capabilities"
  * @since iOS 14

@@ -3,9 +3,11 @@ import { AtomicJsonStore, record } from '../persistence/AtomicJsonStore.ts';
 
 export interface StoredPtzPosition { pan: number; tilt: number; zoom: number }
 export interface StoredPtzPreset { name: string; position: StoredPtzPosition; savedAt: string; includeInPatrol: boolean }
+export type HomeKitVideoMode = 'CLASSIC_H264' | 'HKSV3_LOCAL_HEVC';
 export interface CameraAccessoryConfig {
   exportEnabled: boolean;
   sourceId?: string;
+  videoMode: HomeKitVideoMode;
   ptzEnabled: boolean;
   patrolEnabled: boolean;
   patrolIntervalSeconds: number;
@@ -15,7 +17,7 @@ export interface CameraAccessoryConfig {
 }
 interface State { schemaVersion: 1; cameras: Record<string, CameraAccessoryConfig> }
 
-const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: false, ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
+const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: false, videoMode: 'CLASSIC_H264', ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
   presets: [null, null, null, null, null],
   tracking: { person: false, animal: false, vehicle: false } });
 
@@ -47,7 +49,8 @@ function decode(value: unknown): State {
     }
     if (!record(raw.tracking) || typeof raw.tracking.person !== 'boolean' || typeof raw.tracking.animal !== 'boolean' ||
       typeof raw.tracking.vehicle !== 'boolean') throw new Error('Invalid tracking flags');
-    cameras[cameraId] = { exportEnabled: raw.exportEnabled, ptzEnabled: raw.ptzEnabled,
+    cameras[cameraId] = { exportEnabled: raw.exportEnabled,
+      videoMode: raw.videoMode === 'HKSV3_LOCAL_HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264', ptzEnabled: raw.ptzEnabled,
       patrolEnabled: typeof raw.patrolEnabled === 'boolean' ? raw.patrolEnabled : false,
       ...(typeof raw.sourceId === 'string' && raw.sourceId ? { sourceId: raw.sourceId } : {}), presets,
       patrolIntervalSeconds: typeof raw.patrolIntervalSeconds === 'number' && Number.isInteger(raw.patrolIntervalSeconds) &&

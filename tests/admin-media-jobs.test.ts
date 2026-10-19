@@ -53,6 +53,30 @@ test('background media capture failures are retained in redacted diagnostics', a
   assert.equal(errors.length, 1);
 });
 
+test('Admin preserves measured FMP4 output dimensions and frame rate', async () => {
+  const camera = { ...labCamera };
+  const host = { snapshot: () => [camera], videoSources: () => [{ sourceId: 'lab-source', declaredCodec: 'HEVC' }],
+    captureVideoMediaSample: async () => ({ sessionId: 'HK4K-MEDIA-fmp4', cameraId: camera.id, sourceId: 'lab-source',
+      format: 'FMP4', codec: 'hevc', startedAt: new Date(0).toISOString(), durationMs: 5_000, videoOnly: true,
+      status: 'COMPLETE', pipelineTrace: 'NOT_EXPOSED_BY_CAMERA_UI', classification: 'UNKNOWN_NOT_VERIFIED',
+      provenanceState: 'NOT_APPLICABLE', videoInfo: { codec: 'hevc', codecString: 'hvc1.1.6.L120.B0', width: 3840, height: 2160, fps: 0 },
+      fmp4Track: { trackId: 1, codec: 'hevc', sampleEntry: 'hvc1', width: 3840, height: 2160, timescale: 90000, configurationDigest: 'a'.repeat(64) },
+      measuredFps: 24 }) };
+  const video = { inspectCamera: async () => [{ sourceId: 'lab-source', codec: { value: 'HEVC' }, probeStatus: 'AVAILABLE' }],
+    snapshot: () => [], evidence: { snapshot: () => ({}) } };
+  const diagnostics = { logger: { log: () => undefined }, snapshot: () => [], error: () => undefined };
+  const controller = new AdminController(host as never, { snapshot: () => [] } as never, diagnostics as never,
+    { snapshot: async () => ({}) } as never,
+    { snapshot: () => ({ packageVersion: '0.3.0', buildVersion: '0.3.0', gitCommit: 'test', releaseChannel: 'stable' }) } as never,
+    {} as never, undefined, video as never);
+  await controller.captureVideoMediaSample('lab-camera', 'lab-source', 'FMP4');
+  const snapshot = await controller.snapshot();
+  assert.deepEqual(snapshot.videoDiagnostics.mediaLabSamples[0]?.videoInfo,
+    { codec: 'hevc', codecString: 'hvc1.1.6.L120.B0', width: 3840, height: 2160, fps: 0 });
+  assert.equal(snapshot.videoDiagnostics.mediaLabSamples[0]?.fmp4Track?.width, 3840);
+  assert.equal(snapshot.videoDiagnostics.mediaLabSamples[0]?.measuredFps, 24);
+});
+
 function directController(declaredCodec?: string, probeResult?: unknown) {
   const camera = { ...labCamera };
   const calls: { probes: number; capture?: { codec: string; fixture?: ReturnType<typeof makeVerifiedFixture>['evidence'] } } = { probes: 0 };

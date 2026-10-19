@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createSocket } from 'node:dgram';
+import { createHmac } from 'node:crypto';
+import type { CameraDeviceSource } from '@camera.ui/sdk';
+import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } from '@homebridge/hap-nodejs';
+import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
+import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
+import { deriveSrtpSessionKeys } from '../src/hap/SrtpContext.ts';
+import { safeError } from '../src/h264/AudioRuntime.ts';
+
+function packet(ssrc: number, pt: number, timestamp: number): Buffer {
+  const data = Buffer.alloc(16); data[0] = 0x80; data[1] = pt; data.writeUInt16BE(1, 2); data.writeUInt32BE(timestamp, 4); data.writeUInt32BE(ssrc, 8); data.set([1, 2, 3, 4], 12); return data;
+}
+async function receiver() {
+  const socket = createSocket('udp4'); const packets: Buffer[] = [];
+  socket.on('message', data => packets.push(data));
+  await new Promise<void>(resolve => socket.bind(0, '127.0.0.1', resolve));
+  const address = socket.address(); if (typeof address === 'string') throw new Error('Invalid receiver');
+  return { socket, port: address.port, packets };
+}
+const inspection = { sourceId: 'local-test', codec: { value: 'H264', provenance: 'PROBED' },
+  width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 30, provenance: 'PROBED' } } as never;
+const runtime = { binary: '/unused-test-ffmpeg', opus: true, aacLc: true, aacEld: false };
+const start = { sessionID: 'h264-session', type: 'start', video: { width: 1920, height: 1080, mtu: 1200, pt: 99 },
+  audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 32, bit_rate: 0 } } as unknown as StreamingRequest;
+
+test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/SSRC and sends authenticated SRTCP', async () => {
+  const video = await receiver(), audio = await receiver(); let stopped = 0; let options: unknown;
+  const source = { generateRTSPUrl: (value: unknown) => { options = value; return 'rtsp://127.0.0.1/test'; } } as CameraDeviceSource;
+  const factory: H264LiveFactory = (_input, profile, sendVideo, sendAudio) => {
+    assert.equal(profile.bitrateKbps, 32); assert.equal(profile.sampleRate, 24);
+    return { start: async () => { sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); sendAudio(packet(profile.audioSsrc, profile.audioPt, 4800)); }, close: async () => { stopped++; } };
+  };
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source, inspection }, () => undefined, runtime, factory);
+  try {
+    assert.equal(delegate.options().audio?.codecs.length, 1, 'AAC-ELD must not be advertised without a verified encoder');
+    const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({ sessionID: 'h264-session',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
+    (error, result) => error ? reject(error) : resolve(result!)));
+    assert.ok(prepared.audio && 'ssrc' in prepared.audio); assert.ok('ssrc' in prepared.video);
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(start, error => error ? reject(error) : resolve()));
+    assert.deepEqual(options, { video: true, audio: true, backchannel: false, gop: true });
+    await new Promise(resolve => setTimeout(resolve, 1150));
+    assert.equal(audio.packets[0]!.readUInt32BE(8), prepared.audio.ssrc);
+    assert.equal(video.packets[0]!.readUInt32BE(8), prepared.video.ssrc);
+    assert.equal(audio.packets[0]![1]! & 127, 110);
+    assert.ok(prepared.audio.srtp_key && prepared.audio.srtp_salt);
+    const keys = deriveSrtpSessionKeys(prepared.audio.srtp_key, prepared.audio.srtp_salt);
+    const srtp = audio.packets[0]!;
+    const expected = createHmac('sha1', keys.authenticationKey).update(srtp.subarray(0, -10)).update(Buffer.alloc(4)).digest().subarray(0, 10);
+    assert.deepEqual(srtp.subarray(-10), expected); assert.notDeepEqual(srtp.subarray(12, 16), Buffer.from([1, 2, 3, 4]));
+    const report = audio.packets.find(data => data[1] === 200); assert.ok(report);
+    const tag = createHmac('sha1', keys.srtcpAuthenticationKey).update(report.subarray(0, -10)).digest().subarray(0, 10);
+    assert.deepEqual(report.subarray(-10), tag); assert.equal(report.readUInt32BE(4), prepared.audio.ssrc);
+    await delegate.stopSession('h264-session'); await delegate.stopSession('h264-session'); assert.equal(stopped, 1);
+  } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
+});
+
+test('H264 rejects unsupported negotiated audio before opening media and redacts process errors', async () => {
+  const video = await receiver(), audio = await receiver(); let starts = 0;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source: {} as CameraDeviceSource, inspection }, () => undefined, runtime,
+    () => { starts++; throw new Error('Must not run'); });
+  try {
+    await new Promise<void>((resolve, reject) => delegate.prepareStream({ sessionID: 'h264-session', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
+    error => error ? reject(error) : resolve()));
+    await assert.rejects(new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start,
+      audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld' } } as StreamingRequest, error => error ? reject(error) : resolve())), /Unsupported negotiated/);
+    assert.equal(starts, 0);
+    assert.ok(!safeError(new Error('rtsp://user:private-password@127.0.0.1/native')).message.includes('private-password'));
+  } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
+});
+
+test('H264 HKSV rejects AAC-ELD or non-48kHz selections without creating a silent fallback', async () => {
+  const { H264RecordingSession } = await import('../src/h264/H264RecordingSession.ts');
+  const source = {} as CameraDeviceSource;
+  const invalid = { audioCodec: { type: 1, samplerate: 2, audioChannels: 1, bitrate: 48 } } as never;
+  const session = new H264RecordingSession(source, true, invalid);
+  await assert.rejects(session.startStream({}), /AAC-LC 48kHz mono/);
+  await assert.rejects(session.initSegment, /AAC-LC 48kHz mono/);
+  await session.stop(); await session.stop();
+});
+
+test('H264 advertises standard 1080p when camera sensor outputs 2K/3MP (2304x1296)', () => {
+  const sensor3Mp = { sourceId: 'tapo-3mp', codec: { value: 'H264', provenance: 'PROBED' },
+    width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor3Mp }, () => undefined, runtime);
+  const options = delegate.options();
+  const primary = options.video.resolutions[0]!;
+  assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera with 2304x1296 input must advertise standard 1080p to HomeKit, not 2K');
+  assert.ok(options.video.resolutions.some(r => r[0] === 1280 && r[1] === 720));
+  assert.ok(options.video.resolutions.some(r => r[0] === 640 && r[1] === 360));
+});
+

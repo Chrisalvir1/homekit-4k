@@ -141,34 +141,48 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       description: language === 'EN'
         ? 'Use the exact ID of the one Camera.UI camera to export as its own HomeKit accessory. This does not add or modify a Camera.UI camera.'
         : 'Escribe el ID exacto de una cámara de Camera.UI para exportarla como accesorio HomeKit independiente. No agrega ni modifica cámaras de Camera.UI.' },
+    { type: 'string', key: 'homeKitVideoMode', title: language === 'EN' ? 'HomeKit video protocol' : 'Protocolo de video HomeKit',
+      group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT', store: true, defaultValue: 'CLASSIC_H264',
+      enum: ['CLASSIC_H264', 'HKSV3_LOCAL_HEVC'],
+      enumLabels: language === 'EN' ? { CLASSIC_H264: 'Classic H.264 — existing route', HKSV3_LOCAL_HEVC: 'Secure Video local HEVC — experimental' }
+        : { CLASSIC_H264: 'H.264 clásico — ruta existente', HKSV3_LOCAL_HEVC: 'Video seguro HEVC local — experimental' },
+      description: language === 'EN'
+        ? 'Export the native H.264 or HEVC source without video encoding. HEVC live and CMAF recording use audio converted to Opus by this plugin. The separate HDS compatibility path negotiates AAC. Native HEVC export does not require an extra H.264 source. Apple Home playback and recording must still be verified.'
+        : 'Exporta la fuente nativa H.264 o HEVC sin recodificar video. El live HEVC y la grabación CMAF usan audio convertido a Opus por este plugin. La ruta de compatibilidad HDS negocia AAC por separado. La exportación HEVC nativa no exige otra fuente H.264. Falta verificar reproducción y grabación en Apple Home.' },
     { type: 'string', key: 'homeKitSourceId', title: language === 'EN' ? 'Exact video source ID' : 'ID exacto de la fuente de video',
       group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT', store: true, defaultValue: '',
       description: language === 'EN'
-        ? 'Select the source ID shown in CAMERAS. Export requires a live Camera.UI probe confirming H.264 and dimensions; HEVC and unverified metadata are rejected.'
-        : 'Elige el ID de fuente que aparece en CÁMARAS. La exportación exige una sonda activa de Camera.UI que confirme H.264 y resolución; se rechaza HEVC o metadata sin verificar.' },
+        ? 'Select a native source belonging to this camera. The plugin measures its codec, dimensions and frame rate. It does not resize video to fabricate other qualities.'
+        : 'Elige una fuente nativa de esta cámara. El plugin mide su codec, resolución y fps. No redimensiona el video para fabricar otras calidades.' },
     { type: 'submit', key: 'enableHomeKitCamera', title: language === 'EN' ? 'Publish selected camera to HomeKit' : 'Publicar la cámara seleccionada en HomeKit',
       group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT',
       description: language === 'EN'
-        ? 'Publishes one independent HAP IP camera with a fresh probe and stable identity. It does not pair automatically; use the QR/manual code below. The route offers H.264 video and advertises PCMA 8 kHz mono audio; live audio and processing remain unverified until observed in Apple Home.'
-        : 'Publica una cámara IP HAP independiente con sonda reciente e identidad estable. No la empareja automáticamente; usa el QR/código manual de abajo. Ofrece video H.264 y anuncia audio PCMA mono 8 kHz; el audio en vivo y el procesamiento siguen sin verificarse hasta observarlos en Apple Home.',
+        ? 'Publishes one independent accessory. HEVC uses SecureVideoController with native video, Opus live and CMAF recording, plus a separate HDS compatibility path. This does not pair automatically: use this camera’s QR and PIN after publication. End-to-end Apple Home validation is pending.'
+        : 'Publica un accesorio independiente. HEVC usa SecureVideoController con video nativo, Opus live y grabación CMAF, además de una ruta HDS de compatibilidad separada. No empareja automáticamente: usa el QR y PIN de esta cámara después de publicarla. Falta la validación de extremo a extremo en Apple Home.',
       onClick: async (config: Record<string, unknown>) => {
         const cameraId = typeof config.homeKitCameraId === 'string' ? config.homeKitCameraId.trim() : '';
         const sourceId = typeof config.homeKitSourceId === 'string' ? config.homeKitSourceId.trim() : '';
-        await admin.enableHomeKitCamera(cameraId, sourceId);
+        const mode = config.homeKitVideoMode === 'HKSV3_LOCAL_HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264';
+        await admin.enableHomeKitCamera(cameraId, sourceId, mode);
         return { toast: { type: 'success', message: language === 'EN'
           ? 'The HomeKit camera is published on the local network. Pair it with the QR or manual code below.'
           : 'La cámara HomeKit está publicada en la red local. Empareja con el QR o código manual de abajo.' } };
       } },
     { type: 'string', key: 'homeKitPairingState', title: language === 'EN' ? 'Accessory and pairing state' : 'Estado del accesorio y emparejamiento',
       group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', format: 'textarea', readonly: true, store: false,
-      description: language === 'EN' ? 'Shows published/paired state and verified source metadata. No PIN or setup URI is included here.'
-        : 'Muestra el estado publicado/emparejado y los datos verificados de la fuente. Aquí no se incluye el PIN ni el setup URI.',
+      description: language === 'EN'
+        ? 'Shows LINKED or WAITING TO PAIR. Camera.UI SDK does not push live form updates: reload/reopen this panel after pairing or removing the accessory to refresh its state.'
+        : 'Muestra EMPAREJADO o PENDIENTE DE EMPAREJAR. Camera.UI SDK no actualiza este formulario en vivo: recarga o vuelve a abrir el panel después de enlazar o eliminar el accesorio para consultar el estado nuevo.',
       onGet: async () => JSON.stringify((await admin.snapshot()).accessories.filter(item =>
-        item.cameraId === storage.values.homeKitCameraId), null, 2) },
+        item.cameraId === storage.values.homeKitCameraId).map(item => ({
+        ...item, pairingStatus: item.paired ? (language === 'EN' ? 'LINKED' : 'EMPAREJADO')
+          : (language === 'EN' ? 'WAITING_TO_PAIR' : 'PENDIENTE DE EMPAREJAR'),
+      })), null, 2) },
     { type: 'string', key: 'homeKitPairingQr', title: language === 'EN' ? 'HomeKit setup QR' : 'QR de configuración HomeKit',
       group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', format: 'image', readonly: true, store: false,
-      description: language === 'EN' ? 'Scan this code in Apple Home while the accessory is unpaired. It contains the accessory setup URI.'
-        : 'Escanea este código en Apple Home mientras el accesorio no esté emparejado. Contiene el setup URI del accesorio.',
+      description: language === 'EN'
+        ? 'This camera’s QR is available here and in Camera > Plugins > Hub > HOMEKIT 4K. Publish the selected camera first. The QR is available only while the accessory is published and unpaired. After removing it from Apple Home, refresh this Admin to see the newly rotated code.'
+        : 'El QR de esta cámara está disponible aquí y en Cámara > Plugins > Hub > HOMEKIT 4K. Publica primero la cámara seleccionada. El QR aparece solo cuando el accesorio está publicado y aún no está emparejado. Después de eliminarlo de Apple Home, actualiza este Admin para ver el código nuevo.',
       onGet: async () => admin.accessoryPairingQr(String(storage.values.homeKitCameraId ?? '')) },
     { type: 'string', key: 'homeKitPairingCode', title: language === 'EN' ? 'Manual HomeKit setup code' : 'Código manual de HomeKit',
       group: language === 'EN' ? 'PAIRING' : 'EMPAREJAMIENTO', readonly: true, store: false,

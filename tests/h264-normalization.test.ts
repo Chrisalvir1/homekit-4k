@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import type { CameraDeviceSource } from '@camera.ui/sdk';
+import type { CameraRecordingConfiguration } from '@homebridge/hap-nodejs';
+import { inspectH264AudioRuntime, probeH264Audio } from '../src/h264/AudioRuntime.ts';
+import { H264LiveRtpSession, liveArgs, type H264LiveProfile } from '../src/h264/LiveRtpSession.ts';
+import { H264RecordingSession, h264RecordingArgs } from '../src/h264/H264RecordingSession.ts';
+import { h264SenderReport } from '../src/h264/H264CameraStreamDelegate.ts';
+import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts';
+import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
+import { syntheticOpusOgg } from '../src/audio/SyntheticOpusOgg.ts';
+import { parseAacRtp } from '../src/audio/AacRtpPacket.ts';
+
+const binary = process.env.HOMEKIT4K_H264_FFMPEG;
+const exec = promisify(execFile);
+const profile: H264LiveProfile = { codec: 'OPUS', sampleRate: 24, packetTime: 20, bitrateKbps: 48, variableBitrate: true,
+  videoSsrc: 0xf1234567, audioSsrc: 0xa1234567, videoPt: 99, audioPt: 110, mtu: 1200 };
+const configuration = { mediaContainerConfiguration: { type: 0, fragmentLength: 1000 },
+  videoCodec: { type: 0, resolution: [320, 180, 10] }, audioCodec: { type: 0, samplerate: 5, audioChannels: 1, bitrate: 96 } } as CameraRecordingConfiguration;
+
+test('H264 profiles copy video, negotiate audio bitrate and never force an intermediate G711 input', () => {
+  const args = liveArgs('rtsp://127.0.0.1/native', profile, 3000, 3002);
+  assert.equal(args[args.indexOf('-c:v') + 1], 'copy');
+  assert.equal(args[args.indexOf('-ar') + 1], '24000');
+  assert.equal(args[args.indexOf('-b:a') + 1], '48k');
+  assert.ok(!args.includes('pcma')); assert.ok(!args.includes('scale'));
+  const recording = h264RecordingArgs('rtsp://127.0.0.1/native', true, 96, 1_000_000);
+  assert.ok(recording.includes('aac_low')); assert.ok(recording.includes('48000'));
+  assert.ok(!recording.includes('anullsrc')); assert.ok(!h264RecordingArgs('local', false, 96, 1000).includes('-map:a'));
+});
+
+test('H264 compound sender reports use common NTP/CNAME, Opus 48kHz and native video 90kHz', () => {
+  const now = 1_700_000_000_123;
+  const audio = h264SenderReport({ ssrc: 10, stats: { timestamp: 1000, at: now - 20, packets: 5, octets: 100 } }, 48000, 'same', now);
+  const video = h264SenderReport({ ssrc: 11, stats: { timestamp: 1000, at: now - 20, packets: 6, octets: 200 } }, 90000, 'same', now);
+  assert.equal(audio[1], 200); assert.equal(audio.readUInt32BE(16), 1960); assert.equal(video.readUInt32BE(16), 2800);
+  assert.deepEqual(audio.subarray(8, 16), video.subarray(8, 16));
+  assert.equal(audio[29], 202); assert.ok(audio.includes(Buffer.from('same'))); assert.equal(audio.readUInt32BE(20), 5);
+});
+
+test('real FFmpeg normalizes seven input codecs to Opus RTP and AAC-LC fMP4 without video reencoding', { skip: !binary, timeout: 180_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'homekit4k-h264-'));
+  try {
+    const runtime = await inspectH264AudioRuntime(binary);
+    for (const [encoder, rate] of [['aac', 16000], ['pcm_alaw', 8000], ['pcm_mulaw', 8000], ['pcm_s16le', 44100],
+      ['libmp3lame', 44100], ['libopus', 48000], ['g726', 8000]] as const) {
+      await t.test(encoder, { timeout: 24000 }, async () => {
+        const input = join(directory, `${encoder}.${encoder === 'g726' ? 'mkv' : 'nut'}`);
+        await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=10',
+          '-f', 'lavfi', '-i', `sine=frequency=997:sample_rate=${rate}`, '-t', '7', '-c:v', 'libx264', '-preset', 'ultrafast',
+          '-g', '10', '-bf', '0', '-flags:v', '+global_header', '-c:a', encoder, '-ac', encoder === 'pcm_s16le' ? '2' : '1',
+          ...(encoder === 'g726' ? ['-b:a', '32k'] : []), '-f', encoder === 'g726' ? 'matroska' : 'nut', input]);
+        const observed = await probeH264Audio(input, runtime.binary);
+        assert.equal(observed.sampleRate, rate); assert.equal(observed.channels, encoder === 'pcm_s16le' ? 2 : 1);
+        let resolveReady!: () => void; let rejectReady!: (error: Error) => void;
+        const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
+        const timestamps: number[] = []; const opus: Buffer[] = []; let video = false;
+        const session = new H264LiveRtpSession(runtime, input, profile,
+          () => { video = true; if (timestamps.length >= 20) resolveReady(); }, packet => {
+            assert.equal(packet[1]! & 127, 110); assert.equal(packet.readUInt32BE(8), profile.audioSsrc);
+            opus.push(Buffer.from(packet.subarray(12))); timestamps.push(packet.readUInt32BE(4)); if (video && timestamps.length >= 20) resolveReady();
+          }, rejectReady);
+        const timer = setTimeout(() => rejectReady(new Error('No H264 Opus RTP output')), 8000);
+        try { await session.start(); await ready; } finally { clearTimeout(timer); await session.close(); await session.close(); }
+        assert.equal((timestamps[1]! - timestamps[0]!) >>> 0, 960);
+        assert.equal((timestamps[2]! - timestamps[1]!) >>> 0, 960);
+        const ogg = join(directory, `${encoder}-live.ogg`); await writeFile(ogg, syntheticOpusOgg(opus));
+        const livePcm = (await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-i', ogg, '-ar', '48000', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { encoding: 'buffer', maxBuffer: 2 * 1024 * 1024 })).stdout;
+        let liveCrosses = 0; let liveEnergy = 0;
+        for (let i = 7200; i + 1 < livePcm.length / 4; i++) { const a = livePcm.readFloatLE(i * 4), b = livePcm.readFloatLE((i + 1) * 4); if (a <= 0 && b > 0) liveCrosses++; liveEnergy += a * a; }
+        const liveSeconds = (livePcm.length / 4 - 7201) / 48000;
+        assert.ok(liveEnergy > 0.001); assert.ok(Math.abs(liveCrosses / liveSeconds - 997) < 20, `Opus live pitch must be preserved: ${liveCrosses / liveSeconds}Hz`);
+        assert.ok(Math.abs(livePcm.length / 4 / 48000 - opus.length * 0.02) < 0.025, 'Opus decoded duration must match RTP duration');
+        const recording = new H264RecordingSession({} as CameraDeviceSource, true, configuration, binary, input);
+        const abort = new AbortController();
+        const failTimer = setTimeout(() => { abort.abort(); void recording.stop(); }, 8000);
+        try {
+          await recording.startStream({ fragDuration: 1_000_000 });
+          const init = await recording.initSegment;
+          const stream = recording.streamBoxes(abort.signal); const first = await stream.next(); assert.ok(first.value);
+          const second = await stream.next(); assert.ok(second.value);
+          const audio = AudioRecordingInspector.inspectInit(init), native = Fmp4Inspector.inspectInit(init);
+          assert.equal(native.codec, 'h264'); assert.equal(native.width, 320); assert.equal(native.height, 180);
+          assert.equal(audio.config.profile, 'AAC_LC'); assert.equal(audio.config.sampleRate, 48000); assert.equal(audio.config.channels, 1);
+          const a = AudioRecordingInspector.inspectFragment(first.value, audio), b = AudioRecordingInspector.inspectFragment(second.value, audio);
+          assert.equal(a.endDecodeTime, b.decodeTime); assert.ok(a.count > 0 && b.count > 0);
+          const v = Fmp4Inspector.inspectFragment(first.value, native), w = Fmp4Inspector.inspectFragment(second.value, native);
+          assert.ok(Math.abs((a.durationMs + b.durationMs) - (v.count + w.count) * 100) < 150);
+          const output = join(directory, `${encoder}-normalized.mp4`); await writeFile(output, Buffer.concat([init, first.value, second.value]));
+          const decoded = await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-i', output, '-map', '0:a:0', '-f', 'f32le', '-c:a', 'pcm_f32le', '-'], { encoding: 'buffer', maxBuffer: 2 * 1024 * 1024 });
+          const samples = decoded.stdout; let crosses = 0; let energy = 0; const start = 4800;
+          for (let i = start; i + 1 < samples.length / 4; i++) { const current = samples.readFloatLE(i * 4), next = samples.readFloatLE((i + 1) * 4);
+            if (current <= 0 && next > 0) crosses++; energy += current * current; }
+          const seconds = (samples.length / 4 - start - 1) / 48000;
+          assert.ok(energy > 0.01, 'AAC must contain real signal'); assert.ok(Math.abs(crosses / seconds - 997) < 15, 'AAC pitch must be preserved');
+          const reference = join(directory, `${encoder}-reference.mp4`);
+          await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-i', input, '-map', '0:v:0', '-c:v', 'copy', '-an', reference]);
+          const digest = async (file: string) => (await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-i', file, '-map', '0:v:0', '-c:v', 'copy',
+            '-frames:v', String(v.count + w.count), '-f', 'hash', '-hash', 'sha256', '-'])).stdout.trim();
+          assert.equal(await digest(reference), await digest(output), 'Compressed H264 packets must remain identical');
+        } finally { clearTimeout(failTimer); abort.abort(); await recording.stop(); await recording.stop(); }
+      });
+    }
+    if (runtime.aacEld) await t.test('AAC-ELD fallback encodes actual 24kHz/20ms access units', async () => {
+      const input = join(directory, 'pcm_alaw.nut');
+      let resolve!: () => void; let reject!: (error: Error) => void; const ready = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+      const times: number[] = [];
+      const session = new H264LiveRtpSession(runtime, input, { ...profile, codec: 'AAC_ELD', variableBitrate: false }, () => undefined,
+        packet => { assert.equal(parseAacRtp(packet.subarray(12)).length, 1); times.push(packet.readUInt32BE(4)); if (times.length >= 3) resolve(); }, reject);
+      const timer = setTimeout(() => reject(new Error('No AAC-ELD output')), 8000);
+      try { await session.start(); await ready; assert.equal((times[1]! - times[0]!) >>> 0, 480); }
+      finally { clearTimeout(timer); await session.close(); }
+    });
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

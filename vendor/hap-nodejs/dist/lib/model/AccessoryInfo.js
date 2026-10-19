@@ -9,10 +9,10 @@ const tweetnacl_1 = tslib_1.__importDefault(require("tweetnacl"));
 const util_1 = tslib_1.__importDefault(require("util"));
 const eventedhttp_1 = require("../util/eventedhttp");
 const HAPStorage_1 = require("./HAPStorage");
-const node_fs_1 = require("node:fs");
 const debug = (0, debug_1.default)("HAP-NodeJS:AccessoryInfo");
 function getVersion() {
-    const packageJson = JSON.parse((0, node_fs_1.readFileSync)(require.resolve("../../../package.json"), "utf-8"));
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const packageJson = require("../../../package.json");
     const { version } = packageJson;
     return version;
 }

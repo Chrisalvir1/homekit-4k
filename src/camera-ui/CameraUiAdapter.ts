@@ -17,6 +17,7 @@ import { AccessUnitMatcher } from '../media/AccessUnitMatcher.ts';
 import { isVerifiedFixtureEvidence, type VerifiedFixtureEvidence } from '../media/FixtureProvenance.ts';
 export interface MediaLabRunContext { runId: string; attemptId: string }
 export interface CameraVideoSourceRef { sourceId: string; role: VideoSourceRole; roles: VideoSourceRole[]; declaredCodec?: string }
+export interface AudioProbeSummary { codec: string; sampleRate: number; channels: number; payloadType: number }
 export type MediaLabStageName = 'FIXTURE_READ' | 'FIXTURE_REALPATH' | 'FIXTURE_STAT' | 'FIXTURE_READ_BYTES' | 'FIXTURE_READ_MANIFEST' | 'FIXTURE_HASH' | 'FIXTURE_EXTRACT' |
   'SOURCE_PROBE' | 'GENERATE_RTSP_URL' | 'RTP_SESSION_CREATE' | 'RTP_START_STREAM' | 'RTP_CAPTURE' |
   'SESSION_CREATE' | 'START_STREAM' | 'WAIT_INIT_SEGMENT' | 'WAIT_FIRST_FRAGMENT' | 'CAPTURE_FRAGMENTS' | 'STOP_SESSION';
@@ -29,7 +30,7 @@ export interface VideoMediaLabSample {
   parserCodecBasis?: 'FIXTURE' | 'HOST_DECLARATION' | 'PROBE';
   startedAt: string; durationMs: number; videoOnly: true; packetCount?: number; payloadTypes?: number[];
   markerPackets?: number; timestampCount?: number; sequenceCount?: number; payloadBytes?: number; payloadDigest?: string;
-  initSegmentBytes?: number; initSegmentDigest?: string; fragmentCount?: number; fragmentBytes?: number;
+  initSegmentBytes?: number; initSegmentDigest?: string; fragmentCount?: number; fragmentBytes?: number; measuredFps?: number;
   fragmentDigests?: string[]; videoInfo?: { codec: string; codecString: string; width: number; height: number; fps: number };
   stageTimings?: MediaLabStageTiming[]; failureStage?: MediaLabStageName; cleanupError?: string;
   fmp4Track?: Omit<Fmp4InitSummary, 'trexDefaultSampleDuration' | 'trexDefaultSampleSize' | 'trexDefaultSampleFlags' | 'nalLengthSize'>;
@@ -210,6 +211,28 @@ export class CameraUiAdapter {
     void tracked.catch(() => undefined);
     return await withTimeout(() => tracked, timeoutMs, options.signal);
   }
+  /** Audio-only probe for secure-video eligibility; raw SDP is discarded before returning. */
+  async probeAudioSource(cameraId: string, sourceId: string, options: { signal?: AbortSignal; refresh?: boolean; timeoutMs?: number } = {}): Promise<AudioProbeSummary[]> {
+    const camera = this.assigned.get(cameraId);
+    const source = camera?.sources.find(candidate => candidate._id === sourceId);
+    if (!source) throw new Error('Unknown camera source');
+    const timeoutMs = options.timeoutMs ?? 8_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('Invalid timeout');
+    options.signal?.throwIfAborted();
+    if (this.activeVideoProbes >= 2) throw new Error('Camera.UI probe capacity reached');
+    this.activeVideoProbes++;
+    const operation = Promise.resolve().then(() => source.probeStream(
+      { video: false, audio: true, microphone: false }, options.refresh ?? false));
+    const tracked = operation.finally(() => { this.activeVideoProbes--; });
+    void tracked.catch(() => undefined);
+    const result = await withTimeout(() => tracked, timeoutMs, options.signal);
+    return (result?.audio ?? []).slice(0, 8).flatMap(track => {
+      const { sampleRate, channels, payloadType } = track.properties;
+      if (!track.codec || !Number.isSafeInteger(sampleRate) || sampleRate <= 0 || !Number.isSafeInteger(channels) || channels <= 0 ||
+        !Number.isSafeInteger(payloadType) || payloadType < 0 || payloadType > 127) return [];
+      return [{ codec: String(track.codec), sampleRate, channels, payloadType }];
+    });
+  }
   /** Bounded video-only packet/box observation through the real Camera.UI SDK; never captures audio or media payloads. */
   async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', codec: 'h264' | 'hevc', durationMs = 5_000,
     fixture?: VerifiedFixtureEvidence, onStage?: (stage: MediaLabStageName) => void,
@@ -349,12 +372,14 @@ export class CameraUiAdapter {
           sample.initSegmentBytes = init.byteLength; sample.initSegmentDigest = createHash('sha256').update(init).digest('hex');
           const fmp4Init = Fmp4Inspector.inspectInit(init);
           sample.fmp4Track = { trackId: fmp4Init.trackId, codec: fmp4Init.codec, sampleEntry: fmp4Init.sampleEntry,
+            width: fmp4Init.width, height: fmp4Init.height,
             timescale: fmp4Init.timescale, configurationDigest: fmp4Init.configurationDigest };
-          let fmp4SampleCount = 0; let fmp4SampleBytes = 0; const fmp4SampleDigests: string[] = [];
+          let fmp4SampleCount = 0; let fmp4SampleBytes = 0; let fmp4DurationTicks = 0; const fmp4SampleDigests: string[] = [];
           const fmp4KeyframeIndices: number[] = []; const fmp4SampleDigest = createHash('sha256');
           const addFragment = (fragment: Buffer) => {
             const parsed = Fmp4Inspector.inspectFragment(fragment, fmp4Init);
             const baseIndex = fmp4SampleCount; fmp4SampleCount += parsed.count; fmp4SampleBytes += parsed.bytes;
+            fmp4DurationTicks += parsed.durations.reduce((sum, duration) => sum + duration, 0);
             fmp4SampleDigest.update(parsed.accessUnitDigest);
             for (const index of parsed.keyframeIndices) fmp4KeyframeIndices.push(baseIndex + index);
             for (const digest of parsed.accessUnitDigests) if (fmp4SampleDigests.length < 4096) fmp4SampleDigests.push(digest);
@@ -393,6 +418,9 @@ export class CameraUiAdapter {
           }
           sample.fragmentCount = fragmentDigests.length; sample.fragmentBytes = fragmentBytes;
           sample.fmp4SampleCount = fmp4SampleCount; sample.fmp4SampleBytes = fmp4SampleBytes; sample.fmp4SampleDigest = fmp4SampleDigest.digest('hex');
+          if (fmp4DurationTicks > 0 && fmp4Init.timescale > 0 && fmp4SampleCount > 1) {
+            sample.measuredFps = Number(((fmp4SampleCount - 1) * fmp4Init.timescale / fmp4DurationTicks).toFixed(3));
+          }
           sample.fragmentDigests = fragmentDigests; sample.status = fragmentDigests.length ? 'COMPLETE' : 'FAILED';
           if (sample.status === 'COMPLETE') this.compareFixture(sample, fixture, fmp4SampleDigests, fmp4KeyframeIndices, 0, 0);
           if (!fragmentDigests.length) sample.error = 'No FMP4 media fragments arrived within the sample window.';

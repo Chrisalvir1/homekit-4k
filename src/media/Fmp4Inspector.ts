@@ -5,6 +5,8 @@ export interface Fmp4InitSummary {
   trackId: number;
   codec: 'h264' | 'hevc';
   sampleEntry: string;
+  width: number;
+  height: number;
   timescale: number;
   configurationDigest: string;
   nalLengthSize: number;
@@ -62,6 +64,9 @@ export class Fmp4Inspector {
     const codec = entry.type === 'avc1' || entry.type === 'avc3' ? 'h264' : entry.type === 'hvc1' || entry.type === 'hev1' ? 'hevc' : undefined;
     if (!codec) throw new Error(`Unsupported FMP4 video sample entry ${entry.type}`);
     const childStart = entry.bodyStart + 78;
+    if (entry.end - entry.bodyStart < 28) throw new Error('Truncated FMP4 visual sample entry dimensions');
+    const width = data.readUInt16BE(entry.bodyStart + 24); const height = data.readUInt16BE(entry.bodyStart + 26);
+    if (!width || !height) throw new Error('FMP4 video sample entry has invalid dimensions');
     const config = boxes(data, childStart, entry.end).find(box => box.type === (codec === 'h264' ? 'avcC' : 'hvcC'));
     if (!config) throw new Error(`FMP4 ${codec} sample entry is missing codec configuration`);
     const mdhd = child(data, selected.mdia, 'mdhd'); if (!mdhd) throw new Error('FMP4 video track is missing mdhd');
@@ -83,7 +88,7 @@ export class Fmp4Inspector {
       const h = fullFlags(data, trex); if (trex.end - h.cursor < 20) throw new Error('Truncated FMP4 trex');
       if (data.readUInt32BE(h.cursor) === trackId) { trexDefaultSampleDuration = data.readUInt32BE(h.cursor + 8); trexDefaultSampleSize = data.readUInt32BE(h.cursor + 12); trexDefaultSampleFlags = data.readUInt32BE(h.cursor + 16); }
     }
-    return { trackId, codec, sampleEntry: entry.type, timescale,
+    return { trackId, codec, sampleEntry: entry.type, width, height, timescale,
       configurationDigest: createHash('sha256').update(data.subarray(config.bodyStart, config.end)).digest('hex'), nalLengthSize,
       trexDefaultSampleDuration, trexDefaultSampleSize, trexDefaultSampleFlags };
   }

@@ -125,7 +125,11 @@ export class MqttPtzBridge {
     this.listener?.(); this.listener = undefined; this.generation++;
     for (const value of this.sensorSubscriptions.values()) for (const subscription of value.subscriptions) subscription.dispose();
     this.sensorSubscriptions.clear(); this.currentEntities.clear();
+    const pendingDiscovery = this.discoveryReconciliation?.promise;
     await this.stopClient();
+    // Prevent a background retained-discovery pass from writing settings after
+    // the plugin has completed cleanup and its storage directory is removed.
+    await pendingDiscovery?.catch(() => undefined);
   }
 
   async clearPasswordAndConfigure(input: Omit<Partial<MqttSettings>, 'password'>): Promise<void> {

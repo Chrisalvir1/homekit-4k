@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DefaultControllerType = void 0;
 exports.isSerializableController = isSerializableController;
+exports.isSnapshotController = isSnapshotController;
 /**
  * @group Controller API
  */
@@ -20,5 +21,12 @@ var DefaultControllerType;
  */
 function isSerializableController(controller) {
     return "serialize" in controller && "deserialize" in controller && "setupStateChangeDelegate" in controller;
+}
+/**
+ * @param controller
+ * @group Controller API
+ */
+function isSnapshotController(controller) {
+    return typeof controller.handleSnapshotRequest === "function";
 }
 //# sourceMappingURL=Controller.js.map

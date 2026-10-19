@@ -96,6 +96,34 @@ class Service extends events_1.EventEmitter {
     /**
      * @group Service Definitions
      */
+    static CameraBufferManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraCapabilities;
+    /**
+     * @group Service Definitions
+     */
+    static CameraClientCertificateManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraGlobalOperatingMode;
+    /**
+     * @group Service Definitions
+     */
+    static CameraKeyManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraMotionZones;
+    /**
+     * @group Service Definitions
+     */
+    static CameraMultiTierRTPStreamManagement;
+    /**
+     * @group Service Definitions
+     */
     static CameraOperatingMode;
     /**
      * @group Service Definitions
@@ -105,6 +133,10 @@ class Service extends events_1.EventEmitter {
      * @group Service Definitions
      */
     static CameraRTPStreamManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraWebRTCStreamManagement;
     /**
      * @group Service Definitions
      */

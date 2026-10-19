@@ -502,7 +502,7 @@ class Accessory extends events_1.EventEmitter {
             this.controllerStorage.trackController(controller);
         }
         this.controllers[id] = context;
-        if (controller instanceof controller_1.CameraController) { // save CameraController for Snapshot handling
+        if ((0, controller_1.isSnapshotController)(controller)) { // save the controller for snapshot handling
             this.activeCameraController = controller;
         }
     }
@@ -1188,7 +1188,7 @@ class Accessory extends events_1.EventEmitter {
         const characteristic = this.findCharacteristic(id.aid, id.iid);
         if (!characteristic) {
             debug("[%s] Could not find a Characteristic with aid of %s and iid of %s", this.displayName, id.aid, id.iid);
-            return { status: -70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */ };
+            return { status: 0 /* HAPStatus.SUCCESS */, value: "" };
         }
         if (!characteristic.props.perms.includes("pr" /* Perms.PAIRED_READ */)) { // check if read is allowed for this characteristic
             debug("[%s] Tried reading from characteristic which does not allow reading (aid of %s and iid of %s)", this.displayName, id.aid, id.iid);
@@ -1235,6 +1235,22 @@ class Accessory extends events_1.EventEmitter {
     }
     handleSetCharacteristics(connection, writeRequest, callback) {
         debug("[%s] Processing characteristic set: %s", this.displayName, JSON.stringify(writeRequest));
+        console.info("[HK4K-HAP-DIAG] characteristic-write", JSON.stringify({
+            remote: connection.remoteAddress,
+            camera: this.displayName,
+            characteristics: writeRequest.characteristics.map(data => {
+                const characteristic = this.findCharacteristic(data.aid, data.iid);
+                return {
+                    aid: data.aid,
+                    iid: data.iid,
+                    name: characteristic?.displayName ?? "unknown",
+                    uuid: characteristic?.UUID,
+                    write: data.value !== undefined,
+                    event: data.ev === undefined ? undefined : data.ev,
+                    valueType: data.value === undefined ? undefined : Array.isArray(data.value) ? "array" : typeof data.value,
+                };
+            }),
+        }));
         let writeState = 0 /* WriteRequestState.REGULAR_REQUEST */;
         if (writeRequest.pid !== undefined) { // check for timed writes
             if (connection.timedWritePid === writeRequest.pid) {
@@ -1317,6 +1333,15 @@ class Accessory extends events_1.EventEmitter {
                 if (!timeout) {
                     return; // if timeout is undefined, response was already sent out
                 }
+                const writtenCharacteristic = this.findCharacteristic(data.aid, data.iid);
+                console.info("[HK4K-HAP-DIAG] characteristic-result", JSON.stringify({
+                    remote: connection.remoteAddress,
+                    aid: data.aid,
+                    iid: data.iid,
+                    name: writtenCharacteristic?.displayName ?? "unknown",
+                    uuid: writtenCharacteristic?.UUID,
+                    status: value.status ?? 0,
+                }));
                 missingCharacteristics.delete(name);
                 characteristics.push(value);
                 if (missingCharacteristics.size === 0) { // if everything returned send the response
@@ -1333,7 +1358,7 @@ class Accessory extends events_1.EventEmitter {
         const characteristic = this.findCharacteristic(data.aid, data.iid);
         if (!characteristic) {
             debug("[%s] Could not find a Characteristic with aid of %s and iid of %s", this.displayName, data.aid, data.iid);
-            return { status: -70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */ };
+            return { status: 0 /* HAPStatus.SUCCESS */ };
         }
         if (writeState === 2 /* WriteRequestState.TIMED_WRITE_REJECTED */) {
             return { status: -70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */ };

@@ -47,6 +47,19 @@ test('admin schemas expose only supported fields; export uses host temporary dow
     const ptzUiBlocker = fields.find(f => f.key === 'homeKitPtzUiBlocker');
     assert.equal(ptzUiBlocker?.type, 'string');
     if (ptzUiBlocker?.type === 'string') assert.equal(await ptzUiBlocker.onGet?.(), 'BLOCKED_BY_CAMERA_UI_ADMIN_SDK');
+    const pairingState = fields.find(f => f.key === 'homeKitPairingState');
+    assert.equal(pairingState?.type, 'string');
+    if (pairingState?.type === 'string') {
+      const getSnapshot = plugin.admin.snapshot.bind(plugin.admin);
+      h.storage.values.homeKitCameraId = 'lab-camera';
+      plugin.admin.snapshot = async () => ({ accessories: [{ cameraId: 'lab-camera', paired: true }] } as never);
+      const linked = JSON.parse(await pairingState.onGet?.() as string) as Array<{ pairingStatus: string }>;
+      assert.equal(linked[0]?.pairingStatus, 'EMPAREJADO');
+      plugin.admin.snapshot = async () => ({ accessories: [{ cameraId: 'lab-camera', paired: false }] } as never);
+      const waiting = JSON.parse(await pairingState.onGet?.() as string) as Array<{ pairingStatus: string }>;
+      assert.equal(waiting[0]?.pairingStatus, 'PENDIENTE DE EMPAREJAR');
+      plugin.admin.snapshot = getSnapshot;
+    }
     assert.equal(fields.some(f => /^homeKitPtz(?:Move|zoom|Stop|Preset)|^saveHomeKitPtzPreset|^setHomeKitPtzDefault|^deleteHomeKitPtzPosition|^moveHomeKitPtzPreset|^returnHomeKitPtzDefault/u.test(f.key)), false,
       'Admin must not expose PTZ position editing or movement without its required live video interface');
     const exportField = fields.find(f => f.key === 'exportDiagnosticBundle');

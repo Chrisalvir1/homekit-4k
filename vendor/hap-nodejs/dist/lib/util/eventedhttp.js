@@ -556,10 +556,12 @@ class HAPConnection extends events_1.EventEmitter {
         }
         this.handlingRequest = true; // reverted to false once response was sent out
         this.lastSocketOperation = new Date().getTime();
+        console.info("[HK4K-HAP-DIAG] inbound", JSON.stringify({ remote: this.remoteAddress, bytes: data.length, encrypted: !!(this.encryption && this.encryption.controllerToAccessoryKey.length > 0), authenticated: this.isAuthenticated() }));
         try {
             data = this.decrypt(data);
         }
         catch (error) { // decryption and/or verification failed, disconnect the client
+            console.info("[HK4K-HAP-DIAG] decrypt-failed", JSON.stringify({ remote: this.remoteAddress, error: error instanceof Error ? error.message : String(error) }));
             debugCon("[%s] Error occurred trying to decrypt incoming packet: %s", this.remoteAddress, error.message);
             this.close();
             return;

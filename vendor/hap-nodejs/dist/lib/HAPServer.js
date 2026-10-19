@@ -269,6 +269,9 @@ class HAPServer extends events_1.EventEmitter {
     // Called when an HTTP request was detected.
     handleRequestOnHAPConnection(connection, request, response) {
         debug("[%s] HAP Request: %s %s", this.accessoryInfo.username, request.method, request.url);
+        const requestPath = new url_1.URL(request.url, "http://hap-nodejs.local").pathname;
+        console.info("[HK4K-HAP-DIAG] request", JSON.stringify({ method: request.method, url: request.url, remote: connection.remoteAddress }));
+        response.once("finish", () => console.info("[HK4K-HAP-DIAG] response", JSON.stringify({ method: request.method, path: requestPath, status: response.statusCode, remote: connection.remoteAddress })));
         const buffers = [];
         request.on("data", data => buffers.push(data));
         request.on("end", () => {
@@ -828,6 +831,7 @@ class HAPServer extends events_1.EventEmitter {
                         }
                     }
                 }
+                console.info("[HK4K-HAP-DIAG] get-characteristics-result", JSON.stringify({ remote: connection.remoteAddress, characteristics }));
                 // 207 "multi-status" is returned when an error occurs reading a characteristic. otherwise 200 is returned
                 response.writeHead(errorOccurred ? 207 /* HAPHTTPCode.MULTI_STATUS */ : 200 /* HAPHTTPCode.OK */, { "Content-Type": "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
                 response.end(JSON.stringify({ characteristics: characteristics }));

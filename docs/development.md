@@ -153,14 +153,29 @@ lista para uso real.
 
 ## Audio sintético — Fase 4
 
-pnpm test:audio compila y verifica PCMA/PCMU→Opus, PCMA/PCMU→AAC-FMP4,
-Opus copiado por RTP y el control de reloj erróneo. HK4K_FFMPEG selecciona un
-binario verificado, por ejemplo el incluido en la instalación local auditada.
+pnpm test:audio compila el harness histórico PCMA/PCMU→Opus,
+PCMA/PCMU→AAC-FMP4, Opus copiado por RTP y el control de reloj erróneo. Ese
+caso AAC-FMP4 no es la salida de HomeKit 4K: la salida objetivo para audio
+HKSV3 live local usa un pipeline del runtime: el SDK entrega PCMA a 8 kHz,
+HomeKit 4K lo decodifica y usa el FFmpeg incluido en Camera.UI para producir
+RTP/Opus mono a 48 kHz, 20 ms y 24 kbit/s. Live H.264 ofrece Opus y AAC-ELD
+mono/24 kHz. `AacEldRtpTranscoder` usa `libfdk_aac`, `frame_length=480`,
+`+global_header` y `max_delay=0` para producir una unidad AAC-ELD por paquete RTP
+de 20 ms. Las pruebas de integración sintéticas verifican AAC-ELD objeto 39 en
+FMP4, AudioSpecificConfig, muestras y duración; además verifican RTP, PT/SSRC,
+continuidad de secuencia y 480 ticks por unidad. No validan SRTP en un receptor
+Apple ni audio de micrófono real. El path del FFmpeg se resuelve desde
+`process.resourcesPath` o la ubicación del ejecutable del host; no se codifica
+una ruta de usuario ni se lanza un RTSP con credenciales en argv. El harness
+mantiene `HK4K_FFMPEG` para seleccionar un binario verificado en pruebas.
+La grabación HKSV H.264 y HKSV3 sigue pendiente de implementación y validación real.
 Los fixtures combinan tonos, sweep y marcadores; docs/audio-fixtures-manifest.json
 vincula los bytes exactos al digest PCM decodificado y versión del generador.
 Si ya existe el manifiesto, el script verifica y reutiliza esos mismos archivos;
 no regenera silenciosamente. El historial de harness se agrega por runId, no
 se sustituye por el último resultado positivo. No se versionan audios/videos.
-La integración real solicita audio al SDK, y mantiene el video codec compatible
-sin parámetros de escalado ni reencode. La matriz de audio no repite toda la
-Fase 3: añade comparación de regresión en las capturas combinadas.
+La integración real solicita PCMA al SDK para transcodificar el audio en el
+plugin, y mantiene el video codec compatible sin parámetros de escalado ni
+reencode. La ruta live local aún requiere verificación dentro de Camera.UI y en
+Apple Home. La matriz de audio no repite toda la Fase 3: añade comparación de
+regresión en las capturas combinadas.

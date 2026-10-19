@@ -69,7 +69,7 @@ export class CameraUiAudioAdapter implements AudioCapturePort {
       let output: Buffer | undefined;
       const outputDigests: string[] = [], outputKeyframes: number[] = [];
       let lost = 0, incomplete = 0;
-      const useAacRtp = target.codec === 'AAC' && request.recordingBackend !== 'HOST_FMP4';
+      const useAacRtp = target.codec === 'AAC' && request.recordingBackend !== 'HOST_FMP4_AAC_EXPERIMENTAL';
       if (target.codec === 'OPUS' || useAacRtp) {
         if (useAacRtp) evidence.transport = 'CAMERA_UI_RTP_TO_AUDIO_FMP4';
         const session = source.createRtpSession(url), audio = new AudioRtpInspector(target.codec, 48000, target.channels, useAacRtp ? 112 : 111, useAacRtp ? 1024 : undefined);

@@ -125,13 +125,45 @@ NativeAudioEngine compone AudioSourceInspector, AudioCapabilityResolver,
 AudioPolicy y planes independientes de live/recording. AudioRtpInspector y
 AudioClockVerifier separan sample rate del reloj RTP; Opus moderno usa 48 kHz.
 AudioRecordingInspector lee ASC, mdhd, tfdt, trun y muestras reales.
-AudioRecordingMuxer produce el componente AAC-LC mono sin procesar video.
-El SDK FMP4 del host convierte a AAC 44,1 kHz estéreo; la ruta mono solicita
-AAC al RTP del SDK y usa el muxer de audio separado. NativeVideoEngine no se
-reescribe. La captura explícita sintética conserva evidencia de video RTP.
+La ruta objetivo para HKSV3 es audio de la cámara convertido a Opus, tanto en
+live como en grabación; cada negociación se valida por separado. Los helpers
+AAC-LC/FMP4 que quedan en el harness son históricos y no definen la salida del
+producto. Para HKSV3 live local, `LocalSecureVideoRtpDelegate` pide al SDK una
+salida PCMA/8 kHz y `OpusRtpTranscoder` decodifica a PCM, remuestrea y codifica
+Opus/48 kHz/20 ms con el FFmpeg que ya incluye Camera.UI. Ese proceso recibe solo
+audio y devuelve RTP/Opus que el delegado protege con SRTP. La conversión no
+debe sustituir ni modificar el bitstream de video; el delegado omite los
+controles de encoder de video. La prueba sintética PCMA→Opus pasó fidelidad,
+duración y reloj RTP. Todavía falta verificar la salida PCMA de Camera.UI en
+tiempo real y escucharla en Apple Home. NativeVideoEngine no se reescribe y el
+pipeline de grabación HKSV Opus sigue pendiente de implementación y validación.
 CLASSIC_CAMERA_AUDIO, MULTI_TIER_RTP_AUDIO, WEBRTC_AUDIO, SECURE_VIDEO_AUDIO y
 HKSV_RECORDING_AUDIO son contratos distintos; raw RTP no prueba sus transportes
 HomeKit, SRTP, WebRTC o SFrame.
+
+La rama `HKSV3_LOCAL_HEVC` ya conecta `HapWebRtcDelegate` y
+`LocalSecureVideoRtpDelegate` a un `SecureVideoController` HAP real; el primero
+recibe offer/answer/reoffer y el segundo atiende Multi-Tier RTP/SRTP. Ese
+controller requiere además un delegate HDS. Para no convertir HEVC a H.264, la
+publicación se bloquea salvo que Camera.UI exponga otra fuente H.264 medida a
+1080p/720p para HDS. Por tanto, el live HEVC y la grabación HDS H.264 son rutas
+separadas. HKSV3/HDS HEVC y la ingesta CMAF todavía no están implementados ni
+probados; este cableado no significa que clips HEVC funcionen en Apple Home.
+
+Para la cámara clásica H.264, `HapCameraStreamDelegate` anuncia Opus mono a 16/24
+kHz en HomeKit y AAC-ELD mono a 24 kHz. El RTP Opus usa reloj de 48 kHz; AAC-ELD
+usa su reloj de 24 kHz, `frame_length=480` y paquetes de 20 ms. El SDK se solicita
+como PCMA mono/8 kHz; solo el audio se decodifica y vuelve a codificarse antes de
+SRTP. Opus usa `OpusRtpTranscoder`; AAC-ELD usa `AacEldRtpTranscoder` y el
+`libfdk_aac` incluido en Camera.UI. Este último necesita `+global_header` y
+`max_delay=0` para producir paquetes MPEG4-GENERIC individuales. Ambos formatos
+pasaron pruebas RTP/FMP4 con señal sintética local y pruebas de selección HAP; eso
+no demuestra que Apple Home reproduzca ambos ni que el micrófono Camera.UI entregue
+audio inteligible. La entrada PCMA/8 kHz limita el ancho de banda antes de codificar.
+La ruta HDS H.264/AAC-LC tiene un delegate inicial que consume FMP4 de Camera.UI,
+pero sus eventos, audio real, prebuffer y reproducción en Apple Home no se han
+validado end-to-end. La grabación Opus HKSV3 sigue pendiente; no inferirla del
+soporte de codec live.
 
 ## Home Assistant y presets PTZ — implementación pendiente de validación real
 

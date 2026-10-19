@@ -1,12 +1,14 @@
 import { createSocket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
-import type { Accessory, CameraController, CameraStreamingDelegate, CameraStreamingOptions, PrepareStreamRequest,
-  PrepareStreamResponse, StreamingRequest, SRTPCryptoSuites } from '@homebridge/hap-nodejs';
+import type { Accessory, CameraController, CameraRecordingDelegate, CameraStreamingDelegate, CameraStreamingOptions, PrepareStreamRequest,
+  PrepareStreamResponse, SecureVideoController, SecureVideoControllerOptions, StreamingRequest, SRTPCryptoSuites } from '@homebridge/hap-nodejs';
 import type { HapRuntimeModule } from '../hap/HapAdapter.ts';
 import { SrtpContext } from '../hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
+import { AacEldRtpTranscoder, type AacEldRtpTranscoderPort } from '../audio/AacEldRtpTranscoder.ts';
+import { OpusRtpTranscoder, resolveCameraUiFfmpegPath, type OpusRtpTranscoderPort } from '../hksv3/OpusRtpTranscoder.ts';
 
 // hap-nodejs declares these as const enums, so use their wire values instead
 // of attempting runtime access through the type-only declaration.
@@ -29,7 +31,10 @@ export interface CameraStreamState {
 type OutgoingVideo = { socket: ReturnType<typeof createSocket>; port: number; ssrc: number; srtp: SrtpContext };
 type OutgoingAudio = { socket: ReturnType<typeof createSocket>; port: number; ssrc: number; srtp: SrtpContext };
 type PreparedSession = { address: string; videoTargetPort: number; audioTargetPort: number; video: OutgoingVideo; audio: OutgoingAudio };
-type RunningSession = PreparedSession & { input: RtpSession; subscriptions: Array<{ dispose(): void }> };
+type LiveAudioTranscoder = OpusRtpTranscoderPort | AacEldRtpTranscoderPort;
+type LiveAudioTranscoderFactory = (codec: 'OPUS' | 'AAC_ELD', onPacket: (packet: Buffer) => void,
+  onError: (error: Error) => void) => LiveAudioTranscoder;
+type RunningSession = PreparedSession & { input: RtpSession; subscriptions: Array<{ dispose(): void }>; audioTranscoder: LiveAudioTranscoder };
 
 function errorValue(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }
 
@@ -49,17 +54,19 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   readonly running = new Map<string, RunningSession>();
   constructor(private readonly host: CameraUiAdapter,
     readonly cameraId: string, readonly selected: SelectedCameraStream,
-    private readonly report: (message: string, error?: Error, sessionId?: string) => void = () => undefined) {}
+    private readonly report: (message: string, error?: Error, sessionId?: string) => void = () => undefined,
+    private readonly transcoderFactory?: LiveAudioTranscoderFactory) {}
 
   options(): CameraStreamingOptions {
     const fps = this.selected.inspection.fps?.value ?? 30;
-    // Camera.UI converts the selected source audio to G.711 A-law (PCMA) at
-    // 8 kHz for HomeKit. AAC input metadata is not itself proof of a live route.
     return { supportedCryptoSuites: [SRTP_AES_CM_128_HMAC_SHA1_80],
       video: { codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
         resolutions: [[this.selected.inspection.width!.value, this.selected.inspection.height!.value,
           Math.min(60, Math.max(1, Math.round(fps)))]] },
-      audio: { codecs: [{ type: 'PCMA', audioChannels: 1, bitrate: 0, samplerate: 8 }], comfort_noise: false } };
+      audio: { codecs: [
+        { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+        { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
+      ], comfort_noise: false } };
   }
 
   handleSnapshotRequest(request: { height: number; width: number }, callback: (error?: Error, buffer?: Buffer) => void): void {
@@ -113,30 +120,53 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   private async start(request: Extract<StreamingRequest, { type: 'start' }>, callback: (error?: Error) => void): Promise<void> {
     const prepared = this.prepared.get(request.sessionID);
     if (!prepared) { callback(new Error('HAP stream was not prepared')); return; }
-    if (request.audio.codec !== 'PCMA' || request.audio.sample_rate !== 8 || request.audio.channel !== 1 || request.audio.packet_time <= 0) {
-      const error = new Error('The negotiated HomeKit audio format is not the supported PCMA 8 kHz mono route');
+    const audioProfile = request.audio.codec === 'OPUS' ? 'OPUS' : request.audio.codec === 'AAC-eld' ? 'AAC_ELD' : undefined;
+    const supportedAudio = request.audio.channel === 1 && request.audio.packet_time === 20 &&
+      (audioProfile === 'OPUS' && [16, 24].includes(request.audio.sample_rate) || audioProfile === 'AAC_ELD' && request.audio.sample_rate === 24);
+    if (!supportedAudio || !audioProfile) {
+      const error = new Error('The negotiated HomeKit audio format is unsupported; available routes are Opus mono 16/24 kHz or AAC-ELD mono 24 kHz at 20 ms');
       this.report(error.message, error, request.sessionID); await this.stopSession(request.sessionID); callback(error); return;
     }
+    this.report(`HomeKit negotiated ${audioProfile === 'OPUS' ? 'Opus 48 kHz RTP from Camera.UI PCMA 8 kHz' :
+      'AAC-ELD 24 kHz/20 ms RTP from Camera.UI PCMA 8 kHz'}`, undefined, request.sessionID);
     if (request.video.width !== this.selected.inspection.width?.value || request.video.height !== this.selected.inspection.height?.value) {
       const error = new Error('The negotiated HAP dimensions do not match the probed Camera.UI source; refusing an implicit video resize');
       this.report(error.message, error); await this.stopSession(request.sessionID); callback(error); return;
     }
-    const sourceUrl = this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true });
+    const sourceUrl = this.selected.source.generateRTSPUrl({ video: true, audio: 'pcma', backchannel: false, gop: true });
     const input = this.selected.source.createRtpSession(sourceUrl);
-    const running: RunningSession = { ...prepared, input, subscriptions: [] };
+    const onTranscodedPacket = (packet: Buffer) => this.forwardRaw(packet, prepared.audio, prepared, request.audio.pt, request.sessionID);
+    const onTranscodeError = (error: Error) => {
+      this.report('HAP Opus audio transcoder failed', error, request.sessionID);
+      void this.stopSession(request.sessionID).catch(cleanupError =>
+        this.report('HAP Opus failure cleanup failed', errorValue(cleanupError), request.sessionID));
+    };
+    const audioTranscoder = this.transcoderFactory ? this.transcoderFactory(audioProfile, onTranscodedPacket, onTranscodeError) :
+      audioProfile === 'OPUS'
+        ? new OpusRtpTranscoder(await resolveCameraUiFfmpegPath(), onTranscodedPacket, onTranscodeError)
+        : new AacEldRtpTranscoder(await resolveCameraUiFfmpegPath(), onTranscodedPacket, onTranscodeError);
+    try { await audioTranscoder.start(prepared.audio.ssrc); }
+    catch (error) { await audioTranscoder.close().catch(() => undefined); this.destroyTrack(prepared.video, request.sessionID);
+      this.destroyTrack(prepared.audio, request.sessionID); this.prepared.delete(request.sessionID); callback(errorValue(error)); return; }
+    const running: RunningSession = { ...prepared, input, subscriptions: [], audioTranscoder };
     running.subscriptions.push(input.onVideoRtp.subscribe(packet =>
       this.forward(packet, running.video, request.video.pt, running.address, running.videoTargetPort, request.sessionID)));
     running.subscriptions.push(input.onAudioRtp.subscribe(packet =>
-      this.forward(packet, running.audio, request.audio.pt, running.address, running.audioTargetPort, request.sessionID)));
+      this.pushAudio(packet.payload, running.audioTranscoder, request.sessionID)));
     running.subscriptions.push(input.onError.subscribe(error => {
       this.report('Camera.UI RTP source failed during HAP live session', error, request.sessionID);
       void this.stopSession(request.sessionID).catch(stopError => this.report('HAP RTP cleanup failed', errorValue(stopError), request.sessionID));
     }));
+    running.subscriptions.push(input.onEnded.subscribe(() => {
+      if (!this.running.has(request.sessionID)) return;
+      this.report('Camera.UI RTP source ended during HAP live session', new Error('Camera.UI RTP source ended unexpectedly'), request.sessionID);
+      void this.stopSession(request.sessionID).catch(stopError => this.report('HAP RTP end cleanup failed', errorValue(stopError), request.sessionID));
+    }));
     this.running.set(request.sessionID, running);
     try {
-      await input.startStream({ video: { codec: 'h264', mtu: request.video.mtu,
+      await input.startStream({ video: { mtu: request.video.mtu,
         payloadType: request.video.pt, ssrc: running.video.ssrc }, audio: { codec: 'pcma', mtu: request.video.mtu,
-        payloadType: request.audio.pt, ssrc: running.audio.ssrc, sampleRate: 8_000, channels: 1,
+        payloadType: 8, ssrc: 0, sampleRate: 8_000, channels: 1,
         frameDuration: request.audio.packet_time } });
       this.prepared.delete(request.sessionID);
       callback();
@@ -157,6 +187,23 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
     } catch (error) { this.report('HAP RTP packet protection failed', errorValue(error), sessionId); }
   }
 
+  private pushAudio(payload: Buffer, transcoder: OpusRtpTranscoderPort, sessionId: string): void {
+    try { transcoder.pushRtp(payload, 'PCMA'); }
+    catch (error) { this.report('HAP Opus input audio failed', errorValue(error), sessionId); }
+  }
+
+  private forwardRaw(packet: Buffer, track: OutgoingAudio, session: PreparedSession, payloadType: number, sessionId: string): void {
+    try {
+      if (packet.length < 12 || packet[0]! >> 6 !== 2) throw new Error('Audio transcoder emitted an invalid RTP packet');
+      const output = Buffer.from(packet);
+      output[1] = (output[1]! & 0x80) | (payloadType & 0x7f);
+      output.writeUInt32BE(track.ssrc >>> 0, 8);
+      track.socket.send(track.srtp.protect(output), session.audioTargetPort, session.address, error => {
+        if (error) this.report('HAP Opus SRTP send failed', error, sessionId);
+      });
+    } catch (error) { this.report('HAP Opus SRTP protection failed', errorValue(error), sessionId); }
+  }
+
   async stopSession(sessionId: string): Promise<void> {
     const running = this.running.get(sessionId);
     const prepared = this.prepared.get(sessionId);
@@ -165,6 +212,7 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
       for (const subscription of running.subscriptions) {
         try { subscription.dispose(); } catch (error) { this.report('HAP RTP subscription cleanup failed', errorValue(error), sessionId); }
       }
+      await running.audioTranscoder.close().catch(error => this.report('HAP Opus transcoder cleanup failed', errorValue(error), sessionId));
       try { await running.input.stop(); } finally { this.destroyTrack(running.video, sessionId); this.destroyTrack(running.audio, sessionId); }
     } else if (prepared) { this.destroyTrack(prepared.video, sessionId); this.destroyTrack(prepared.audio, sessionId); }
   }
@@ -183,8 +231,66 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   }
 }
 
-export function makeCameraController(hap: HapRuntimeModule, delegate: HapCameraStreamDelegate, hasMotion: boolean): CameraController {
-  return new hap.CameraController({ cameraStreamCount: 2, delegate, streamingOptions: delegate.options(), sensors: { motion: hasMotion } });
+export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean,
+  recordingDelegate: CameraRecordingDelegate): CameraController {
+  const streamingOptions = delegate.options();
+  return new hap.CameraController({ cameraStreamCount: 2, delegate, streamingOptions, sensors: { motion: hasMotion },
+    recording: { delegate: recordingDelegate, options: {
+      prebufferLength: 8_000,
+      mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
+      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: streamingOptions.video.resolutions },
+      audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
+    } } });
+}
+
+/** Build the real HAP secure-video controller and connect both signaling/media delegates to it. */
+export function makeSecureVideoController(hap: HapRuntimeModule, input: {
+  sensorUuid: string; width: number; height: number;
+  tiers: SecureVideoControllerOptions['video']['tiers'];
+  webrtc: SecureVideoControllerOptions['webrtc']['delegate'];
+  rtp: SecureVideoControllerOptions['rtp']['delegate'];
+  recordingDelegate: CameraRecordingDelegate;
+  snapshot: NonNullable<SecureVideoControllerOptions['snapshot']>;
+  recordingResolutions: Array<[number, number, number]>;
+  ingest?: SecureVideoControllerOptions['ingest'];
+}): SecureVideoController {
+  if (!input.recordingResolutions.length) throw new Error('Secure Video HDS recording options are missing');
+  return new hap.SecureVideoController({
+    sensor: { uuid: input.sensorUuid, width: input.width, height: input.height, type: 1, intent: 1 },
+    video: { codec: 2, payloadType: 99, tiers: input.tiers },
+    audio: { payloadType: 111, tier: { identifier: 1, targetAverageBitrate: 24_000,
+      sampleRate: 1, bitDepth: 2, packetTime: 20, channels: 1 } },
+    webrtc: { delegate: input.webrtc, maxSessions: 6 },
+    rtp: { delegate: input.rtp },
+    streamingDelegate: input.rtp as unknown as CameraStreamingDelegate,
+    streamingOptions: {
+      supportedCryptoSuites: [SRTP_AES_CM_128_HMAC_SHA1_80],
+      video: {
+        codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
+        resolutions: [
+          [input.width, input.height, 30],
+          [1920, 1080, 30],
+          [1280, 720, 30],
+          [640, 360, 30],
+        ],
+      },
+      audio: {
+        codecs: [
+          { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+          { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
+        ],
+        comfort_noise: false,
+      },
+    },
+    recording: { delegate: input.recordingDelegate, options: {
+      prebufferLength: 8_000,
+      mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
+      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: input.recordingResolutions },
+      audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
+    } },
+    snapshot: input.snapshot,
+    ...(input.ingest ? { ingest: input.ingest } : {}),
+  } as unknown as SecureVideoControllerOptions);
 }
 
 export type PublishedCameraAccessory = Accessory;

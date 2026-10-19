@@ -3,7 +3,7 @@
   "displayName": "HOMEKIT 4K — by Chrisalvir",
   "version": "0.4.0",
   "private": true,
-  "description": "Camera.UI integration that exports selected cameras as independent HomeKit accessories.",
+  "description": "Exports selected Camera.UI cameras to HomeKit; HEVC video passthrough and camera-audio-to-Opus routes are under validation.",
   "author": "Chrisalvir",
   "license": "UNLICENSED",
   "type": "module",
@@ -49,7 +49,8 @@
     "@noble/ciphers": "2.4.0",
     "fflate": "0.8.3",
     "mqtt": "5.16.0",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "werift": "0.23.0"
   },
   "devDependencies": {
     "@camera.ui/cli": "0.0.116",

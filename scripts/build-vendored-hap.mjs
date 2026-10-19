@@ -46,5 +46,5 @@ for (const file of ['package.json', 'LICENSE', 'README.md']) await cp(join(packa
 await cp(join(packageRoot, 'dist'), join(bundlePackageRoot, 'dist'), { recursive: true });
 console.log('Prepared pinned HAP runtime crypto provider:', JSON.stringify({
   upstream: 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
-  runtimePackage: '2.2.3-homekit4k.1',
+  runtimePackage: '2.2.3-homekit4k.2',
 }));
