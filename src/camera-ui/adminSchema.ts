@@ -302,6 +302,59 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
     { type: 'string', key: 'diagnosticDownload', title: 'Enlace de descarga del diagnóstico', group: 'DIAGNÓSTICOS',
       description: 'Enlace temporal de Camera.UI, válido por 10 minutos. Permite descargar el ZIP; trátalo como privado y no lo compartas.', readonly: true, store: false,
       onGet: async () => admin.getDownloadUrl() },
+    { type: 'string', key: 'gitHubUpdateStatus', title: language === 'EN' ? 'GitHub update status' : 'Estado de actualización de GitHub',
+      group: 'ACTUALIZACIONES DE GITHUB',
+      format: 'textarea', readonly: true, store: false,
+      description: language === 'EN'
+        ? 'Latest version info fetched from GitHub repository tags.'
+        : 'Información de la versión más reciente consultada en las etiquetas del repositorio de GitHub.',
+      onGet: async () => {
+        const snapshot = await admin.snapshot();
+        const update = snapshot.versions.gitHubUpdate;
+        const lines = [
+          language === 'EN' ? `Installed version: v${snapshot.versions.packageVersion}` : `Versión instalada: v${snapshot.versions.packageVersion}`,
+          language === 'EN' ? `Latest version on GitHub: ${update?.latestTag ?? 'Not checked'}` : `Última versión en GitHub: ${update?.latestTag ?? 'Sin comprobar'}`,
+          language === 'EN' ? `Status: ${update?.updateAvailable ? 'UPDATE AVAILABLE' : 'UP TO DATE'}` : `Estado: ${update?.updateAvailable ? 'ACTUALIZACIÓN DISPONIBLE' : 'ACTUALIZADO'}`,
+        ];
+        if (update?.checkedAt) {
+          lines.push(language === 'EN' ? `Checked at: ${update.checkedAt}` : `Comprobado el: ${update.checkedAt}`);
+        }
+        if (update?.error) {
+          lines.push(language === 'EN' ? `Error: ${update.error}` : `Error: ${update.error}`);
+        }
+        return lines.join('\n');
+      } },
+    { type: 'submit', key: 'checkGitHubUpdate', title: language === 'EN' ? 'Check for updates on GitHub' : 'Comprobar actualizaciones en GitHub',
+      group: 'ACTUALIZACIONES DE GITHUB',
+      description: language === 'EN'
+        ? 'Queries GitHub releases/tags for new versions of HOMEKIT 4K.'
+        : 'Consulta los tags y versiones en el repositorio GitHub de HOMEKIT 4K.',
+      onClick: async () => {
+        const info = await admin.checkForGitHubUpdate();
+        if (info.error) {
+          return { toast: { type: 'warning', message: language === 'EN'
+            ? `Update check failed: ${info.error}`
+            : `Error al comprobar actualizaciones: ${info.error}` } };
+        }
+        if (info.updateAvailable) {
+          return { toast: { type: 'info', message: language === 'EN'
+            ? `New version available: ${info.latestTag} (Current: v${info.currentVersion}). Click "Apply update from GitHub" to install.`
+            : `Nueva versión disponible: ${info.latestTag} (Actual: v${info.currentVersion}). Pulsa "Actualizar a la última versión" para instalar.` } };
+        }
+        return { toast: { type: 'success', message: language === 'EN'
+          ? `Plugin is up to date (v${info.currentVersion}).`
+          : `El plugin está actualizado (v${info.currentVersion}).` } };
+      } },
+    { type: 'submit', key: 'applyGitHubUpdate', title: language === 'EN' ? 'Apply update from GitHub' : 'Actualizar a la última versión de GitHub',
+      group: 'ACTUALIZACIONES DE GITHUB',
+      color: 'warn',
+      description: language === 'EN'
+        ? 'Fetches latest code from GitHub, builds, installs the bundle, and restarts the plugin worker process.'
+        : 'Descarga el código más reciente de GitHub, compila e instala la actualización y reinicia el proceso del plugin.',
+      onClick: async () => {
+        const result = await admin.applyUpdateFromGitHub();
+        return { toast: { type: 'success', message: result.message } };
+      } },
   );
   fields.push(...audioAdminSchema(admin, storage, language === 'EN'));
   const flagLabels: Record<(typeof featureFlags)[number], string> = {
@@ -384,6 +437,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       'ADMINISTRACIÓN HOMEKIT 4K': 'HOMEKIT 4K ADMIN', 'MODO DE DIAGNÓSTICO': 'DIAGNOSTIC MODE',
       'BANDERAS EXPERIMENTALES': 'EXPERIMENTAL FLAGS', 'MOTOR DE VIDEO': 'VIDEO ENGINE', 'MOTOR DE AUDIO': 'AUDIO ENGINE', 'DIAGNÓSTICOS': 'DIAGNOSTICS',
       'MQTT / HOME ASSISTANT': 'MQTT / HOME ASSISTANT',
+      'ACTUALIZACIONES DE GITHUB': 'GITHUB UPDATES',
     };
     const enumLabels: Record<string, Record<string, string>> = {
       diagnosticModeSelection: { OFF: 'OFF — no extra diagnostics', NORMAL: 'NORMAL — routine activity', VERBOSE: 'VERBOSE — more context', TRACE: 'TEMPORARY TRACE — maximum detail, expires automatically' },

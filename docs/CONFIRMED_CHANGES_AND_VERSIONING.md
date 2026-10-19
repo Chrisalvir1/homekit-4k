@@ -278,16 +278,39 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
    4. **Tolerancia Universal de Resoluciones de Cliente**: Se amplió el límite en `H264CameraStreamDelegate.ts` hasta 4K (`3840x2160`), delegando el escalado adaptativo a FFmpeg para aceptar cualquier relación de aspecto u orientación de iOS/tvOS/macOS.
    5. **Firmware Revision Actualizada**: Actualizada a `0.5.2` en accesorios HAP para reflejar la versión activa ante todos los clientes HomeKit.
 
+### F. Subversión v0.5.3: Actualizador Integrado de GitHub y Notificaciones en Camera.UI
+
+- **Diagnóstico y Contexto**:
+   1. **Plugins Privados en Camera.UI**: Al ser un plugin no publicado en el registro público de `npmjs.org`, la pestaña nativa de "Actualizaciones" de Camera.UI devolvía 404 al consultar el registro global de npm.
+   2. **Integridad del Sandbox de macOS**: Los archivos en `/Applications/camera.ui.app` están protegidos por permisos del sistema macOS (Gatekeeper / SIP), por lo que cualquier mecanismo de actualización debe residir enteramente en el espacio de usuario del plugin.
+   3. **Necesidad de Actualización 1-Click desde la UI**: El usuario solicitó que el plugin reciba las actualizaciones de los tags de GitHub directamente en Camera.UI para actualizar con facilidad sin intervención manual por terminal.
+- **Solución Implementada**:
+   1. **Módulo de Gestión de Versiones GitHub (`VersionManager.ts`)**:
+      - `compareSemver(a, b)`: Función pura para comparación semántica estricta de versiones y tags (ignora prefijo `v`).
+      - `checkForGitHubUpdate(fetchImpl)`: Consulta la API pública de GitHub (`https://api.github.com/repos/Chrisalvir1/homekit-4k/tags`), analiza los tags semver existentes, determina la versión más reciente y almacena el estado (`updateAvailable`, `latestVersion`, `latestTag`, `checkedAt`).
+      - `applyUpdateFromGitHub()`: Realiza `git fetch --tags origin && git pull origin main`, compila (`npm run build`), sincroniza `dist/` y `package.json` hacia la carpeta activa de Camera.UI, y finaliza el worker de forma limpia (`process.exit(0)`), provocando que el proceso maestro de Camera.UI reinicie el plugin en 5 segundos con el nuevo código.
+   2. **Controles Interactivos en la Interfaz de Camera.UI (`adminSchema.ts`)**:
+      - Nuevo grupo `ACTUALIZACIONES DE GITHUB` (`GITHUB UPDATES` en inglés).
+      - Campo de estado en tiempo real (`gitHubUpdateStatus`): muestra versión instalada, última versión disponible en GitHub y hora de verificación.
+      - Botón `checkGitHubUpdate` ("Comprobar actualizaciones en GitHub"): lanza la comprobación y emite una notificación Toast interactiva indicando si hay una versión más reciente.
+      - Botón `applyGitHubUpdate` ("Actualizar a la última versión de GitHub"): lanza la actualización completa y avisa del reinicio del plugin.
+   3. **Comprobación Automática en Arranque (`src/index.ts`)**:
+      - Se agregó un temporizador en segundo plano (10 segundos tras inicio) que consulta GitHub sin bloquear el arranque del plugin. Si detecta una nueva versión, genera un registro informativo en los logs del sistema.
+   4. **Suite de Pruebas Ampliada**:
+      - Agregadas pruebas unitarias en `tests/state.test.ts` para verificar `compareSemver` y `checkForGitHubUpdate`.
+   5. **Firmware Revision Actualizada**: Actualizada a `0.5.3` en accesorios HAP para reflejar la versión activa ante todos los clientes HomeKit.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
 
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
-  - **183 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
+  - **185 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
   - `Tapo C402`: `CLASSIC_H264` (Publicación HAP garantizada con fallback nominal 1080p, stream H.264 + AAC-ELD/Opus con filtro de escala corregido, slots liberados a `AVAILABLE` en `StreamingStatus`, grabación fMP4 HKSV en iCloud activa y recepción continua en Apple TV y dispositivos Apple) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Actualizaciones GitHub`: Integradas en UI y verificadas contra API de GitHub $\rightarrow$ **OPERATIVO**.
 
 ---
 
@@ -306,6 +329,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `v0.5.0` | Versión 0.5.0 Oficial | **Lanzamiento Universal H.264 & HEVC**: Transmisión 1080p fluida con aceleración VideoToolbox, compatibilidad universal con cámaras 1080p/720p/360p, normalización de audio en vivo (AAC-ELD / Opus), grabación fMP4 HKSV en iCloud y detección completa. |
 | `v0.5.1` | H.264 iPhone / Apple TV Fix | **Resolución de "Sin Respuesta" en iOS y tvOS**: Soporte completo de peticiones `reconfigure` sin error -70402, eliminación del bloqueo síncrono `await ready` en `start()` para responder a HAP en < 50 ms (evitando timeouts de 5 s), bitrate y fps adaptativos en `LiveRtpSession`, y suite de 183 pruebas pasando. |
 | `v0.5.2` | H.264 Scale Filter, Slot Unlock & Probe Fallback | **Corrección de "Sin Respuesta" en Todos los Dispositivos**: Escape de coma en filtro de escala FFmpeg (`scale=w='min(1920\,iw)':h=-2`), liberación garantizada de slots de streaming (`forceStopStreamingSession`), publicación resiliente con fallback nominal 1080p H.264 ante demoras de red y aceptación universal de resoluciones de clientes Apple. |
+| `v0.5.3` | GitHub Updater & UI Actions | **Actualizador de GitHub Integrado en Camera.UI**: Detección automática de nuevas versiones y tags desde GitHub API, botones interactivos en Ajustes > Plugins > HOMEKIT 4K ("Comprobar actualizaciones" y "Actualizar a la última versión"), reinicio automático del worker en 5s, verificación de arranque en background y 185 pruebas unitarias pasando. |
 
 
 

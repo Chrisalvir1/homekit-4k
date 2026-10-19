@@ -1,6 +1,5 @@
 import type { CameraView } from '../camera-ui/CameraUiAdapter.ts';
 import type { SessionView } from '../sessions/SessionManager.ts';
-import type { BuildInfo } from '../version/VersionManager.ts';
 import type { LogRecord } from '../types/diagnostics.ts';
 import type { AccessoryView } from '../accessories/CameraAccessoryManager.ts';
 import type { VideoEvidence, VideoSessionPlan, VideoSourceInspection } from '../types/media.ts';
@@ -75,7 +74,7 @@ export interface AdminSnapshot {
   videoDiagnostics: VideoDiagnosticSnapshot;
   sessions: SessionView[];
   diagnostics: LogRecord[];
-  versions: BuildInfo & { updateStatus: 'NOT_CONFIGURED' };
+  versions: ReturnType<import('../version/VersionManager.ts').VersionManager['snapshot']>;
   featureFlags: unknown;
   accessories: AccessoryView[];
   mqtt: import('../mqtt/MqttPtzBridge.ts').MqttBridgeStatus | null;

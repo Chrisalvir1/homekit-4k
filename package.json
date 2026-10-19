@@ -1,9 +1,17 @@
 {
   "name": "@chrisalvir/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "description": "Exports selected Camera.UI cameras to HomeKit; HEVC video passthrough and camera-audio-to-Opus routes are under validation.",
+  "homepage": "https://github.com/Chrisalvir1/homekit-4k",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chrisalvir1/homekit-4k.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Chrisalvir1/homekit-4k/issues"
+  },
   "author": "Chrisalvir",
   "license": "UNLICENSED",
   "type": "module",
