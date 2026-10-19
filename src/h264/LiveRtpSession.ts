@@ -15,7 +15,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
   const videoArgs = profile.transcodeVideo
     ? [
         '-map', '0:v:0', '-an',
-        '-vf', "scale='min(1920,iw)':-2",
+        '-vf', "scale=w='min(1920\\,iw)':h=-2",
         ...(profile.h264VideoToolbox
           ? ['-c:v', 'h264_videotoolbox', '-b:v', bitrate, '-profile:v', 'main', '-level', '40', '-realtime', '1', '-g', String(gop), '-r', String(fps)]
           : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-b:v', bitrate, '-profile:v', 'main', '-level', '4.0', '-g', String(gop), '-r', String(fps)]),

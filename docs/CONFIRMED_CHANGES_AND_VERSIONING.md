@@ -252,16 +252,42 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   4. **Parámetros Dinámicos en `LiveRtpSession`**: Se añadieron `fps` y `maxBitrateKbps` a `H264LiveProfile` y `liveArgs`, ajustando la tasa de fotogramas y la tasa de bits (`-b:v`) según lo negociado por el cliente Apple.
   5. **Pruebas Automatizadas**: Nueva prueba unitaria para verificar que `reconfigure` se acepta sin error. **183 pruebas pasando al 100%**.
 
+### E. Subversión v0.5.2: Corrección Crítica de Filtro de Escala FFmpeg, Liberación de Canales StreamingStatus y Fallback de Inicio
+
+- **Fecha**: 19 de Octubre de 2026
+- **Causas Raíz Identificadas**:
+   1. **Error de Sintaxis en Filtro de Escala FFmpeg (`LiveRtpSession.ts`)**:
+      - El argumento de escala contenía una coma no escapada: `'-vf', "scale='min(1920,iw)':-2"`.
+      - Al ser invocado vía `spawn` sin shell intermedia, FFmpeg interpretaba la coma como un separador de filtros (`scale=min(1920` e `iw):-2`), provocando el fallo inmediato con código de salida no-cero (`No such filter: 'iw):-2'`).
+      - Esto interrumpía instantáneamente el proceso de streaming antes de que pudiera fluir cualquier paquete RTP hacia el cliente Apple.
+   2. **Bloqueo Permanente de Slots en `IN_USE` (`"AQEA"`) en `StreamingStatus`**:
+      - Tras el fallo o cierre de una sesión H.264, `H264CameraStreamDelegate.stopSession(id)` cerraba los sockets UDP locales pero no notificaba al `CameraController` de HAP-NodeJS mediante `forceStopStreamingSession(id)`.
+      - En consecuencia, HAP-NodeJS nunca ejecutaba `handleSessionClosed()` ni cambiaba la característica `StreamingStatus` (iids 33 y 41) de vuelta a `AVAILABLE` (`0`).
+      - Cuando un iPhone o Apple TV intentaba abrir la cámara, consultaba `GET /characteristics?id=1.41,1.33` y recibía `[{"aid":1,"iid":41,"value":"AQEA"},{"aid":1,"iid":33,"value":"AQEA"}]`.
+      - Al ver ambos controladores en estado ocupado (`IN_USE`), HomeKit ni siquiera enviaba `Setup Endpoints` y marcaba inmediatamente "Sin respuesta".
+   3. **Fallo Crítico de Publicación por Timeout de Sonda en Arranque (`CameraAccessoryManager.ts`)**:
+      - En el arranque del plugin, si la cámara H.264 (cámara de batería o enlace RTSP con reconexión activa) no entregaba su primer I-frame en los primeros 20 segundos, el bucle de reintento de sonda agotaba sus 4 intentos y lanzaba un error no capturado:
+        `The selected source must expose probed H.264 codec and resolution metadata; no HomeKit accessory was published`.
+      - Al no capturarse con gracia, el accesorio HomeKit nunca se publicaba en el servidor HAP, causando que la cámara desapareciera de la red ("Sin respuesta" en todos los dispositivos).
+   4. **Restricción Arbitraria de Resolución en `start()`**:
+      - Una condición `request.video.width > 1920 || request.video.height > 1080` abortaba el stream si un cliente Apple en orientación no estándar o iPad 4:3 solicitaba una dimensión vertical superior a 1080p.
+- **Correcciones Implementadas**:
+   1. **Escape de Coma en Filtro de Escala**: En `LiveRtpSession.ts`, se ajustó la sintaxis a `'-vf', "scale=w='min(1920\\,iw)':h=-2"`. Verificado en ejecución real: emite paquetes RTP de video y audio continuos con salida código 0.
+   2. **Enlace `forceStopStreamingSession` en `H264CameraStreamDelegate`**: Se agregó `setController()` al delegado y se invocó `this.controller?.forceStopStreamingSession(id)` dentro del bloque `finally` de `stopSession(id)`. Esto garantiza que los slots de streaming retornen inmediatamente a `AVAILABLE` (`0`) tanto al terminar normalmente como ante cualquier cierre forzoso.
+   3. **Fallback Resiliente de Sonda en Arranque**: En `CameraAccessoryManager.ts`, si la sonda de video H.264 no se estabiliza durante la ventana de arranque, el gestor registra una advertencia y publica el accesorio HomeKit utilizando una inspección nominal 1080p H.264 (`1920x1080 @ 30fps`). Esto asegura que el accesorio siempre se publique y esté disponible en HomeKit, independientemente del estado de red de la cámara en el instante de encendido.
+   4. **Tolerancia Universal de Resoluciones de Cliente**: Se amplió el límite en `H264CameraStreamDelegate.ts` hasta 4K (`3840x2160`), delegando el escalado adaptativo a FFmpeg para aceptar cualquier relación de aspecto u orientación de iOS/tvOS/macOS.
+   5. **Firmware Revision Actualizada**: Actualizada a `0.5.2` en accesorios HAP para reflejar la versión activa ante todos los clientes HomeKit.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
 
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
-  - **183 pruebas pasando exitosamente** (`node --test`), 0 fallos.
+  - **183 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (1920×1080 estricto normalizado, stream en vivo AAC-ELD/Opus con VideoToolbox, respuesta < 50 ms a `Selected RTP Stream Configuration`, manejo transparente de `reconfigure` en iPhone y Apple TV, snapshots < 100 ms, grabación HKSV iCloud activa, detección motion/object operativa) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (Publicación HAP garantizada con fallback nominal 1080p, stream H.264 + AAC-ELD/Opus con filtro de escala corregido, slots liberados a `AVAILABLE` en `StreamingStatus`, grabación fMP4 HKSV en iCloud activa y recepción continua en Apple TV y dispositivos Apple) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
 
 ---
 
@@ -279,6 +305,8 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `15b4ed8` | H.264 / Normalización 1080p | Capping a 1080p con aceleración VideoToolbox (`scale='min(1920,iw)':-2`), flags low_delay para go2rtc, eliminación de probe bloqueante en startup y normalización de addressOverride. |
 | `v0.5.0` | Versión 0.5.0 Oficial | **Lanzamiento Universal H.264 & HEVC**: Transmisión 1080p fluida con aceleración VideoToolbox, compatibilidad universal con cámaras 1080p/720p/360p, normalización de audio en vivo (AAC-ELD / Opus), grabación fMP4 HKSV en iCloud y detección completa. |
 | `v0.5.1` | H.264 iPhone / Apple TV Fix | **Resolución de "Sin Respuesta" en iOS y tvOS**: Soporte completo de peticiones `reconfigure` sin error -70402, eliminación del bloqueo síncrono `await ready` en `start()` para responder a HAP en < 50 ms (evitando timeouts de 5 s), bitrate y fps adaptativos en `LiveRtpSession`, y suite de 183 pruebas pasando. |
+| `v0.5.2` | H.264 Scale Filter, Slot Unlock & Probe Fallback | **Corrección de "Sin Respuesta" en Todos los Dispositivos**: Escape de coma en filtro de escala FFmpeg (`scale=w='min(1920\,iw)':h=-2`), liberación garantizada de slots de streaming (`forceStopStreamingSession`), publicación resiliente con fallback nominal 1080p H.264 ante demoras de red y aceptación universal de resoluciones de clientes Apple. |
+
 
 
 

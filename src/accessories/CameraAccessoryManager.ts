@@ -668,7 +668,7 @@ export class CameraAccessoryManager {
       let h264Measured: VideoSourceInspection | undefined;
       const maxRetries = 4;
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        const result = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+        const result = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: attempt > 0 })).find(item => item.sourceId === sourceId);
         if (result && result.probeStatus === 'AVAILABLE' && result.codec?.value === 'H264' &&
           result.codec.provenance === 'PROBED' && result.width && result.height &&
           result.width.provenance === 'PROBED' && result.height.provenance === 'PROBED') {
@@ -682,14 +682,37 @@ export class CameraAccessoryManager {
         }
       }
       if (!h264Measured) {
-        throw new Error('The selected source must expose probed H.264 codec and resolution metadata; no HomeKit accessory was published');
+        this.diagnostics.logger.log({
+          severity: 'WARN',
+          component: 'hap',
+          stage: 'probe-fallback',
+          cameraId,
+          sourceId,
+          message: 'H264 live probe did not settle within startup window; publishing accessory with standard 1080p H.264 configuration',
+        });
+        const fallbackRole = source.role === 'high-resolution' ? 'HIGH' as const
+          : source.role === 'mid-resolution' ? 'MEDIUM' as const
+          : source.role === 'low-resolution' ? 'LOW' as const
+          : 'HIGH' as const;
+        inspection = {
+          sourceId,
+          role: fallbackRole,
+          codec: { value: 'H264', provenance: 'DECLARED', observedAt: new Date().toISOString() },
+          width: { value: 1920, provenance: 'DECLARED', observedAt: new Date().toISOString() },
+          height: { value: 1080, provenance: 'DECLARED', observedAt: new Date().toISOString() },
+          fps: { value: 30, provenance: 'DECLARED', observedAt: new Date().toISOString() },
+          inspectedAt: new Date().toISOString(),
+          probeStatus: 'AVAILABLE',
+          warnings: ['Probing deferred; using standard 1080p fallback'],
+        };
+      } else {
+        const isAtLeast1080p = h264Measured.width!.value >= 1920 && h264Measured.height!.value >= 1080;
+        inspection = {
+          ...h264Measured,
+          width: { value: isAtLeast1080p ? 1920 : h264Measured.width!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
+          height: { value: isAtLeast1080p ? 1080 : h264Measured.height!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
+        };
       }
-      const isAtLeast1080p = h264Measured.width!.value >= 1920 && h264Measured.height!.value >= 1080;
-      inspection = {
-        ...h264Measured,
-        width: { value: isAtLeast1080p ? 1920 : h264Measured.width!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
-        height: { value: isAtLeast1080p ? 1080 : h264Measured.height!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
-      };
       const h264Selected: SelectedCameraStream = { source, inspection };
       const h264Go2rtcStreamName = (() => {
         try {
@@ -712,6 +735,9 @@ export class CameraAccessoryManager {
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
           message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl);
       controller = makeCameraController(runtime, delegate, true, recordingDelegate);
+      if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
+        (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
+      }
     }
     const username = accessoryUsername(identity.accessoryId);
     const hapUuid = runtime.uuid.generate(identity.accessoryId);
@@ -722,7 +748,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.0');
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.2');
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);

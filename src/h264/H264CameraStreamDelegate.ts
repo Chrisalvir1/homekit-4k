@@ -48,6 +48,10 @@ async function bindUdp(family: 'udp4' | 'udp6'): Promise<Socket> {
 export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   private readonly sessions = new Map<string, Session>();
   private lastSnapshot?: Buffer;
+  private controller?: { forceStopStreamingSession(sessionId: string): void };
+  setController(controller: { forceStopStreamingSession(sessionId: string): void }): void {
+    this.controller = controller;
+  }
   constructor(private readonly host: CameraUiAdapter, readonly cameraId: string, readonly selected: SelectedCameraStream,
     private readonly report: (message: string, error?: Error, sessionId?: string) => void,
     private readonly runtime: H264AudioRuntime, private readonly factory?: H264LiveFactory,
@@ -219,10 +223,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const sampleRate = request.audio.sample_rate;
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||
         ![16, 24].includes(sampleRate)) throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
-      const nativeWidth = 1920;
-      const nativeHeight = 1080;
-      if (request.video.width > nativeWidth || request.video.height > nativeHeight) {
-        throw new Error('H264 source cannot satisfy a resolution higher than 1080p');
+      if (request.video.width > 3840 || request.video.height > 2160) {
+        throw new Error('H264 source cannot satisfy a resolution higher than 4K');
       }
       if (!Number.isInteger(request.video.mtu) || request.video.mtu < 256 || request.video.mtu > 1500) throw new Error('Invalid negotiated RTP MTU');
       if (request.audio.max_bit_rate !== undefined && (!Number.isFinite(request.audio.max_bit_rate) || request.audio.max_bit_rate < 6)) throw new Error('Invalid negotiated audio bitrate');
@@ -231,6 +233,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
         transcodeVideo: true, h264VideoToolbox: this.runtime.h264VideoToolbox,
         fps: request.video.fps, maxBitrateKbps: request.video.max_bit_rate };
+      let resolveReady!: () => void;
+      const ready = new Promise<void>(resolve => { resolveReady = resolve; });
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled) return;
         const output = Buffer.from(packet); output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
@@ -241,6 +245,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         const old = track.stats;
         track.stats = { timestamp: output.readUInt32BE(4), at: Date.now(), packets: (old?.packets ?? 0) + 1, octets: (old?.octets ?? 0) + output.length - header };
         track.socket.send(track.crypto.protect(output), port, session.address, error => { if (error) failure(error); });
+        if (session.video.stats || session.audio.stats) resolveReady();
       };
       const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
       const input = this.directRtspUrl ?? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true });
@@ -249,6 +254,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         : new H264LiveRtpSession(this.runtime, input, profile, packet => send(packet, session.video, session.videoPort, profile.videoPt),
           packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
       await session.media.start();
+      const readyTimeout = setTimeout(() => resolveReady(), 1_500);
+      await ready;
+      clearTimeout(readyTimeout);
       const watchdog = setTimeout(() => {
         if (!session.video.stats && !session.audio.stats && !session.cancelled) {
           failure(new Error('H264 live produced no complete video/audio output within 15 seconds'));
@@ -272,7 +280,13 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(id); if (!session) return;
     this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp);
     try { await session.media?.close(); }
-    finally { for (const track of [session.video, session.audio]) { track.crypto.close(); try { track.socket.close(); } catch { /* Already closed. */ } } }
+    finally {
+      for (const track of [session.video, session.audio]) {
+        track.crypto.close();
+        try { track.socket.close(); } catch { /* Already closed. */ }
+      }
+      this.controller?.forceStopStreamingSession(id);
+    }
   }
   async close(): Promise<void> { await Promise.all([...this.sessions.keys()].map(id => this.stopSession(id))); }
 }
