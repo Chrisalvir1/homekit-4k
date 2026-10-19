@@ -706,7 +706,7 @@ export class CameraAccessoryManager {
           warnings: ['Probing deferred; using standard 1080p fallback'],
         };
       } else {
-        const isAtLeast1080p = h264Measured.width!.value >= 1920 && h264Measured.height!.value >= 1080;
+        const isAtLeast1080p = (h264Measured.width?.value ?? 0) >= 1920 && (h264Measured.height?.value ?? 0) >= 1080;
         inspection = {
           ...h264Measured,
           width: { value: isAtLeast1080p ? 1920 : h264Measured.width!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
@@ -748,7 +748,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.4');
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.5');
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);

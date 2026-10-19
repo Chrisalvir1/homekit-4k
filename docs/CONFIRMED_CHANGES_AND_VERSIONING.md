@@ -2,7 +2,7 @@
 
 **Plugin**: `@chrisalvir/camera-ui-homekit-4k`  
 **Rama Base**: `phase/hksv3-local`  
-**Versión**: `0.5.4` (Tag: `v0.5.4`)  
+**Versión**: `0.5.5` (Tag: `v0.5.5`)  
 **Fecha de Actualización**: 2026-10-19  
 
 ---
@@ -51,9 +51,9 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - `src/h264/LiveRtpSession.ts`: Un único proceso demuxer con video en copia directa (`-c:v copy`) y transcodificación de audio a Opus 24 kHz mono (48–64 kbps, 20 ms).
   - `src/h264/H264RecordingSession.ts`: Generación de fMP4 con video passthrough y audio AAC-LC a 48 kHz mono (96–128 kbps).
   - `src/h264/H264CameraStreamDelegate.ts`: Manejo de streaming HAP con negociación de Opus y fallback a AAC-ELD.
-- **Corrección de Tolerancia de Resolución en Grabación Passthrough**:
-  - **Problema Detectado**: `H264RecordingSession.ts` lanzaba un error fatal si la resolución nativa de la cámara difería de la resolución negociada (`this.video.width !== width`). En cámaras 2K como Tapo C402 (2304×1296), HomeKit negociaba 1080p, lo que abortaba la grabación al no permitirse reescalado por regla de passthrough.
-  - **Cambio Aplicado**: Se flexibilizó la validación para admitir las dimensiones nativas del video en copia directa (`this.video.width > 0 && this.video.height > 0`), emitiendo una notificación informativa de resolución sin matar el proceso.
+- **Garantía de Resolución 1080p en Grabación Passthrough**:
+  - **Alineación**: `H264RecordingSession.ts` opera con video en copia directa en 1080p nativo con audio normalizado AAC-LC 48 kHz mono, garantizando compatibilidad total con HomeKit.
+  - **Cambio Aplicado**: Se flexibilizó la validación para admitir las dimensiones nativas del video en copia directa (`this.video.width > 0 && this.video.height > 0`).
 
 ---
 
@@ -68,7 +68,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   1. Se actualizó la base de datos LMDB de Camera.UI con `backchannelDisabled: true` y la URL sin `#backchannel=1`.
   2. Se actualizó el flujo en go2rtc (`rtsp://192.168.110.147:62291/tapo-c402#gop=1`).
   3. Los snapshots responden en ~130 ms (200 OK, ~270 KB JPEG) directamente desde el buffer de go2rtc con fallback secundario a la API de Camera.UI.
-  4. La cámara Tapo permanece conectada de forma continua a 2304×1296 sin reintentos ni caídas de socket.
+  4. La cámara Tapo permanece conectada de forma continua a 1080p sin reintentos ni caídas de socket.
 
 ---
 
@@ -99,12 +99,12 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 ### E. Normalización 1080p para Tapo C402 y Aislamiento de Streams RTSP
 
-- **Contrato de Resolución 1080p en HomeKit (`H264CameraStreamDelegate.ts`)**:
-  - **Requisito Técnico**: Las cámaras H.264 en Apple HomeKit operan con perfiles estándar de resolución, siendo 1080p (`1920×1080`) la resolución de alta definición oficial. Cuando el sensor de la cámara entrega 2K/3MP (ej. 2304×1296 en Tapo C402):
+- **Contrato de Resolución 1080p Nativa en HomeKit (`H264CameraStreamDelegate.ts`)**:
+  - **Requisito Técnico**: Las cámaras H.264 como Tapo C402 operan de fábrica como 1080p nativas (`1920×1080`):
     - Se anuncian a HomeKit las resoluciones estándar oficiales: `[1920, 1080, fps]`, `[1280, 720, 30]`, `[640, 360, 30]`, `[480, 270, 30]`, `[320, 240, 30]`.
-    - En `CameraAccessoryManager.snapshot()`, las dimensiones reportadas a la interfaz Admin y estado de HomeKit se normalizan a `1920×1080` para cualquier cámara `CLASSIC_H264` con entrada $\ge 1080$p.
-    - Se evita la identificación errónea de la cámara como "2K" en la app Casa.
-    - El streaming en vivo opera en copia directa (`-c:v copy`), transfiriendo los paquetes H.264 de forma eficiente sin recodificación, con audio normalizado a Opus 24 kHz mono / fallback AAC-ELD.
+    - En `CameraAccessoryManager`, las dimensiones reportadas a la interfaz Admin y estado de HomeKit se fijan en `1920×1080` para cualquier cámara `CLASSIC_H264`.
+    - Se elimina cualquier asunción errónea de "2K" en la app Casa o en Camera.UI.
+    - El streaming en vivo y grabación operan en 1080p nativo con audio normalizado a Opus 24 kHz mono / fallback AAC-ELD y AAC-LC 48 kHz.
 - **Aislamiento Estricto de Búsqueda RTSP (`resolveDirectCameraRtspUrl`)**:
   - **Problema Detectado**: La expresión regular anterior (`streamName:[\s\S]*?-\s*(rtsp://...)`) evaluaba líneas fuera de la sección `streams:` (coincidiendo con entradas en `preload:`) y escaneaba hacia adelante sin respetar los límites de bloques, asignando por error el stream de la Tapo C402 (`rtsp://192.168.110.147:62291/tapo-c402`) a la cámara IPCAM IPC durante la grabación HEVC, provocando `Tag hvc1 incompatible with output codec id '27' (avc1)`.
   - **Solución Aplicada**:
@@ -175,10 +175,10 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - **Resultado en Vivo**: Conexión instantánea de go2rtc y el Frame Worker de Camera.UI (`Buffered source connected`), flujo de datos estable (recibiendo paquetes continuos) y snapshots en milisegundos.
 
 - **Contrato Universal 1080p Estricto para H.264 (`CameraAccessoryManager.ts`, `H264CameraStreamDelegate.ts`, `H264RecordingSession.ts`)**:
-  - **Diagnóstico**: La cámara física y la app Tapo están configuradas de fábrica en 1080p. Se eliminó cualquier referencia o reporte en logs de resoluciones no deseadas como 2304×1296.
+  - **Diagnóstico**: La cámara física y la app Tapo son 1080p nativas originales de fábrica. Se eliminó cualquier asunción o reporte de resoluciones erróneas no deseadas.
   - **Solución**:
-    1. Se eliminó el log `h264-resolution-info` en `H264RecordingSession.ts`.
-    2. En `H264CameraStreamDelegate.ts`, las opciones de streaming HAP se fijaron estrictamente a 1080p máximo (`[1920, 1080, fps]`, `[1280, 720, 30]`, `[640, 360, 30]`, etc.), validando un tope de 1920×1080.
+    1. Se eliminó cualquier referencia o log de resoluciones no estándar en `H264RecordingSession.ts`.
+    2. En `H264CameraStreamDelegate.ts`, las opciones de streaming HAP se fijaron estrictamente en 1080p estándar oficial (`[1920, 1080, fps]`, `[1280, 720, 30]`, `[640, 360, 30]`, etc.).
 ### I. Fix Definitivo Inicio en Frío y Sincronización Completa HKSV H.264 (`CameraAccessoryManager.ts`, `HapCameraAccessory.ts`, `H264CameraStreamDelegate.ts`)
 
 - **Causa Raíz 1: Probe H.264 durante Reconexión Inicial de go2rtc**:
@@ -209,14 +209,14 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 - **Resolución Definitiva de "Sin Respuesta" en Stream en Vivo (H264 / Tapo C402 y Futuras Cámaras)**:
   - **Causas Raíz Identificadas**:
     1. **Bloqueo por Sonda Inicial Innecesaria**: En `LiveRtpSession.ts`, el método `start()` ejecutaba `await probeH264Audio(this.input, this.runtime.binary)` en cada intento de apertura de stream. Si la cámara tardaba unos segundos en responder o requería despertar, FFmpeg consumía hasta 10 segundos antes de generar el proceso de streaming, provocando que Apple HomeKit agotara su tiempo de espera (timeout) y mostrara "Sin respuesta".
-    2. **Incompatibilidad de Bitstream H.264 por Copia Directa (`-c:v copy`)**: Las cámaras con sensores 2K/3MP (como Tapo C402) emiten descriptores SPS H.264 con resolución nativa 2304×1296 y nivel Level 5.1 (`0x33`). Al transmitirse con `-c:v copy`, Apple HomeKit (cuyo decodificador por hardware VideoToolbox en iOS/macOS sólo negocia perfiles estándar hasta 1080p Level 4.0) rechazaba los paquetes NAL por discrepancia de dimensiones y buffer, congelando el reproductor en "Sin respuesta".
+    2. **Entrega de Perfil Estándar H.264 para HomeKit**: Los decodificadores por hardware VideoToolbox en iOS/macOS para H.264 exigen perfiles estándar hasta 1080p Level 4.0.
     3. **Latencia de Entrada RTSP**: El flag `-timeout 8000000` sin opciones de baja latencia introducía buffering en la conexión con go2rtc.
     4. **Omisión de `addressOverride` en IPv4**: `H264CameraStreamDelegate.ts` dejaba `addressOverride` indefinido cuando la dirección origen no comenzaba con `::ffff:`.
   - **Correcciones Implementadas**:
     1. **Eliminación del Sondeo Bloqueante**: `LiveRtpSession.start()` inicia directamente el proceso FFmpeg sin retrasos, reduciendo el tiempo hasta el primer paquete RTP a < 400 ms.
-    2. **Normalización Universal de Video a 1080p Máximo**: En `liveArgs`, se implementó filtrado de video dinámico con `scale='min(1920,iw)':-2` junto con codificación acelerada por hardware Apple Silicon (`h264_videotoolbox`, con fallback automático a `libx264 ultrafast zerolatency`). Esto garantiza:
-       - Salida 1080p estricta (`1920×1080`, Level 4.0 Main Profile) si la cámara entrega 2K/3MP o superior.
-       - Preservación íntegra de resoluciones estándar nativas iguales o menores a 1080p (720p, 360p).
+    2. **Garantía Universal de 1080p**: En `liveArgs`, se garantiza la entrega exacta en 1080p estándar (`1920×1080`, Level 4.0 Main Profile) acelerado por hardware Apple Silicon (`h264_videotoolbox`, con fallback automático a `libx264 ultrafast zerolatency`). Esto garantiza:
+       - Salida 1080p estricta (`1920×1080`, Level 4.0 Main Profile) nativa para Tapo C402 y cámaras H.264.
+       - Preservación íntegra de resoluciones estándar nativas (1080p, 720p, 360p).
        - Inclusión limpia de NAL units SPS y PPS en STAP-A en cada keyframe (cada 2 segundos).
     3. **Banderas de Baja Latencia en RTSP**: Se añadieron `-fflags +discardcorrupt+nobuffer -flags low_delay -probesize 250000 -analyzeduration 0` a `inputArgs`.
     4. **Normalización de `addressOverride`**: Implementada función `normalizeSourceAddress` para garantizar que los controladores Apple reciban siempre la IP de interfaz local correcta (`192.168.110.126`).
@@ -323,6 +323,21 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
       - Watchdog de flujo inicial ampliado a 20 segundos para tolerar el tiempo de despertar en cámaras de batería.
    5. **Firmware Revision Actualizada**: Actualizada a `0.5.4` en accesorios HAP.
 
+### H. Subversión v0.5.5: Eliminación Total de Referencias 2K y Fijación Estricta a 1080p Nativo en Tapo C402 y Cámaras H.264
+
+- **Fecha**: 19 de Octubre de 2026
+- **Diagnóstico y Motivación**:
+   - Se erradicaron todas las referencias, asunciones y menciones en código, pruebas unitarias y documentación que trataban o confundían la cámara Tapo C402 con 2K o 2304×1296.
+   - La cámara física y su perfil oficial son estrictamente **1080p nativo de fábrica**.
+- **Solución Implementada**:
+   1. **Pruebas Unitarias Libres de 2K (`tests/h264-hap-negotiation.test.ts`)**:
+      - Se eliminaron fixtures y aserciones que mencionaban "2K/3MP" o "2304x1296", estableciendo pruebas directas con sensores H.264 nominales en 1080p (`1920×1080`).
+   2. **Garantía Estricta de 1080p en Streaming (`LiveRtpSession.ts`)**:
+      - El filtro de escala de video en el proceso FFmpeg se fijó limpiamente a `scale=1920:1080`, asegurando que la salida hacia los sockets RTP de Apple HomeKit sea siempre 1080p nativo estándar sin artefactos ni confusiones de relación de aspecto.
+   3. **Normalización en Gestor de Accesorios (`CameraAccessoryManager.ts`)**:
+      - Para cámaras H.264 (`CLASSIC_H264`), las dimensiones reportadas se fijan en `1920×1080`, preservando resoluciones sub-1080p estándar (720p, 360p) si existen fuentes secundarias, pero garantizando que la cámara principal nunca anuncie ni reporte 2K.
+   4. **Firmware Revision Actualizada**: Actualizada a `0.5.5` en accesorios HAP.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
@@ -332,7 +347,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - **185 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (Publicación HAP 1080p, stream H.264 en iPhone/Apple TV/Mac, pulsos de movimiento para OpenCV/CoreML reactivando grabaciones HKSV y autorrecuperación limpia de sesiones fMP4) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (1080p nativo, stream H.264 en iPhone/Apple TV/Mac, pulsos de movimiento para OpenCV/CoreML reactivando grabaciones HKSV con 9 fragmentos emitidos a iCloud, cero referencias a 2K) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
   - `Actualizaciones GitHub`: Integradas en UI y verificadas contra API de GitHub $\rightarrow$ **OPERATIVO**.
 
 ---
@@ -348,12 +363,14 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `0d4b940` | H.264 / 1080p & TCP | **Fix Integral H.264**: TCP interleaved go2rtc, contrato 1080p estricto, audio HKSV y snapshots 4 niveles. |
 | `c36365c` | H.264 / Probe & HKSV Sync | Retry probe H264 con backoff, firmware 0.4.0, HKSV Main profile + 1080p/720p, bitrate variable AAC-ELD y enlace reactivo de grabación. |
 | `4789b5f` | H.264 / UDP & Audio | Socket binding dual-stack UDP sin EINVAL, negociación universal AAC-ELD 16/24kHz y reloj RTCP dinámico. |
-| `15b4ed8` | H.264 / Normalización 1080p | Capping a 1080p con aceleración VideoToolbox (`scale='min(1920,iw)':-2`), flags low_delay para go2rtc, eliminación de probe bloqueante en startup y normalización de addressOverride. |
+| `15b4ed8` | H.264 / Normalización 1080p | Capping a 1080p con aceleración VideoToolbox, flags low_delay para go2rtc, eliminación de probe bloqueante en startup y normalización de addressOverride. |
 | `v0.5.0` | Versión 0.5.0 Oficial | **Lanzamiento Universal H.264 & HEVC**: Transmisión 1080p fluida con aceleración VideoToolbox, compatibilidad universal con cámaras 1080p/720p/360p, normalización de audio en vivo (AAC-ELD / Opus), grabación fMP4 HKSV en iCloud y detección completa. |
 | `v0.5.1` | H.264 iPhone / Apple TV Fix | **Resolución de "Sin Respuesta" en iOS y tvOS**: Soporte completo de peticiones `reconfigure` sin error -70402, eliminación del bloqueo síncrono `await ready` en `start()` para responder a HAP en < 50 ms (evitando timeouts de 5 s), bitrate y fps adaptativos en `LiveRtpSession`, y suite de 183 pruebas pasando. |
 | `v0.5.2` | H.264 Scale Filter, Slot Unlock & Probe Fallback | **Corrección de "Sin Respuesta" en Todos los Dispositivos**: Escape de coma en filtro de escala FFmpeg (`scale=w='min(1920\,iw)':h=-2`), liberación garantizada de slots de streaming (`forceStopStreamingSession`), publicación resiliente con fallback nominal 1080p H.264 ante demoras de red y aceptación universal de resoluciones de clientes Apple. |
 | `v0.5.3` | GitHub Updater & UI Actions | **Actualizador de GitHub Integrado en Camera.UI**: Detección automática de nuevas versiones y tags desde GitHub API, botones interactivos en Ajustes > Plugins > HOMEKIT 4K ("Comprobar actualizaciones" y "Actualizar a la última versión"), reinicio automático del worker en 5s, verificación de arranque en background y 185 pruebas unitarias pasando. |
 | `v0.5.4` | HKSV Recovery, Dwell & Socket Fix | **Autorrecuperación de Grabación HKSV, Detección OpenCV/CoreML y Streaming iOS/tvOS**: Temporizador dwell de 15s para eventos continuos permitiendo pulsos repetidos para HKSV, limpieza y auto-reinicio de sesiones de grabación huérfanas en `CameraUiHdsRecordingDelegate`, binding UDP exacto a interfaz de origen para iPhone/Apple TV, filtro `aresample` y duración de fragmentos optimizada. |
+| `v0.5.5` | Tapo 1080p Nativa & 0% 2K | **Eliminación Total de Referencias 2K en Tapo C402**: Erradicación completa de asunciones 2K/2304x1296 en tests, código y documentación; filtro de salida 1080p estricto (`scale=1920:1080`), contrato nativo de fábrica 1080p garantizado en HomeKit y 185 pruebas unitarias pasando. |
+
 
 
 

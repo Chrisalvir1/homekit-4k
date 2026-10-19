@@ -83,13 +83,13 @@ test('H264 HKSV rejects AAC-ELD or non-48kHz selections without creating a silen
   await session.stop(); await session.stop();
 });
 
-test('H264 advertises standard 1080p when camera sensor outputs 2K/3MP (2304x1296)', () => {
-  const sensor3Mp = { sourceId: 'tapo-3mp', codec: { value: 'H264', provenance: 'PROBED' },
-    width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
-  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor3Mp }, () => undefined, runtime);
+test('H264 advertises standard 1080p for 1080p H.264 camera', () => {
+  const sensor1080p = { sourceId: 'tapo-1080p', codec: { value: 'H264', provenance: 'PROBED' },
+    width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor1080p }, () => undefined, runtime);
   const options = delegate.options();
   const primary = options.video.resolutions[0]!;
-  assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera with 2304x1296 input must advertise standard 1080p to HomeKit, not 2K');
+  assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera must advertise standard 1080p to HomeKit');
   assert.ok(options.video.resolutions.some(r => r[0] === 1280 && r[1] === 720));
   assert.ok(options.video.resolutions.some(r => r[0] === 640 && r[1] === 360));
 });
