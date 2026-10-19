@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CameraDeviceSource } from '@camera.ui/sdk';
-import { WebRtcSecureVideoSession } from '../src/hksv3/WebRtcSecureVideoSession.ts';
+import { WebRtcSecureVideoSession, enrichSdpOffer, resolveLanIpv4Address } from '../src/hksv3/WebRtcSecureVideoSession.ts';
 
 test('HKSV3 transport builds a local WebRTC HEVC/Opus offer with SFrame key data and closes cleanly', async () => {
   const source = {} as CameraDeviceSource;
@@ -30,3 +30,35 @@ test('WebRTC offer omits SFrame when HomeKit did not negotiate it', async () => 
     assert.ok(offer.sdpOffer.includes('a=fingerprint:'));
   } finally { await session.close(); }
 });
+
+test('enrichSdpOffer adds bandwidth limits, rid, and simulcast for remote/cellular negotiation', () => {
+  const mockSdp = 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVP 99\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:99 H265/90000\r\nm=audio 9 UDP/TLS/RTP/SAVP 111\r\nc=IN IP4 0.0.0.0';
+  const enriched = enrichSdpOffer(mockSdp, { width: 2560, height: 1440, frameRate: 20, peakBitrate: 3000 });
+  assert.ok(enriched.includes('b=AS:3000'));
+  assert.ok(enriched.includes('b=TIAS:3000000'));
+  assert.ok(enriched.includes('a=rid:1 send max-width=2560;max-height=1440;max-fps=20;max-br=3000000'));
+  assert.ok(enriched.includes('a=simulcast:send 1'));
+  assert.ok(enriched.includes('urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id'));
+});
+
+test('resolveLanIpv4Address discovers host local network address', () => {
+  const ip = resolveLanIpv4Address();
+  assert.ok(typeof ip === 'string' && ip.length > 0);
+  assert.ok(!ip.startsWith('127.'));
+  assert.ok(!ip.startsWith('169.254.'));
+});
+
+test('WebRtcSecureVideoSession with tier config enriches SDP offer automatically', async () => {
+  const source = {} as CameraDeviceSource;
+  const session = new WebRtcSecureVideoSession(source, () => undefined, {
+    tier: { width: 2560, height: 1440, frameRate: 20, peakBitrate: 3000 }
+  });
+  try {
+    const offer = await session.createOffer();
+    assert.ok(offer.sdpOffer.includes('b=AS:3000'));
+    assert.ok(offer.sdpOffer.includes('b=TIAS:3000000'));
+    assert.ok(offer.sdpOffer.includes('a=rid:1'));
+    assert.ok(offer.sdpOffer.includes('a=simulcast:send 1'));
+  } finally { await session.close(); }
+});
+

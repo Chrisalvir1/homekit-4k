@@ -614,10 +614,20 @@ export class CameraAccessoryManager {
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
         undefined, undefined, directCameraRtspUrl);
+      const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
+        targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
+        width: tier.width, height: tier.height, frameRate: tier.fps }));
+      const defaultTier = secureTiers[0] ? {
+        width: secureTiers[0].width,
+        height: secureTiers[0].height,
+        frameRate: secureTiers[0].frameRate,
+        peakBitrate: secureTiers[0].peakBitrate,
+      } : undefined;
       webRtcDelegate = new HapWebRtcDelegate(high.source, 6,
         (stage, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3-webrtc', stage,
           cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
-          errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined }));
+          errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined }),
+        undefined, defaultTier);
       const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
@@ -632,9 +642,6 @@ export class CameraAccessoryManager {
       this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
         message: 'Direct CMAF ingest is disabled after Apple rejected its init segment; HEVC recording uses the Camera.UI FMP4 HDS path',
         errorCode: 'HKSV3_CMAF_UNVERIFIED' });
-      const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
-        targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
-        width: tier.width, height: tier.height, frameRate: tier.fps }));
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
         webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,

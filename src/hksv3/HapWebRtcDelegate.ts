@@ -21,7 +21,8 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
   private closed = false;
   constructor(private readonly source: CameraDeviceSource, private readonly maxSessions = 6,
     private readonly report: (stage: string, error: Error | undefined, sessionId: string) => void = () => undefined,
-    private readonly factory: WebRtcSessionFactory = (source, report, options) => new WebRtcSecureVideoSession(source, report, options)) {
+    private readonly factory: WebRtcSessionFactory = (source, report, options) => new WebRtcSecureVideoSession(source, report, options),
+    private readonly defaultTier?: { width: number; height: number; frameRate: number; peakBitrate: number }) {
     if (!Number.isSafeInteger(maxSessions) || maxSessions < 1 || maxSessions > 16) throw new RangeError('Invalid WebRTC session limit');
   }
 
@@ -33,7 +34,7 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       if (!request.sessionIdentifier || this.sessions.has(request.sessionIdentifier)) throw new Error('Duplicate WebRTC session identifier');
       if (this.sessions.size >= this.maxSessions) throw new Error('WebRTC session capacity reached');
       const session = this.factory(this.source, (stage, error) => this.report(stage, error, request.sessionIdentifier),
-        { sframeEnabled: request.options.sframeEnabled });
+        { sframeEnabled: request.options.sframeEnabled, tier: this.defaultTier });
       this.sessions.set(request.sessionIdentifier, session);
       created = true;
       const offer = await session.createOffer();
