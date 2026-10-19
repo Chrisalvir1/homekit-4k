@@ -1,5 +1,7 @@
 import { createSocket, type Socket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
+import { isIPv4 } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import type { CameraStreamingDelegate, CameraStreamingOptions, PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { SelectedCameraStream } from '../accessories/HapCameraAccessory.ts';
@@ -10,7 +12,7 @@ import { H264LiveRtpSession, type H264LiveProfile, type H264LiveSession } from '
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats };
 type Session = { address: string; videoPort: number; audioPort: number; video: Track; audio: Track;
-  media?: H264LiveSession; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean };
+  media?: H264LiveSession; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean; profile?: H264LiveProfile };
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
   audio: (packet: Buffer) => void, failure: (error: Error) => void) => H264LiveSession;
 
@@ -184,10 +186,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     if (this.sessions.has(request.sessionID)) throw new Error('Duplicate H264 live session');
     if (request.audio.srtpCryptoSuite !== 0 || request.video.srtpCryptoSuite !== 0) throw new Error('Unsupported H264 SRTP suite');
     const tracks: Track[] = []; const keys: Array<{ key: Buffer; salt: Buffer }> = [];
-    const family = request.addressVersion === 'ipv6' ? 'udp6' : 'udp4';
-    const targetAddress = family === 'udp4' && request.targetAddress.startsWith('::ffff:')
-      ? request.targetAddress.slice(7)
-      : request.targetAddress;
+    const cleanTarget = request.targetAddress.startsWith('::ffff:') ? request.targetAddress.slice(7) : request.targetAddress;
+    const isV4 = isIPv4(cleanTarget);
+    const family: 'udp4' | 'udp6' = isV4 ? 'udp4' : (request.addressVersion === 'ipv6' ? 'udp6' : 'udp4');
+    const targetAddress = cleanTarget;
     try {
       for (let i = 0; i < 2; i++) {
         const socket = await bindUdp(family, request.sourceAddress);
@@ -198,10 +200,21 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         const track: Track = { socket, port: address.port, ssrc: randomBytes(4).readUInt32BE(0) || 1, crypto: new SrtpContext(key, salt) };
         tracks.push(track);
         socket.on('error', error => { this.report('H264 UDP error', safeError(error), request.sessionID); void this.stopSession(request.sessionID); });
+        socket.on('message', () => { /* drain incoming RTCP from controller */ });
       }
       this.sessions.set(request.sessionID, { address: targetAddress, videoPort: request.video.port, audioPort: request.audio.port,
         video: tracks[0]!, audio: tracks[1]!, cancelled: false });
-      const addressOverride = normalizeSourceAddress(family, request.sourceAddress) ?? request.sourceAddress;
+      let addressOverride = normalizeSourceAddress(family, request.sourceAddress);
+      if (!cleanTarget.startsWith('127.') && cleanTarget !== '::1') {
+        if (!addressOverride || addressOverride === '0.0.0.0' || addressOverride.startsWith('127.') || addressOverride === '::1') {
+          const ifaces = networkInterfaces();
+          for (const name of Object.keys(ifaces)) {
+            const found = ifaces[name]?.find(e => (family === 'udp4' ? e.family === 'IPv4' : e.family === 'IPv6') && !e.internal);
+            if (found) { addressOverride = found.address; break; }
+          }
+        }
+      }
+      addressOverride ??= request.sourceAddress;
       return {
         addressOverride,
         video: { port: tracks[0]!.port, ssrc: tracks[0]!.ssrc, srtp_key: Buffer.from(keys[0]!.key), srtp_salt: Buffer.from(keys[0]!.salt) },
@@ -214,6 +227,17 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     if (request.type === 'stop') { void this.stopSession(request.sessionID).then(() => callback(), error => callback(safeError(error))); return; }
     if (request.type === 'reconfigure') {
       this.report(`stream-reconfigure: ${request.video.width}x${request.video.height} @ ${request.video.fps}fps maxBitrate=${request.video.max_bit_rate}kbps`, undefined, request.sessionID);
+      const session = this.sessions.get(request.sessionID);
+      if (session && !session.cancelled && session.profile) {
+        session.profile = {
+          ...session.profile,
+          width: request.video.width,
+          height: request.video.height,
+          fps: request.video.fps,
+          maxBitrateKbps: request.video.max_bit_rate,
+        };
+        void this.reconfigureMedia(session, request.sessionID);
+      }
       callback();
       return;
     }
@@ -225,6 +249,43 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       this.report('start-failed', safeError(error), request.sessionID);
       callback(safeError(error));
     });
+  }
+  private async reconfigureMedia(session: Session, sessionId: string): Promise<void> {
+    if (session.cancelled || !session.profile) return;
+    try {
+      if (session.media) {
+        const oldMedia = session.media;
+        session.media = undefined;
+        await oldMedia.close();
+      }
+      if (session.cancelled || !session.profile) return;
+      const profile = session.profile;
+      const send = (packet: Buffer, track: Track, port: number, pt: number) => {
+        if (session.cancelled) return;
+        const output = Buffer.from(packet); output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
+        const csrcBytes = (output[0]! & 15) * 4;
+        let header = 12 + csrcBytes;
+        if (output[0]! & 16) header += 4 + output.readUInt16BE(header + 2) * 4;
+        if (header > output.length) return;
+        const old = track.stats;
+        track.stats = { timestamp: output.readUInt32BE(4), at: Date.now(), packets: (old?.packets ?? 0) + 1, octets: (old?.octets ?? 0) + output.length - header };
+        track.socket.send(track.crypto.protect(output), port, session.address, error => {
+          if (error) this.report('h264-udp-send-dropped', safeError(error), sessionId);
+        });
+      };
+      const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), sessionId); void this.stopSession(sessionId); };
+      const input = this.directRtspUrl ?? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true });
+      session.media = this.factory ? this.factory(input, profile,
+        packet => send(packet, session.video, session.videoPort, profile.videoPt),
+        packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
+        : new H264LiveRtpSession(this.runtime, input, profile,
+          packet => send(packet, session.video, session.videoPort, profile.videoPt),
+          packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
+      await session.media.start();
+      this.report(`reconfigure-started: ${profile.width}x${profile.height} @ ${profile.fps}fps maxBitrate=${profile.maxBitrateKbps}kbps`, undefined, sessionId);
+    } catch (error) {
+      this.report('reconfigure-failed', safeError(error), sessionId);
+    }
   }
   private async start(request: Extract<StreamingRequest, { type: 'start' }>): Promise<void> {
     const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
@@ -244,6 +305,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         transcodeVideo: true, h264VideoToolbox: this.runtime.h264VideoToolbox,
         fps: request.video.fps, maxBitrateKbps: request.video.max_bit_rate,
         width: request.video.width, height: request.video.height };
+      session.profile = profile;
       let resolveReady!: () => void;
       const ready = new Promise<void>(resolve => { resolveReady = resolve; });
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
@@ -255,7 +317,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         if (header > output.length) throw new Error('Truncated outgoing H264 RTP header');
         const old = track.stats;
         track.stats = { timestamp: output.readUInt32BE(4), at: Date.now(), packets: (old?.packets ?? 0) + 1, octets: (old?.octets ?? 0) + output.length - header };
-        track.socket.send(track.crypto.protect(output), port, session.address, error => { if (error) failure(error); });
+        track.socket.send(track.crypto.protect(output), port, session.address, error => {
+          if (error) this.report('h264-udp-send-dropped', safeError(error), request.sessionID);
+        });
         if (session.video.stats || session.audio.stats) resolveReady();
       };
       const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
@@ -280,7 +344,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         for (const [track, port, clock] of [[session.video, session.videoPort, 90_000], [session.audio, session.audioPort, codec === 'OPUS' ? 48_000 : profile.sampleRate * 1000]] as const) {
           if (!track.stats || session.cancelled) continue;
           if (Date.now() - track.stats.at > 20_000) { failure(new Error('H264 live media stalled for 20 seconds')); break; }
-          try { track.socket.send(track.crypto.protectRtcp(h264SenderReport({ ssrc: track.ssrc, stats: track.stats }, clock, cname)), port, session.address, error => { if (error) failure(error); }); }
+          try { track.socket.send(track.crypto.protectRtcp(h264SenderReport({ ssrc: track.ssrc, stats: track.stats }, clock, cname)), port, session.address, error => {
+            if (error) this.report('h264-rtcp-send-dropped', safeError(error), request.sessionID);
+          }); }
           catch (error) { failure(safeError(error)); }
         }
       }, 1_000); session.rtcp.unref();

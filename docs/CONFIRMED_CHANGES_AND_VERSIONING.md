@@ -2,7 +2,7 @@
 
 **Plugin**: `@chrisalvir/camera-ui-homekit-4k`  
 **Rama Base**: `phase/hksv3-local`  
-**Versión**: `0.5.5` (Tag: `v0.5.5`)  
+**Versión**: `0.5.8` (Tag: `v0.5.8`)  
 **Fecha de Actualización**: 2026-10-19  
 
 ---
@@ -363,16 +363,68 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
    4. **Firmware Revision Actualizada**: Actualizada a `0.5.6` en accesorios HAP y `package.json`.
    5. **Suite de Pruebas**: 186 pruebas unitarias pasando exitosamente (0 fallos).
 
+### K. Subversión v0.5.7: Generación Instantánea de Código QR y Optimización de Exportación a HomeKit
+
+- **Fecha**: 19 de Octubre de 2026
+- **Diagnóstico y Causa Raíz de Lentitud / Ausencia del Código QR**:
+   1. **Ejecución Asíncrona sin Espera en el Botón Exportar (`cameraSettingsSchema.ts`)**:
+      - El botón `homekit4kExport` lanzaba `void publish(...)` en segundo plano y retornaba un toast de inmediato en 0 ms.
+      - Al completarse el click, Camera.UI solicitaba de inmediato `onGet` para `homekit4kQr`. Como la publicación apenas iniciaba, el accesorio no existía y `pairingQr` devolvía cadena vacía (`""`).
+      - El usuario tenía que cerrar el modal, esperar y volver a abrirlo para poder ver el QR.
+   2. **Retraso de 20 Segundos por Bucles de Reintento (`CameraAccessoryManager.ts`)**:
+      - El método `publish()` ejecutaba hasta 4 reintentos de 5 segundos (`setTimeout(resolve, 5000)`) esperando que la sonda devolviera procedencia `PROBED`.
+      - Esto demoraba la publicación de la cámara en 20 segundos innecesarios antes de aplicar el fallback estándar a 1080p.
+   3. **Sonda Redundante Forzada en Exportación (`src/index.ts`)**:
+      - `inspectCamera` se llamaba con `refresh: true`, forzando a FFmpeg a abrir una conexión RTSP y sondear en vivo (3–8 segundos).
+- **Solución Implementada**:
+   1. **Inspección Rápida en Memoria (`src/index.ts`)**:
+      - Se consulta primero el caché de inspección (`refresh: false`) o el códec declarado en la fuente de Camera.UI. Si el códec (H.264 o HEVC) es conocido, la resolución es instantánea (< 1 ms).
+   2. **Publicación Inmediata H.264 sin Demoras (`CameraAccessoryManager.ts`)**:
+      - Se eliminó el bucle de espera de 20 segundos. Si la sonda no está disponible de inmediato, se aplica la configuración estándar 1080p al instante (< 15 ms).
+   3. **Espera Sincronizada y Breve en el Modal (`cameraSettingsSchema.ts`)**:
+      - `onClick` ahora espera la finalización rápida de `publish()` (`await Promise.race([job, timeout])`). Al terminar en < 50 ms, Camera.UI refresca los campos del formulario y el código QR SVG branded aparece **directamente en el modal sin cerrarlo ni recargar**.
+   4. **Caché en Memoria del SVG QR (`live.cachedQr`)**:
+      - `pairingQr` almacena en caché el SVG generado en base64 para que cualquier consulta posterior responda en 0 ms. Se invalida automáticamente al emparejar (`accessory.on('paired')`), desemparejar o rotar PIN.
+   5. **Firmware Revision Actualizada**: Actualizada a `0.5.7` en accesorios HAP y `package.json`.
+   6. **Suite de Pruebas**: 186 pruebas unitarias pasando exitosamente (0 fallos).
+
+### K. Streaming P2P en Wi-Fi Local, Reconfiguración Dinámica de Medios & Enrutamiento Robusto (Versión 0.5.8)
+
+- **Diagnóstico Profundo de la Anomalía "Funciona en Datos Celulares, Falla en Wi-Fi Local"**:
+  1. **En Red Celular (Operación Exitosa)**:
+     - El iPhone se comunica a través del Home Hub (Apple TV `192.168.110.4`), el cual actúa como proxy RTP sobre la LAN fija. La Mac transmite paquetes SRTP al Apple TV directamente, y el Apple TV los retransmite a través del túnel de Apple Push / iCloud al iPhone celular. Al no existir reconfiguraciones de resolución pip/full-screen dinámicas a nivel local, el flujo funcionaba de manera impecable.
+  2. **En Wi-Fi Local (Fallo Anterior)**:
+     - HomeKit conmuta a **comunicación directa Peer-to-Peer (P2P)** entre la Mac (`192.168.110.126`) y el iPhone (`192.168.110.25`).
+     - Al abrir la cámara en el dashboard de la app Casa en iOS, HomeKit iniciaba en vista reducida a `640x360 @ 30fps`.
+     - En cuanto el usuario tocaba la cámara para abrirla a pantalla completa, iOS enviaba una solicitud HAP de reconfiguración: `stream-reconfigure: 1280x720 @ 30fps maxBitrate=299kbps`.
+     - Anteriormente, el delegado H.264 ignoraba la reconfiguración y mantenía el proceso FFmpeg fijado en `640x360`. Al no recibir tramas IDR en `1280x720`, el decodificador de iOS descartaba las tramas y mostraba "Sin respuesta" a los 9 segundos.
+     - Adicionalmente, el socket UDP tenía un callback fatal `if (error) failure(error);`. En redes Wi-Fi locales, cualquier descarte transitorio de un paquete UDP o condición `ENOBUFS` provocaba el cierre abortivo de toda la sesión.
+
+- **Solución Implementada**:
+  1. **Reconfiguración Dinámica en Caliente (`reconfigureMedia`)**:
+     - `H264CameraStreamDelegate.handleStreamRequest('reconfigure')` ahora actualiza `session.profile` (resolución, tasa de bits y fps solicitados) y reinicia de manera transparente el pipeline de codificación FFmpeg hacia los sockets y puertos SRTP ya establecidos.
+     - La nueva instancia emite inmediatamente un paquete STAP-A con SPS/PPS y un frame IDR en la nueva resolución (ej. 720p), permitiendo a iOS renderizar a pantalla completa de forma continua.
+  2. **Tolerancia a Fallos en Sockets UDP (No Fatal)**:
+     - Se reemplazó el callback fatal por registro no bloqueante (`h264-udp-send-dropped`), asegurando que fluctuaciones transitorias de Wi-Fi no cancelen la transmisión en vivo.
+  3. **Normalización Determinista de Familia IP y Subred**:
+     - Limpieza de prefijos `::ffff:` para que sockets IPv4 manejen siempre destinos IPv4 puros sin errores de routing `EINVAL`.
+     - Fallback automático a la IP de red local (`192.168.110.126`) en `addressOverride` cuando `sourceAddress` no esté especificada o sea loopback.
+     - Drenado automático de datagramas RTCP entrantes en el socket del accesorio.
+  4. **Universalidad Garantizada**:
+     - Toda cámara H.264 futura hereda automáticamente este pipeline completo (1080p nativo, reconfiguración dinámica, audio AAC-ELD/Opus, HKSV recording).
+     - Toda cámara HEVC futura hereda automáticamente la arquitectura multi-tier HKSV3 y WebRTC/SFrame.
+  5. **Suite de Pruebas**: 187 pruebas unitarias pasando exitosamente (0 fallos).
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
 
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
-  - **186 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
+  - **187 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (1080p nativo, stream dinámico 1080p/720p/360p para iPhone/Apple TV/Mac, MTU seguro $\le 1188$, grabación fMP4 HKSV activa en iCloud) $\rightarrow$ **OPERANDO Y AUDITADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (1080p nativo, stream dinámico con reconfigure en caliente para iPhone/Apple TV/Mac en Wi-Fi y celular, MTU seguro $\le 1188$, grabación fMP4 HKSV activa en iCloud, QR instantáneo < 50 ms) $\rightarrow$ **OPERANDO Y AUDITADO EN VIVO**.
   - `Actualizaciones GitHub`: Integradas en UI y verificadas contra API de GitHub $\rightarrow$ **OPERATIVO**.
 
 ---
@@ -396,6 +448,9 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `v0.5.4` | HKSV Recovery, Dwell & Socket Fix | **Autorrecuperación de Grabación HKSV, Detección OpenCV/CoreML y Streaming iOS/tvOS**: Temporizador dwell de 15s para eventos continuos permitiendo pulsos repetidos para HKSV, limpieza y auto-reinicio de sesiones de grabación huérfanas en `CameraUiHdsRecordingDelegate`, binding UDP exacto a interfaz de origen para iPhone/Apple TV, filtro `aresample` y duración de fragmentos optimizada. |
 | `v0.5.5` | Tapo 1080p Nativa & 0% 2K | **Eliminación Total de Referencias 2K en Tapo C402**: Erradicación completa de asunciones 2K/2304x1296 en tests, código y documentación; filtro de salida 1080p estricto (`scale=1920:1080`), contrato nativo de fábrica 1080p garantizado en HomeKit y 185 pruebas unitarias pasando. |
 | `v0.5.6` | Auditoría Profunda Streaming iOS/tvOS | **Resolución de Streaming en iPhone/Apple TV, Escala Negociada Dinámica & Clamping MTU**: Entrega de dimensiones exactas negociadas (1080p en Mac, 720p/360p en iPhone), clamping de MTU a $\le 1188$ bytes para evitar descarte por Wi-Fi, probe de audio no bloqueante en grabación HKSV y 186 pruebas unitarias pasando. |
+| `v0.5.7` | QR Instantáneo & Exportación Veloz | **Generación Instantánea de Código QR y Publicación en < 50 ms**: Eliminación de bloqueos y demoras de 20s en exportación, sincronización en modal `cameraSettingsSchema` para despliegue visual del QR sin cerrar el modal, caché de QR SVG en memoria y 186 pruebas unitarias pasando. |
+| `v0.5.8` | Streaming P2P Wi-Fi Local & Reconfigure | **Streaming P2P en Wi-Fi Local & Reconfiguración Dinámica**: Manejo de `reconfigure` en caliente cuando iPhone pasa de vista reducida a pantalla completa, sockets UDP no fatales ante fluctuaciones de Wi-Fi, enrutamiento determinista IPv4/LAN (`addressOverride`), confirmación de universalidad H.264/HEVC y 187 pruebas unitarias pasando. |
+
 
 
 

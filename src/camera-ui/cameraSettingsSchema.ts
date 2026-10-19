@@ -16,11 +16,12 @@ export function cameraSettingsSchema(camera: CameraDevice, admin: AdminControlle
       onClick: async config => {
         if (!pending) {
           pending = true; error = undefined;
-          void publish(typeof config.homekit4kSource === 'string' ? config.homekit4kSource : selected)
+          const job = publish(typeof config.homekit4kSource === 'string' ? config.homekit4kSource : selected)
             .catch(failure => { error = new SecretRedactor().text(failure instanceof Error ? failure.message : String(failure)); })
             .finally(() => { pending = false; });
+          await Promise.race([job, new Promise(resolve => setTimeout(resolve, 250))]);
         }
-        return { toast: { type: 'success', message: 'Exportación en curso. Actualiza este panel para consultar el estado y ver tu QR/PIN cuando termine.' } };
+        return { toast: { type: error ? 'error' : 'success', message: error ? `Error al exportar: ${error}` : '¡Cámara exportada a HomeKit! Escanea el código QR a continuación.' } };
       } },
     { type: 'string', key: 'homekit4kState', title: 'Estado de esta cámara', group: 'EMPAREJAMIENTO', readonly: true, store: false,
       description: 'Publicación, emparejamiento y error de esta cámara.',

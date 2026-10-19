@@ -69,8 +69,17 @@ export default class HomeKit4K extends BasePlugin {
     await this.start();
     if (this.stopping) return;
     camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
-      const source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
-      const codec = source?.codec?.value;
+      let source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
+      let codec = source?.codec?.value;
+      if (!codec || codec === 'UNKNOWN') {
+        const declared = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
+        if (declared === 'HEVC' || declared === 'H265') codec = 'HEVC';
+        else if (declared === 'H264' || declared === 'AVC') codec = 'H264';
+        else {
+          source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+          codec = source?.codec?.value;
+        }
+      }
       if (codec !== 'H264' && codec !== 'HEVC') throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
       await this.accessories.enable(camera.id, sourceId, codec === 'HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264');
     }));

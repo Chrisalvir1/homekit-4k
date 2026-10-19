@@ -40,6 +40,7 @@ interface LiveAccessory {
   boundSensorIds: Set<string>;
   paired: boolean;
   error?: string;
+  cachedQr?: string;
 }
 
 interface PtzPatrolJob { timer?: ReturnType<typeof setTimeout>; inFlight?: Promise<void>; route: number[]; nextIndex: number }
@@ -509,9 +510,17 @@ export class CameraAccessoryManager {
   }
 
   async pairingQr(cameraId: string): Promise<string> {
+    const live = this.live.get(cameraId);
     const pairing = await this.pairing(cameraId);
+    if (!pairing) {
+      if (live) live.cachedQr = undefined;
+      return '';
+    }
+    if (live?.cachedQr) return live.cachedQr;
     const name = this.host.cameraDevice(cameraId)?.name ?? 'HOMEKIT 4K';
-    return pairing ? brandedHomeKitSetupQr(pairing.setupUri, pairing.manualCode, name) : '';
+    const qr = await brandedHomeKitSetupQr(pairing.setupUri, pairing.manualCode, name);
+    if (live && qr) live.cachedQr = qr;
+    return qr;
   }
 
   async snapshot(): Promise<AccessoryView[]> {
@@ -660,26 +669,12 @@ export class CameraAccessoryManager {
           throw new Error('No snapshot available from go2rtc or Camera.UI');
         } });
     } else {
-      // For H.264 cameras the underlying RTSP stream must be reachable through
-      // go2rtc before Camera.UI can return a successful probe. On plugin startup
-      // go2rtc may still be in its TCP connect/retry loop (i/o timeout), so the
-      // probe will fail with UNAVAILABLE. We retry up to 4 times (every 5 s,
-      // max 20 s total) to give go2rtc time to establish the connection.
       let h264Measured: VideoSourceInspection | undefined;
-      const maxRetries = 4;
-      for (let attempt = 0; attempt <= maxRetries; attempt++) {
-        const result = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: attempt > 0 })).find(item => item.sourceId === sourceId);
-        if (result && result.probeStatus === 'AVAILABLE' && result.codec?.value === 'H264' &&
-          result.codec.provenance === 'PROBED' && result.width && result.height &&
-          result.width.provenance === 'PROBED' && result.height.provenance === 'PROBED') {
-          h264Measured = result;
-          break;
-        }
-        if (attempt < maxRetries) {
-          this.diagnostics.logger.log({ severity: 'WARN', component: 'hap', stage: 'probe-retry',
-            cameraId, sourceId, message: `H264 probe attempt ${attempt + 1}/${maxRetries} not ready (probeStatus=${result?.probeStatus ?? 'NO_RESULT'}); retrying in 5 s` });
-          await new Promise<void>(resolve => setTimeout(resolve, 5_000));
-        }
+      const initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false }))
+        .find(item => item.sourceId === sourceId);
+      if (initial && initial.probeStatus === 'AVAILABLE' && initial.codec?.value === 'H264' &&
+        initial.width && initial.height) {
+        h264Measured = initial;
       }
       if (!h264Measured) {
         this.diagnostics.logger.log({
@@ -748,7 +743,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.6');
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.7');
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);
@@ -790,7 +785,7 @@ export class CameraAccessoryManager {
     live.cameraSubscription = camera.onPropertyChange(['name', 'sources', 'info']).subscribe(() => {
       this.refreshStatus(cameraId);
     });
-    accessory.on('paired', () => { live.paired = true; this.refreshStatus(cameraId); });
+    accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime);
     this.bindCameraEntities(live, cameraSensors, runtime);
@@ -1054,11 +1049,13 @@ export class CameraAccessoryManager {
     info.pincode = newHomeKitPin(info.pincode);
     info.save();
     (live.accessory as unknown as { _setupURI?: string })._setupURI = undefined;
+    live.cachedQr = undefined;
   }
 
   private async unpublish(cameraId: string): Promise<void> {
     const live = this.live.get(cameraId);
     if (!live) return;
+    live.cachedQr = undefined;
     this.live.delete(cameraId);
     await this.disposeLive(live);
     this.refreshStatus(cameraId);

@@ -109,4 +109,61 @@ test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/
   assert.ok(reports.some(msg => msg.includes('stream-reconfigure: 1280x720 @ 15fps maxBitrate=1000kbps')));
 });
 
+test('H264 handleStreamRequest seamlessly reconfigures an active media session when client upgrades resolution', async () => {
+  const video = await receiver(), audio = await receiver();
+  const reports: string[] = [];
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as unknown as CameraDeviceSource;
+  const startedProfiles: Array<{ width?: number; height?: number; maxBitrateKbps?: number }> = [];
+  let closedMediaCount = 0;
+  const factory: H264LiveFactory = (_input, profile, sendVideo) => {
+    startedProfiles.push({ width: profile.width, height: profile.height, maxBitrateKbps: profile.maxBitrateKbps });
+    return {
+      start: async () => { sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); },
+      close: async () => { closedMediaCount++; },
+    };
+  };
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source, inspection },
+    message => reports.push(message), runtime, factory);
+  try {
+    await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({
+      sessionID: 'h264-active-reconfig',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 },
+    } as PrepareStreamRequest, (err, res) => err ? reject(err) : resolve(res!)));
+
+    const initialStart = {
+      sessionID: 'h264-active-reconfig',
+      type: 'start',
+      video: { width: 640, height: 360, fps: 30, mtu: 1200, pt: 99, max_bit_rate: 132 },
+      audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 24, bit_rate: 0 },
+    } as unknown as StreamingRequest;
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(initialStart, err => err ? reject(err) : resolve()));
+
+    assert.equal(startedProfiles.length, 1);
+    assert.equal(startedProfiles[0]!.width, 640);
+    assert.equal(startedProfiles[0]!.height, 360);
+
+    // Now client (e.g. iPhone) upgrades to 720p full screen
+    const upgradeRequest = {
+      sessionID: 'h264-active-reconfig',
+      type: 'reconfigure',
+      video: { width: 1280, height: 720, fps: 30, max_bit_rate: 299 },
+    } as unknown as StreamingRequest;
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(upgradeRequest, err => err ? reject(err) : resolve()));
+
+    // Wait a brief moment for async reconfigureMedia
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(closedMediaCount, 1, 'Previous media session should be closed on reconfigure');
+    assert.equal(startedProfiles.length, 2, 'New media session should be created on reconfigure');
+    assert.equal(startedProfiles[1]!.width, 1280);
+    assert.equal(startedProfiles[1]!.height, 720);
+    assert.equal(startedProfiles[1]!.maxBitrateKbps, 299);
+    assert.ok(reports.some(msg => msg.includes('reconfigure-started: 1280x720 @ 30fps maxBitrate=299kbps')));
+  } finally {
+    await delegate.close();
+    video.socket.close();
+    audio.socket.close();
+  }
+});
+
 
