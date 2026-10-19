@@ -135,10 +135,5 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | Versión / Hash | Componente | Descripción y Estado |
 | :--- | :--- | :--- |
 | `0e4431a378f5` | HEVC / HKSV3 | **Punto de control base confirmado**: transporte HEVC/Opus 48 kHz, SRTCP, 3 tiers y grabación HDS. |
-| *Runtime Fix 1* | Concurrencia | Supresión de solicitud de audio PCMA a go2rtc cuando existe RTSP directo (`LocalRtpDelegate.ts`). |
-| *Runtime Fix 2* | H.264 Normalization | Implementación de demuxer H.264 + Opus 24 kHz / AAC-LC 48 kHz sin reenvío de video. |
-| *Runtime Fix 3* | Estabilidad Tapo | Eliminación de `#backchannel=1` en LMDB y go2rtc; eliminación de timeouts y resolución de "Sin respuesta". |
-| *Runtime Fix 4* | Tolerancia FMP4 | Eliminación de crash por discrepancia de resolución 2K vs 1080p en `H264RecordingSession.ts`. |
-| *Runtime Fix 5* | Regla Dinámica | Autodetección automática de códec (HEVC $\rightarrow$ HKSV3, H.264 $\rightarrow$ Classic) y rutas dinámicas portables. |
-| *Runtime Fix 6* | Tapo 1080p & RTSP Scoping | Contrato de resolución estándar 1080p para Tapo C402 / H.264; aislamiento estricto de streams RTSP en go2rtc. |
+| `2b2ab40` | H.264 / Tapo 1080p | **Versión 0.4.0**: Contrato 1080p para H.264/Tapo C402, aislamiento de streams go2rtc y normalización universal de audio. |
 
