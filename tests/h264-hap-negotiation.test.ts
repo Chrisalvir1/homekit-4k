@@ -159,6 +159,18 @@ test('H264 handleStreamRequest seamlessly reconfigures an active media session w
     assert.equal(startedProfiles[1]!.height, 720);
     assert.equal(startedProfiles[1]!.maxBitrateKbps, 299);
     assert.ok(reports.some(msg => msg.includes('reconfigure-started: 1280x720 @ 30fps maxBitrate=299kbps')));
+
+    // Now client sends a bitrate-only change (e.g. Wi-Fi congestion adjustment)
+    const bitrateOnlyRequest = {
+      sessionID: 'h264-active-reconfig',
+      type: 'reconfigure',
+      video: { width: 1280, height: 720, fps: 30, max_bit_rate: 450 },
+    } as unknown as StreamingRequest;
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(bitrateOnlyRequest, err => err ? reject(err) : resolve()));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(closedMediaCount, 1, 'Bitrate-only change must NOT close or restart media');
+    assert.equal(startedProfiles.length, 2, 'No new media session should be created on bitrate-only change');
+    assert.ok(reports.some(msg => msg.includes('reconfigure-bitrate-only: 450kbps')));
   } finally {
     await delegate.close();
     video.socket.close();

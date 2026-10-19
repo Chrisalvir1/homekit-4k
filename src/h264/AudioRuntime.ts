@@ -78,7 +78,7 @@ export async function probeH264Audio(input: string, binary: string): Promise<H26
     return { codec: match[1]!, sampleRate: Number(match[2]), channels: Number(channels) };
   })();
   if (probes.size >= 32) probes.delete(probes.keys().next().value!);
-  probes.set(key, { expires: Date.now() + 60_000, result });
+  probes.set(key, { expires: Date.now() + 3_600_000, result });
   void result.catch(() => probes.delete(key));
   return await result;
 }

@@ -12,7 +12,8 @@ import { H264LiveRtpSession, type H264LiveProfile, type H264LiveSession } from '
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats };
 type Session = { address: string; videoPort: number; audioPort: number; video: Track; audio: Track;
-  media?: H264LiveSession; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean; profile?: H264LiveProfile };
+  media?: H264LiveSession; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean; profile?: H264LiveProfile;
+  currentWidth?: number; currentHeight?: number };
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
   audio: (packet: Buffer) => void, failure: (error: Error) => void) => H264LiveSession;
 
@@ -253,13 +254,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   private async reconfigureMedia(session: Session, sessionId: string): Promise<void> {
     if (session.cancelled || !session.profile) return;
     try {
-      if (session.media) {
-        const oldMedia = session.media;
-        session.media = undefined;
-        await oldMedia.close();
-      }
-      if (session.cancelled || !session.profile) return;
       const profile = session.profile;
+      const oldMedia = session.media;
+      // If resolution is unchanged, bitrate/framerate adjustments do not require restarting FFmpeg
+      if (oldMedia && profile.width === session.currentWidth && profile.height === session.currentHeight) {
+        this.report(`reconfigure-bitrate-only: ${profile.maxBitrateKbps}kbps`, undefined, sessionId);
+        return;
+      }
+      session.currentWidth = profile.width;
+      session.currentHeight = profile.height;
+
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled) return;
         const output = Buffer.from(packet); output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
@@ -275,13 +279,17 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       };
       const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), sessionId); void this.stopSession(sessionId); };
       const input = this.directRtspUrl ?? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true });
-      session.media = this.factory ? this.factory(input, profile,
+      const newMedia = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt),
         packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
         : new H264LiveRtpSession(this.runtime, input, profile,
           packet => send(packet, session.video, session.videoPort, profile.videoPt),
           packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
-      await session.media.start();
+      await newMedia.start();
+      session.media = newMedia;
+      if (oldMedia) {
+        void oldMedia.close().catch(() => undefined);
+      }
       this.report(`reconfigure-started: ${profile.width}x${profile.height} @ ${profile.fps}fps maxBitrate=${profile.maxBitrateKbps}kbps`, undefined, sessionId);
     } catch (error) {
       this.report('reconfigure-failed', safeError(error), sessionId);
@@ -306,6 +314,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         fps: request.video.fps, maxBitrateKbps: request.video.max_bit_rate,
         width: request.video.width, height: request.video.height };
       session.profile = profile;
+      session.currentWidth = request.video.width;
+      session.currentHeight = request.video.height;
       let resolveReady!: () => void;
       const ready = new Promise<void>(resolve => { resolveReady = resolve; });
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {

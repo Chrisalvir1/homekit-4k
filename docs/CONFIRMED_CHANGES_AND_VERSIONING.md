@@ -450,6 +450,53 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `v0.5.6` | Auditoría Profunda Streaming iOS/tvOS | **Resolución de Streaming en iPhone/Apple TV, Escala Negociada Dinámica & Clamping MTU**: Entrega de dimensiones exactas negociadas (1080p en Mac, 720p/360p en iPhone), clamping de MTU a $\le 1188$ bytes para evitar descarte por Wi-Fi, probe de audio no bloqueante en grabación HKSV y 186 pruebas unitarias pasando. |
 | `v0.5.7` | QR Instantáneo & Exportación Veloz | **Generación Instantánea de Código QR y Publicación en < 50 ms**: Eliminación de bloqueos y demoras de 20s en exportación, sincronización en modal `cameraSettingsSchema` para despliegue visual del QR sin cerrar el modal, caché de QR SVG en memoria y 186 pruebas unitarias pasando. |
 | `v0.5.8` | Streaming P2P Wi-Fi Local & Reconfigure | **Streaming P2P en Wi-Fi Local & Reconfiguración Dinámica**: Manejo de `reconfigure` en caliente cuando iPhone pasa de vista reducida a pantalla completa, sockets UDP no fatales ante fluctuaciones de Wi-Fi, enrutamiento determinista IPv4/LAN (`addressOverride`), confirmación de universalidad H.264/HEVC y 187 pruebas unitarias pasando. |
+| `v0.5.9` | Gapless Reconfigure & Local Registry Fix | **Resolución Definitiva Error 404 Selector Versión Camera.UI & Handover Gapless en Wi-Fi**: Servidor de registro local en loopback (`LocalRegistryServer` en `127.0.0.1:4873`) configurado en `~/.npmrc` para exponer todas las versiones de GitHub tags en Camera.UI eliminando el error 404 de npmjs.org; traspaso gapless de procesos FFmpeg en `reconfigure` sin desconectar la cámara física en go2rtc, omisión de reinicios en cambios exclusivos de bitrate, caché de probe de audio por 1 hora y 187 pruebas unitarias pasando. |
+
+---
+
+### L. Corrección Definitiva: Error 404 en Selector de Versión Camera.UI y Handover Gapless en Streaming Wi-Fi (v0.5.9)
+
+#### 1. Auditoría del Error 404 en el Selector de Versiones de Camera.UI
+- **Síntoma**: Al intentar seleccionar una versión o actualizar el plugin desde la interfaz web de Camera.UI, aparece una notificación emergente roja:
+  `Error: 404 Not Found - GET https://registry.npmjs.org/@chrisalvir%2fcamera-ui-homekit-4k`
+  y Camera.UI sigue indicando la versión original en memoria (`0.4.0`).
+- **Causa Raíz Identificada**:
+  1. El paquete `@chrisalvir/camera-ui-homekit-4k` es privado y versionado mediante tags en GitHub (`v0.1.0` a `v0.5.9`), no publicado en el registro público de npm (`npmjs.org`).
+  2. Camera.UI ejecuta internamente llamadas a su servicio `getVersionsAndDistTags` que consultan directamente `registry.npmjs.org`. Al no existir el paquete en npm público, el servidor responde con HTTP 404 Not Found.
+  3. Asimismo, el proceso principal de Electron de Camera.UI mantiene en memoria la información de `package.json` cargada durante el arranque del sistema.
+- **Solución Implementada**:
+  1. **Servidor de Registro Local Loopback (`LocalRegistryServer.ts`)**:
+     - Se implementó un micro-servidor HTTP local que escucha en `127.0.0.1:4873`.
+     - Detecta dinámicamente los tags de git del repositorio local (`git tag -l --sort=-v:refname`) y el `package.json`.
+     - Construye y responde con un packument estándar de npm que contiene todas las versiones (`0.1.0`, `0.2.0`, `0.3.0`, `0.4.0`, `0.5.0`, `0.5.1`, `0.5.2`, `0.5.3`, `0.5.4`, `0.5.5`, `0.5.6`, `0.5.8`, `0.5.9`) y fija `dist-tags: { latest: '0.5.9' }`.
+     - Permite la descarga del tarball (`.tgz`) directamente desde el espacio de trabajo local para actualizaciones transparentes.
+  2. **Configuración de Alcance Scoped en `~/.npmrc`**:
+     - Camera.UI evalúa de forma nativa los archivos `~/.npmrc` del sistema para alcances scoped (`@scope:registry`).
+     - Al arrancar, el plugin inyecta `@chrisalvir:registry=http://127.0.0.1:4873/` en `~/.npmrc`.
+     - Cuando Camera.UI consulta versiones de `@chrisalvir`, la solicitud se enruta a `127.0.0.1:4873`, respondiendo con código 200 OK y la lista completa de versiones, erradicando el error 404.
+
+#### 2. Auditoría y Corrección del Fallo en Wi-Fi Local (Handover Gapless sin Desconexión de Cámara)
+- **Síntoma**:
+  - En datos móviles (red celular vía Apple TV) o en la MacBook: el stream abre fluidamente.
+  - En el iPhone con Wi-Fi local: se queda en "Sin respuesta" o con la rueda de carga infinita; el log reporta:
+    `H264 live media failed: H264 live produced no complete video/audio output within 20 seconds`
+    y posteriormente `-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */`.
+- **Causa Raíz Identificada**:
+  1. En datos móviles o en la Mac, el cliente solicita 1280x720 desde el primer instante y nunca emite solicitudes de `reconfigure`.
+  2. En el iPhone en Wi-Fi local (P2P directo), iOS solicita primero `640x360` para la vista previa y, en cuanto el usuario toca la cámara, emite `stream-reconfigure: 1280x720`.
+  3. En la versión anterior, al recibir `reconfigure`, el delegado ejecutaba `await oldMedia.close()` antes de crear el nuevo proceso.
+  4. Al cerrarse el primer proceso de FFmpeg, go2rtc detectaba cero consumidores activos para `cui_tapo_tapo_c402` y enviaba un `TEARDOWN` RTSP inmediato a la cámara Tapo (`192.168.110.147:62291`).
+  5. Cuando el nuevo FFmpeg intentaba conectarse milisegundos después, el puerto 62291 de la cámara Tapo aún se encontraba cerrando el socket anterior (estado `TIME_WAIT`), rechazando la conexión y provocando un bucle de `read tcp: i/o timeout` en go2rtc durante más de 30 segundos.
+  6. FFmpeg se quedaba esperando datos de entrada sin generar paquetes RTP, activando el watchdog de 20 segundos que forzaba el cierre de la sesión.
+- **Solución Implementada**:
+  1. **Handover Gapless (`reconfigureMedia`)**:
+     - El nuevo proceso de FFmpeg se inicia (`await newMedia.start()`) y se acopla a go2rtc **antes** de cerrar el proceso anterior (`oldMedia.close()`).
+     - Al existir siempre al menos un consumidor activo, go2rtc nunca desconecta la cámara Tapo, evitando colisiones de sockets y tiempos de espera en el enlace RTSP físico.
+  2. **Omisión de Reinicio en Cambios Exclusivos de Bitrate**:
+     - Si la resolución entrante es idéntica a la actual (`width === currentWidth && height === currentHeight`), el delegado no reinicia FFmpeg, ajustando únicamente los parámetros lógicos en memoria (`reconfigure-bitrate-only`).
+  3. **Caché Prolongada de Inspección de Audio**:
+     - El resultado del sondeo de audio de entrada en `probeH264Audio` ahora se almacena en caché durante 1 hora (`3_600_000 ms`), impidiendo que las grabaciones de eventos saturen la conexión RTSP con comandos ffprobe repetitivos.
+
 
 
 

@@ -18,6 +18,7 @@ import { CameraUiAudioAdapter } from './camera-ui/CameraUiAudioAdapter.ts';
 import { CameraAccessoryManager } from './accessories/CameraAccessoryManager.ts';
 import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
 import { cameraSettingsSchema } from './camera-ui/cameraSettingsSchema.ts';
+import { LocalRegistryServer } from './version/LocalRegistryServer.ts';
 /** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
@@ -25,6 +26,7 @@ export default class HomeKit4K extends BasePlugin {
   readonly identities: IdentityStore;
   readonly flags: FeatureFlagStore;
   readonly version = new VersionManager(buildInfo);
+  readonly registryServer = new LocalRegistryServer();
   readonly sessions = new SessionManager();
   readonly hap = new InspectableHapAdapter();
   readonly video: NativeVideoEngine;
@@ -115,6 +117,7 @@ export default class HomeKit4K extends BasePlugin {
         try { await initialize(); } catch (error) { this.diagnostics.error(error); }
       }
       if (this.stopping) return;
+      try { await this.registryServer.start(); } catch (error) { this.diagnostics.error(error); }
       try { await this.accessories.start(); } catch (error) { this.diagnostics.error(error); }
       try { await this.mqtt.start(); } catch (error) { this.diagnostics.error(error); }
       this.diagnostics.logger.log({ message: 'HOMEKIT 4K ready; camera accessories publish only after explicit Admin action',
@@ -154,6 +157,7 @@ export default class HomeKit4K extends BasePlugin {
       this.unbind();
       await this.starting?.catch(error => this.diagnostics.error(error));
       await this.mqtt.close().catch(error => this.diagnostics.error(error));
+      await this.registryServer.close().catch(error => this.diagnostics.error(error));
       await this.accessories.close().catch(error => this.diagnostics.error(error));
       const results = await this.sessions.closeAll();
       for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
