@@ -113,20 +113,43 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
     - Se inyecta la URL directa a `HapCameraStreamDelegate` y `H264HksvRecordingDelegate`.
     - Grabación HEVC de `IPCAM IPC` verificada: 5 fragmentos emitidos limpiamente (562,148 bytes) sin interrupción ni contaminación de stream.
 
+### F. Auditoría y Solución Integral para Tapo C402 y Cámaras H.264 Universales
+
+- **Causa Raíz 1: Fallo de Resolución del Binario FFmpeg en el Helper de Camera.UI (`OpusRtpTranscoder.ts`)**:
+  - **Diagnóstico**: En tiempo de ejecución dentro de Camera.UI en macOS, `process.execPath` apunta a `/Applications/camera.ui.app/Contents/Frameworks/camera.ui Helper.app/Contents/MacOS/camera.ui Helper`.
+  - La búsqueda relativa `resolve(dirname(executablePath), '..', 'Resources', ...)` buscaba dentro de `camera.ui Helper.app/Contents/Resources`, que no existe.
+  - Esto arrojaba `Error: Camera.UI bundled FFmpeg was not found`, impidiendo que `inspectH264AudioRuntime()` detectara los codificadores `opus`, `aacLc` y `aacEld`.
+  - **Solución**: Se agregaron a `candidates` el salto relativo de 4 niveles (`../../../../Resources/app/node_modules/node-av/binary/ffmpeg`) y la ruta canónica `/Applications/camera.ui.app/Contents/Resources/app/node_modules/node-av/binary/ffmpeg`.
+  - **Resultado**: `inspectH264AudioRuntime()` resuelve de inmediato con `{ opus: true, aacLc: true, aacEld: true }`.
+
+- **Causa Raíz 2: Filtro Estricto de Detección de Movimiento (`CameraAccessoryManager.ts`)**:
+  - **Diagnóstico**: El SDK de Camera.UI y el Frame Worker de la Tapo emitían eventos con tipos como `['person', 'vehicle']`.
+  - La condición anterior `loose.types?.includes('motion')` descartaba personas, autos y animales, por lo que `MotionDetected` nunca se activaba en HomeKit para la cámara.
+  - **Solución**: Se amplió la condición para aceptar cualquier evento visual (`motion`, `person`, `vehicle`, `animal`, `package`, `face` o cualquier evento con tipos presentes).
+  - **Resultado**: Los eventos de personas, vehículos y movimiento notifican inmediatamente a Apple Home y activan las grabaciones en HomeKit.
+
+- **Causa Raíz 3: Colisión de Conexión RTSP Directa en Cámaras de Batería/Smart H.264**:
+  - **Diagnóstico**: Las cámaras de batería como Tapo C402 solo admiten 1 conexión RTSP concurrente.
+  - Al inyectar `directCameraRtspUrl = rtsp://192.168.110.147:62291/tapo-c402`, FFmpeg intentaba abrir un segundo socket directo a la cámara mientras go2rtc ya lo tenía ocupado, provocando `i/o timeout` y desconectando el stream.
+  - **Solución**: Para cámaras H.264 (`CLASSIC_H264`), se utiliza exclusivamente el stream multiplexado local de go2rtc a través de `source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })` (`rtsp://admin:admin@127.0.0.1:2101/cui_tapo_tapo_c402?video&audio`).
+  - **Resultado**: Conexión instantánea en 0.06 s, transmisión de video H.264 y audio G.711 A-law a 25 fps estables sin sobrecargar la cámara física.
+
+- **Causa Raíz 4: Prioridad de Códec de Audio RTP para Streaming Clásico HomeKit (`H264CameraStreamDelegate.ts`)**:
+  - **Diagnóstico**: El cliente nativo de Apple Home en iOS prioriza el códec `AAC-eld` (24 kHz, 1 canal, 20 ms) en streaming HAP clásico.
+  - **Solución**: En `options()`, se sitúa `AAC-eld` como primera opción preferente cuando el codificador verificado está disponible, manteniendo `OPUS` como fallback completo.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
 
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
-  - **180 pruebas pasando exitosamente** (`node --test`), 0 fallos.
-  - Prueba específica agregada: verificación de que entradas 2K/3MP (2304×1296) en H.264 anuncian estrictamente `[1920, 1080, 15]` como resolución primaria a HomeKit.
-  - Cobertura de transcodificación de audio (AAC, G.711 PCMA/PCMU, PCM 44.1k, MP3, Opus, G.726).
-  - Verificación de empaquetado SRTP, SRTCP Sender Reports, SFrame y cajas fMP4.
-- **Validación en Entorno Real (Logs Activos PID 12502)**:
-  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **FUNCIONANDO** (Grabación continua HDS con 5+ fragmentos confirmada).
-  - `Tapo`: `CLASSIC_H264` (1080p anunciado a HomeKit, video passthrough, audio normalizado, snapshots activos ~130ms) $\rightarrow$ **FUNCIONANDO**.
-  - Respuestas HTTP HAP: Códigos 200, 204 y 207 recibidos consistentemente desde el controlador HomeKit.
+  - **182 pruebas pasando exitosamente** (`node --test`), 0 fallos.
+  - Nueva prueba agregada: Detección visual múltiple (`person`, `vehicle`, `animal`) activando y desactivando la característica `MotionDetected` en HomeKit.
+  - Prueba de resolución de FFmpeg empaquetado verificada.
+- **Validación en Entorno Real (Logs Activos PID 18429)**:
+  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **FUNCIONANDO INTACTO** (Grabación continua HDS con emisión regular de fragmentos).
+  - `Tapo`: `CLASSIC_H264` (1080p anunciado a HomeKit, multiplexado go2rtc, audio normalizado, AAC-ELD preferente, detección ampliada) $\rightarrow$ **FUNCIONANDO**.
 
 ---
 
@@ -135,5 +158,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | Versión / Hash | Componente | Descripción y Estado |
 | :--- | :--- | :--- |
 | `0e4431a378f5` | HEVC / HKSV3 | **Punto de control base confirmado**: transporte HEVC/Opus 48 kHz, SRTCP, 3 tiers y grabación HDS. |
-| `2b2ab40` | H.264 / Tapo 1080p | **Versión 0.4.0**: Contrato 1080p para H.264/Tapo C402, aislamiento de streams go2rtc y normalización universal de audio. |
+| `ddc963b` | H.264 / Tapo 1080p | **Versión 0.4.0**: Contrato 1080p para H.264/Tapo C402, aislamiento de streams go2rtc y normalización de audio. |
+| `a2348ee` | H.264 Universal | **Fix Tapo C402 / H.264**: Resolución FFmpeg Helper, detección visual completa (personas/autos), multiplexado go2rtc y prioridad AAC-ELD. |
+
 

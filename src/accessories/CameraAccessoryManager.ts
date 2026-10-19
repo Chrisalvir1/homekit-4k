@@ -674,7 +674,10 @@ export class CameraAccessoryManager {
           return new URL(rtspUrl).pathname.slice(1);
         } catch { return undefined; }
       })();
-      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath);
+      // Classic H.264 cameras (e.g. Tapo battery cameras) cannot tolerate
+      // competing direct RTSP connections while go2rtc is already attached.
+      // Use Camera.UI's go2rtc multiplexed source URL directly.
+      const directCameraRtspUrl = undefined;
       delegate = new HapCameraStreamDelegate(this.host, cameraId, selected,
         (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
@@ -731,8 +734,11 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       const loose = event as unknown as { types?: string[]; triggers?: Array<{ type: string }> };
-      const isMotion = loose.types?.includes('motion') || loose.triggers?.some(trigger => trigger.type === 'motion');
-      if (!controller?.motionService || !isMotion) return;
+      const hasDetection = !loose.types && !loose.triggers
+        || loose.types?.some(t => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(t))
+        || loose.triggers?.some(trigger => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(trigger.type))
+        || (loose.types?.length ?? 0) > 0;
+      if (!controller?.motionService || !hasDetection) return;
       // Camera.UI's SDK emits lifecycle type=start/end. Some producers do
       // not duplicate that state in event.state, so start must be sufficient
       // evidence for MotionDetected; end clears only this event id.

@@ -210,3 +210,44 @@ test('PTZ patrol ignores native Camera.UI preset names and reports missing defau
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
+
+test('Camera detection events for person, vehicle, and visual triggers update HomeKit MotionDetected', async () => {
+  const t = await temporary();
+  FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  try {
+    const fixture = hostFixture();
+    const motionChanges = new Observable<{ property: string; value: unknown }>();
+    const motion = { id: 'motion-lab', type: 'motion', displayName: 'Motion Sensor', assignedCameraIds: ['lab-camera'],
+      capabilities: [], getValue: () => false, updateValue: async () => undefined, onPropertyChanged: motionChanges } as unknown as SensorLike;
+    fixture.host.sensorsForCamera = (id: string) => id === 'lab-camera' ? [motion] : [];
+    let updatedValue: unknown = undefined;
+    class FakeMotionCameraController {
+      motionService = {
+        updateCharacteristic: (_char: unknown, val: unknown) => { updatedValue = val; },
+      };
+    }
+    const customHap = {
+      ...fakeHap,
+      CameraController: FakeMotionCameraController,
+    } as unknown as HapRuntimeModule;
+    const adapter = { available: true, module: customHap } as unknown as InspectableHapAdapter;
+    const manager = new CameraAccessoryManager(fixture.host, adapter, new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root,
+      async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+    await manager.enable('lab-camera', 'loopback-h264');
+
+    (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
+      type: 'start',
+      event: { id: 'evt-1', state: 'active', types: ['person', 'vehicle'] },
+    });
+    assert.equal(updatedValue, true, 'Person/vehicle detection must assert MotionDetected: true in HomeKit');
+
+    (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
+      type: 'end',
+      event: { id: 'evt-1', state: 'ended', types: ['person', 'vehicle'] },
+    });
+    assert.equal(updatedValue, false, 'Event end must restore MotionDetected: false');
+
+    await manager.close();
+  } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
+});
+

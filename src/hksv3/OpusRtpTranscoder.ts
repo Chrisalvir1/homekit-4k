@@ -23,7 +23,13 @@ export async function resolveCameraUiFfmpegPath(options: {
   }
   const executablePath = options.executablePath ?? process.execPath;
   if (process.platform === 'darwin') {
-    candidates.push(resolve(dirname(executablePath), '..', 'Resources', 'app', 'node_modules', 'node-av', 'binary', 'ffmpeg'));
+    candidates.push(
+      resolve(dirname(executablePath), '../../../../Resources/app/node_modules/node-av/binary/ffmpeg'),
+      resolve(dirname(executablePath), '..', 'Resources', 'app', 'node_modules', 'node-av', 'binary', 'ffmpeg'),
+    );
+    if (!options.executablePath && !options.resourcesPath) {
+      candidates.push('/Applications/camera.ui.app/Contents/Resources/app/node_modules/node-av/binary/ffmpeg');
+    }
     candidates.push('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg');
   } else if (process.platform === 'win32') {
     candidates.push('C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\ffmpeg\\bin\\ffmpeg.exe');

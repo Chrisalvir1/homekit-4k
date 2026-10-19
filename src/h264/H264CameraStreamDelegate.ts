@@ -44,8 +44,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     return { supportedCryptoSuites: [0], video: { codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
       resolutions },
       audio: { comfort_noise: false, codecs: [
-        { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
         ...(this.runtime.aacEld ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 1 as const, samplerate: [24 as const] }] : []),
+        { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
       ] } };
   }
   handleSnapshotRequest(request: { width: number; height: number }, callback: (error?: Error, buffer?: Buffer) => void): void {
