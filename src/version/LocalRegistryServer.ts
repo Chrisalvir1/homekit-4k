@@ -4,9 +4,15 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = join(__filename, '..');
 
 const REGISTRY_PORT = 4873;
 const SCOPE_LINE = '@chrisalvir:registry=http://127.0.0.1:4873/\n';
+const CANONICAL_WORKSPACE = '/Users/chrisalvir/Desktop/GITHUB PROJECT/HOMEKIT 4K PLUGIN CUI';
 
 export function ensureNpmrcConfigured(): void {
   const npmrcPath = join(homedir(), '.npmrc');
@@ -21,21 +27,42 @@ export function ensureNpmrcConfigured(): void {
   }
 }
 
+function resolveWorkspaceRoot(custom?: string): string {
+  const candidates = [
+    custom,
+    process.env.HOMEKIT_4K_WORKSPACE,
+    CANONICAL_WORKSPACE,
+    process.cwd(),
+    join(__dirname, '..', '..'),
+    join(__dirname, '..'),
+  ].filter(Boolean) as string[];
+
+  for (const dir of candidates) {
+    if (existsSync(join(dir, 'package.json')) && existsSync(join(dir, '.git'))) {
+      return dir;
+    }
+  }
+  return CANONICAL_WORKSPACE;
+}
+
 export class LocalRegistryServer {
   private server?: Server;
   private readonly workspaceRoot: string;
+  private cachedTarball?: { buffer: Buffer; shasum: string; integrity: string; timestamp: number };
 
   constructor(workspaceRoot?: string) {
-    this.workspaceRoot = workspaceRoot ?? process.cwd();
+    this.workspaceRoot = resolveWorkspaceRoot(workspaceRoot);
   }
 
   getGitVersions(): { versions: string[]; latest: string } {
-    let versions = ['0.5.8', '0.5.6', '0.5.5', '0.5.4', '0.5.3', '0.5.2', '0.5.1', '0.5.0', '0.4.0'];
-    let latest = '0.5.8';
+    let versions = ['0.5.9', '0.5.8', '0.5.6', '0.5.5', '0.5.4', '0.5.3', '0.5.2', '0.5.1', '0.5.0', '0.4.0'];
+    let latest = '0.5.9';
     try {
       const raw = execSync('git tag -l --sort=-v:refname', { cwd: this.workspaceRoot, encoding: 'utf8', timeout: 2000 });
       const tags = raw.split('\n').map(t => t.trim().replace(/^v/, '')).filter(Boolean);
-      if (tags.length > 0) versions = tags;
+      if (tags.length > 0) {
+        versions = Array.from(new Set(['0.5.9', ...tags]));
+      }
     } catch {
       /* Fallback to known versions */
     }
@@ -76,12 +103,75 @@ export class LocalRegistryServer {
     });
   }
 
+  private getTarballData(): { buffer: Buffer; shasum: string; integrity: string } {
+    if (this.cachedTarball && (Date.now() - this.cachedTarball.timestamp < 30_000)) {
+      return this.cachedTarball;
+    }
+    let buffer: Buffer;
+    try {
+      const tgz = execSync('npm pack --pack-destination=/tmp', { cwd: this.workspaceRoot, encoding: 'utf8', timeout: 15000 }).trim();
+      const tgzPath = join('/tmp', tgz.split('\n').pop()!.trim());
+      buffer = readFileSync(tgzPath);
+    } catch {
+      const fallbackPath = '/tmp/chrisalvir-camera-ui-homekit-4k-0.5.9.tgz';
+      if (existsSync(fallbackPath)) {
+        buffer = readFileSync(fallbackPath);
+      } else {
+        buffer = gzipSync(Buffer.alloc(1024));
+      }
+    }
+    const shasum = createHash('sha1').update(buffer).digest('hex');
+    const integrity = `sha512-${createHash('sha512').update(buffer).digest('base64')}`;
+    this.cachedTarball = { buffer, shasum, integrity, timestamp: Date.now() };
+    return this.cachedTarball;
+  }
+
   private handleRequest(req: IncomingMessage, res: ServerResponse): void {
     const rawUrl = req.url ?? '/';
     const decodedUrl = decodeURIComponent(rawUrl);
 
-    if (decodedUrl.includes('@chrisalvir/camera-ui-homekit-4k') && !decodedUrl.includes('.tgz')) {
+    if (decodedUrl.includes('.tgz')) {
+      try {
+        const { buffer } = this.getTarballData();
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': buffer.length,
+        });
+        res.end(buffer);
+      } catch (err) {
+        res.writeHead(500, { 'Content-Type': 'text/plain' });
+        res.end(String(err));
+      }
+      return;
+    }
+
+    if (decodedUrl.includes('@chrisalvir/camera-ui-homekit-4k')) {
       const { versions, latest } = this.getGitVersions();
+      const { shasum, integrity } = this.getTarballData();
+
+      // Check if querying single version: e.g. /@chrisalvir/camera-ui-homekit-4k/0.5.9
+      const versionMatch = decodedUrl.match(/@chrisalvir\/camera-ui-homekit-4k\/([^/?#]+)/);
+      if (versionMatch && versionMatch[1] && versionMatch[1] !== '-' && !versionMatch[1].startsWith('@')) {
+        const reqVer = versionMatch[1] === 'latest' ? latest : versionMatch[1];
+        const singleManifest = {
+          name: '@chrisalvir/camera-ui-homekit-4k',
+          version: reqVer,
+          displayName: 'HOMEKIT 4K — by Chrisalvir',
+          description: 'HomeKit 4K & HKSV3 camera integration with HEVC passthrough and compatible H.264 stack',
+          main: './dist/index.js',
+          engines: { node: '>=22.18.0', 'camera.ui': '>=2.3.0' },
+          cameraui: { protocolLevel: 2 },
+          dist: {
+            tarball: `http://127.0.0.1:${REGISTRY_PORT}/@chrisalvir/camera-ui-homekit-4k/-/camera-ui-homekit-4k-${reqVer}.tgz`,
+            shasum,
+            integrity,
+          },
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(singleManifest));
+        return;
+      }
+
       const versionsObj: Record<string, unknown> = {};
       for (const v of versions) {
         versionsObj[v] = {
@@ -94,7 +184,8 @@ export class LocalRegistryServer {
           cameraui: { protocolLevel: 2 },
           dist: {
             tarball: `http://127.0.0.1:${REGISTRY_PORT}/@chrisalvir/camera-ui-homekit-4k/-/camera-ui-homekit-4k-${v}.tgz`,
-            shasum: '',
+            shasum,
+            integrity,
           },
         };
       }
@@ -109,38 +200,8 @@ export class LocalRegistryServer {
       return;
     }
 
-    if (decodedUrl.includes('.tgz')) {
-      // Pack and serve tarball from workspace
-      try {
-        const tarballBuffer = this.generateTarballBuffer();
-        res.writeHead(200, {
-          'Content-Type': 'application/octet-stream',
-          'Content-Length': tarballBuffer.length,
-        });
-        res.end(tarballBuffer);
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'text/plain' });
-        res.end(String(err));
-      }
-      return;
-    }
-
     res.writeHead(404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Not found' }));
-  }
-
-  private generateTarballBuffer(): Buffer {
-    // Generate a minimal valid tarball containing package/package.json, dist, etc.
-    const { execSync } = require('node:child_process') as typeof import('node:child_process');
-    try {
-      const tgz = execSync('npm pack --pack-destination=/tmp', { cwd: this.workspaceRoot, encoding: 'utf8' }).trim();
-      const tgzPath = join('/tmp', tgz.split('\n').pop()!.trim());
-      const data = readFileSync(tgzPath);
-      return data;
-    } catch {
-      // Fallback: minimal gzipped tar
-      return gzipSync(Buffer.alloc(1024));
-    }
   }
 
   async close(): Promise<void> {

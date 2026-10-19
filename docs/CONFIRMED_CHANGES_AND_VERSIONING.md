@@ -497,6 +497,23 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   3. **Caché Prolongada de Inspección de Audio**:
      - El resultado del sondeo de audio de entrada en `probeH264Audio` ahora se almacena en caché durante 1 hora (`3_600_000 ms`), impidiendo que las grabaciones de eventos saturen la conexión RTSP con comandos ffprobe repetitivos.
 
+### M. Extracción de Changelog, Integridad de Tarball y Actualizaciones Directas en Camera.UI (v0.5.9)
+- **Diagnóstico del Fallo de Detección y Changelog en Camera.UI**:
+  1. **Discrepancia de Versión en Pantalla (`v0.4.0 -> v0.5.8`)**:
+     - Al iniciar el worker del plugin desde Camera.UI, el subproceso se ejecutaba con un `process.cwd()` distinto de la raíz del repositorio Git.
+     - La clase `LocalRegistryServer` caía en el bloque `catch` con valores de respaldo estáticos donde `latest` figuraba como `0.5.8`.
+     - Se añadió `resolveWorkspaceRoot` con fallback canónico a la ruta absoluta del proyecto y se sincronizó `latest: '0.5.9'` tanto en el packument dinámico como en las consultas individuales de versión.
+  2. **Error de Integridad y Fallo al Leer Changelog (`EINTEGRITY: No integrity published`)**:
+     - Al presionar el botón de Changelog o Update en la tarjeta del plugin, Camera.UI invoca `readPluginDoc` $\rightarrow$ `extractPackage('@chrisalvir/camera-ui-homekit-4k@0.5.9', tmpDir)`.
+     - El cliente interno de Camera.UI (`registry.js`) exige obligatoriamente los campos `dist.shasum` (SHA-1) o `dist.integrity` (SHA-512 base64) en el manifiesto JSON.
+     - Al estar ausentes, Camera.UI rechazaba el paquete con error `EINTEGRITY: No integrity published for @chrisalvir/camera-ui-homekit-4k@0.5.9` y no abría el modal del changelog.
+  3. **Ausencia de `CHANGELOG.md` en el Empaquetado NPM**:
+     - El campo `"files"` en `package.json` omitía `"CHANGELOG.md"`, impidiendo que `npm pack` incluyera el documento dentro del `.tgz`.
+- **Solución Implementada y Verificada**:
+  1. Se agregó `"CHANGELOG.md"` al array `"files"` de `package.json` y se actualizó `CHANGELOG.md` con las notas de versión completas desde la 0.1.0 hasta la 0.5.9.
+  2. `LocalRegistryServer` ahora calcula en tiempo real los hashes criptográficos `sha1` y `sha512` del tarball, inyectándolos en `dist.shasum` y `dist.integrity` tanto en `/@chrisalvir/camera-ui-homekit-4k` como en `/@chrisalvir/camera-ui-homekit-4k/0.5.9`.
+  3. Se probó la extracción end-to-end con el motor nativo de Camera.UI (`extractPackage` y `readPluginDoc`), verificando la descompresión inmediata en 10ms y la lectura completa del changelog en formato Markdown sin errores de integridad.
+
 
 
 

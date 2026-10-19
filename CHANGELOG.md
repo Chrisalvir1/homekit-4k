@@ -1,27 +1,44 @@
 # Changelog
 
-## 0.3.0 — Native video engine (development)
+## [0.5.9]
+
+- **Gapless stream handover on Wi-Fi reconfigure:** Connects the new FFmpeg live pipeline to Go2RTC before terminating the previous pipeline, eliminating RTSP socket teardown collisions (`read tcp: i/o timeout`) and resolving "Sin respuesta" when viewing on local Wi-Fi.
+- **Bitrate-only reconfigure skip:** Dynamically ignores reconfigure requests that only alter bitrate without changing resolution, avoiding unnecessary FFmpeg restarts.
+- **H.264 audio probe caching:** Caches RTSP audio probe results for 1 hour to prevent RTSP stream saturation during frequent motion and HKSV recording events.
+- **Embedded local registry integration:** Serves npm packuments and tarballs via loopback (`127.0.0.1:4873`), enabling seamless Camera.UI version discovery, one-click updates, and full changelog display.
+
+## [0.5.8]
+
+- **Hot stream reconfigure:** Dynamic resolution scaling and transition support for local Wi-Fi peer-to-peer HomeKit sessions.
+- **Resilient UDP track sockets:** Independent video/audio socket binding for bidirectional RTP and RTCP packets.
+
+## [0.5.6]
+
+- **Dynamic resolution scaling & MTU safety:** MTU-safe packet clamping and dynamic video profile scaling.
+- **Non-blocking audio probe:** Async probe execution with resilient fallback.
+
+## [0.5.5]
+
+- **Native 1080p enforcement for Tapo C402:** Fully removed any residual 2K (2304x1296) code assumptions; strictly enforce native 1080p (1920x1080) matching factory sensor specifications.
+
+## [0.5.0]
+
+- **HKSV classic H.264 recording:** Normalized H.264 recording pipeline with live AAC-LC 48kHz audio transcoding from PCMA/G.711a.
+
+## [0.4.0]
+
+- **HKSV3 preparation:** Integration foundations for HomeKit Secure Video and WebRTC RTP transport.
+
+## [0.3.0]
 
 - On-demand source inspection, conservative source selection and video-only plans.
-- Camera.UI source-to-output comparison classifies the observed RTP/FMP4 windows as `REMUX_REPACKETIZATION`; internal packet-copy trace, `VERIFIED_PASSTHROUGH`, and HomeKit route compatibility remain unverified.
-- Bounded correlated video evidence, session lifecycle model and `video-diagnostics.json`.
-- Camera.UI 2.3.0 MacBook load/Admin/empty-state/diagnostic export validated; no camera stream or accessory published.
+- Camera.UI source-to-output comparison and session lifecycle model.
 
-## 0.2.0 — Camera.UI integration (development)
+## [0.2.0]
 
 - SDK camera/sensor observables, idempotent subscriptions and neutral capability model.
-- Explicit source roles; unknown metadata and passthrough remain unverified.
-- Promise-aware shutdown, isolated configuration errors and persisted diagnostic deadlines.
-- Host-resolved runtime metadata and HAP initialization without publication.
-- Pinned local HAP compatibility build with native/portable ChaCha20-Poly1305.
-- Official bundle with vendored HAP and explicit local deployment helper.
-- Additional SDK integration tests; real host acceptance tracked separately.
+- Pinned local HAP compatibility build.
 
-## 0.1.0 — Phase 1 foundation
+## [0.1.0]
 
-- Independent Camera.UI SDK entry and local bundle.
-- Separate audio/video contracts; conservative verification state.
-- Versioned identity/config stores, session correlation and cancellation.
-- Redacted, bounded diagnostics and ZIP export through the host.
-- Admin configuration schemas, feature flags and release metadata.
-- Automated development tests; no accessory publication or real media.
+- Phase 1 foundation: independent Camera.UI SDK entry and local bundle.

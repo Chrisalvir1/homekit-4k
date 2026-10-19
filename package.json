@@ -22,7 +22,8 @@
     "vendor/hap-nodejs",
     "docs",
     "logo.png",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22.18.0",
