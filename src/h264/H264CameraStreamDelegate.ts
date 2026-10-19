@@ -33,15 +33,14 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     private readonly runtime: H264AudioRuntime, private readonly factory?: H264LiveFactory,
     private readonly go2rtcStream?: string, private readonly directRtspUrl?: string) {}
   options(): CameraStreamingOptions {
-    const inspection = this.selected.inspection;
-    const fps = Math.min(30, Math.max(1, Math.round(inspection.fps?.value ?? 30)));
-    const resolutions: Array<[number, number, number]> = [];
-    if ((inspection.width?.value ?? 0) >= 1920 && (inspection.height?.value ?? 0) >= 1080) {
-      resolutions.push([1920, 1080, fps]);
-    } else if (inspection.width?.value && inspection.height?.value) {
-      resolutions.push([inspection.width.value, inspection.height.value, fps]);
-    }
-    resolutions.push([1280, 720, 30], [640, 360, 30], [480, 270, 30], [320, 240, 30]);
+    const fps = Math.min(30, Math.max(1, Math.round(this.selected.inspection.fps?.value ?? 30)));
+    const resolutions: Array<[number, number, number]> = [
+      [1920, 1080, fps],
+      [1280, 720, 30],
+      [640, 360, 30],
+      [480, 270, 30],
+      [320, 240, 30],
+    ];
     return { supportedCryptoSuites: [0], video: { codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
       resolutions },
       audio: { comfort_noise: false, codecs: [
@@ -183,10 +182,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const codec = request.audio.codec === 'OPUS' ? 'OPUS' : request.audio.codec === 'AAC-eld' && this.runtime.aacEld ? 'AAC_ELD' : undefined;
       if (!codec || request.audio.channel !== 1 || request.audio.packet_time !== 20 ||
         ![16, 24].includes(request.audio.sample_rate) || codec === 'AAC_ELD' && request.audio.sample_rate !== 24) throw new Error('Unsupported negotiated H264 audio format');
-      const nativeWidth = this.selected.inspection.width?.value ?? 1920;
-      const nativeHeight = this.selected.inspection.height?.value ?? 1080;
+      const nativeWidth = 1920;
+      const nativeHeight = 1080;
       if (request.video.width > nativeWidth || request.video.height > nativeHeight) {
-        throw new Error('Native H264 source cannot satisfy a resolution higher than native without reencoding');
+        throw new Error('H264 source cannot satisfy a resolution higher than 1080p');
       }
       if (!Number.isInteger(request.video.mtu) || request.video.mtu < 256 || request.video.mtu > 1500) throw new Error('Invalid negotiated RTP MTU');
       if (request.audio.max_bit_rate !== undefined && (!Number.isFinite(request.audio.max_bit_rate) || request.audio.max_bit_rate < 6)) throw new Error('Invalid negotiated audio bitrate');

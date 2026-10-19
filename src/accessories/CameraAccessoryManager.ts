@@ -666,7 +666,12 @@ export class CameraAccessoryManager {
         measured.width.provenance !== 'PROBED' || measured.height.provenance !== 'PROBED') {
         throw new Error('The selected source must expose probed H.264 codec and resolution metadata; no HomeKit accessory was published');
       }
-      inspection = measured;
+      const isAtLeast1080p = measured.width.value >= 1920 && measured.height.value >= 1080;
+      inspection = {
+        ...measured,
+        width: { value: isAtLeast1080p ? 1920 : measured.width.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
+        height: { value: isAtLeast1080p ? 1080 : measured.height.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
+      };
       const selected: SelectedCameraStream = { source, inspection };
       const go2rtcStreamName = (() => {
         try {

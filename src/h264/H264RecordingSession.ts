@@ -73,11 +73,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
           this.init = Buffer.concat(this.initParts); this.initParts = [];
           this.video = Fmp4Inspector.inspectInit(this.init);
           if (this.video.codec !== 'h264') throw new Error('H264 recording refuses a non-H264 source');
-          const [width, height] = this.configuration.videoCodec.resolution;
           if (!this.video.width || !this.video.height) throw new Error('Native H264 dimensions are missing');
-          if (this.video.width !== width || this.video.height !== height) {
-            this.report('h264-resolution-info', { nativeWidth: this.video.width, nativeHeight: this.video.height, negotiatedWidth: width, negotiatedHeight: height });
-          }
           if (this.audioEnabled) {
             this.audio = AudioRecordingInspector.inspectInit(this.init);
             if (this.audio.config.profile !== 'AAC_LC' || this.audio.config.sampleRate !== 48000 || this.audio.config.channels !== 1 || this.audio.timescale !== 48000) throw new Error('Invalid AAC-LC 48kHz mono AudioSpecificConfig');

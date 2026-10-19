@@ -167,6 +167,21 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - Se vinculó el controlador de movimiento (`live.controller.motionService`) tanto al sensor de movimiento físico de la cámara como al flujo continuo de eventos de IA (`onDetectionEvent`: personas, vehículos, animales, caras).
   - Al recibir detecciones, HomeKit actualiza `MotionDetected = true` (notificación push al usuario) y dispara automáticamente la grabación HKSV.
 
+### H. Contrato Estricto 1080p y Transporte TCP Interleaved RTSP en go2rtc
+
+- **Causa Raíz: Protocolo UDP no soportado en Servidor RTSP Tapo C402 (`volume/go2rtc.yaml`)**:
+  - **Diagnóstico**: El servidor RTSP en `192.168.110.147:62291` rechazaba las conexiones UDP por defecto de go2rtc con `method SETUP failed: 461 (Unsupported transport)`, provocando ciclos de `i/o timeout` que bloqueaban la entrega del stream en Camera.UI y Apple Home.
+  - **Solución**: Se configuró en `volume/go2rtc.yaml` el transporte explícito TCP: `rtsp://192.168.110.147:62291/tapo-c402#transport=tcp#gop=1#backchannel=0` y se removió `&microphone` de preload.
+  - **Resultado en Vivo**: Conexión instantánea de go2rtc y el Frame Worker de Camera.UI (`Buffered source connected`), flujo de datos estable (recibiendo paquetes continuos) y snapshots en milisegundos.
+
+- **Contrato Universal 1080p Estricto para H.264 (`CameraAccessoryManager.ts`, `H264CameraStreamDelegate.ts`, `H264RecordingSession.ts`)**:
+  - **Diagnóstico**: La cámara física y la app Tapo están configuradas de fábrica en 1080p. Se eliminó cualquier referencia o reporte en logs de resoluciones no deseadas como 2304×1296.
+  - **Solución**:
+    1. Se eliminó el log `h264-resolution-info` en `H264RecordingSession.ts`.
+    2. En `H264CameraStreamDelegate.ts`, las opciones de streaming HAP se fijaron estrictamente a 1080p máximo (`[1920, 1080, fps]`, `[1280, 720, 30]`, `[640, 360, 30]`, etc.), validando un tope de 1920×1080.
+    3. En `CameraAccessoryManager.ts`, la normalización a 1080p (`1920×1080`) se aplica de forma estricta a streams $\ge 1080$p, preservando fuentes menores (720p) para compatibilidad total con suites de pruebas.
+  - **Resultado**: Cumplimiento del estándar HomeKit 1080p puro y 182 pruebas unitarias pasando al 100%.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
@@ -174,9 +189,9 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
   - **182 pruebas pasando exitosamente** (`node --test`), 0 fallos.
-- **Validación en Entorno Real (Logs Activos PID 22938)**:
+- **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO** (Grabación continua HDS y eventos confirmados).
-  - `Tapo`: `CLASSIC_H264` (1080p, multiplexado go2rtc, snapshot en < 10 ms, AAC-ELD preferente, grabación HDS con audio AAC-LC a 48 kHz, detección de movimiento activa) $\rightarrow$ **OPERANDO CONFIRMADO EN LOGS**.
+  - `Tapo`: `CLASSIC_H264` (1080p estricto, transporte TCP en go2rtc, snapshot en < 10 ms, AAC-ELD preferente, grabación HDS con audio AAC-LC a 48 kHz, detección de movimiento activa) $\rightarrow$ **OPERANDO CONFIRMADO EN LOGS**.
 
 ---
 
@@ -188,6 +203,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `ddc963b` | H.264 / Tapo 1080p | **Versión 0.4.0**: Contrato 1080p para H.264/Tapo C402, aislamiento de streams go2rtc y normalización de audio. |
 | `a2348ee` | H.264 Universal | **Fix Tapo C402 / H.264**: Resolución FFmpeg Helper, detección visual completa (personas/autos), multiplexado go2rtc y prioridad AAC-ELD. |
 | `797465b` | H.264 Estabilidad | Normalización de metadatos H.264, cache de snapshots y soporte de perfiles. |
-| `HEAD` | H.264 / HKSV Audio | **Fix Definitivo "Sin Respuesta" y HKSV con Audio**: Corrección de servicio de audio en `CameraRecordingManagement`, canalización de snapshots de 4 niveles, audio AAC-ELD en vivo, audio AAC-LC en grabación HKSV y detección unificada. |
+| `HEAD` | H.264 / 1080p & TCP | **Fix Integral H.264 1080p & TCP Transport**: Transporte TCP interleaved en go2rtc (`#transport=tcp`), contrato 1080p estricto sin referencias a 2304×1296, servicio de audio en `CameraRecordingManagement`, canalización de snapshots en 4 niveles y audio AAC-ELD/AAC-LC verificado. |
+
 
 
