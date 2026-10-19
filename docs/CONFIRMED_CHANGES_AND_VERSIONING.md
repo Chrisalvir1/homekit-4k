@@ -2,8 +2,8 @@
 
 **Plugin**: `@chrisalvir/camera-ui-homekit-4k`  
 **Rama Base**: `phase/hksv3-local`  
-**Commit de Referencia Funcional**: `0e4431a378f52ad96a2b226c7555332b76e6893e`  
-**Fecha de Actualización**: 2026-10-18  
+**Versión**: `0.5.0` (Tag: `v0.5.0`)  
+**Fecha de Actualización**: 2026-10-19  
 
 ---
 
@@ -249,7 +249,8 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `0d4b940` | H.264 / 1080p & TCP | **Fix Integral H.264**: TCP interleaved go2rtc, contrato 1080p estricto, audio HKSV y snapshots 4 niveles. |
 | `c36365c` | H.264 / Probe & HKSV Sync | Retry probe H264 con backoff, firmware 0.4.0, HKSV Main profile + 1080p/720p, bitrate variable AAC-ELD y enlace reactivo de grabación. |
 | `4789b5f` | H.264 / UDP & Audio | Socket binding dual-stack UDP sin EINVAL, negociación universal AAC-ELD 16/24kHz y reloj RTCP dinámico. |
-| `HEAD` | H.264 / Normalización 1080p & Low-Delay | **Solución Integral de Video y Latencia**: Capping a 1080p con aceleración VideoToolbox (`scale='min(1920,iw)':-2`), flags low_delay para go2rtc, eliminación de probe bloqueante en startup y normalización de addressOverride. |
+| `15b4ed8` | H.264 / Normalización 1080p | Capping a 1080p con aceleración VideoToolbox (`scale='min(1920,iw)':-2`), flags low_delay para go2rtc, eliminación de probe bloqueante en startup y normalización de addressOverride. |
+| `v0.5.0` | Versión 0.5.0 Oficial | **Lanzamiento Universal H.264 & HEVC**: Transmisión 1080p fluida y sin "Sin Respuesta" con aceleración VideoToolbox, compatibilidad universal con cámaras 1080p/720p/360p, normalización de audio en vivo (AAC-ELD / Opus), grabación fMP4 HKSV en iCloud, detección completa de IA/movimiento y preservación íntegra de HEVC HKSV3. |
 
 
 

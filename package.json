@@ -1,7 +1,7 @@
 {
   "name": "@chrisalvir/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Exports selected Camera.UI cameras to HomeKit; HEVC video passthrough and camera-audio-to-Opus routes are under validation.",
   "author": "Chrisalvir",
