@@ -704,7 +704,7 @@ export class CameraAccessoryManager {
       delegate = new HapCameraStreamDelegate(this.host, cameraId, h264Selected,
         (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
-          cameraId, sourceId, sessionId, message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), await this.h264AudioRuntime(),
+          cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), await this.h264AudioRuntime(),
         undefined, h264Go2rtcStreamName, h264DirectRtspUrl);
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,

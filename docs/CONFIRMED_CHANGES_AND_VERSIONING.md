@@ -206,6 +206,20 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - `go2rtc`: `new consumer stream=cui_tapo_tapo_c402`
   - `FirmwareRevision`: `"0.4.0"` recibido y aceptado por iOS (`192.168.110.112`).
 
+- **Resolución Definitiva de "Sin Respuesta" en Stream en Vivo (H264 / Tapo C402)**:
+  - **Causa Raíz Identificada**:
+    1. En `H264CameraStreamDelegate.ts`, `prepareStream` ejecutaba `socket.bind(0, request.sourceAddress)`. En entornos macOS dual-stack, `request.sourceAddress` es entregado por HAP como `::ffff:192.168.110.x`. Al asociar un socket `udp4` a una dirección IPv6 mapeada, Node.js `dgram` arrojaba `EINVAL ::ffff:...`, haciendo fallar inmediatamente `Setup Endpoints` con error `-70402`.
+    2. En `startStream`, la validación de audio rechazaba cualquier frecuencia de muestreo de AAC-ELD distinta de 24 kHz (`codec === 'AAC_ELD' && request.audio.sample_rate !== 24`), provocando `start-failed: Unsupported negotiated H264 audio format` cuando los controladores Apple negociaban 16 kHz.
+  - **Correcciones Implementadas**:
+    1. Socket binding asíncrono seguro vía `bindUdp(family)` vinculando al puerto efímero `0` sin forzar la IP de interfaz, normalizando direcciones `::ffff:` para `udp4` tanto en `targetAddress` como en `addressOverride`.
+    2. Soporte universal de 16 kHz y 24 kHz para `AAC-eld` y `OPUS`, reloj RTCP dinámico según `sampleRate` negociado (`profile.sampleRate * 1000` para AAC-ELD, `48000` para OPUS).
+    3. Resolución inmediata de `ready` al primer paquete de cualquier pista (`video || audio`).
+    4. Diagnóstico enriquecido con `${error.message}` en `CameraAccessoryManager.ts`.
+  - **Verificación en Vivo (Logs 23:29:16)**:
+    - `prepare-ready` $\rightarrow$ Setup Endpoints `status: 0` $\rightarrow$ HTTP 204.
+    - `start-ready` $\rightarrow$ `HomeKit negotiated H264 audio AAC_ELD 24kHz mono 24kbps; RTP clock 24000; video copy` $\rightarrow$ Selected RTP Stream Configuration `status: 0` $\rightarrow$ HTTP 204.
+    - Stream en vivo activo hacia Apple HomeKit sin "Sin Respuesta".
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
@@ -215,7 +229,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - **182 pruebas pasando exitosamente** (`node --test`), 0 fallos.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (1920×1080 estricto, TCP go2rtc, probe retry, snapshot < 10 ms, AAC-ELD en vivo, HKSV con AAC-LC 48 kHz activo, firmware 0.4.0) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (1920×1080 estricto, TCP go2rtc, stream en vivo AAC-ELD 24kHz, snapshots < 100 ms, grabación HKSV iCloud activa, detección motion/object operativa) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
 
 ---
 
@@ -228,7 +242,8 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `a2348ee` | H.264 Universal | **Fix Tapo C402 / H.264**: Resolución FFmpeg Helper, detección visual completa, multiplexado go2rtc y prioridad AAC-ELD. |
 | `797465b` | H.264 Estabilidad | Normalización de metadatos H.264, cache de snapshots y soporte de perfiles. |
 | `0d4b940` | H.264 / 1080p & TCP | **Fix Integral H.264**: TCP interleaved go2rtc, contrato 1080p estricto, audio HKSV y snapshots 4 niveles. |
-| `HEAD` | H.264 / Probe & HKSV Sync | **Fix "Sin Respuesta" y Sincronización HKSV Total**: Retry probe H264 con backoff, firmware 0.4.0, HKSV Main profile + 1080p/720p, bitrate variable AAC-ELD y enlace reactivo de grabación. |
+| `c36365c` | H.264 / Probe & HKSV Sync | Retry probe H264 con backoff, firmware 0.4.0, HKSV Main profile + 1080p/720p, bitrate variable AAC-ELD y enlace reactivo de grabación. |
+| `HEAD` | H.264 / UDP & Stream Fix | **Eliminación Definitiva de "Sin Respuesta"**: Corrección de socket binding UDP (evitando EINVAL en IPv4 dual-stack), negociación de audio universal AAC-ELD 16/24kHz y activación de stream en vivo. |
 
 
 

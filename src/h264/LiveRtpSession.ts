@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import { inputArgs, probeH264Audio, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
 
-export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 16 | 24; packetTime: 20;
+export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number }
 export interface H264LiveSession { start(): Promise<void>; close(): Promise<void> }
 export function liveArgs(input: string, profile: H264LiveProfile, videoPort: number, audioPort: number): string[] {
