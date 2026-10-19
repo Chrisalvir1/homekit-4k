@@ -28,21 +28,31 @@ export function h264SenderReport(track: { ssrc: number; stats: Stats }, clock: n
 
 function normalizeSourceAddress(family: 'udp4' | 'udp6', sourceAddress?: string): string | undefined {
   if (!sourceAddress) return undefined;
-  if (family === 'udp4' && sourceAddress.startsWith('::ffff:')) return sourceAddress.slice(7);
+  if (sourceAddress.startsWith('::ffff:')) {
+    const v4 = sourceAddress.slice(7);
+    return family === 'udp4' ? v4 : sourceAddress;
+  }
   if (family === 'udp6') return sourceAddress.split('%')[0];
   return sourceAddress;
 }
 
-async function bindUdp(family: 'udp4' | 'udp6'): Promise<Socket> {
-  const socket = createSocket(family);
-  await new Promise<void>((resolve, reject) => {
-    const onError = (error: Error) => { socket.off('listening', onListening); reject(error); };
-    const onListening = () => { socket.off('error', onError); resolve(); };
-    socket.once('error', onError);
-    socket.once('listening', onListening);
-    socket.bind(0);
-  });
-  return socket;
+async function bindUdp(family: 'udp4' | 'udp6', sourceAddress?: string): Promise<Socket> {
+  const bindHost = normalizeSourceAddress(family, sourceAddress);
+  const tryBind = async (host?: string): Promise<Socket> => {
+    const socket = createSocket(family);
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => { socket.off('listening', onListening); try { socket.close(); } catch { /* ignore */ } reject(error); };
+      const onListening = () => { socket.off('error', onError); resolve(); };
+      socket.once('error', onError);
+      socket.once('listening', onListening);
+      if (host) socket.bind(0, host); else socket.bind(0);
+    });
+    return socket;
+  };
+  if (bindHost) {
+    try { return await tryBind(bindHost); } catch { /* fall back to wildcard bind */ }
+  }
+  return tryBind();
 }
 
 export class H264CameraStreamDelegate implements CameraStreamingDelegate {
@@ -76,21 +86,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   }
   handleSnapshotRequest(request: { width: number; height: number }, callback: (error?: Error, buffer?: Buffer) => void): void {
     const fetchSnapshot = async (): Promise<Buffer> => {
-      // 1. First attempt: Camera.UI cached snapshot (fastest, typically < 10ms)
-      try {
-        const image = await Promise.race([
-          this.host.snapshotJpeg(this.cameraId, request.width, request.height),
-          new Promise<undefined>(resolve => setTimeout(resolve, 1_500)),
-        ]);
-        if (image && image.length >= 4 && image[0] === 0xff && image[1] === 0xd8) {
-          this.lastSnapshot = image;
-          this.report(`snapshot-cameraui-success: ${image.length} bytes`);
-          return image;
-        }
-      } catch (error) {
-        this.report(`snapshot-cameraui-fallback: ${error instanceof Error ? error.message : String(error)}`);
-      }
-      // 2. Second attempt: go2rtc frame endpoint
+      // 1. First attempt: go2rtc frame endpoint (instantaneous from memory, typically < 20ms)
       if (this.go2rtcStream) {
         try {
           const https = await import('node:https');
@@ -112,6 +108,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         } catch (error) {
           this.report(`snapshot-go2rtc-fallback: ${error instanceof Error ? error.message : String(error)}`);
         }
+      }
+      // 2. Second attempt: Camera.UI cached snapshot
+      try {
+        const image = await Promise.race([
+          this.host.snapshotJpeg(this.cameraId, request.width, request.height),
+          new Promise<undefined>(resolve => setTimeout(resolve, 1_500)),
+        ]);
+        if (image && image.length >= 4 && image[0] === 0xff && image[1] === 0xd8) {
+          this.lastSnapshot = image;
+          this.report(`snapshot-cameraui-success: ${image.length} bytes`);
+          return image;
+        }
+      } catch (error) {
+        this.report(`snapshot-cameraui-fallback: ${error instanceof Error ? error.message : String(error)}`);
       }
       // 3. Third attempt: In-memory cached snapshot if available
       if (this.lastSnapshot) {
@@ -180,7 +190,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       : request.targetAddress;
     try {
       for (let i = 0; i < 2; i++) {
-        const socket = await bindUdp(family);
+        const socket = await bindUdp(family, request.sourceAddress);
         const address = socket.address();
         if (typeof address === 'string') throw new Error('Invalid H264 UDP endpoint');
         const key = randomBytes(16), salt = randomBytes(14);
@@ -193,7 +203,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         video: tracks[0]!, audio: tracks[1]!, cancelled: false });
       const addressOverride = normalizeSourceAddress(family, request.sourceAddress) ?? request.sourceAddress;
       return {
-        ...(addressOverride ? { addressOverride } : {}),
+        addressOverride,
         video: { port: tracks[0]!.port, ssrc: tracks[0]!.ssrc, srtp_key: Buffer.from(keys[0]!.key), srtp_salt: Buffer.from(keys[0]!.salt) },
         audio: { port: tracks[1]!.port, ssrc: tracks[1]!.ssrc, srtp_key: Buffer.from(keys[1]!.key), srtp_salt: Buffer.from(keys[1]!.salt) }
       };
@@ -259,16 +269,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       clearTimeout(readyTimeout);
       const watchdog = setTimeout(() => {
         if (!session.video.stats && !session.audio.stats && !session.cancelled) {
-          failure(new Error('H264 live produced no complete video/audio output within 15 seconds'));
+          failure(new Error('H264 live produced no complete video/audio output within 20 seconds'));
         }
-      }, 15_000);
+      }, 20_000);
       watchdog.unref();
       if (session.cancelled) throw new Error('H264 live startup cancelled');
       const cname = `h264-${randomBytes(8).toString('hex')}`;
       session.rtcp = setInterval(() => {
         for (const [track, port, clock] of [[session.video, session.videoPort, 90_000], [session.audio, session.audioPort, codec === 'OPUS' ? 48_000 : profile.sampleRate * 1000]] as const) {
           if (!track.stats || session.cancelled) continue;
-          if (Date.now() - track.stats.at > 15_000) { failure(new Error('H264 live media stalled for 15 seconds')); break; }
+          if (Date.now() - track.stats.at > 20_000) { failure(new Error('H264 live media stalled for 20 seconds')); break; }
           try { track.socket.send(track.crypto.protectRtcp(h264SenderReport({ ssrc: track.ssrc, stats: track.stats }, clock, cname)), port, session.address, error => { if (error) failure(error); }); }
           catch (error) { failure(safeError(error)); }
         }

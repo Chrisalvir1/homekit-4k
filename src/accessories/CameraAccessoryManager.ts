@@ -748,7 +748,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.3');
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.5.4');
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);
@@ -794,18 +794,49 @@ export class CameraAccessoryManager {
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime);
     this.bindCameraEntities(live, cameraSensors, runtime);
+    let motionDwellTimer: ReturnType<typeof setTimeout> | undefined;
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
-      const loose = event as unknown as { types?: string[]; triggers?: Array<{ type: string }> };
-      const hasDetection = !loose.types && !loose.triggers
+      const loose = event as unknown as {
+        id?: string;
+        types?: string[];
+        triggers?: Array<{ type: string }>;
+        state?: string;
+        det?: Array<{ label?: string }>;
+        segments?: Array<{ detections?: Array<{ label?: string; moving?: boolean }> }>;
+      };
+      const hasTypes = Array.isArray(loose.types) && loose.types.length > 0;
+      const hasTriggers = Array.isArray(loose.triggers) && loose.triggers.length > 0;
+      const detections = (loose.segments?.flatMap(s => s.detections ?? []) ?? []).concat(loose.det ?? []);
+      const hasDetections = detections.length > 0;
+      const hasDetection = (!hasTypes && !hasTriggers && !hasDetections)
         || loose.types?.some(t => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(t))
         || loose.triggers?.some(trigger => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(trigger.type))
+        || detections.some(d => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(d.label ?? ''))
         || (loose.types?.length ?? 0) > 0;
       if (!controller?.motionService || !hasDetection) return;
-      if (type === 'end' || event.state === 'ended') live.activeMotionEvents.delete(event.id);
-      else live.activeMotionEvents.add(event.id);
-      controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected,
-        live.activeMotionEvents.size > 0 || this.host.sensorsForCamera(cameraId)
-          .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true));
+      if (type === 'end' || loose.state === 'ended') {
+        if (loose.id) live.activeMotionEvents.delete(loose.id);
+      } else {
+        if (loose.id) live.activeMotionEvents.add(loose.id);
+      }
+      const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
+        .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
+      const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
+      if (isMotion) {
+        if (motionDwellTimer) clearTimeout(motionDwellTimer);
+        controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, true);
+        // Safety dwell timer (15s): If a continuous detection (e.g. parked vehicle) keeps the event
+        // open indefinitely, pulse MotionDetected back to false so future motion triggers new HKSV clips.
+        motionDwellTimer = setTimeout(() => {
+          live.activeMotionEvents.clear();
+          controller?.motionService?.updateCharacteristic(runtime.Characteristic.MotionDetected,
+            this.host.sensorsForCamera(cameraId).some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true));
+        }, 15_000);
+        motionDwellTimer.unref();
+      } else {
+        if (motionDwellTimer) { clearTimeout(motionDwellTimer); motionDwellTimer = undefined; }
+        controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
+      }
     }));
     this.live.set(cameraId, live);
     try {

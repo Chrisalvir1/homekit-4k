@@ -9,9 +9,9 @@ import { inputArgs, inspectH264AudioRuntime, probeH264Audio, safeError, stopChil
 
 export function h264RecordingArgs(input: string, audio: boolean, bitrate: number, fragmentUs: number): string[] {
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input), '-map', '0:v:0', '-c:v', 'copy',
-    ...(audio ? ['-map', '0:a:0', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '1',
-      '-b:a', `${bitrate}k`, '-af', 'aresample=async=1'] : ['-an']),
-    '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(fragmentUs),
+    ...(audio ? ['-map', '0:a:0?', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '1',
+      '-b:a', `${bitrate}k`, '-af', 'aresample=async=1:first_pts=0'] : ['-an']),
+    '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
     '-flush_packets', '1', '-f', 'mp4', 'pipe:1'];
 }
 /** H264-only fMP4 producer. Missing audio fails explicitly; synthetic silence is never substituted. */
@@ -108,7 +108,9 @@ export class H264RecordingSession implements RecordingFmp4Session {
   private fail(error: Error): void {
     if (this.error || this.stopping) return;
     if (this.watchdog) clearInterval(this.watchdog);
-    this.error = error; this.rejectInit(error); this.wake?.(); void stopChild(this.child, this.exited);
+    this.error = error; this.rejectInit(error); this.wake?.();
+    this.report('h264-recording-failed', { message: error.message });
+    void stopChild(this.child, this.exited);
   }
   async stop(): Promise<void> {
     if (this.closing) return await this.closing;

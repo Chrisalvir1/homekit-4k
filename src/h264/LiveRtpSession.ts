@@ -28,11 +28,11 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
       ];
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
     ...videoArgs,
-    '-map', '0:a:0', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
+    '-map', '0:a:0?', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
 }
 /** One demuxer: native H264 packets and normalized audio share the input timeline. */

@@ -2,7 +2,7 @@
 
 **Plugin**: `@chrisalvir/camera-ui-homekit-4k`  
 **Rama Base**: `phase/hksv3-local`  
-**Versión**: `0.5.1` (Tag: `v0.5.1`)  
+**Versión**: `0.5.4` (Tag: `v0.5.4`)  
 **Fecha de Actualización**: 2026-10-19  
 
 ---
@@ -300,6 +300,29 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
       - Agregadas pruebas unitarias en `tests/state.test.ts` para verificar `compareSemver` y `checkForGitHubUpdate`.
    5. **Firmware Revision Actualizada**: Actualizada a `0.5.3` en accesorios HAP para reflejar la versión activa ante todos los clientes HomeKit.
 
+### G. Subversión v0.5.4: Recuperación de Sesión HKSV fMP4, Temporizador Dwell para OpenCV/CoreML y Enlace UDP iOS/tvOS
+
+- **Fecha**: 19 de Octubre de 2026
+- **Causas Raíz Identificadas**:
+   1. **Bloqueo de Grabación HKSV por Eventos Continuos de OpenCV / CoreML (`CameraAccessoryManager.ts`)**:
+      - Camera.UI emite eventos de detección de objetos analizados mediante OpenCV y CoreML (por ejemplo, vehículo estacionado `tracker=[vehicle#578,static]` o presencia continua).
+      - El evento de detección permanecía activo durante decenas de minutos sin emitir `end`.
+      - Como la característica `MotionDetected` se mantenía en `true` indefinidamente, Apple HomeKit nunca recibía el ciclo `false -> true` imprescindible para ordenar el inicio de nuevos clips de grabación HKSV.
+      - **Solución**: Se implementó un temporizador de dwell de 15 segundos (`motionDwellTimer`) y una inspección profunda de eventos (`det`, `segments.detections`, `triggers` y `types`). Cuando se recibe un evento visual o de IA, se notifica `MotionDetected = true` y se programa un retorno de seguridad a `false` a los 15 segundos. Cada nuevo movimiento o evento de seguimiento renueva el pulso, asegurando que Apple HomeKit reciba siempre el flanco de subida necesario para disparar grabaciones HKSV en iCloud.
+   2. **Sesiones de Grabación Huérfanas y Fragmento Único Abortado (`CameraUiHdsRecordingDelegate.ts`)**:
+      - Al presentarse una reconexión RTSP o expirar el watchdog de inactividad de 30 segundos, el proceso FFmpeg finalizaba y `collect()` terminaba sin limpiar `this.session`.
+      - En la siguiente solicitud de clip de Apple HomeKit, `this.session` seguía apuntando a la sesión muerta: entregaba 1 único fragmento del prebuffer (ej. 742 KB) y se bloqueaba esperando en `consumer.wake`, provocando que HomeKit abortara la grabación a los 16 segundos con `Recording stream request cancelled`.
+      - **Solución**: Se introdujo un bloque `finally` en `collect()` que limpia inmediatamente `this.session = undefined` y `this.collectorAbort = undefined`, y si la grabación sigue activa (`this.active`), programa un reinicio automático en 1 segundo (`this.startSession(source, sessionParams)`). Adicionalmente, `handleRecordingStreamRequest` filtra fragmentos del prebuffer descartando aquellos más antiguos que `maxPrebufferMs`.
+   3. **Robustez y Resincronización en Grabación H.264 (`H264RecordingSession.ts`)**:
+      - Mapeo de audio opcional `-map 0:a:0?` para evitar caídas si la cámara omite paquetes de audio temporalmente.
+      - Inclusión de filtro de audio `aresample=async=1:first_pts=0` para mantener la sincronización PTS exacta entre pistas de audio y video.
+      - Límite máximo de duración de fragmento fijado a 2 segundos (`Math.min(2_000_000, fragmentUs)`).
+   4. **Enlace Estricto de Sockets UDP para iPhone y Apple TV (`H264CameraStreamDelegate.ts`)**:
+      - `bindUdp` vincula los sockets a la dirección origen normalizada (`normalizeSourceAddress(family, sourceAddress)`), evitando que los paquetes salientes hacia iPhone (`192.168.110.112`) o Apple TV (`192.168.110.4`) se descarten por discrepancia de interfaz.
+      - `prepare()` provee siempre `addressOverride`.
+      - Watchdog de flujo inicial ampliado a 20 segundos para tolerar el tiempo de despertar en cámaras de batería.
+   5. **Firmware Revision Actualizada**: Actualizada a `0.5.4` en accesorios HAP.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
@@ -309,7 +332,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - **185 pruebas pasando exitosamente** (`node --test`), 0 fallos, 6 skipped.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (Publicación HAP garantizada con fallback nominal 1080p, stream H.264 + AAC-ELD/Opus con filtro de escala corregido, slots liberados a `AVAILABLE` en `StreamingStatus`, grabación fMP4 HKSV en iCloud activa y recepción continua en Apple TV y dispositivos Apple) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (Publicación HAP 1080p, stream H.264 en iPhone/Apple TV/Mac, pulsos de movimiento para OpenCV/CoreML reactivando grabaciones HKSV y autorrecuperación limpia de sesiones fMP4) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
   - `Actualizaciones GitHub`: Integradas en UI y verificadas contra API de GitHub $\rightarrow$ **OPERATIVO**.
 
 ---
@@ -330,6 +353,8 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `v0.5.1` | H.264 iPhone / Apple TV Fix | **Resolución de "Sin Respuesta" en iOS y tvOS**: Soporte completo de peticiones `reconfigure` sin error -70402, eliminación del bloqueo síncrono `await ready` en `start()` para responder a HAP en < 50 ms (evitando timeouts de 5 s), bitrate y fps adaptativos en `LiveRtpSession`, y suite de 183 pruebas pasando. |
 | `v0.5.2` | H.264 Scale Filter, Slot Unlock & Probe Fallback | **Corrección de "Sin Respuesta" en Todos los Dispositivos**: Escape de coma en filtro de escala FFmpeg (`scale=w='min(1920\,iw)':h=-2`), liberación garantizada de slots de streaming (`forceStopStreamingSession`), publicación resiliente con fallback nominal 1080p H.264 ante demoras de red y aceptación universal de resoluciones de clientes Apple. |
 | `v0.5.3` | GitHub Updater & UI Actions | **Actualizador de GitHub Integrado en Camera.UI**: Detección automática de nuevas versiones y tags desde GitHub API, botones interactivos en Ajustes > Plugins > HOMEKIT 4K ("Comprobar actualizaciones" y "Actualizar a la última versión"), reinicio automático del worker en 5s, verificación de arranque en background y 185 pruebas unitarias pasando. |
+| `v0.5.4` | HKSV Recovery, Dwell & Socket Fix | **Autorrecuperación de Grabación HKSV, Detección OpenCV/CoreML y Streaming iOS/tvOS**: Temporizador dwell de 15s para eventos continuos permitiendo pulsos repetidos para HKSV, limpieza y auto-reinicio de sesiones de grabación huérfanas en `CameraUiHdsRecordingDelegate`, binding UDP exacto a interfaz de origen para iPhone/Apple TV, filtro `aresample` y duración de fragmentos optimizada. |
+
 
 
 

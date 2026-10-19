@@ -78,7 +78,8 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       if (!initial.length) throw new Error('Camera.UI returned an empty FMP4 initialization segment');
       this.diagnostic('hds-stream-start', { streamId, initBytes: initial.length, videoCodec: this.options.videoCodec ?? 'h264',
         audioCodec: this.audioEnabled ? 'aac-lc' : 'none', bufferedFragments: this.prebuffer.length });
-      const buffered = [...this.prebuffer];
+      const now = Date.now();
+      const buffered = this.prebuffer.filter(f => now - f.at <= this.maxPrebufferMs);
       consumer = { queue: [], closed: false }; this.consumers.add(consumer);
       const offsets = new Map<number, bigint>();
       const video = this.options.videoCodec === 'hevc' ? Fmp4Inspector.inspectInit(initial) : undefined;
@@ -189,6 +190,19 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       if (!abort.signal.aborted) {
         const failure = asError(error); this.report('fragment-stream', failure);
         for (const consumer of this.consumers) { consumer.error = failure; consumer.wake?.(null); consumer.wake = undefined; }
+      }
+    } finally {
+      if (this.session === session) {
+        this.session = undefined;
+        this.collectorAbort = undefined;
+        if (this.active && !this.stopped && this.configuration) {
+          this.diagnostic('session-restarting', { codec: this.options.videoCodec ?? 'h264' });
+          setTimeout(() => {
+            if (this.active && !this.stopped && !this.session) {
+              void this.ensureSession().catch(err => this.report('session-restart-failed', asError(err)));
+            }
+          }, 1_000).unref();
+        }
       }
     }
   }
