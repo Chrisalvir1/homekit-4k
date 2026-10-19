@@ -238,7 +238,7 @@ export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStre
     recording: { delegate: recordingDelegate, options: {
       prebufferLength: 8_000,
       mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
-      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: streamingOptions.video.resolutions },
+      video: { type: 0, parameters: { profiles: [0, 1, 2], levels: [0, 1, 2] }, resolutions: streamingOptions.video.resolutions },
       audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
     } } });
 }

@@ -660,7 +660,7 @@ export class CameraAccessoryManager {
           throw new Error('No snapshot available from go2rtc or Camera.UI');
         } });
     } else {
-      const measured = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+      const measured = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
       if (!measured || measured.probeStatus !== 'AVAILABLE' || measured.codec?.value !== 'H264' ||
         measured.codec.provenance !== 'PROBED' || !measured.width || !measured.height ||
         measured.width.provenance !== 'PROBED' || measured.height.provenance !== 'PROBED') {
@@ -683,13 +683,12 @@ export class CameraAccessoryManager {
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
           cameraId, sourceId, sessionId, message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), await this.h264AudioRuntime(),
         undefined, go2rtcStreamName, directCameraRtspUrl);
-      const motionSensors = this.host.sensorsForCamera(cameraId).filter(sensor => sensor.type === 'motion');
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
           message: `H264 HKSV ${stage}`, details }), directCameraRtspUrl);
-      controller = makeCameraController(runtime, delegate, motionSensors.length > 0, recordingDelegate);
+      controller = makeCameraController(runtime, delegate, true, recordingDelegate);
     }
     const username = accessoryUsername(identity.accessoryId);
     const hapUuid = runtime.uuid.generate(identity.accessoryId);
@@ -710,12 +709,14 @@ export class CameraAccessoryManager {
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection,
       sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(motionSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
-    const audioSetting = videoMode === 'HKSV3_LOCAL_HEVC'
-      ? controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive)
-      : controller?.recordingManagement?.operatingModeService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
+    const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
       const recorder = recordingDelegate;
-      const applyAudio = () => recorder.setAudioEnabled(audioSetting.value === true || audioSetting.value === 1);
+      const applyAudio = () => {
+        const val = audioSetting.value;
+        const enabled = val === undefined ? true : (val === true || val === 1);
+        recorder.setAudioEnabled(enabled);
+      };
       audioSetting.on('change', applyAudio); applyAudio();
       live.sensorSubscriptions.push(new Disposable(() => { audioSetting.removeListener('change', applyAudio); }));
     }
@@ -739,11 +740,8 @@ export class CameraAccessoryManager {
         || loose.triggers?.some(trigger => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(trigger.type))
         || (loose.types?.length ?? 0) > 0;
       if (!controller?.motionService || !hasDetection) return;
-      // Camera.UI's SDK emits lifecycle type=start/end. Some producers do
-      // not duplicate that state in event.state, so start must be sufficient
-      // evidence for MotionDetected; end clears only this event id.
-      if (type === 'start' || event.state === 'active') live.activeMotionEvents.add(event.id);
-      else if (type === 'end' || event.state === 'ended') live.activeMotionEvents.delete(event.id);
+      if (type === 'end' || event.state === 'ended') live.activeMotionEvents.delete(event.id);
+      else live.activeMotionEvents.add(event.id);
       controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected,
         live.activeMotionEvents.size > 0 || this.host.sensorsForCamera(cameraId)
           .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true));

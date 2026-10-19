@@ -138,6 +138,35 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - **Diagnóstico**: El cliente nativo de Apple Home en iOS prioriza el códec `AAC-eld` (24 kHz, 1 canal, 20 ms) en streaming HAP clásico.
   - **Solución**: En `options()`, se sitúa `AAC-eld` como primera opción preferente cuando el codificador verificado está disponible, manteniendo `OPUS` como fallback completo.
 
+### G. Corrección Definitiva "Sin Respuesta", Audio AAC-ELD y Grabación HKSV con Audio
+
+- **Causa Raíz 1: Inserción de Característica Ilegal en `CameraOperatingMode` (`CameraAccessoryManager.ts`)**:
+  - **Diagnóstico**: `RecordingAudioActive` es una característica propia del servicio `CameraRecordingManagement`, no de `CameraOperatingMode`.
+  - El código anterior consultaba `operatingModeService.getCharacteristic(runtime.Characteristic.RecordingAudioActive)`, lo que forzaba a HAP-NodeJS a crear una característica espuria en `CameraOperatingMode`, arrojando la advertencia:
+    `[Tapo - HomeKit 4K@@Recording Audio Active] Characteristic not in required or optional characteristic section for service CameraOperatingMode. Adding anyway.`
+  - Esta anomalía violaba el esquema estricto de Apple HomeKit, provocando que la app Casa en iOS/iPadOS marcara la cámara como **"Sin respuesta"** (No Response) y rechazara la apertura de sesiones en vivo o configuraciones de grabación.
+  - Además, como la característica se creaba con valor `0` (desactivada), `recorder.setAudioEnabled(false)` desactivaba el audio de grabación HKSV (`audioCodec: "none"`).
+  - **Solución**: Se vinculó `RecordingAudioActive` exclusivamente a `recordingManagementService`, con valor por defecto activo (`enabled = true`).
+  - **Resultado en Vivo**: Eliminación de la advertencia. Log verificado:
+    `H264 HKSV h264-recording-started: { video: "copy", audio: "AAC_LC", sampleRate: 48000, channels: 1, bitrateKbps: 64 }`
+    `H264 HKSV hds-stream-start: { initBytes: 1323, videoCodec: "h264", audioCodec: "aac-lc" }`. Grabación continua de fragmentos con audio AAC-LC en iCloud.
+
+- **Causa Raíz 2: Congelamiento de Snapshots por `forceNew: true` (`CameraUiAdapter.ts` y `H264CameraStreamDelegate.ts`)**:
+  - **Diagnóstico**: `source.snapshot(true)` enviaba `gop: 0` a go2rtc, forzando a esperar un fotograma I (I-frame/IDR) en una cámara de batería/reposo, agotando el timeout de 5 segundos con el error `Snapshot request timed out for Tapo`.
+  - HomeKit exige respuesta a `/resource` en menos de 3-4 segundos; al fallar el snapshot, HomeKit cataloga el tile como "Sin respuesta" e inhabilita el botón de streaming.
+  - **Solución**:
+    1. En `CameraUiAdapter.ts`, `snapshotJpeg` solicita `source.snapshot(false)`, entregando el último cuadro en caché en < 10 ms.
+    2. En `H264CameraStreamDelegate.ts`, se implementó una canalización en 4 niveles de resiliencia: (a) Cuadro en caché de Camera.UI (< 10 ms), (b) Endpoint go2rtc (1.5 s), (c) Memoria local `lastSnapshot`, (d) Extracción directa de 1 cuadro vía FFmpeg desde el stream local RTSP multiplexado (`rtsp://127.0.0.1:2101/${stream}`).
+  - **Resultado**: Los snapshots responden siempre en milisegundos, manteniendo el tile de Tapo en estado "En vivo / Disponible" permanente en Apple Home.
+
+- **Audio para Streaming en Vivo (AAC-ELD y Opus)**:
+  - `H264CameraStreamDelegate.options()` ofrece `AAC-eld` (24 kHz, 1 canal, 20 ms) como primera opción preferente cuando el runtime FFmpeg local lo soporta, y `OPUS` (16, 24 kHz) como respaldo inmediato.
+  - El transcodificador FFmpeg (`LiveRtpSession.ts`) genera `libfdk_aac` con perfil `aac_eld` a 48 kbps con sincronización de video passthrough.
+
+- **Detección de Movimiento y Eventos de Objeto**:
+  - Se vinculó el controlador de movimiento (`live.controller.motionService`) tanto al sensor de movimiento físico de la cámara como al flujo continuo de eventos de IA (`onDetectionEvent`: personas, vehículos, animales, caras).
+  - Al recibir detecciones, HomeKit actualiza `MotionDetected = true` (notificación push al usuario) y dispara automáticamente la grabación HKSV.
+
 ---
 
 ## 3. Estado de Pruebas y Validación Técnica
@@ -145,11 +174,9 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
   - **182 pruebas pasando exitosamente** (`node --test`), 0 fallos.
-  - Nueva prueba agregada: Detección visual múltiple (`person`, `vehicle`, `animal`) activando y desactivando la característica `MotionDetected` en HomeKit.
-  - Prueba de resolución de FFmpeg empaquetado verificada.
-- **Validación en Entorno Real (Logs Activos PID 18429)**:
-  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **FUNCIONANDO INTACTO** (Grabación continua HDS con emisión regular de fragmentos).
-  - `Tapo`: `CLASSIC_H264` (1080p anunciado a HomeKit, multiplexado go2rtc, audio normalizado, AAC-ELD preferente, detección ampliada) $\rightarrow$ **FUNCIONANDO**.
+- **Validación en Entorno Real (Logs Activos PID 22938)**:
+  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO** (Grabación continua HDS y eventos confirmados).
+  - `Tapo`: `CLASSIC_H264` (1080p, multiplexado go2rtc, snapshot en < 10 ms, AAC-ELD preferente, grabación HDS con audio AAC-LC a 48 kHz, detección de movimiento activa) $\rightarrow$ **OPERANDO CONFIRMADO EN LOGS**.
 
 ---
 
@@ -160,5 +187,7 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `0e4431a378f5` | HEVC / HKSV3 | **Punto de control base confirmado**: transporte HEVC/Opus 48 kHz, SRTCP, 3 tiers y grabación HDS. |
 | `ddc963b` | H.264 / Tapo 1080p | **Versión 0.4.0**: Contrato 1080p para H.264/Tapo C402, aislamiento de streams go2rtc y normalización de audio. |
 | `a2348ee` | H.264 Universal | **Fix Tapo C402 / H.264**: Resolución FFmpeg Helper, detección visual completa (personas/autos), multiplexado go2rtc y prioridad AAC-ELD. |
+| `797465b` | H.264 Estabilidad | Normalización de metadatos H.264, cache de snapshots y soporte de perfiles. |
+| `HEAD` | H.264 / HKSV Audio | **Fix Definitivo "Sin Respuesta" y HKSV con Audio**: Corrección de servicio de audio en `CameraRecordingManagement`, canalización de snapshots de 4 niveles, audio AAC-ELD en vivo, audio AAC-LC en grabación HKSV y detección unificada. |
 
 

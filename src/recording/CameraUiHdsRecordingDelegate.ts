@@ -37,6 +37,10 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       .catch(error => this.report('audio-setting', asError(error)));
   }
 
+  updateRecordingAudioActive(active: boolean): void {
+    this.setAudioEnabled(active);
+  }
+
   updateRecordingActive(active: boolean): void {
     if (this.stopped || this.active === active) return;
     this.active = active;
@@ -202,7 +206,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     if (consumer.queue.length) return consumer.queue.shift();
     let next: Buffer | null;
     try {
-      next = await waitFor(new Promise<Buffer | null>(resolve => { consumer.wake = resolve; }), signal, 15_000, 'Fragment timeout');
+      next = await waitFor(new Promise<Buffer | null>(resolve => { consumer.wake = resolve; }), signal, 30_000, 'Fragment timeout');
     } catch (error) {
       if (signal?.aborted || consumer.closed) return undefined;
       throw error;

@@ -161,7 +161,15 @@ export class CameraUiAdapter {
     const camera = this.assigned.get(cameraId);
     const source = camera?.snapshotSource ?? camera?.streamSource;
     if (!source) return undefined;
-    const result = await source.snapshot(true);
+    let result = await source.snapshot(false);
+    if (!result) {
+      try {
+        result = await Promise.race([
+          source.snapshot(true),
+          new Promise<undefined>(resolve => setTimeout(resolve, 2_000)),
+        ]);
+      } catch { /* ignore fallback errors */ }
+    }
     if (!result) return undefined;
     // Camera.UI's snapshot API does not accept requested dimensions. Do not
     // imply a resize; HAP's snapshot callback can return the host JPEG as-is.

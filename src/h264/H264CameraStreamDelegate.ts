@@ -27,6 +27,7 @@ export function h264SenderReport(track: { ssrc: number; stats: Stats }, clock: n
 }
 export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   private readonly sessions = new Map<string, Session>();
+  private lastSnapshot?: Buffer;
   constructor(private readonly host: CameraUiAdapter, readonly cameraId: string, readonly selected: SelectedCameraStream,
     private readonly report: (message: string, error?: Error, sessionId?: string) => void,
     private readonly runtime: H264AudioRuntime, private readonly factory?: H264LiveFactory,
@@ -44,18 +45,35 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     return { supportedCryptoSuites: [0], video: { codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
       resolutions },
       audio: { comfort_noise: false, codecs: [
-        ...(this.runtime.aacEld ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 1 as const, samplerate: [24 as const] }] : []),
-        { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+        ...(this.runtime.aacEld
+          ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 1 as const, samplerate: [24 as const] }]
+          : []),
+        { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] },
       ] } };
   }
   handleSnapshotRequest(request: { width: number; height: number }, callback: (error?: Error, buffer?: Buffer) => void): void {
     const fetchSnapshot = async (): Promise<Buffer> => {
+      // 1. First attempt: Camera.UI cached snapshot (fastest, typically < 10ms)
+      try {
+        const image = await Promise.race([
+          this.host.snapshotJpeg(this.cameraId, request.width, request.height),
+          new Promise<undefined>(resolve => setTimeout(resolve, 1_500)),
+        ]);
+        if (image && image.length >= 4 && image[0] === 0xff && image[1] === 0xd8) {
+          this.lastSnapshot = image;
+          this.report(`snapshot-cameraui-success: ${image.length} bytes`);
+          return image;
+        }
+      } catch (error) {
+        this.report(`snapshot-cameraui-fallback: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      // 2. Second attempt: go2rtc frame endpoint
       if (this.go2rtcStream) {
         try {
           const https = await import('node:https');
           const url = `https://127.0.0.1:2100/api/frame.jpeg?src=${encodeURIComponent(this.go2rtcStream)}`;
           const buf = await new Promise<Buffer>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('go2rtc snapshot timeout')), 4_000);
+            const timer = setTimeout(() => reject(new Error('go2rtc snapshot timeout')), 1_500);
             https.get(url, { rejectUnauthorized: false, headers: { Authorization: `Basic ${Buffer.from('admin:admin').toString('base64')}` } }, res => {
               const chunks: Buffer[] = [];
               res.on('data', chunk => chunks.push(Buffer.from(chunk)));
@@ -64,6 +82,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             }).on('error', err => { clearTimeout(timer); reject(err); });
           });
           if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+            this.lastSnapshot = buf;
             this.report(`snapshot-go2rtc-success: ${buf.length} bytes`);
             return buf;
           }
@@ -71,17 +90,49 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           this.report(`snapshot-go2rtc-fallback: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      const image = await Promise.race([
-        this.host.snapshotJpeg(this.cameraId, request.width, request.height),
-        new Promise<undefined>(resolve => setTimeout(resolve, 5_000)),
-      ]);
-      if (image?.length) {
-        this.report(`snapshot-cameraui-success: ${image.length} bytes`);
-        return image;
+      // 3. Third attempt: In-memory cached snapshot if available
+      if (this.lastSnapshot) {
+        this.report(`snapshot-cached-fallback: ${this.lastSnapshot.length} bytes`);
+        return this.lastSnapshot;
       }
-      throw new Error('Camera.UI returned no snapshot');
+      // 4. Fourth attempt: FFmpeg 1-frame grab from go2rtc RTSP
+      if (this.go2rtcStream && this.runtime.binary) {
+        try {
+          const { spawn } = await import('node:child_process');
+          const ff = spawn(this.runtime.binary, [
+            '-hide_banner', '-loglevel', 'error', '-rtsp_transport', 'tcp',
+            '-i', `rtsp://admin:admin@127.0.0.1:2101/${this.go2rtcStream}`,
+            '-vframes', '1', '-f', 'image2pipe', '-'
+          ], { stdio: ['ignore', 'pipe', 'ignore'] });
+          const chunks: Buffer[] = [];
+          const buf = await new Promise<Buffer>((resolve, reject) => {
+            const timer = setTimeout(() => { ff.kill('SIGKILL'); reject(new Error('ffmpeg snapshot timeout')); }, 2_000);
+            ff.stdout.on('data', chunk => chunks.push(Buffer.from(chunk)));
+            ff.once('close', code => {
+              clearTimeout(timer);
+              if (code === 0 && chunks.length > 0) resolve(Buffer.concat(chunks));
+              else reject(new Error(`ffmpeg snapshot exited with ${code}`));
+            });
+            ff.once('error', err => { clearTimeout(timer); reject(err); });
+          });
+          if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+            this.lastSnapshot = buf;
+            this.report(`snapshot-ffmpeg-success: ${buf.length} bytes`);
+            return buf;
+          }
+        } catch (error) {
+          this.report(`snapshot-ffmpeg-fallback: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      if (this.lastSnapshot) return this.lastSnapshot;
+      throw new Error('No snapshot available from Camera.UI, go2rtc, or FFmpeg');
     };
     fetchSnapshot().then(image => callback(undefined, image), error => {
+      if (this.lastSnapshot) {
+        this.report('snapshot-cached-emergency', safeError(error));
+        callback(undefined, this.lastSnapshot);
+        return;
+      }
       this.report('snapshot-failed', safeError(error));
       callback(safeError(error));
     });
