@@ -4,13 +4,15 @@ import { dirname, join } from 'node:path';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
 import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 
-export interface H264AudioRuntime { binary: string; opus: boolean; aacLc: boolean; aacEld: boolean }
+export interface H264AudioRuntime { binary: string; opus: boolean; aacLc: boolean; aacEld: boolean; h264VideoToolbox?: boolean }
 export interface H264InputAudio { codec: string; sampleRate: number; channels: number }
 const runtimes = new Map<string, Promise<H264AudioRuntime>>();
 const probes = new Map<string, { expires: number; result: Promise<H264InputAudio> }>();
 export const safeError = (error: unknown): Error => new Error(new SecretRedactor().text(error instanceof Error ? error.message : String(error)));
 export function inputArgs(input: string): string[] {
-  return /^rtsps?:/iu.test(input) ? ['-rtsp_transport', 'tcp', '-timeout', '8000000', '-i', input] : ['-i', input];
+  return /^rtsps?:/iu.test(input)
+    ? ['-fflags', '+discardcorrupt+nobuffer', '-flags', 'low_delay', '-probesize', '250000', '-analyzeduration', '0', '-rtsp_transport', 'tcp', '-i', input]
+    : ['-i', input];
 }
 export async function capture(binary: string, args: string[], timeoutMs = 10_000): Promise<string> {
   return await new Promise((resolve, reject) => {
@@ -34,6 +36,7 @@ export async function inspectH264AudioRuntime(binary?: string): Promise<H264Audi
     result = (async () => {
       const encoders = await capture(resolved, ['-hide_banner', '-encoders']);
       const opus = /\blibopus\s/u.test(encoders), aacLc = /\baac\s/u.test(encoders);
+      const h264VideoToolbox = /\bh264_videotoolbox\s/u.test(encoders);
       let aacEld = false;
       if (/\blibfdk_aac\s/u.test(encoders)) {
         // Verify actual 480-sample ELD encoding, rather than trusting the codec name.
@@ -42,7 +45,7 @@ export async function inspectH264AudioRuntime(binary?: string): Promise<H264Audi
         catch { /* Do not advertise an unusable fallback. */ }
       }
       if (!opus || !aacLc) throw new Error('H264 normalization requires FFmpeg libopus and AAC-LC encoders');
-      return { binary: resolved, opus, aacLc, aacEld };
+      return { binary: resolved, opus, aacLc, aacEld, h264VideoToolbox };
     })();
     runtimes.set(resolved, result); void result.catch(() => runtimes.delete(resolved));
   }

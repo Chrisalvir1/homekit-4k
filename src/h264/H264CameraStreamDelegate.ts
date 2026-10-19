@@ -26,6 +26,13 @@ export function h264SenderReport(track: { ssrc: number; stats: Stats }, clock: n
   return Buffer.concat([sr, sdes]);
 }
 
+function normalizeSourceAddress(family: 'udp4' | 'udp6', sourceAddress?: string): string | undefined {
+  if (!sourceAddress) return undefined;
+  if (family === 'udp4' && sourceAddress.startsWith('::ffff:')) return sourceAddress.slice(7);
+  if (family === 'udp6') return sourceAddress.split('%')[0];
+  return sourceAddress;
+}
+
 async function bindUdp(family: 'udp4' | 'udp6'): Promise<Socket> {
   const socket = createSocket(family);
   await new Promise<void>((resolve, reject) => {
@@ -180,9 +187,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       }
       this.sessions.set(request.sessionID, { address: targetAddress, videoPort: request.video.port, audioPort: request.audio.port,
         video: tracks[0]!, audio: tracks[1]!, cancelled: false });
-      const addressOverride = family === 'udp4' && request.sourceAddress?.startsWith('::ffff:')
-        ? request.sourceAddress.slice(7)
-        : undefined;
+      const addressOverride = normalizeSourceAddress(family, request.sourceAddress) ?? request.sourceAddress;
       return {
         ...(addressOverride ? { addressOverride } : {}),
         video: { port: tracks[0]!.port, ssrc: tracks[0]!.ssrc, srtp_key: Buffer.from(keys[0]!.key), srtp_salt: Buffer.from(keys[0]!.salt) },
@@ -218,7 +223,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       if (request.audio.max_bit_rate !== undefined && (!Number.isFinite(request.audio.max_bit_rate) || request.audio.max_bit_rate < 6)) throw new Error('Invalid negotiated audio bitrate');
       const profile: H264LiveProfile = { codec, sampleRate: sampleRate as 16 | 24, packetTime: request.audio.packet_time ?? 20,
         bitrateKbps: Math.min(64, request.audio.max_bit_rate ?? 48), variableBitrate: request.audio.bit_rate === 0,
-        videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu };
+        videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
+        transcodeVideo: true, h264VideoToolbox: this.runtime.h264VideoToolbox };
       let resolveReady!: () => void;
       const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; session.rejectReady = reject; });
       // A rejection may precede start() returning (for example, an immediate FFmpeg exit).
@@ -254,7 +260,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           catch (error) { failure(safeError(error)); }
         }
       }, 1_000); session.rtcp.unref();
-      this.report(`HomeKit negotiated H264 audio ${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; RTP clock ${codec === 'OPUS' ? 48000 : 24000}; video copy`, undefined, request.sessionID);
+      this.report(`HomeKit negotiated H264 audio ${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; RTP clock ${codec === 'OPUS' ? 48000 : 24000}; video 1080p normalized`, undefined, request.sessionID);
     } catch (error) { await this.stopSession(request.sessionID); throw safeError(error); }
   }
   async stopSession(id: string): Promise<void> {

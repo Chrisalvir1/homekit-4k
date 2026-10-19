@@ -1,16 +1,30 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
-import { inputArgs, probeH264Audio, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
+import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
 
 export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 16 | 24; packetTime: number;
-  bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number }
+  bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
+  transcodeVideo?: boolean; h264VideoToolbox?: boolean }
 export interface H264LiveSession { start(): Promise<void>; close(): Promise<void> }
 export function liveArgs(input: string, profile: H264LiveProfile, videoPort: number, audioPort: number): string[] {
   const video = `rtp://127.0.0.1:${videoPort}?rtcpport=${videoPort}&pkt_size=${profile.mtu - 10}`;
   const audio = `rtp://127.0.0.1:${audioPort}?rtcpport=${audioPort}&pkt_size=${profile.mtu - 10}`;
+  const videoArgs = profile.transcodeVideo
+    ? [
+        '-map', '0:v:0', '-an',
+        '-vf', "scale='min(1920,iw)':-2",
+        ...(profile.h264VideoToolbox
+          ? ['-c:v', 'h264_videotoolbox', '-b:v', '2000k', '-profile:v', 'main', '-level', '40', '-realtime', '1', '-g', '30', '-r', '15']
+          : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-b:v', '2000k', '-profile:v', 'main', '-level', '4.0', '-g', '30', '-r', '15']),
+        '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
+        '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
+      ]
+    : [
+        '-map', '0:v:0', '-an', '-c:v', 'copy', '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
+        '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
+      ];
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
-    '-map', '0:v:0', '-an', '-c:v', 'copy', '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
-    '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
+    ...videoArgs,
     '-map', '0:a:0', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
@@ -27,7 +41,6 @@ export class H264LiveRtpSession implements H264LiveSession {
     private readonly failure: (error: Error) => void) {}
   async start(): Promise<void> {
     try {
-      await probeH264Audio(this.input, this.runtime.binary);
       if (this.cancelled) throw new Error('H264 startup cancelled');
       for (const receive of [this.video, this.audio]) {
         const socket = createSocket('udp4'); this.sockets.push(socket);
