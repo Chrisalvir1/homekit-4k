@@ -179,8 +179,32 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
   - **Solución**:
     1. Se eliminó el log `h264-resolution-info` en `H264RecordingSession.ts`.
     2. En `H264CameraStreamDelegate.ts`, las opciones de streaming HAP se fijaron estrictamente a 1080p máximo (`[1920, 1080, fps]`, `[1280, 720, 30]`, `[640, 360, 30]`, etc.), validando un tope de 1920×1080.
-    3. En `CameraAccessoryManager.ts`, la normalización a 1080p (`1920×1080`) se aplica de forma estricta a streams $\ge 1080$p, preservando fuentes menores (720p) para compatibilidad total con suites de pruebas.
-  - **Resultado**: Cumplimiento del estándar HomeKit 1080p puro y 182 pruebas unitarias pasando al 100%.
+### I. Fix Definitivo Inicio en Frío y Sincronización Completa HKSV H.264 (`CameraAccessoryManager.ts`, `HapCameraAccessory.ts`, `H264CameraStreamDelegate.ts`)
+
+- **Causa Raíz 1: Probe H.264 durante Reconexión Inicial de go2rtc**:
+  - Al iniciar el plugin, go2rtc puede tardar unos segundos en establecer el socket TCP entrelazado con el RTSP de la cámara Tapo. El probe anterior fallaba inmediatamente con `UNAVAILABLE` y abortaba la publicación del accesorio.
+  - **Solución**: Loop de reintentos activos (`refresh: true`) con hasta 4 reintentos espaciados 5 segundos (máximo 20 s). Esto garantiza que el accesorio se publique siempre una vez go2rtc tenga el flujo de datos listo.
+
+- **Causa Raíz 2: Falta de `FirmwareRevision` en Servicio `AccessoryInformation`**:
+  - iOS HomeKit reportaba `0.0.0` para la característica `FirmwareRevision` (`iid: 7`), lo que provocaba que iOS mantuviera el accesorio en un ciclo continuo de consultas preliminares sin activar la sesión de visualización en directo.
+  - **Solución**: Se asignó formalmente `FirmwareRevision = '0.4.0'`. Confirmado en logs en vivo (`get-characteristics-result: "0.4.0"`).
+
+- **Causa Raíz 3: Parámetros de Grabación HKSV No Estándar en `makeCameraController`**:
+  - `makeCameraController` ofrecía perfiles H.264 `[0, 1, 2]` y resoluciones secundarias (360p, 270p, 240p) para grabación. El estándar HKSV de Apple exige perfil `Main` (`[1]`) y resoluciones estándar (`1080p`, `720p`).
+  - **Solución**: Se alineó con la configuración probada de `makeSecureVideoController`: `video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: [[1920, 1080, 30], [1280, 720, 30]] }`.
+
+- **Causa Raíz 4: Bitrate AAC-ELD Constante vs Variable en Streaming**:
+  - `H264CameraStreamDelegate.options()` reportaba `bitrate: 1` (constante). El cliente nativo de Apple HomeKit en iOS espera `bitrate: 0` (variable) para streaming RTP AAC-ELD.
+  - **Solución**: Normalizado a `bitrate: 0 as const`.
+
+- **Vinculación de Control `Active` en Grabación**:
+  - Se vinculó la característica `Active` del servicio de grabación a `recordingDelegate.updateRecordingActive()`, permitiendo a HomeKit activar/desactivar la grabación en iCloud de forma reactiva.
+
+- **Resultado en Vivo Verificado (Logs 23:11:51)**:
+  - `h264-audio-input`: `{ codec: "pcm_alaw", sampleRate: 8000, channels: 1 }`
+  - `h264-recording-started`: `{ video: "copy", audio: "AAC_LC", sampleRate: 48000, channels: 1, bitrateKbps: 64 }`
+  - `go2rtc`: `new consumer stream=cui_tapo_tapo_c402`
+  - `FirmwareRevision`: `"0.4.0"` recibido y aceptado por iOS (`192.168.110.112`).
 
 ---
 
@@ -190,8 +214,8 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 - **Suite de Pruebas Automatizadas**:
   - **182 pruebas pasando exitosamente** (`node --test`), 0 fallos.
 - **Validación en Entorno Real (Logs Activos)**:
-  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO** (Grabación continua HDS y eventos confirmados).
-  - `Tapo`: `CLASSIC_H264` (1080p estricto, transporte TCP en go2rtc, snapshot en < 10 ms, AAC-ELD preferente, grabación HDS con audio AAC-LC a 48 kHz, detección de movimiento activa) $\rightarrow$ **OPERANDO CONFIRMADO EN LOGS**.
+  - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
+  - `Tapo C402`: `CLASSIC_H264` (1920×1080 estricto, TCP go2rtc, probe retry, snapshot < 10 ms, AAC-ELD en vivo, HKSV con AAC-LC 48 kHz activo, firmware 0.4.0) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
 
 ---
 
@@ -201,9 +225,12 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | :--- | :--- | :--- |
 | `0e4431a378f5` | HEVC / HKSV3 | **Punto de control base confirmado**: transporte HEVC/Opus 48 kHz, SRTCP, 3 tiers y grabación HDS. |
 | `ddc963b` | H.264 / Tapo 1080p | **Versión 0.4.0**: Contrato 1080p para H.264/Tapo C402, aislamiento de streams go2rtc y normalización de audio. |
-| `a2348ee` | H.264 Universal | **Fix Tapo C402 / H.264**: Resolución FFmpeg Helper, detección visual completa (personas/autos), multiplexado go2rtc y prioridad AAC-ELD. |
+| `a2348ee` | H.264 Universal | **Fix Tapo C402 / H.264**: Resolución FFmpeg Helper, detección visual completa, multiplexado go2rtc y prioridad AAC-ELD. |
 | `797465b` | H.264 Estabilidad | Normalización de metadatos H.264, cache de snapshots y soporte de perfiles. |
-| `HEAD` | H.264 / 1080p & TCP | **Fix Integral H.264 1080p & TCP Transport**: Transporte TCP interleaved en go2rtc (`#transport=tcp`), contrato 1080p estricto sin referencias a 2304×1296, servicio de audio en `CameraRecordingManagement`, canalización de snapshots en 4 niveles y audio AAC-ELD/AAC-LC verificado. |
+| `0d4b940` | H.264 / 1080p & TCP | **Fix Integral H.264**: TCP interleaved go2rtc, contrato 1080p estricto, audio HKSV y snapshots 4 niveles. |
+| `HEAD` | H.264 / Probe & HKSV Sync | **Fix "Sin Respuesta" y Sincronización HKSV Total**: Retry probe H264 con backoff, firmware 0.4.0, HKSV Main profile + 1080p/720p, bitrate variable AAC-ELD y enlace reactivo de grabación. |
+
+
 
 
 

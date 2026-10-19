@@ -660,20 +660,38 @@ export class CameraAccessoryManager {
           throw new Error('No snapshot available from go2rtc or Camera.UI');
         } });
     } else {
-      const measured = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-      if (!measured || measured.probeStatus !== 'AVAILABLE' || measured.codec?.value !== 'H264' ||
-        measured.codec.provenance !== 'PROBED' || !measured.width || !measured.height ||
-        measured.width.provenance !== 'PROBED' || measured.height.provenance !== 'PROBED') {
+      // For H.264 cameras the underlying RTSP stream must be reachable through
+      // go2rtc before Camera.UI can return a successful probe. On plugin startup
+      // go2rtc may still be in its TCP connect/retry loop (i/o timeout), so the
+      // probe will fail with UNAVAILABLE. We retry up to 4 times (every 5 s,
+      // max 20 s total) to give go2rtc time to establish the connection.
+      let h264Measured: VideoSourceInspection | undefined;
+      const maxRetries = 4;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const result = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+        if (result && result.probeStatus === 'AVAILABLE' && result.codec?.value === 'H264' &&
+          result.codec.provenance === 'PROBED' && result.width && result.height &&
+          result.width.provenance === 'PROBED' && result.height.provenance === 'PROBED') {
+          h264Measured = result;
+          break;
+        }
+        if (attempt < maxRetries) {
+          this.diagnostics.logger.log({ severity: 'WARN', component: 'hap', stage: 'probe-retry',
+            cameraId, sourceId, message: `H264 probe attempt ${attempt + 1}/${maxRetries} not ready (probeStatus=${result?.probeStatus ?? 'NO_RESULT'}); retrying in 5 s` });
+          await new Promise<void>(resolve => setTimeout(resolve, 5_000));
+        }
+      }
+      if (!h264Measured) {
         throw new Error('The selected source must expose probed H.264 codec and resolution metadata; no HomeKit accessory was published');
       }
-      const isAtLeast1080p = measured.width.value >= 1920 && measured.height.value >= 1080;
+      const isAtLeast1080p = h264Measured.width!.value >= 1920 && h264Measured.height!.value >= 1080;
       inspection = {
-        ...measured,
-        width: { value: isAtLeast1080p ? 1920 : measured.width.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
-        height: { value: isAtLeast1080p ? 1080 : measured.height.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
+        ...h264Measured,
+        width: { value: isAtLeast1080p ? 1920 : h264Measured.width!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
+        height: { value: isAtLeast1080p ? 1080 : h264Measured.height!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
       };
-      const selected: SelectedCameraStream = { source, inspection };
-      const go2rtcStreamName = (() => {
+      const h264Selected: SelectedCameraStream = { source, inspection };
+      const h264Go2rtcStreamName = (() => {
         try {
           const rtspUrl = source.generateRTSPUrl({ video: true, audio: false });
           return new URL(rtspUrl).pathname.slice(1);
@@ -682,17 +700,17 @@ export class CameraAccessoryManager {
       // Classic H.264 cameras (e.g. Tapo battery cameras) cannot tolerate
       // competing direct RTSP connections while go2rtc is already attached.
       // Use Camera.UI's go2rtc multiplexed source URL directly.
-      const directCameraRtspUrl = undefined;
-      delegate = new HapCameraStreamDelegate(this.host, cameraId, selected,
+      const h264DirectRtspUrl = undefined;
+      delegate = new HapCameraStreamDelegate(this.host, cameraId, h264Selected,
         (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
           cameraId, sourceId, sessionId, message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), await this.h264AudioRuntime(),
-        undefined, go2rtcStreamName, directCameraRtspUrl);
+        undefined, h264Go2rtcStreamName, h264DirectRtspUrl);
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
-          message: `H264 HKSV ${stage}`, details }), directCameraRtspUrl);
+          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl);
       controller = makeCameraController(runtime, delegate, true, recordingDelegate);
     }
     const username = accessoryUsername(identity.accessoryId);
@@ -704,6 +722,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.4.0');
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);
@@ -724,6 +743,17 @@ export class CameraAccessoryManager {
       };
       audioSetting.on('change', applyAudio); applyAudio();
       live.sensorSubscriptions.push(new Disposable(() => { audioSetting.removeListener('change', applyAudio); }));
+    }
+    const recordingActive = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.Active);
+    if (recordingActive && recordingDelegate) {
+      const recorder = recordingDelegate;
+      const applyActive = () => {
+        const val = recordingActive.value;
+        const enabled = val === undefined ? true : (val === true || val === 1);
+        recorder.updateRecordingActive(enabled);
+      };
+      recordingActive.on('change', applyActive); applyActive();
+      live.sensorSubscriptions.push(new Disposable(() => { recordingActive.removeListener('change', applyActive); }));
     }
     // Camera.UI updates `info` and source metadata while a stream is being
     // probed. Re-publishing the HAP accessory for those informational events

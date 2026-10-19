@@ -45,7 +45,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       resolutions },
       audio: { comfort_noise: false, codecs: [
         ...(this.runtime.aacEld
-          ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 1 as const, samplerate: [24 as const] }]
+          ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [24 as const] }]
           : []),
         { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] },
       ] } };
