@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = join(__filename, '..');
+// Camera.UI bundles plugins as CommonJS. `import.meta.url` is therefore
+// unavailable in the packaged worker, so derive the optional local-registry
+// fallback from the runtime working directory instead.
+const runtimeDirectory = process.cwd();
 
 const REGISTRY_PORT = 4873;
 const SCOPE_LINE = '@chrisalvir:registry=http://127.0.0.1:4873/\n';
@@ -33,8 +34,8 @@ function resolveWorkspaceRoot(custom?: string): string {
     process.env.HOMEKIT_4K_WORKSPACE,
     CANONICAL_WORKSPACE,
     process.cwd(),
-    join(__dirname, '..', '..'),
-    join(__dirname, '..'),
+    join(runtimeDirectory, '..', '..'),
+    join(runtimeDirectory, '..'),
   ].filter(Boolean) as string[];
 
   for (const dir of candidates) {
@@ -55,13 +56,13 @@ export class LocalRegistryServer {
   }
 
   getGitVersions(): { versions: string[]; latest: string } {
-    let versions = ['0.5.9', '0.5.8', '0.5.6', '0.5.5', '0.5.4', '0.5.3', '0.5.2', '0.5.1', '0.5.0', '0.4.0'];
-    let latest = '0.5.9';
+    let versions = ['0.6.0', '0.5.9', '0.5.8', '0.5.6', '0.5.5', '0.5.4', '0.5.3', '0.5.2', '0.5.1', '0.5.0', '0.4.0'];
+    let latest = '0.6.0';
     try {
       const raw = execSync('git tag -l --sort=-v:refname', { cwd: this.workspaceRoot, encoding: 'utf8', timeout: 2000 });
       const tags = raw.split('\n').map(t => t.trim().replace(/^v/, '')).filter(Boolean);
       if (tags.length > 0) {
-        versions = Array.from(new Set(['0.5.9', ...tags]));
+        versions = Array.from(new Set(['0.6.0', ...tags]));
       }
     } catch {
       /* Fallback to known versions */

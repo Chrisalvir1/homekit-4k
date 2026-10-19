@@ -20,6 +20,7 @@ class Observable<T> {
 
 class FakeCharacteristic {
   value: unknown;
+  setProps(_props: unknown) { return this; }
   updateValue(value: unknown) { this.value = value; return this; }
   onSet(_setter: (value: unknown) => Promise<void>) { return this; }
   sendEventNotification(value: unknown) { this.value = value; }

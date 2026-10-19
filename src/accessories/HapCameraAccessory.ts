@@ -64,8 +64,8 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
         resolutions: [[this.selected.inspection.width!.value, this.selected.inspection.height!.value,
           Math.min(60, Math.max(1, Math.round(fps)))]] },
       audio: { codecs: [
+        { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
         { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
-        { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
       ], comfort_noise: false } };
   }
 
@@ -234,7 +234,7 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
 export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean,
   recordingDelegate: CameraRecordingDelegate): CameraController {
   const streamingOptions = delegate.options();
-  return new hap.CameraController({ cameraStreamCount: 2, delegate, streamingOptions, sensors: { motion: hasMotion },
+  return new hap.CameraController({ cameraStreamCount: 10, delegate, streamingOptions, sensors: { motion: hasMotion },
     recording: { delegate: recordingDelegate, options: {
       prebufferLength: 8_000,
       mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
@@ -276,8 +276,8 @@ export function makeSecureVideoController(hap: HapRuntimeModule, input: {
       },
       audio: {
         codecs: [
+          { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
           { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
-          { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
         ],
         comfort_noise: false,
       },

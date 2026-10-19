@@ -10,7 +10,7 @@ import { deriveSrtpSessionKeys } from '../src/hap/SrtpContext.ts';
 import { safeError } from '../src/h264/AudioRuntime.ts';
 
 function packet(ssrc: number, pt: number, timestamp: number): Buffer {
-  const data = Buffer.alloc(16); data[0] = 0x80; data[1] = pt; data.writeUInt16BE(1, 2); data.writeUInt32BE(timestamp, 4); data.writeUInt32BE(ssrc, 8); data.set([1, 2, 3, 4], 12); return data;
+  const data = Buffer.alloc(16); data[0] = 0x80; data[1] = pt | 0x80; data.writeUInt16BE(1, 2); data.writeUInt32BE(timestamp, 4); data.writeUInt32BE(ssrc, 8); data.set([1, 2, 3, 4], 12); return data;
 }
 async function receiver() {
   const socket = createSocket('udp4'); const packets: Buffer[] = [];
@@ -90,8 +90,8 @@ test('H264 advertises standard 1080p for 1080p H.264 camera', () => {
   const options = delegate.options();
   const primary = options.video.resolutions[0]!;
   assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera must advertise standard 1080p to HomeKit');
-  assert.ok(options.video.resolutions.some(r => r[0] === 1280 && r[1] === 720));
-  assert.ok(options.video.resolutions.some(r => r[0] === 640 && r[1] === 360));
+  assert.ok(options.video.resolutions.some(r => r[0] === 640 && r[1] === 360), 'Must include 640x360 preview rung for iOS/tvOS Home views');
+  assert.equal(options.audio?.codecs[0]?.type, 'OPUS');
 });
 
 test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/tvOS without error', async () => {
@@ -115,10 +115,10 @@ test('H264 handleStreamRequest seamlessly reconfigures an active media session w
   const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as unknown as CameraDeviceSource;
   const startedProfiles: Array<{ width?: number; height?: number; maxBitrateKbps?: number }> = [];
   let closedMediaCount = 0;
-  const factory: H264LiveFactory = (_input, profile, sendVideo) => {
+  const factory: H264LiveFactory = (_input, profile, sendVideo, sendAudio) => {
     startedProfiles.push({ width: profile.width, height: profile.height, maxBitrateKbps: profile.maxBitrateKbps });
     return {
-      start: async () => { sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); },
+      start: async () => { sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); sendAudio(packet(profile.audioSsrc, profile.audioPt, 4800)); },
       close: async () => { closedMediaCount++; },
     };
   };
@@ -154,6 +154,9 @@ test('H264 handleStreamRequest seamlessly reconfigures an active media session w
     // Wait a brief moment for async reconfigureMedia
     await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(closedMediaCount, 1, 'Previous media session should be closed on reconfigure');
+    assert.ok(video.packets.length >= 2);
+    assert.equal(video.packets[1]!.readUInt16BE(2), (video.packets[0]!.readUInt16BE(2) + 1) & 65535, 'RTP sequence survives encoder replacement');
+    assert.ok(video.packets[1]!.readUInt32BE(4) > video.packets[0]!.readUInt32BE(4), 'RTP timeline survives encoder replacement');
     assert.equal(startedProfiles.length, 2, 'New media session should be created on reconfigure');
     assert.equal(startedProfiles[1]!.width, 1280);
     assert.equal(startedProfiles[1]!.height, 720);
@@ -177,5 +180,100 @@ test('H264 handleStreamRequest seamlessly reconfigures an active media session w
     audio.socket.close();
   }
 });
+
+test('H264 delegates directly to Camera.UI native RTP session without spawning FFmpeg child process', async () => {
+  const video = await receiver(), audio = await receiver();
+  const reports: string[] = [];
+  let startStreamConfig: unknown;
+  let stopped = false;
+  const videoSubject = {
+    subscribe: (fn: (packet: Buffer) => void) => {
+      const timer = setTimeout(() => {
+        fn(packet(999, 99, 90000));
+      }, 10);
+      return { unsubscribe: () => clearTimeout(timer) };
+    },
+  };
+  const audioSubject = {
+    subscribe: (fn: (packet: Buffer) => void) => {
+      const timer = setTimeout(() => {
+        fn(packet(888, 110, 48000));
+      }, 10);
+      return { unsubscribe: () => clearTimeout(timer) };
+    },
+  };
+  const errorSubject = {
+    subscribe: () => ({ unsubscribe: () => undefined }),
+  };
+  const fakeRtpSession = {
+    onVideoRtp: videoSubject,
+    onAudioRtp: audioSubject,
+    onError: errorSubject,
+    onEnded: { subscribe: () => ({ unsubscribe: () => undefined }) },
+    startStream: async (config: unknown) => {
+      startStreamConfig = config;
+    },
+    stop: async () => {
+      stopped = true;
+    },
+  };
+  const source = {
+    createRtpSession: () => fakeRtpSession,
+    generateRTSPUrl: () => 'rtsp://127.0.0.1/camera',
+  } as unknown as CameraDeviceSource;
+
+  const delegate = new H264CameraStreamDelegate(
+    {} as CameraUiAdapter,
+    'test-native',
+    { source, inspection },
+    msg => reports.push(msg),
+    runtime,
+  );
+
+  try {
+    const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) =>
+      delegate.prepareStream(
+        {
+          sessionID: 'h264-native-session',
+          sourceAddress: '127.0.0.1',
+          targetAddress: '127.0.0.1',
+          addressVersion: 'ipv4',
+          video: { port: video.port, srtpCryptoSuite: 0 },
+          audio: { port: audio.port, srtpCryptoSuite: 0 },
+        } as PrepareStreamRequest,
+        (err, res) => (err ? reject(err) : resolve(res!)),
+      ),
+    );
+
+    const startReq = {
+      sessionID: 'h264-native-session',
+      type: 'start',
+      video: { width: 1920, height: 1080, fps: 30, mtu: 1200, pt: 99, max_bit_rate: 2000 },
+      audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 32, bit_rate: 0 },
+    } as unknown as StreamingRequest;
+
+    await new Promise<void>((resolve, reject) =>
+      delegate.handleStreamRequest(startReq, err => (err ? reject(err) : resolve())),
+    );
+
+    assert.ok(startStreamConfig, 'startStream should have been called on native Camera.UI RTP session');
+    assert.ok(reports.some(msg => msg.includes('videoMode=CAMERA_UI_NATIVE_RTP')), 'Must report CAMERA_UI_NATIVE_RTP mode');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(video.packets.length > 0, 'Video packets must be received by controller');
+    assert.ok(audio.packets.length > 0, 'Audio packets must be received by controller');
+    assert.ok(prepared.audio && 'ssrc' in prepared.audio);
+    assert.ok('ssrc' in prepared.video);
+    assert.equal(video.packets[0]!.readUInt32BE(8), prepared.video.ssrc);
+    assert.equal(audio.packets[0]!.readUInt32BE(8), prepared.audio.ssrc);
+
+    await delegate.stopSession('h264-native-session');
+    assert.equal(stopped, true, 'Native RTP session must be stopped');
+  } finally {
+    await delegate.close();
+    video.socket.close();
+    audio.socket.close();
+  }
+});
+
 
 

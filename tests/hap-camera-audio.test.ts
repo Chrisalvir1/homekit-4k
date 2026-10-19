@@ -61,8 +61,8 @@ test('HAP live camera negotiates Opus, transcodes Camera.UI PCMA input, and prot
     (codec, packet, _error) => { assert.equal(codec, 'OPUS'); onPacket = packet; return transcoder; });
   const options = delegate.options();
   assert.deepEqual(options.audio?.codecs, [
+    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
     { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
-    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
   ]);
 
   const prepareRequest = { sessionID: 'audio-test-session', sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1',
