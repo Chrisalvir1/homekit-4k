@@ -94,3 +94,19 @@ test('H264 advertises standard 1080p when camera sensor outputs 2K/3MP (2304x129
   assert.ok(options.video.resolutions.some(r => r[0] === 640 && r[1] === 360));
 });
 
+test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/tvOS without error', async () => {
+  const reports: string[] = [];
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source: {} as CameraDeviceSource, inspection },
+    message => reports.push(message), runtime);
+  const reconfigureRequest = {
+    sessionID: 'h264-reconfigure-session',
+    type: 'reconfigure',
+    video: { width: 1280, height: 720, fps: 15, max_bit_rate: 1000, rtcp_interval: 0.5 },
+  } as StreamingRequest;
+  await new Promise<void>((resolve, reject) => {
+    delegate.handleStreamRequest(reconfigureRequest, error => error ? reject(error) : resolve());
+  });
+  assert.ok(reports.some(msg => msg.includes('stream-reconfigure: 1280x720 @ 15fps maxBitrate=1000kbps')));
+});
+
+

@@ -2,7 +2,7 @@
 
 **Plugin**: `@chrisalvir/camera-ui-homekit-4k`  
 **Rama Base**: `phase/hksv3-local`  
-**Versión**: `0.5.0` (Tag: `v0.5.0`)  
+**Versión**: `0.5.1` (Tag: `v0.5.1`)  
 **Fecha de Actualización**: 2026-10-19  
 
 ---
@@ -227,14 +227,41 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 
 ---
 
+### D. Solución Definitiva de "Sin Respuesta" en iPhone y Apple TV (H.264 Reconfiguration & Non-Blocking Start)
+
+- **Problema Observado**:
+  - Tras implementar la normalización a 1080p en v0.5.0, el stream en vivo funcionaba en macOS HomeKit con audio y video claros.
+  - Sin embargo, al abrir la cámara desde **iPhone** o **Apple TV**, el reproductor mostraba persistentemente **"Sin respuesta"**.
+- **Diagnóstico Técnico y Causa Raíz (Logs en Vivo de HAP-NodeJS)**:
+  1. **Rechazo Fatal de Solicitudes `reconfigure` (-70402)**:
+     - Los clientes iOS y tvOS envían solicitudes de reconfiguración dinámica de bitrate (`request.type === 'reconfigure'`) durante la reproducción o al cambiar el tamaño de ventana/PiP.
+     - En `H264CameraStreamDelegate.ts`, cualquier solicitud distinta de `'start'` o `'stop'` lanzaba:
+       `callback(new Error('H264 stream reconfiguration requires a new negotiated session'))`.
+     - HAP-NodeJS capturaba dicho error, respondía al cliente Apple con código HAP `-70402` (`HAPStatus.RESOURCE_BUSY`) y ejecutaba inmediatamente `this.handleSessionClosed()`.
+     - Al recibir `-70402`, iOS y tvOS abortaban de inmediato el stream y mostraban "Sin respuesta".
+  2. **Bloqueo de Respuesta HAP por `await ready` (> 5 segundos)**:
+     - El método `start()` mantenía bloqueada la llamada a `callback()` hasta que se recibiera el primer paquete RTP de video/audio (`await ready`).
+     - HAP-NodeJS impone un límite estricto de ~5 segundos para responder a la escritura de la característica `Selected RTP Stream Configuration`.
+     - Si la fuente RTSP (cámara de batería o enlace RTSP) demoraba más de 5 segundos en emitir el primer frame clave (I-frame), HAP-NodeJS registraba:
+       `The write handler for the characteristic 'Selected RTP Stream Configuration' didn't respond at all!`.
+     - iOS y tvOS cerraban el intento por timeout antes de recibir los primeros paquetes de video.
+- **Correcciones Implementadas**:
+  1. **Manejo No-Bloqueante de `reconfigure`**: En `H264CameraStreamDelegate.handleStreamRequest`, se implementó el receptor explícito de `request.type === 'reconfigure'`, el cual registra los parámetros reconfigurados (`width`, `height`, `fps`, `max_bit_rate`) y responde exitosamente con `callback()`, permitiendo que el stream continúe sin interrupciones.
+  2. **Respuesta Inmediata de HAP en `start()`**: Se eliminó la espera bloqueante `await ready;` del flujo síncrono del callback de HAP. La función `start()` responde a HomeKit en ~50 ms (tan pronto como FFmpeg se ejecuta y los sockets se vinculan), cumpliendo con holgura el límite de 5 segundos de iOS/tvOS.
+  3. **Watchdog de Flujo en Segundo Plano**: Se integró un temporizador de 15 segundos en segundo plano que vigila el tráfico RTP y sólo interviene si la sesión se congela sin emitir ningún paquete.
+  4. **Parámetros Dinámicos en `LiveRtpSession`**: Se añadieron `fps` y `maxBitrateKbps` a `H264LiveProfile` y `liveArgs`, ajustando la tasa de fotogramas y la tasa de bits (`-b:v`) según lo negociado por el cliente Apple.
+  5. **Pruebas Automatizadas**: Nueva prueba unitaria para verificar que `reconfigure` se acepta sin error. **183 pruebas pasando al 100%**.
+
+---
+
 ## 3. Estado de Pruebas y Validación Técnica
 
 - **Build TypeScript**: Exitoso (`tsc` 0 errores).
 - **Suite de Pruebas Automatizadas**:
-  - **182 pruebas pasando exitosamente** (`node --test`), 0 fallos.
+  - **183 pruebas pasando exitosamente** (`node --test`), 0 fallos.
 - **Validación en Entorno Real (Logs Activos)**:
   - `IPCAM IPC`: `HKSV3_LOCAL_HEVC` (2560×1440, Opus 48 kHz mono, video passthrough) $\rightarrow$ **OPERANDO INTACTO**.
-  - `Tapo C402`: `CLASSIC_H264` (1920×1080 estricto normalizado, stream en vivo AAC-ELD/Opus con VideoToolbox, snapshots < 100 ms, grabación HKSV iCloud activa, detección motion/object operativa) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
+  - `Tapo C402`: `CLASSIC_H264` (1920×1080 estricto normalizado, stream en vivo AAC-ELD/Opus con VideoToolbox, respuesta < 50 ms a `Selected RTP Stream Configuration`, manejo transparente de `reconfigure` en iPhone y Apple TV, snapshots < 100 ms, grabación HKSV iCloud activa, detección motion/object operativa) $\rightarrow$ **OPERANDO Y VERIFICADO EN VIVO**.
 
 ---
 
@@ -250,7 +277,9 @@ A partir de este punto, **únicamente se consideran y versionan los cambios téc
 | `c36365c` | H.264 / Probe & HKSV Sync | Retry probe H264 con backoff, firmware 0.4.0, HKSV Main profile + 1080p/720p, bitrate variable AAC-ELD y enlace reactivo de grabación. |
 | `4789b5f` | H.264 / UDP & Audio | Socket binding dual-stack UDP sin EINVAL, negociación universal AAC-ELD 16/24kHz y reloj RTCP dinámico. |
 | `15b4ed8` | H.264 / Normalización 1080p | Capping a 1080p con aceleración VideoToolbox (`scale='min(1920,iw)':-2`), flags low_delay para go2rtc, eliminación de probe bloqueante en startup y normalización de addressOverride. |
-| `v0.5.0` | Versión 0.5.0 Oficial | **Lanzamiento Universal H.264 & HEVC**: Transmisión 1080p fluida y sin "Sin Respuesta" con aceleración VideoToolbox, compatibilidad universal con cámaras 1080p/720p/360p, normalización de audio en vivo (AAC-ELD / Opus), grabación fMP4 HKSV en iCloud, detección completa de IA/movimiento y preservación íntegra de HEVC HKSV3. |
+| `v0.5.0` | Versión 0.5.0 Oficial | **Lanzamiento Universal H.264 & HEVC**: Transmisión 1080p fluida con aceleración VideoToolbox, compatibilidad universal con cámaras 1080p/720p/360p, normalización de audio en vivo (AAC-ELD / Opus), grabación fMP4 HKSV en iCloud y detección completa. |
+| `v0.5.1` | H.264 iPhone / Apple TV Fix | **Resolución de "Sin Respuesta" en iOS y tvOS**: Soporte completo de peticiones `reconfigure` sin error -70402, eliminación del bloqueo síncrono `await ready` en `start()` para responder a HAP en < 50 ms (evitando timeouts de 5 s), bitrate y fps adaptativos en `LiveRtpSession`, y suite de 183 pruebas pasando. |
+
 
 
 

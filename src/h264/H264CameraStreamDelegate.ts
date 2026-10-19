@@ -10,7 +10,7 @@ import { H264LiveRtpSession, type H264LiveProfile, type H264LiveSession } from '
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats };
 type Session = { address: string; videoPort: number; audioPort: number; video: Track; audio: Track;
-  media?: H264LiveSession; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean; rejectReady?: (error: Error) => void };
+  media?: H264LiveSession; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean };
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
   audio: (packet: Buffer) => void, failure: (error: Error) => void) => H264LiveSession;
 
@@ -198,7 +198,12 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   }
   handleStreamRequest(request: StreamingRequest, callback: (error?: Error) => void): void {
     if (request.type === 'stop') { void this.stopSession(request.sessionID).then(() => callback(), error => callback(safeError(error))); return; }
-    if (request.type !== 'start') { callback(new Error('H264 stream reconfiguration requires a new negotiated session')); return; }
+    if (request.type === 'reconfigure') {
+      this.report(`stream-reconfigure: ${request.video.width}x${request.video.height} @ ${request.video.fps}fps maxBitrate=${request.video.max_bit_rate}kbps`, undefined, request.sessionID);
+      callback();
+      return;
+    }
+    if (request.type !== 'start') { callback(); return; }
     void this.start(request).then(() => {
       this.report('start-ready', undefined, request.sessionID);
       callback();
@@ -224,11 +229,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const profile: H264LiveProfile = { codec, sampleRate: sampleRate as 16 | 24, packetTime: request.audio.packet_time ?? 20,
         bitrateKbps: Math.min(64, request.audio.max_bit_rate ?? 48), variableBitrate: request.audio.bit_rate === 0,
         videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
-        transcodeVideo: true, h264VideoToolbox: this.runtime.h264VideoToolbox };
-      let resolveReady!: () => void;
-      const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; session.rejectReady = reject; });
-      // A rejection may precede start() returning (for example, an immediate FFmpeg exit).
-      void ready.catch(() => undefined);
+        transcodeVideo: true, h264VideoToolbox: this.runtime.h264VideoToolbox,
+        fps: request.video.fps, maxBitrateKbps: request.video.max_bit_rate };
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled) return;
         const output = Buffer.from(packet); output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
@@ -239,17 +241,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         const old = track.stats;
         track.stats = { timestamp: output.readUInt32BE(4), at: Date.now(), packets: (old?.packets ?? 0) + 1, octets: (old?.octets ?? 0) + output.length - header };
         track.socket.send(track.crypto.protect(output), port, session.address, error => { if (error) failure(error); });
-        if (session.video.stats || session.audio.stats) resolveReady();
       };
-      const failure = (error: Error) => { session.rejectReady?.(safeError(error)); this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
+      const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
       const input = this.directRtspUrl ?? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true });
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
         : new H264LiveRtpSession(this.runtime, input, profile, packet => send(packet, session.video, session.videoPort, profile.videoPt),
           packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
       await session.media.start();
-      const timeout = setTimeout(() => session.rejectReady?.(new Error('H264 live produced no complete video/audio output within 15 seconds')), 15_000); timeout.unref();
-      try { await ready; } finally { clearTimeout(timeout); session.rejectReady = undefined; }
+      const watchdog = setTimeout(() => {
+        if (!session.video.stats && !session.audio.stats && !session.cancelled) {
+          failure(new Error('H264 live produced no complete video/audio output within 15 seconds'));
+        }
+      }, 15_000);
+      watchdog.unref();
       if (session.cancelled) throw new Error('H264 live startup cancelled');
       const cname = `h264-${randomBytes(8).toString('hex')}`;
       session.rtcp = setInterval(() => {
@@ -266,7 +271,6 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   async stopSession(id: string): Promise<void> {
     const session = this.sessions.get(id); if (!session) return;
     this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp);
-    session.rejectReady?.(new Error('H264 session stopped'));
     try { await session.media?.close(); }
     finally { for (const track of [session.video, session.audio]) { track.crypto.close(); try { track.socket.close(); } catch { /* Already closed. */ } } }
   }
