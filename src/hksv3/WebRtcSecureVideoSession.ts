@@ -16,7 +16,7 @@ export interface WebRtcSessionOptions {
   iceAdditionalHostAddresses?: string[];
   iceInterfaceAddress?: string;
   tier?: { width: number; height: number; frameRate: number; peakBitrate: number };
-  /** SFrame is negotiated per offer. DTLS-SRTP remains mandatory when this is false. */
+  /** Controller preference retained for diagnostics. HKSV3 send media always carries the sender SFrame key. */
   sframeEnabled?: boolean;
   audioTranscoderFactory?: (onPacket: (packet: Buffer) => void, onError: (error: Error) => void) => OpusRtpTranscoderPort;
 }
@@ -110,15 +110,15 @@ export class WebRtcSecureVideoSession {
   private readonly videoSsrc: number;
   private readonly audioSsrc: number;
   private readonly sframeEnabled: boolean;
-  private readonly sframe?: HomeKitSFrameSession;
+  private readonly sframe: HomeKitSFrameSession;
   private readonly candidates: WebRtcIceCandidate[] = [];
   private stream: RtpSession | undefined;
   private audioTranscoder: OpusRtpTranscoderPort | undefined;
   private readonly disposers: Array<() => void> = [];
-  private videoPacketizer: SFrameRtpPacketizer | undefined;
-  private audioPacketizer: SFrameRtpPacketizer | undefined;
-  private videoCipher: ReturnType<HomeKitSFrameSession['createVideoCipher']> | undefined;
-  private audioCipher: ReturnType<HomeKitSFrameSession['createAudioCipher']> | undefined;
+  private readonly videoPacketizer: SFrameRtpPacketizer;
+  private readonly audioPacketizer: SFrameRtpPacketizer;
+  private readonly videoCipher: ReturnType<HomeKitSFrameSession['createVideoCipher']>;
+  private readonly audioCipher: ReturnType<HomeKitSFrameSession['createAudioCipher']>;
   private starting = false;
   private closed = false;
   private videoInputPackets = 0;
@@ -132,8 +132,12 @@ export class WebRtcSecureVideoSession {
 
   constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error?: Error, details?: Record<string, unknown>) => void = () => undefined,
     private readonly options: WebRtcSessionOptions = {}) {
-    this.sframeEnabled = options.sframeEnabled ?? true;
-    this.sframe = this.sframeEnabled ? new HomeKitSFrameSession() : undefined;
+    // Camera.UI's reference HomeKit plugin always provisions sender SFrame material
+    // for HKSV3 WebRTC, including offers whose controller preference says false.
+    // Treating that preference as a bypass made this path forward raw HEVC/Opus RTP
+    // and diverged from the reference transport. This does not transcode video.
+    this.sframeEnabled = true;
+    this.sframe = new HomeKitSFrameSession();
     const bindIpv4 = options.iceInterfaceAddress ?? resolveLanIpv4Address();
     this.pc = new RTCPeerConnection({
       codecs: {
@@ -152,12 +156,10 @@ export class WebRtcSecureVideoSession {
     const audioSender = this.pc.addTransceiver(this.audioTrack, { direction: 'sendonly' }).sender;
     this.videoSsrc = videoSender.ssrc!;
     this.audioSsrc = audioSender.ssrc!;
-    if (this.sframe) {
-      this.videoCipher = this.sframe.createVideoCipher(this.videoSsrc);
-      this.audioCipher = this.sframe.createAudioCipher(this.audioSsrc);
-      this.videoPacketizer = new SFrameRtpPacketizer({ ssrc: this.videoSsrc, payloadType: VIDEO_PT, maxPayload: 1200 });
-      this.audioPacketizer = new SFrameRtpPacketizer({ ssrc: this.audioSsrc, payloadType: AUDIO_PT, maxPayload: 1200 });
-    }
+    this.videoCipher = this.sframe.createVideoCipher(this.videoSsrc);
+    this.audioCipher = this.sframe.createAudioCipher(this.audioSsrc);
+    this.videoPacketizer = new SFrameRtpPacketizer({ ssrc: this.videoSsrc, payloadType: VIDEO_PT, maxPayload: 1200 });
+    this.audioPacketizer = new SFrameRtpPacketizer({ ssrc: this.audioSsrc, payloadType: AUDIO_PT, maxPayload: 1200 });
 
     const dtlsDisposers = replayEarlyDtls(this.pc);
     this.disposers.push(...dtlsDisposers);
@@ -211,7 +213,7 @@ export class WebRtcSecureVideoSession {
       sdpOffer = enrichSdpOffer(sdpOffer, this.options.tier);
     }
     this.reportInfo('offer-ready', { localCandidateTypes: candidateTypes(this.candidates), candidateCount: this.candidates.length, sframe: this.sframeEnabled });
-    return { sdpOffer, candidates: [...this.candidates], ...(this.sframe ? { sframe: this.sframe.exportKeyData() } : {}) };
+    return { sdpOffer, candidates: [...this.candidates], sframe: this.sframe.exportKeyData() };
   }
 
   async applyAnswer(sdpAnswer: string, candidates: readonly WebRtcIceCandidate[] = []): Promise<void> {
@@ -238,7 +240,7 @@ export class WebRtcSecureVideoSession {
     this.assertOpen();
     const sdpAnswer = this.pc.localDescription?.sdp;
     if (!sdpAnswer) throw new Error('WebRTC did not produce a reoffer answer');
-    return { sdpAnswer, ...(this.sframe ? { sframe: this.sframe.exportKeyData() } : {}) };
+    return { sdpAnswer, sframe: this.sframe.exportKeyData() };
   }
 
   /** This send-only implementation has no Home-to-camera audio receiver/key store. */
@@ -263,8 +265,7 @@ export class WebRtcSecureVideoSession {
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
       await transcoder.close().catch(error => this.report('audio-transcoder-cleanup', toError(error))); }
     this.videoTrack.stop(); this.audioTrack.stop();
-    this.videoCipher = undefined; this.audioCipher = undefined; this.videoPacketizer = undefined; this.audioPacketizer = undefined;
-    this.sframe?.close();
+    this.sframe.close();
     await this.pc.close().catch(error => this.report('webrtc-cleanup', toError(error)));
     const iceResults = await Promise.allSettled(this.pc.iceTransports.map(transport => transport.stop()));
     for (const result of iceResults) if (result.status === 'rejected') this.report('ice-cleanup', toError(result.reason));
@@ -287,20 +288,13 @@ export class WebRtcSecureVideoSession {
           this.firstVideoInputReported = true;
           this.reportInfo('first-video-input', { payloadType: packet.header.payloadType, marker: packet.header.marker, payloadBytes: packet.payload.length });
         }
-        if (!this.sframeEnabled) {
-          // Forward every native HEVC RTP packet; assembling an access unit here
-          // would delay/drop fragments and change the compressed video payload.
-          const output = WeriftRtpPacket.deSerialize(packet.serialize());
-          output.header.payloadType = VIDEO_PT;
-          output.header.ssrc = this.videoSsrc;
-          this.videoTrack.writeRtp(output);
-          this.videoOutputPackets++;
-          return;
-        }
+        // Keep HEVC compressed: collect its existing access unit, protect it for
+        // the HKSV3 WebRTC session, then fragment it again for the negotiated RTP MTU.
+        // There is deliberately no video decoder or encoder in this path.
         const accessUnit = assembler.push(packet);
         if (!accessUnit) return;
-        const protectedFrame = this.videoCipher!.encrypt(accessUnit.data);
-        for (const output of this.videoPacketizer!.packetize(protectedFrame, accessUnit.timestamp)) { this.videoTrack.writeRtp(output); this.videoOutputPackets++; }
+        const protectedFrame = this.videoCipher.encrypt(accessUnit.data);
+        for (const output of this.videoPacketizer.packetize(protectedFrame, accessUnit.timestamp)) { this.videoTrack.writeRtp(output); this.videoOutputPackets++; }
       } catch (error) { this.report('video-sframe', toError(error)); void this.close(); }
     });
     const audioSub = stream.onAudioRtp.subscribe((packet: RtpPacket) => {
@@ -315,18 +309,12 @@ export class WebRtcSecureVideoSession {
           this.audioTranscoder.pushRtp(packet.payload, 'PCMA');
           return;
         }
-        // Direct Opus RTP from Camera.UI / node-av: clean, native timestamps, zero transcoding lag
-        if (this.sframeEnabled && this.audioCipher && this.audioPacketizer) {
-          const encrypted = this.audioCipher.encrypt(packet.payload);
-          for (const output of this.audioPacketizer.packetize(encrypted, packet.header.timestamp)) {
-            this.audioTrack.writeRtp(output);
-            this.audioOutputPackets++;
-          }
-        } else {
-          const output = WeriftRtpPacket.deSerialize(packet.serialize());
-          output.header.payloadType = AUDIO_PT;
-          output.header.ssrc = this.audioSsrc;
+        // Camera.UI supplies Opus; preserve its compressed audio payload and
+        // protect/repacketize it for the HKSV3 WebRTC session.
+        const encrypted = this.audioCipher.encrypt(packet.payload);
+        for (const output of this.audioPacketizer.packetize(encrypted, packet.header.timestamp, packet.header.marker)) {
           this.audioTrack.writeRtp(output);
+          this.audioOutputPackets++;
         }
       } catch (error) { this.report('audio-sframe', toError(error)); void this.close(); }
     });
@@ -339,16 +327,9 @@ export class WebRtcSecureVideoSession {
           if (this.closed) return;
           try {
             const rtp = WeriftRtpPacket.deSerialize(packet);
-            if (this.sframeEnabled && this.audioCipher && this.audioPacketizer) {
-              const encrypted = this.audioCipher!.encrypt(rtp.payload);
-              for (const output of this.audioPacketizer!.packetize(encrypted, rtp.header.timestamp)) {
-                this.audioTrack.writeRtp(output);
-                this.audioOutputPackets++;
-              }
-            } else {
-              rtp.header.payloadType = AUDIO_PT;
-              rtp.header.ssrc = this.audioSsrc;
-              this.audioTrack.writeRtp(rtp);
+            const encrypted = this.audioCipher.encrypt(rtp.payload);
+            for (const output of this.audioPacketizer.packetize(encrypted, rtp.header.timestamp, rtp.header.marker)) {
+              this.audioTrack.writeRtp(output);
               this.audioOutputPackets++;
             }
           } catch (error) { this.report('audio-sframe', toError(error)); void this.close(); }
@@ -359,18 +340,22 @@ export class WebRtcSecureVideoSession {
         await transcoder.start(audioSsrc);
       }
       if (this.closed) return;
-      this.reportInfo('source-starting', { videoPayloadType: VIDEO_PT, audioPayloadType: AUDIO_PT, audioCodec: 'opus' });
-      // Start media stream: video stays in native passthrough; audio transcoded directly to Opus in node-av C++
+      const audioIsTranscoded = this.audioTranscoder !== undefined;
+      this.reportInfo('source-starting', { videoPayloadType: VIDEO_PT, audioPayloadType: AUDIO_PT,
+        audioCodec: audioIsTranscoded ? 'pcma-to-opus' : 'opus' });
+      // Video stays as native HEVC. When a transcoder is installed, node-av gives
+      // us PCMA and FFmpeg creates a fresh 48 kHz Opus RTP clock. Do not pass a
+      // camera's declared/native audio payload through as Opus.
       await stream.startStream({
         video: { mtu: 1200, payloadType: VIDEO_PT, ssrc: this.videoSsrc },
         audio: {
-          codec: 'opus',
+          codec: audioIsTranscoded ? 'pcma' : 'opus',
           mtu: 1200,
-          payloadType: AUDIO_PT,
-          sampleRate: 48_000,
+          payloadType: audioIsTranscoded ? 8 : AUDIO_PT,
+          sampleRate: audioIsTranscoded ? 8_000 : 48_000,
           channels: 1,
           frameDuration: 20,
-          ssrc: this.audioSsrc,
+          ssrc: audioIsTranscoded ? 0 : this.audioSsrc,
         },
       });
       if (this.closed) return;

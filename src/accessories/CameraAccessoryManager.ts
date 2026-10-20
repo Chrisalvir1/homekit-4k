@@ -20,6 +20,7 @@ import { applyFmp4TierMeasurement } from '../hksv3/Fmp4TierMeasurement.ts';
 import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hksv3/LocalRtpDelegate.ts';
 import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingDelegate.ts';
 import { HapWebRtcDelegate } from '../hksv3/HapWebRtcDelegate.ts';
+import { OpusRtpTranscoder, resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
 import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
@@ -701,11 +702,16 @@ export class CameraAccessoryManager {
         frameRate: secureTiers[0].frameRate,
         peakBitrate: secureTiers[0].peakBitrate,
       } : undefined;
+      // WebRTC HEVC video remains compressed passthrough.  We deliberately ask
+      // node-av for PCMA and normalize only that audio to a new Opus 48 kHz RTP
+      // stream, rather than assuming that a camera's source payload is valid Opus.
+      const webRtcFfmpeg = await resolveCameraUiFfmpegPath();
       webRtcDelegate = new HapWebRtcDelegate(high.source, 6,
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3-webrtc', stage,
           cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
           errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
-        undefined, defaultTier);
+        undefined, defaultTier,
+        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError));
       const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,

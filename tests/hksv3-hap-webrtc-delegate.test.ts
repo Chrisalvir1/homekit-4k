@@ -31,7 +31,7 @@ test('HAP WebRTC delegate binds offer, answer, reoffer, key-update and end-sessi
   await delegate.handleEndSession('session-a'); await delegate.handleEndSession('session-a');
   assert.deepEqual(closed, ['session-a']); assert.deepEqual(delegate.activeSessionIds, []);
   const nonSFrameOffer = await delegate.handleSolicitOffer({ sessionIdentifier: 'session-b', options: { sframeEnabled: false } });
-  assert.equal(nonSFrameOffer.sframe, undefined); assert.deepEqual(negotiated, [true, false]);
+  assert.ok(nonSFrameOffer.sframe, 'HKSV3 sender key remains present for a controller preference of false'); assert.deepEqual(negotiated, [true, true]);
   await delegate.handleEndSession('session-b');
   await delegate.close(); await delegate.handleEndSession('session-a');
 });
