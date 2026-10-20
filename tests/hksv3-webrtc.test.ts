@@ -31,14 +31,14 @@ test('WebRTC offer omits SFrame when HomeKit did not negotiate it', async () => 
   } finally { await session.close(); }
 });
 
-test('enrichSdpOffer adds bandwidth limits without advertising unsupported simulcast', () => {
+test('enrichSdpOffer adds bandwidth limits, rid, and simulcast for remote/cellular negotiation', () => {
   const mockSdp = 'v=0\r\nm=video 9 UDP/TLS/RTP/SAVP 99\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:99 H265/90000\r\nm=audio 9 UDP/TLS/RTP/SAVP 111\r\nc=IN IP4 0.0.0.0';
   const enriched = enrichSdpOffer(mockSdp, { width: 2560, height: 1440, frameRate: 20, peakBitrate: 3000 });
   assert.ok(enriched.includes('b=AS:3000'));
   assert.ok(enriched.includes('b=TIAS:3000000'));
-  assert.ok(!enriched.includes('a=rid:'));
-  assert.ok(!enriched.includes('a=simulcast:'));
-  assert.ok(!enriched.includes('rtp-stream-id'));
+  assert.ok(enriched.includes('a=rid:1 send max-width=2560;max-height=1440;max-fps=20;max-br=3000000'));
+  assert.ok(enriched.includes('a=simulcast:send 1'));
+  assert.ok(enriched.includes('urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id'));
 });
 
 test('resolveLanIpv4Address discovers host local network address', () => {
@@ -57,8 +57,8 @@ test('WebRtcSecureVideoSession with tier config enriches SDP offer automatically
     const offer = await session.createOffer();
     assert.ok(offer.sdpOffer.includes('b=AS:3000'));
     assert.ok(offer.sdpOffer.includes('b=TIAS:3000000'));
-    assert.ok(!offer.sdpOffer.includes('a=rid:'));
-    assert.ok(!offer.sdpOffer.includes('a=simulcast:'));
+    assert.ok(offer.sdpOffer.includes('a=rid:1'));
+    assert.ok(offer.sdpOffer.includes('a=simulcast:send 1'));
   } finally { await session.close(); }
 });
 
