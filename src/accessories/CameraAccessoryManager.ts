@@ -67,7 +67,7 @@ export interface AccessoryView {
 }
 
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
-import { CAMERA_NAME_TO_LAN_IP } from '../camera-ui/CameraAutoConfig.ts';
+import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 
 interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSourceId: string; audioInputCodec: 'auto' | 'aac' | 'opus' | 'pcma' }
 
@@ -123,20 +123,6 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
                 const full = raw.replace('rtsp://***@', `rtsp://${creds}@`);
                 resolve(full);
                 return;
-              }
-            }
-            // Check if any producer in the stream or other streams matches the camera LAN IP
-            const shortName = (go2rtcStreamName.replace(/^cui_/, '').split('_vimtag')[0] || '').split('_stream')[0] || '';
-            const targetIp = shortName ? CAMERA_NAME_TO_LAN_IP[shortName] : undefined;
-            if (targetIp) {
-              for (const streamObj of Object.values(streams) as any[]) {
-                for (const p of streamObj?.producers || []) {
-                  const u = p?.url as string;
-                  if (u && u.startsWith('rtsp://') && u.includes(targetIp)) {
-                    resolve(u.replace('rtsp://***@', `rtsp://${creds}@`));
-                    return;
-                  }
-                }
               }
             }
           } catch { /* ignore */ }
@@ -363,13 +349,9 @@ export class CameraAccessoryManager {
       try {
         const camera = this.host.cameraDevice(cameraId);
         const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-        const declared = (camera?.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
-        const isVimtag = Boolean((camera as any)?.info?.model?.toLowerCase().includes('vimtag') || (camera as any)?.info?.manufacturer?.toLowerCase().includes('vimtag') || (camera as any)?.pluginInfo?.name?.includes('vimtag') || camera?.name?.toLowerCase().includes('vimtag'));
-        if (probe?.codec?.value === 'HEVC' || declared === 'HEVC' || declared === 'H265' || isVimtag) {
-          effectiveMode = 'HKSV3_LOCAL_HEVC';
-        } else {
-          effectiveMode = 'CLASSIC_H264';
-        }
+        effectiveMode = modeForCameraMedia({ probedCodec: probe?.codec?.value,
+          declaredCodec: (camera?.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec });
+        if (!effectiveMode) throw new Error('Camera.UI has not confirmed H.264 or HEVC for this source');
       } catch {
         effectiveMode = 'CLASSIC_H264';
       }
@@ -669,16 +651,8 @@ export class CameraAccessoryManager {
     let videoMode = config.videoMode;
     try {
       const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-      if (probe?.codec?.value === 'HEVC') {
-        videoMode = 'HKSV3_LOCAL_HEVC';
-      } else if (probe?.codec?.value === 'H264') {
-        videoMode = 'CLASSIC_H264';
-      } else {
-        const declared = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
-        const isVimtag = Boolean((camera as any).info?.model?.toLowerCase().includes('vimtag') || (camera as any).info?.manufacturer?.toLowerCase().includes('vimtag') || (camera as any).pluginInfo?.name?.includes('vimtag') || (camera as any).assignments?.cameraController?.name?.includes('vimtag') || camera.name?.toLowerCase().includes('vimtag'));
-        if (declared === 'HEVC' || declared === 'H265' || isVimtag) videoMode = 'HKSV3_LOCAL_HEVC';
-        else if (declared === 'H264' || declared === 'AVC' || camera.name === 'Tapo') videoMode = 'CLASSIC_H264';
-      }
+      videoMode = modeForCameraMedia({ probedCodec: probe?.codec?.value,
+        declaredCodec: (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec }) ?? videoMode;
     } catch { /* proceed with config.videoMode */ }
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();

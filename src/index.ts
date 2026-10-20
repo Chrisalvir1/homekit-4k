@@ -19,7 +19,7 @@ import { CameraAccessoryManager } from './accessories/CameraAccessoryManager.ts'
 import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
 import { cameraSettingsSchema } from './camera-ui/cameraSettingsSchema.ts';
 import { LocalRegistryServer } from './version/LocalRegistryServer.ts';
-import { ensureCameraUiConfiguration } from './camera-ui/CameraAutoConfig.ts';
+import { modeForCameraMedia } from './media/CameraMediaProfile.ts';
 /** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
@@ -64,13 +64,11 @@ export default class HomeKit4K extends BasePlugin {
   }
   override get storageSchema(): JsonSchema[] { return adminSchema(this.admin, this.diagnostics, this.flags, this.storage); }
   async configureCameras(cameras: CameraDevice[]): Promise<void> {
-    void ensureCameraUiConfiguration(this.api.storagePath).catch(() => undefined);
     for (const camera of cameras) await this.onCameraAdded(camera);
   }
   async onCameraAdded(camera: CameraDevice): Promise<void> {
     if (this.stopping) return;
     this.host.attach(camera);
-    void ensureCameraUiConfiguration(this.api.storagePath, camera.name).catch(() => undefined);
     // Camera.UI can deliver camera assignments before the lifecycle start event
     // finishes. Wait for stores and HAP initialization before reconciling an
     // explicitly exported accessory, otherwise an assigned camera can race
@@ -79,19 +77,15 @@ export default class HomeKit4K extends BasePlugin {
     if (this.stopping) return;
     camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
       let source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-      let codec = source?.codec?.value;
-      if (!codec || codec === 'UNKNOWN') {
-        const declared = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
-        const isVimtag = Boolean((camera as any).info?.model?.toLowerCase().includes('vimtag') || (camera as any).info?.manufacturer?.toLowerCase().includes('vimtag') || (camera as any).pluginInfo?.name?.includes('vimtag') || camera.name?.toLowerCase().includes('vimtag'));
-        if (declared === 'HEVC' || declared === 'H265' || isVimtag) codec = 'HEVC';
-        else if (declared === 'H264' || declared === 'AVC' || camera.name === 'Tapo') codec = 'H264';
-        else {
-          source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
-          codec = source?.codec?.value;
-        }
+      let mode = modeForCameraMedia({ probedCodec: source?.codec?.value,
+        declaredCodec: (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec });
+      if (!mode) {
+        source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+        mode = modeForCameraMedia({ probedCodec: source?.codec?.value,
+          declaredCodec: (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec });
       }
-      if (codec !== 'H264' && codec !== 'HEVC') throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
-      await this.accessories.enable(camera.id, sourceId, codec === 'HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264');
+      if (!mode) throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
+      await this.accessories.enable(camera.id, sourceId, mode);
     }));
     try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
     try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error); }
