@@ -130,7 +130,8 @@ export class WebRtcSecureVideoSession {
     this.pc = new RTCPeerConnection({
       codecs: {
         video: [new RTCRtpCodecParameters({ mimeType: 'video/H265', clockRate: 90_000, payloadType: VIDEO_PT,
-          parameters: 'profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST', rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }] })],
+          parameters: 'profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST',
+          rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }, { type: 'ccm', parameter: 'fir' }] })],
         audio: [new RTCRtpCodecParameters({ mimeType: 'audio/opus', clockRate: 48_000, channels: 2, payloadType: AUDIO_PT,
           parameters: 'minptime=20;useinbandfec=1;stereo=0;sprop-stereo=0' })],
       }, iceUseIpv6: false,
@@ -150,7 +151,7 @@ export class WebRtcSecureVideoSession {
       this.audioPacketizer = new SFrameRtpPacketizer({ ssrc: this.audioSsrc, payloadType: AUDIO_PT, maxPayload: 1200 });
     }
 
-    const dtlsDisposers = replayEarlyDtls(this.pc, count => this.report('early-dtls', new Error(`Replayed ${count} early DTLS packets`)));
+    const dtlsDisposers = replayEarlyDtls(this.pc);
     this.disposers.push(...dtlsDisposers);
 
     const iceSub = this.pc.onIceCandidate.subscribe(candidate => {
@@ -201,7 +202,11 @@ export class WebRtcSecureVideoSession {
     this.assertOpen();
     if (!sdpAnswer.trim()) throw new Error('WebRTC answer SDP is empty');
     await this.pc.setRemoteDescription({ type: 'answer', sdp: sdpAnswer });
-    for (const candidate of candidates) await this.pc.addIceCandidate(candidate);
+    for (const candidate of candidates) {
+      try {
+        await this.pc.addIceCandidate(candidate);
+      } catch { /* ignore unsupported candidate */ }
+    }
   }
 
   async applyReoffer(sdpOffer: string): Promise<{ sdpAnswer: string; sframe?: { kid: bigint; key: Buffer } }> {
@@ -294,7 +299,7 @@ export class WebRtcSecureVideoSession {
           if (this.closed) return;
           try {
             const rtp = WeriftRtpPacket.deSerialize(packet);
-            if (this.sframeEnabled) {
+            if (this.sframeEnabled && this.audioCipher && this.audioPacketizer) {
               const encrypted = this.audioCipher!.encrypt(rtp.payload);
               for (const output of this.audioPacketizer!.packetize(encrypted, rtp.header.timestamp)) this.audioTrack.writeRtp(output);
             } else {

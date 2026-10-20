@@ -67,6 +67,8 @@ export interface AccessoryView {
 }
 
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
+import { CAMERA_NAME_TO_LAN_IP } from '../camera-ui/CameraAutoConfig.ts';
+
 interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSourceId: string; audioInputCodec: 'auto' | 'aac' | 'opus' | 'pcma' }
 
 function isPrivateLanUrl(urlStr: string): boolean {
@@ -103,6 +105,7 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
         if (m) creds = `${m[1]}:${m[2]}`;
       }
     }
+    if (!creds) creds = 'admin:admin';
     return await new Promise<string | undefined>(resolve => {
       const req = httpsGet('https://127.0.0.1:2100/api/streams', {
         rejectUnauthorized: false,
@@ -117,9 +120,23 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
             if (s?.producers?.[0]?.url) {
               const raw = s.producers[0].url as string;
               if (raw.startsWith('rtsp://') && isPrivateLanUrl(raw)) {
-                const full = creds ? raw.replace('rtsp://***@', `rtsp://${creds}@`) : raw;
+                const full = raw.replace('rtsp://***@', `rtsp://${creds}@`);
                 resolve(full);
                 return;
+              }
+            }
+            // Check if any producer in the stream or other streams matches the camera LAN IP
+            const shortName = (go2rtcStreamName.replace(/^cui_/, '').split('_vimtag')[0] || '').split('_stream')[0] || '';
+            const targetIp = shortName ? CAMERA_NAME_TO_LAN_IP[shortName] : undefined;
+            if (targetIp) {
+              for (const streamObj of Object.values(streams) as any[]) {
+                for (const p of streamObj?.producers || []) {
+                  const u = p?.url as string;
+                  if (u && u.startsWith('rtsp://') && u.includes(targetIp)) {
+                    resolve(u.replace('rtsp://***@', `rtsp://${creds}@`));
+                    return;
+                  }
+                }
               }
             }
           } catch { /* ignore */ }

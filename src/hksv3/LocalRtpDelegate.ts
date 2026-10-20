@@ -18,6 +18,7 @@ import { SrtpContext } from '../hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { OpusRtpTranscoder, resolveCameraUiFfmpegPath, type OpusRtpTranscoderFactory, type OpusRtpTranscoderPort } from './OpusRtpTranscoder.ts';
+import { resolveLanIpv4Address } from './WebRtcSecureVideoSession.ts';
 import type { LocalRtpTier } from './LocalRtpProtocol.ts';
 import { addLocalSecureVideoRtpService, decodeLocalRtpControl, decodeLocalRtpSetup,
   encodeLocalRtpControlResponse, encodeLocalRtpSetupResponse } from './LocalRtpProtocol.ts';
@@ -200,7 +201,12 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
         videoTargetPort: request.controllerVideoPort, audioTargetPort: request.controllerAudioPort, video, audio, multiTier: true });
       this.report('prepare-ready', undefined, request.sessionIdentifier, { videoPort: video.port, audioPort: audio.port,
         videoSSRC: video.ssrc, audioSSRC: audio.ssrc });
-      return { addressOverride: normalizeSourceAddress(family, request.sourceAddress) ?? request.sourceAddress,
+      const resolvedAddress = normalizeSourceAddress(family, request.sourceAddress);
+      const hostLanIp = resolveLanIpv4Address();
+      const addressOverride = (resolvedAddress && resolvedAddress !== '0.0.0.0' && resolvedAddress !== '::')
+        ? resolvedAddress
+        : (hostLanIp ?? request.sourceAddress);
+      return { addressOverride,
         videoPort: video.port, audioPort: audio.port, videoSSRC: video.ssrc,
         audioSSRC: audio.ssrc, video: { cryptoSuite: 0, masterKey: Buffer.from(videoKey), masterSalt: Buffer.from(videoSalt) },
         audio: { cryptoSuite: 0, masterKey: Buffer.from(audioKey), masterSalt: Buffer.from(audioSalt) } };
