@@ -35,11 +35,10 @@ type Running = Prepared & { inputs: RtpSession[]; subscriptions: Array<{ dispose
 
 const NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800;
 const VIDEO_RTP_CLOCK_RATE = 90_000;
-const OPUS_RTP_CLOCK_RATE = 48_000;
 const SENDER_REPORT_INTERVAL_MS = 1_000;
 
-/** Build an RTCP SR whose RTP timestamp is extrapolated to the same wall clock as its NTP timestamp. */
-export function buildRtcpSenderReport(ssrc: number, stats: SenderStats, clockRate: number, now = Date.now()): Buffer {
+/** Build an RTCP compound report (SR + SDES CNAME) whose RTP timestamp is extrapolated to the same wall clock as its NTP timestamp. */
+export function buildRtcpSenderReport(ssrc: number, stats: SenderStats, clockRate: number, cname?: string, now = Date.now()): Buffer {
   if (!Number.isFinite(clockRate) || clockRate <= 0) throw new RangeError('RTCP clock rate must be positive');
   const report = Buffer.alloc(28);
   report[0] = 0x80; // V=2, P=0, RC=0
@@ -56,7 +55,18 @@ export function buildRtcpSenderReport(ssrc: number, stats: SenderStats, clockRat
   report.writeUInt32BE(rtpTimestamp, 16);
   report.writeUInt32BE(stats.packets >>> 0, 20);
   report.writeUInt32BE(stats.octets >>> 0, 24);
-  return report;
+  if (!cname) return report;
+  const name = Buffer.from(cname).subarray(0, 255);
+  const size = Math.ceil((4 + 4 + 2 + name.length + 1) / 4) * 4;
+  const sdes = Buffer.alloc(size);
+  sdes[0] = 0x81; // V=2, P=0, SC=1
+  sdes[1] = 202; // SDES
+  sdes.writeUInt16BE(size / 4 - 1, 2);
+  sdes.writeUInt32BE(ssrc >>> 0, 4);
+  sdes[8] = 1; // CNAME item type
+  sdes[9] = name.length;
+  name.copy(sdes, 10);
+  return Buffer.concat([report, sdes]);
 }
 
 function hevcNalTypes(payload: Buffer): number[] {
@@ -369,26 +379,31 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     const running: Running = { ...prepared, inputs: [videoInput, ...(audioInput && audioInput !== videoInput ? [audioInput] : [])],
       subscriptions: [], cancelled: false, startedAt: Date.now(), videoPackets: 0, audioPackets: 0, audioFirstPacketReported: false,
       hevcBootstrap: { sawAp: false, sawVps: false, sawSps: false, sawPps: false, sawIdr: false, reported: false } };
-    // Register ownership before *any* await. HomeKit can send STOP only a few
-    // milliseconds after START; even resolving the bundled FFmpeg path must be
-    // cancelable so a late START cannot resurrect a stopped reservation.
     this.running.set(sessionId, running);
     this.prepared.delete(sessionId);
     const isCurrent = () => !running.cancelled && this.running.get(sessionId) === running;
-    const sendSenderReport = (track: Track, targetPort: number, clockRate: number, stage: string) => {
+    const cname = `hk4k-${randomBytes(6).toString('hex')}`;
+    const sendSenderReport = (track: Track, targetPort: number, clockRate: number, stage: string, now: number) => {
       if (!isCurrent() || !track.stats) return;
       try {
-        const report = buildRtcpSenderReport(track.ssrc, track.stats, clockRate);
+        const report = buildRtcpSenderReport(track.ssrc, track.stats, clockRate, cname, now);
         track.socket.send(track.srtp.protectRtcp(report), targetPort, running.address, error => {
           if (error) this.report(stage, error, sessionId);
         });
       } catch (error) { this.report(stage, error instanceof Error ? error : new Error(String(error)), sessionId); }
     };
     running.rtcpTimer = setInterval(() => {
-      sendSenderReport(running.video, running.videoTargetPort, VIDEO_RTP_CLOCK_RATE, 'srtcp-video-sr');
-      sendSenderReport(running.audio, running.audioTargetPort, OPUS_RTP_CLOCK_RATE, 'srtcp-audio-sr');
+      const now = Date.now();
+      sendSenderReport(running.video, running.videoTargetPort, VIDEO_RTP_CLOCK_RATE, 'srtcp-video-sr', now);
+      // NOTE: HomeKit's AVConference client manages audio jitter buffering independently.
+      // If periodic RTCP Sender Reports are sent for audio from a separate FFmpeg clock,
+      // AVConference attempts inter-media lip sync against the go2rtc video clock.
+      // Because the synthetic NTP-RTP mapping drifts/steps relative to the camera clock,
+      // AVConference flushes its audio jitter buffer every 1 second, causing audio to pause/drop.
+      // Omit audio RTCP SR: audio RTP packets already refresh NAT pinholes every 20ms.
     }, SENDER_REPORT_INTERVAL_MS);
     running.rtcpTimer.unref?.();
+
     const onTranscodedPacket = (packet: Buffer) => {
       if (!isCurrent()) return;
       running.audioPackets++;
@@ -404,6 +419,7 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       this.forwardRaw(packet, running.audio, running, true);
     };
     const onTranscodeError = (error: Error) => this.report('audio-transcode', error, sessionId);
+
     running.subscriptions.push(videoInput.onVideoRtp.subscribe(packet => {
       if (!isCurrent()) return;
       running.videoPackets++;
@@ -421,6 +437,7 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       this.observeHevcBootstrap(packet, running, sessionId);
       this.forward(packet, running.video, running, false);
     }));
+
     for (const input of new Set(running.inputs)) {
       running.subscriptions.push(input.onError.subscribe((error: Error) => {
         this.report('source', error, sessionId);
@@ -432,17 +449,13 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
         void this.stop(sessionId).catch(stopError => this.report('cleanup', stopError instanceof Error ? stopError : new Error(String(stopError)), sessionId));
       }));
     }
+
     try {
       const binaryPath = this.transcoderFactory ? undefined : await this.resolveFfmpegPath();
       if (!isCurrent()) throw new Error('HKSV3 RTP session was stopped while resolving its audio encoder');
       running.audioTranscoder = this.transcoderFactory
         ? this.transcoderFactory(onTranscodedPacket, onTranscodeError)
         : new OpusRtpTranscoder(binaryPath!, onTranscodedPacket, onTranscodeError, this.directAudioRtspUrl);
-      // HEVC HKSV3 requires native compressed-video passthrough. Request only
-      // RTP transport settings: even a matching codec request can select a
-      // video encoder path in the host. Output codec, dimensions, frame rate
-      // and bitrate are deliberately omitted. Audio is decoded/encoded in an
-      // independent FFmpeg process; it never receives or transforms video.
       const videoOptions = { video: { mtu: 1200, payloadType: VIDEO_PAYLOAD_TYPE, ssrc: running.video.ssrc } };
       const audioOptions = { audio: { codec: 'pcma' as const, mtu: 1200, payloadType: 8, ssrc: running.audio.ssrc,
         sampleRate: 8_000, channels: 1, frameDuration: 20 } };
@@ -456,7 +469,6 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       const audioStart = running.audioTranscoder.start(prepared.audio.ssrc);
       const videoStart = videoInput.startStream({ ...videoOptions, ...(sameSource && needHostAudio ? audioOptions : {}) });
       const separateAudioStart = needHostAudio && !sameSource && audioInput ? audioInput.startStream(audioOptions) : Promise.resolve();
-      // Start the native HEVC source concurrently with audio-only conversion.
       await Promise.all([audioStart, videoStart, separateAudioStart]);
       if (running.cancelled || this.running.get(sessionId) !== running) {
         throw new Error('HKSV3 RTP session was stopped while its media inputs were starting');

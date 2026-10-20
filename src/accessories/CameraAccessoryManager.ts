@@ -37,6 +37,7 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
+  motionDwellTimer?: ReturnType<typeof setTimeout>;
   boundSensorIds: Set<string>;
   paired: boolean;
   error?: string;
@@ -257,7 +258,7 @@ export class CameraAccessoryManager {
         for (const sensor of this.host.sensorsForCamera(cameraId)) {
           if (sensor.type !== 'motion' || live.boundSensorIds.has(sensor.id)) continue;
           live.boundSensorIds.add(sensor.id);
-          this.bindMotion(live, sensor, runtime);
+          this.bindMotion(live, sensor, runtime, cameraId);
         }
       } catch (error) { this.diagnostics.error(error); }
       this.refreshStatus(cameraId);
@@ -794,9 +795,8 @@ export class CameraAccessoryManager {
     });
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
-    for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime);
+    for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
     this.bindCameraEntities(live, cameraSensors, runtime);
-    let motionDwellTimer: ReturnType<typeof setTimeout> | undefined;
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       const loose = event as unknown as {
         id?: string;
@@ -815,30 +815,13 @@ export class CameraAccessoryManager {
         || loose.triggers?.some(trigger => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(trigger.type))
         || detections.some(d => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(d.label ?? ''))
         || (loose.types?.length ?? 0) > 0;
-      if (!controller?.motionService || !hasDetection) return;
+      if (!live.controller?.motionService || !hasDetection) return;
       if (type === 'end' || loose.state === 'ended') {
         if (loose.id) live.activeMotionEvents.delete(loose.id);
       } else {
         if (loose.id) live.activeMotionEvents.add(loose.id);
       }
-      const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
-        .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
-      const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
-      if (isMotion) {
-        if (motionDwellTimer) clearTimeout(motionDwellTimer);
-        controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, true);
-        // Safety dwell timer (15s): If a continuous detection (e.g. parked vehicle) keeps the event
-        // open indefinitely, pulse MotionDetected back to false so future motion triggers new HKSV clips.
-        motionDwellTimer = setTimeout(() => {
-          live.activeMotionEvents.clear();
-          controller?.motionService?.updateCharacteristic(runtime.Characteristic.MotionDetected,
-            this.host.sensorsForCamera(cameraId).some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true));
-        }, 15_000);
-        motionDwellTimer.unref();
-      } else {
-        if (motionDwellTimer) { clearTimeout(motionDwellTimer); motionDwellTimer = undefined; }
-        controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
-      }
+      this.updateMotionState(live, runtime, cameraId);
     }));
     this.live.set(cameraId, live);
     try {
@@ -953,14 +936,48 @@ export class CameraAccessoryManager {
     return { audioSourceId, audioInputCodec, tiers };
   }
 
-  private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule): void {
-    const apply = (value: boolean | undefined) => {
-      if (value === undefined || !live.controller?.motionService) return;
-      live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, value);
-    };
-    apply(serviceValue(sensor, 'detected'));
+  private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
+    if (!live.controller?.motionService) return;
+    const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
+      .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
+    const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
+    if (isMotion) {
+      live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, true);
+      // Guarantee edge trigger: If motion is continuous (e.g. OpenCV / CoreML object tracking),
+      // let the 15-second dwell expire instead of resetting on micro-updates, then pulse false
+      // so HomeKit receives the rising edge needed to start subsequent recording clips.
+      if (!live.motionDwellTimer) {
+        live.motionDwellTimer = setTimeout(() => {
+          live.motionDwellTimer = undefined;
+          live.activeMotionEvents.clear();
+          live.controller?.motionService?.updateCharacteristic(hap.Characteristic.MotionDetected, false);
+          // If motion is still genuinely detected after 500ms, pulse back to true
+          setTimeout(() => {
+            if (this.closed) return;
+            const stillActive = this.host.sensorsForCamera(cameraId)
+              .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
+            if (stillActive || live.activeMotionEvents.size > 0) {
+              live.controller?.motionService?.updateCharacteristic(hap.Characteristic.MotionDetected, true);
+            }
+          }, 500).unref?.();
+        }, 15_000);
+        live.motionDwellTimer.unref?.();
+      }
+    } else {
+      if (live.motionDwellTimer) {
+        clearTimeout(live.motionDwellTimer);
+        live.motionDwellTimer = undefined;
+      }
+      live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, false);
+    }
+  }
+
+  private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule, cameraId: string): void {
+    this.updateMotionState(live, hap, cameraId);
     live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
-      if (change.property === 'detected' && typeof change.value === 'boolean') apply(change.value);
+      if (change.property === 'detected') {
+        this.updateMotionState(live, hap, cameraId);
+      }
     }));
   }
 
@@ -1069,6 +1086,7 @@ export class CameraAccessoryManager {
   }
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
+    if (live.motionDwellTimer) { clearTimeout(live.motionDwellTimer); live.motionDwellTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error); }
     await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error));

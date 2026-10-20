@@ -120,9 +120,9 @@ export class OpusRtpTranscoder {
       ...(this.rtspInput ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144',
         '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-i', this.rtspInput, '-map', '0:a:0']
         : ['-f', 's16le', '-ar', String(G711_PCM_SAMPLE_RATE), '-ac', '1', '-i', 'pipe:0', '-vn']),
-      '-af', 'aresample=async=1:first_pts=0',
-      '-ac', '1', '-ar', String(OPUS_RTP_SAMPLE_RATE), '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', String(OPUS_PACKET_DURATION_MS),
-      '-b:a', '24k', '-flush_packets', '1', '-rtpflags', 'skip_rtcp', '-f', 'rtp', '-payload_type', '111',
+      '-af', this.rtspInput ? 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1' : 'aresample=async=1:first_pts=0',
+      '-ac', '1', '-ar', String(OPUS_RTP_SAMPLE_RATE), '-c:a', 'libopus', '-application', 'voip', '-frame_duration', String(OPUS_PACKET_DURATION_MS),
+      '-b:a', '48k', '-vbr', 'off', '-flush_packets', '1', '-rtpflags', 'skip_rtcp', '-f', 'rtp', '-payload_type', '111',
       ...(outputSsrc === undefined ? [] : ['-ssrc', String(outputSsrc >>> 0)]), `rtp://127.0.0.1:${address.port}?rtcpport=${address.port}&pkt_size=1200`];
     const child = spawn(this.binaryPath, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
     this.child = child;
