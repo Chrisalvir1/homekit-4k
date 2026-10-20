@@ -443,10 +443,4 @@ export class AdminController {
     this.downloadUrl = await this.host.download(bundle.filePath, bundle.filename);
   }
   getDownloadUrl(): string { return this.downloadUrl; }
-  async checkForGitHubUpdate() {
-    return this.version.checkForGitHubUpdate();
-  }
-  async applyUpdateFromGitHub() {
-    return this.version.applyUpdateFromGitHub();
-  }
 }

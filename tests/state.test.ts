@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { IdentityStore } from '../src/identity/IdentityStore.ts';
 import { FeatureFlagStore, featureFlags } from '../src/config/FeatureFlagStore.ts';
-import { VersionManager, compareSemver } from '../src/version/VersionManager.ts';
+import { VersionManager } from '../src/version/VersionManager.ts';
 import { temporary } from './helpers.ts';
 test('identity survives reload and concurrent creation, with owner-only permissions', async () => {
   const t = await temporary();
@@ -69,32 +69,7 @@ test('special camera IDs cannot mutate object prototypes', async () => {
 });
 test('version channels are explicit and no updater exists', () => {
   const stable = new VersionManager({ packageVersion: '0.1.0', buildVersion: 'fixture-build', gitCommit: null, releaseChannel: 'stable' });
-  assert.equal(stable.snapshot().updateStatus, 'NOT_CONFIGURED');
+  assert.deepEqual(stable.snapshot(), stable.info);
   assert.equal(new VersionManager({ ...stable.info, packageVersion: '0.2.0-beta.1', releaseChannel: 'beta' }).info.releaseChannel, 'beta');
   assert.throws(() => new VersionManager({ ...stable.info, packageVersion: '0.2.0-beta.1' }));
-});
-
-test('semver comparison correctly handles tags and versions', () => {
-  assert.equal(compareSemver('0.5.2', '0.5.2'), 0);
-  assert.equal(compareSemver('v0.5.3', 'v0.5.2'), 1);
-  assert.equal(compareSemver('0.5.1', '0.5.2'), -1);
-  assert.equal(compareSemver('0.10.0', '0.9.0'), 1);
-  assert.equal(compareSemver('1.0.0', '0.5.2'), 1);
-});
-
-test('checkForGitHubUpdate queries tags and detects updates', async () => {
-  const vm = new VersionManager({ packageVersion: '0.5.2', buildVersion: 'fixture-build', gitCommit: null, releaseChannel: 'stable' });
-  const mockFetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => [{ name: 'v0.5.3' }, { name: 'v0.5.2' }, { name: 'v0.4.0' }],
-  }) as unknown as Response;
-
-  const result = await vm.checkForGitHubUpdate(mockFetch as unknown as typeof fetch);
-  assert.equal(result.updateAvailable, true);
-  assert.equal(result.latestVersion, '0.5.3');
-  assert.equal(result.latestTag, 'v0.5.3');
-
-  const snapshot = vm.snapshot();
-  assert.equal(snapshot.gitHubUpdate.updateAvailable, true);
 });

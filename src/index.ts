@@ -20,7 +20,7 @@ import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
 import { cameraSettingsSchema } from './camera-ui/cameraSettingsSchema.ts';
 import { LocalRegistryServer } from './version/LocalRegistryServer.ts';
 import { modeForCameraMedia } from './media/CameraMediaProfile.ts';
-/** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
+/** SDK entry/composition root for HomeKit camera export and runtime lifecycle. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
   readonly diagnostics: Diagnostics;
@@ -62,7 +62,7 @@ export default class HomeKit4K extends BasePlugin {
     this.unbind = this.host.lifecycle(() => this.start().catch(error => this.diagnostics.error(error)),
       () => this.stop().catch(error => this.diagnostics.error(error)));
   }
-  override get storageSchema(): JsonSchema[] { return adminSchema(this.admin, this.diagnostics, this.flags, this.storage); }
+  override get storageSchema(): JsonSchema[] { return adminSchema(this.admin, this.diagnostics, this.storage); }
   async configureCameras(cameras: CameraDevice[]): Promise<void> {
     for (const camera of cameras) await this.onCameraAdded(camera);
   }
@@ -128,29 +128,6 @@ export default class HomeKit4K extends BasePlugin {
           hapInspection: this.hap.state, hapVersion: this.hap.version, hapCryptoProvider: this.hap.cryptoProvider,
           nativeChaCha20Poly1305: this.admin.runtime.nativeChaCha20Poly1305,
           opensslVersion: this.admin.runtime.opensslVersion } });
-      setTimeout(() => {
-        if (this.stopping) return;
-        this.version.checkForGitHubUpdate()
-          .then(update => {
-            if (update.updateAvailable) {
-              this.diagnostics.logger.log({
-                message: `Nueva actualización disponible en GitHub: ${update.latestTag} (actual: v${update.currentVersion}). Puede actualizar desde Ajustes > Plugins > HOMEKIT 4K > ACTUALIZACIONES DE GITHUB.`,
-                severity: 'INFO',
-                component: 'version',
-                stage: 'update-check',
-                details: update,
-              });
-            }
-          })
-          .catch(err => {
-            this.diagnostics.logger.log({
-              message: `Error al comprobar actualizaciones en GitHub: ${err instanceof Error ? err.message : String(err)}`,
-              severity: 'WARN',
-              component: 'version',
-              stage: 'update-check',
-            });
-          });
-      }, 10_000);
     })();
     return this.starting;
   }

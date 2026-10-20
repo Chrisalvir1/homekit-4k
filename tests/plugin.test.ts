@@ -4,6 +4,7 @@ import { API_EVENT, getContractValidationErrors, validateContractConsistency } f
 import HomeKit4K from '../src/index.ts';
 import { contract } from '../contract.ts';
 import { temporary, mockHost, mockCamera } from './helpers.ts';
+import { cameraSettingsSchema } from '../src/camera-ui/cameraSettingsSchema.ts';
 test('real SDK entry instantiates, contract validates, metadata stays live and no media starts', async () => {
   const t = await temporary();
   try {
@@ -36,46 +37,29 @@ test('real SDK entry instantiates, contract validates, metadata stays live and n
     assert.equal(h.events.listenerCount(API_EVENT.SHUTDOWN), 0);
   } finally { await t.close(); }
 });
-test('admin schemas expose only supported fields; export uses host temporary download', async () => {
+test('admin schemas keep camera controls and leave diagnostics and updates to Camera.UI', async () => {
   const t = await temporary();
   try {
     const h = mockHost(t.root); const plugin = new HomeKit4K(h.logger, h.api, h.storage);
     await plugin.configureCameras([mockCamera()]);
     const fields = plugin.storageSchema;
-    assert.ok(fields.some(f => f.key === 'admin.overview'));
+    assert.ok(fields.some(f => f.key === 'adminLanguage'));
     assert.ok(fields.every(f => ['string', 'number', 'boolean', 'button', 'submit'].includes(f.type)));
-    const ptzUiBlocker = fields.find(f => f.key === 'homeKitPtzUiBlocker');
-    assert.equal(ptzUiBlocker?.type, 'string');
-    if (ptzUiBlocker?.type === 'string') assert.equal(await ptzUiBlocker.onGet?.(), 'BLOCKED_BY_CAMERA_UI_ADMIN_SDK');
-    const pairingState = fields.find(f => f.key === 'homeKitPairingState');
-    assert.equal(pairingState?.type, 'string');
-    if (pairingState?.type === 'string') {
-      const getSnapshot = plugin.admin.snapshot.bind(plugin.admin);
-      h.storage.values.homeKitCameraId = 'lab-camera';
-      plugin.admin.snapshot = async () => ({ accessories: [{ cameraId: 'lab-camera', paired: true }] } as never);
-      const linked = JSON.parse(await pairingState.onGet?.() as string) as Array<{ pairingStatus: string }>;
-      assert.equal(linked[0]?.pairingStatus, 'EMPAREJADO');
-      plugin.admin.snapshot = async () => ({ accessories: [{ cameraId: 'lab-camera', paired: false }] } as never);
-      const waiting = JSON.parse(await pairingState.onGet?.() as string) as Array<{ pairingStatus: string }>;
-      assert.equal(waiting[0]?.pairingStatus, 'PENDIENTE DE EMPAREJAR');
-      plugin.admin.snapshot = getSnapshot;
+    for (const key of ['admin.overview', 'admin.cameras', 'admin.sessions', 'admin.accessories', 'admin.versions',
+      'admin.diagnostics', 'homeKitCameraId', 'homeKitSourceId', 'enableHomeKitCamera', 'homeKitPairingState',
+      'homeKitPairingQr', 'homeKitPairingCode', 'disableHomeKitCamera', 'unlinkHomeKitCamera', 'homeKitMqttHost',
+      'homeKitMqttPassword', 'saveHomeKitMqtt', 'exportDiagnosticBundle', 'gitHubUpdateStatus', 'applyGitHubUpdate']) {
+      assert.equal(fields.some(f => f.key === key), false, `${key} should not be in global plugin settings`);
     }
+    const perCamera = cameraSettingsSchema(mockCamera(), plugin.admin, async () => undefined);
+    assert.ok(perCamera.some(field => field.key === 'homekit4kQr'));
+    assert.ok(perCamera.some(field => field.key === 'homekit4kUnlink'));
     assert.equal(fields.some(f => /^homeKitPtz(?:Move|zoom|Stop|Preset)|^saveHomeKitPtzPreset|^setHomeKitPtzDefault|^deleteHomeKitPtzPosition|^moveHomeKitPtzPreset|^returnHomeKitPtzDefault/u.test(f.key)), false,
       'Admin must not expose PTZ position editing or movement without its required live video interface');
-    const exportField = fields.find(f => f.key === 'exportDiagnosticBundle');
-    assert.equal(exportField?.type, 'submit');
     const disableFlags = fields.find(f => f.key === 'disableExperimentalFlags');
-    assert.equal(disableFlags?.type, 'submit');
-    if (disableFlags?.type === 'submit') await disableFlags.onClick({});
+    assert.equal(disableFlags, undefined);
     const savedFlags = await plugin.flags.snapshot();
-    assert.deepEqual(Object.values(savedFlags.global), [false, false, false, false, false]);
-    if (exportField?.type === 'submit') await exportField.onClick({});
-    assert.equal(h.downloads(), 1);
-    assert.ok(plugin.admin.getDownloadUrl().includes('temporary-test-token'));
-    assert.ok(!JSON.stringify(await plugin.admin.snapshot()).includes('temporary-test-token'));
-    const mode = fields.find(f => f.key === 'applyDiagnosticMode');
-    if (mode?.type === 'submit') { await mode.onClick({ diagnosticModeSelection: 'TRACE', diagnosticMinutes: 15 });
-      assert.equal(plugin.diagnostics.modes.get(), 'TRACE'); }
+    assert.deepEqual(savedFlags.global, {}, 'unused experimental flags are absent from persisted global settings');
     await plugin.stop();
   } finally { await t.close(); }
 });

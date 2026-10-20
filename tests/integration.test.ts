@@ -266,9 +266,9 @@ test('corrupt storage and invalid Admin actions preserve causes while plugin and
     const snapshot = await plugin.admin.snapshot(); assert.equal(snapshot.overview.cameras, 0);
     assert.deepEqual(snapshot.featureFlags, { state: 'UNAVAILABLE', defaults: 'OFF' });
     assert.ok(snapshot.diagnostics.some(e => e.errorCode === 'INVALID_STATE'));
-    const mode = plugin.storageSchema.find(f => f.key === 'applyDiagnosticMode');
-    if (mode?.type !== 'submit') throw new Error('Missing mode action');
-    await assert.rejects(async () => { await mode.onClick({ diagnosticModeSelection: 'invalid' }); },
+    const patrol = plugin.storageSchema.find(f => f.key === 'homeKitPtzPatrolEnabled');
+    if (patrol?.type !== 'boolean') throw new Error('Missing PTZ state action');
+    await assert.rejects(async () => { await patrol.onSet?.(true, {}); },
       (error: unknown) => error instanceof ConfigurationError && error.cause instanceof Error);
     assert.ok((await plugin.admin.snapshot()).diagnostics.some(e => e.errorCode === 'ADMIN_ACTION_FAILED'));
     const stop = h.events.listeners(API_EVENT.SHUTDOWN)[0]!();
@@ -290,32 +290,16 @@ test('Admin settings switch persistently between Spanish and English with explan
     assert.deepEqual(labels('adminLanguage'), { ES: 'Español', EN: 'English' });
     assert.equal((field('adminLanguage') as { defaultValue?: string } | undefined)?.defaultValue, 'ES');
     assert.equal(field('adminLanguage')?.title, 'Idioma');
-    assert.equal(field('admin.overview')?.title, 'RESUMEN');
-    assert.equal(field('diagnosticModeSelection')?.title, 'Modo de diagnóstico');
-    assert.match(field('diagnosticModeSelection')?.description ?? '', /APAGADO.*NORMAL.*DETALLADO.*RASTREO TEMPORAL/);
-    assert.deepEqual(labels('diagnosticModeSelection'), {
-      OFF: 'APAGADO — sin diagnóstico adicional', NORMAL: 'NORMAL — actividad habitual',
-      VERBOSE: 'DETALLADO — más contexto', TRACE: 'RASTREO TEMPORAL — máximo detalle, con expiración',
-    });
-    assert.equal(labels('videoRequestedRoute')?.WEBRTC, 'WebRTC — transporte WebRTC');
-    assert.match(field('videoRequestedRoute')?.description ?? '', /no inicia esa ruta ni determina passthrough/i);
-    for (const key of ['feature.audio.opusExperimental', 'feature.audio.classicTimestampFix',
-      'feature.video.multiTierExperimental', 'feature.video.hevcExperimental', 'feature.recording.cmafExperimental']) {
-      assert.match(field(key)?.description ?? '', /apagado/);
-    }
     h.storage.values.adminLanguage = 'EN';
     const english = plugin.storageSchema;
     const englishField = (key: string) => english.find(item => item.key === key);
-    assert.equal(englishField('admin.overview')?.title, 'OVERVIEW');
     assert.equal(englishField('adminLanguage')?.title, 'Language');
     assert.equal(englishField('adminLanguage')?.group, 'PREFERENCES');
     assert.match(englishField('adminLanguage')?.description ?? '', /^Choose the language/);
-    assert.equal(englishField('diagnosticModeSelection')?.title, 'Diagnostic mode');
-    assert.match(englishField('diagnosticModeSelection')?.description ?? '', /OFF.*NORMAL.*VERBOSE.*TRACE/);
-    assert.equal(englishField('videoRequestedRoute')?.title, 'Video route to evaluate');
-    assert.match(englishField('videoRequestedRoute')?.description ?? '', /does not start the route or determine passthrough/);
-    assert.equal(englishField('feature.video.hevcExperimental')?.title, 'Experimental HEVC video');
-    assert.match(englishField('feature.video.hevcExperimental')?.description ?? '', /must stay off during this phase/);
+    for (const key of ['admin.overview', 'admin.diagnostics', 'diagnosticModeSelection', 'applyDiagnosticMode',
+      'exportDiagnosticBundle', 'gitHubUpdateStatus', 'checkGitHubUpdate', 'applyGitHubUpdate', 'homeKitCameraId',
+      'homeKitSourceId', 'enableHomeKitCamera', 'homeKitMqttHost', 'homeKitMqttPassword', 'saveHomeKitMqtt',
+      'feature.video.hevcExperimental', 'videoRequestedRoute']) assert.equal(englishField(key), undefined);
     assert.equal((englishField('adminLanguage') as { enumLabels?: Record<string, string> } | undefined)?.enumLabels?.EN, 'English');
     await plugin.stop();
   } finally { await t.close(); }

@@ -60,6 +60,18 @@ export function cameraSettingsSchema(
     },
     {
       type: 'submit',
+      key: 'homekit4kUnlink',
+      title: 'Desenlazar de Apple Home',
+      group: 'EMPAREJAMIENTO',
+      color: 'warn',
+      description: 'Elimina el emparejamiento local de esta cámara. Si aún aparece en Apple Home, quítala también desde la app Casa.',
+      onClick: async () => {
+        await admin.unlinkHomeKitCamera(camera.id);
+        return { toast: { type: 'success', message: 'Emparejamiento local borrado.' } };
+      },
+    },
+    {
+      type: 'submit',
       key: 'homekit4kStop',
       title: 'Dejar de exportar esta cámara',
       group: 'HOMEKIT 4K',
