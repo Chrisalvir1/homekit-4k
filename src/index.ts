@@ -19,6 +19,7 @@ import { CameraAccessoryManager } from './accessories/CameraAccessoryManager.ts'
 import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
 import { cameraSettingsSchema } from './camera-ui/cameraSettingsSchema.ts';
 import { LocalRegistryServer } from './version/LocalRegistryServer.ts';
+import { ensureCameraUiConfiguration } from './camera-ui/CameraAutoConfig.ts';
 /** SDK entry/composition root. Video-only media capture is available only through an explicit Admin diagnostic action. */
 export default class HomeKit4K extends BasePlugin {
   readonly host: CameraUiAdapter;
@@ -63,11 +64,13 @@ export default class HomeKit4K extends BasePlugin {
   }
   override get storageSchema(): JsonSchema[] { return adminSchema(this.admin, this.diagnostics, this.flags, this.storage); }
   async configureCameras(cameras: CameraDevice[]): Promise<void> {
+    void ensureCameraUiConfiguration(this.api.storagePath).catch(() => undefined);
     for (const camera of cameras) await this.onCameraAdded(camera);
   }
   async onCameraAdded(camera: CameraDevice): Promise<void> {
     if (this.stopping) return;
     this.host.attach(camera);
+    void ensureCameraUiConfiguration(this.api.storagePath, camera.name).catch(() => undefined);
     // Camera.UI can deliver camera assignments before the lifecycle start event
     // finishes. Wait for stores and HAP initialization before reconciling an
     // explicitly exported accessory, otherwise an assigned camera can race
@@ -79,8 +82,9 @@ export default class HomeKit4K extends BasePlugin {
       let codec = source?.codec?.value;
       if (!codec || codec === 'UNKNOWN') {
         const declared = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
-        if (declared === 'HEVC' || declared === 'H265') codec = 'HEVC';
-        else if (declared === 'H264' || declared === 'AVC') codec = 'H264';
+        const isVimtag = Boolean((camera as any).info?.model?.toLowerCase().includes('vimtag') || (camera as any).info?.manufacturer?.toLowerCase().includes('vimtag') || (camera as any).pluginInfo?.name?.includes('vimtag') || camera.name?.toLowerCase().includes('vimtag'));
+        if (declared === 'HEVC' || declared === 'H265' || isVimtag) codec = 'HEVC';
+        else if (declared === 'H264' || declared === 'AVC' || camera.name === 'Tapo') codec = 'H264';
         else {
           source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
           codec = source?.codec?.value;

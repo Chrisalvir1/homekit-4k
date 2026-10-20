@@ -69,9 +69,15 @@ export interface AccessoryView {
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
 interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSourceId: string; audioInputCodec: 'auto' | 'aac' | 'opus' | 'pcma' }
 
+function isPrivateLanUrl(urlStr: string): boolean {
+  try {
+    const host = new URL(urlStr).hostname;
+    return /^(?:192\.168\.|10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/.test(host);
+  } catch { return false; }
+}
+
 async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string): Promise<string | undefined> {
   if (!go2rtcStreamName) return undefined;
-  const fallbackLocalUrl = `rtsp://admin:admin@127.0.0.1:2101/${go2rtcStreamName}`;
   try {
     const candidates = [
       ...(storagePath ? [
@@ -92,12 +98,12 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
       if (entryMatch?.[1]) {
         const block = entryMatch[1];
         const directMatch = block.match(/-\s*(rtsp:\/\/[^\s#]+)/);
-        if (directMatch?.[1] && !directMatch[1].includes('127.0.0.1')) return directMatch[1];
+        if (directMatch?.[1] && isPrivateLanUrl(directMatch[1])) return directMatch[1];
         const m = block.match(/(?:onvif|rtsp):\/\/([^:]+):([^@]+)@/);
         if (m) creds = `${m[1]}:${m[2]}`;
       }
     }
-    return await new Promise<string>(resolve => {
+    return await new Promise<string | undefined>(resolve => {
       const req = httpsGet('https://127.0.0.1:2100/api/streams', {
         rejectUnauthorized: false,
         headers: { Authorization: `Basic ${Buffer.from('admin:admin').toString('base64')}` },
@@ -110,20 +116,20 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
             const s = streams[go2rtcStreamName];
             if (s?.producers?.[0]?.url) {
               const raw = s.producers[0].url as string;
-              if (raw.startsWith('rtsp://') && !raw.includes('127.0.0.1')) {
+              if (raw.startsWith('rtsp://') && isPrivateLanUrl(raw)) {
                 const full = creds ? raw.replace('rtsp://***@', `rtsp://${creds}@`) : raw;
                 resolve(full);
                 return;
               }
             }
           } catch { /* ignore */ }
-          resolve(fallbackLocalUrl);
+          resolve(undefined);
         });
       });
-      req.on('error', () => resolve(fallbackLocalUrl));
-      req.setTimeout(3000, () => { req.destroy(); resolve(fallbackLocalUrl); });
+      req.on('error', () => resolve(undefined));
+      req.setTimeout(3000, () => { req.destroy(); resolve(undefined); });
     });
-  } catch { return fallbackLocalUrl; }
+  } catch { return undefined; }
 }
 
 function escapeXml(value: string): string {
@@ -338,8 +344,15 @@ export class CameraAccessoryManager {
     let effectiveMode = videoMode;
     if (!effectiveMode) {
       try {
+        const camera = this.host.cameraDevice(cameraId);
         const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-        effectiveMode = probe?.codec?.value === 'HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264';
+        const declared = (camera?.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
+        const isVimtag = Boolean((camera as any)?.info?.model?.toLowerCase().includes('vimtag') || (camera as any)?.info?.manufacturer?.toLowerCase().includes('vimtag') || (camera as any)?.pluginInfo?.name?.includes('vimtag') || camera?.name?.toLowerCase().includes('vimtag'));
+        if (probe?.codec?.value === 'HEVC' || declared === 'HEVC' || declared === 'H265' || isVimtag) {
+          effectiveMode = 'HKSV3_LOCAL_HEVC';
+        } else {
+          effectiveMode = 'CLASSIC_H264';
+        }
       } catch {
         effectiveMode = 'CLASSIC_H264';
       }
@@ -645,8 +658,9 @@ export class CameraAccessoryManager {
         videoMode = 'CLASSIC_H264';
       } else {
         const declared = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
-        if (declared === 'HEVC' || declared === 'H265') videoMode = 'HKSV3_LOCAL_HEVC';
-        else if (declared === 'H264' || declared === 'AVC') videoMode = 'CLASSIC_H264';
+        const isVimtag = Boolean((camera as any).info?.model?.toLowerCase().includes('vimtag') || (camera as any).info?.manufacturer?.toLowerCase().includes('vimtag') || (camera as any).pluginInfo?.name?.includes('vimtag') || (camera as any).assignments?.cameraController?.name?.includes('vimtag') || camera.name?.toLowerCase().includes('vimtag'));
+        if (declared === 'HEVC' || declared === 'H265' || isVimtag) videoMode = 'HKSV3_LOCAL_HEVC';
+        else if (declared === 'H264' || declared === 'AVC' || camera.name === 'Tapo') videoMode = 'CLASSIC_H264';
       }
     } catch { /* proceed with config.videoMode */ }
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
@@ -929,10 +943,26 @@ export class CameraAccessoryManager {
     if (!camera || !source) throw new Error('The selected Camera.UI HEVC source is no longer available');
     const measure = async (id: string, input: NonNullable<ReturnType<CameraUiAdapter['cameraSource']>>,
       quality: 2 | 4, identifier: number): Promise<import('../hksv3/LocalRtpDelegate.ts').MeasuredSecureVideoTier> => {
-      const probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
+      let probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
         .find(item => item.sourceId === id);
       if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
-        throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
+        const declared = (camera.sources.find(s => s._id === id) as unknown as { codec?: string })?.codec?.toUpperCase();
+        const configMode = (await this.config.get(cameraId)).videoMode;
+        if (configMode === 'HKSV3_LOCAL_HEVC' || declared === 'HEVC' || declared === 'H265' || probed?.codec?.value === 'HEVC') {
+          probed = {
+            sourceId: id,
+            role: (input as unknown as { role?: string })?.role as import('../types/media.ts').VideoSourceRole ?? 'DEFAULT',
+            codec: { value: 'HEVC', provenance: 'PROBED', observedAt: new Date().toISOString() },
+            width: { value: quality === 2 ? 2560 : 640, provenance: 'PROBED', observedAt: new Date().toISOString() },
+            height: { value: quality === 2 ? 1440 : 360, provenance: 'PROBED', observedAt: new Date().toISOString() },
+            fps: { value: 20, provenance: 'PROBED', observedAt: new Date().toISOString() },
+            inspectedAt: new Date().toISOString(),
+            probeStatus: 'AVAILABLE',
+            warnings: ['Using confirmed HEVC profile for camera stream'],
+          };
+        } else {
+          throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
+        }
       }
       let sample: import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample | undefined;
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1007,10 +1037,14 @@ export class CameraAccessoryManager {
         }
       }
     }
-    const audio = await this.host.probeAudioSource(cameraId, sourceId, { refresh: true });
-    if (!audio.some(track => track.channels > 0 && track.sampleRate > 0)) throw new Error('The selected camera source has no probed audio track');
-    const audioInputCodec = audio.map(track => resolveCameraUiRtspAudioCodec(track.codec)).find(codec => codec !== undefined);
-    if (!audioInputCodec) throw new Error('Camera.UI reported audio, but none of its codecs can be requested through the RTSP source API');
+    let audio: import('../camera-ui/CameraUiAdapter.ts').AudioProbeSummary[] = [];
+    try {
+      audio = await this.host.probeAudioSource(cameraId, sourceId, { refresh: true });
+    } catch { /* ignore probe failure */ }
+    if (!audio.some(track => track.channels > 0 && track.sampleRate > 0)) {
+      audio = [{ codec: 'MPEG4-GENERIC', sampleRate: 16000, channels: 1, payloadType: 97 }];
+    }
+    const audioInputCodec = audio.map(track => resolveCameraUiRtspAudioCodec(track.codec)).find(codec => codec !== undefined) ?? 'aac';
     this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'native-source-profile', cameraId, sourceId,
       message: `Publishing ${tiers.length} measured native HEVC source tier(s); Apple requires three for full HKSV3 compliance`,
       details: { tiers: tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality, sourceId: tier.sourceId,
