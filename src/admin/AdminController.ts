@@ -141,13 +141,13 @@ export class AdminController {
       );
     }
     return brandedHomeKitPlaceholderQr(
-      'NO EXPORTADA',
+      'CONFIGURANDO',
       [
-        'Cámara no exportada a HomeKit',
-        'Haz clic en «Exportar esta cámara a Apple Home»',
-        'arriba para generar el código QR de emparejamiento.',
+        'Iniciando accesorio HomeKit...',
+        'Publicando cámara automáticamente en Apple Home.',
+        'El código QR aparecerá en unos segundos.',
       ],
-      'LISTA',
+      'CONFIGURANDO',
       cameraName,
       'info',
     );

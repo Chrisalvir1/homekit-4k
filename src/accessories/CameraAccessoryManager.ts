@@ -275,7 +275,7 @@ export class CameraAccessoryManager {
   async cameraAvailable(cameraId: string): Promise<void> {
     await this.queue(cameraId, async () => {
       const config = await this.config.get(cameraId);
-      if (config.exportEnabled && !this.live.has(cameraId)) await this.publish(cameraId, config.sourceId);
+      if (config.exportEnabled !== false && !this.live.has(cameraId)) await this.publish(cameraId, config.sourceId);
       else this.refreshStatus(cameraId);
     });
   }
@@ -623,6 +623,11 @@ export class CameraAccessoryManager {
   private async publish(cameraId: string, sourceId?: string): Promise<void> {
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
+    if (!sourceId) {
+      sourceId = (await this.config.get(cameraId)).sourceId
+        ?? camera.streamSource?._id
+        ?? camera.sources[0]?._id;
+    }
     if (!sourceId) throw new Error('Choose a Camera.UI video source before exporting this camera');
     const source = this.host.cameraSource(cameraId, sourceId);
     if (!source) throw new Error('The selected Camera.UI source is no longer available');
@@ -632,10 +637,15 @@ export class CameraAccessoryManager {
       const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
       if (probe?.codec?.value === 'HEVC') {
         videoMode = 'HKSV3_LOCAL_HEVC';
-      } else if (probe?.codec?.value === 'H264' && config.videoMode === 'HKSV3_LOCAL_HEVC') {
+      } else if (probe?.codec?.value === 'H264') {
         videoMode = 'CLASSIC_H264';
+      } else {
+        const declared = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec?.toUpperCase();
+        if (declared === 'HEVC' || declared === 'H265') videoMode = 'HKSV3_LOCAL_HEVC';
+        else if (declared === 'H264' || declared === 'AVC') videoMode = 'CLASSIC_H264';
       }
     } catch { /* proceed with config.videoMode */ }
+    await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
     let inspection: VideoSourceInspection;

@@ -1,24 +1,14 @@
 import type { CameraDevice, JsonSchema } from '@camera.ui/sdk';
 import type { AdminController } from '../admin/AdminController.ts';
-import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
-import { brandedHomeKitPlaceholderQr } from '../accessories/CameraAccessoryManager.ts';
-
-export interface CameraSettingsSchemaOptions {
-  exportWaitMs?: number;
-}
 
 /** Camera.UI's supported per-camera Hub form, including this camera's branded QR. */
 export function cameraSettingsSchema(
   camera: CameraDevice,
   admin: AdminController,
   publish: (sourceId: string) => Promise<void>,
-  options?: CameraSettingsSchemaOptions,
 ): JsonSchema[] {
   const sources = camera.sources.map(source => source._id);
   const selected = camera.streamSource?._id ?? sources[0] ?? '';
-  let pending = false;
-  let activeJob: Promise<void> | undefined;
-  let error: string | undefined;
 
   return [
     {
@@ -31,42 +21,10 @@ export function cameraSettingsSchema(
       defaultValue: selected,
       store: true,
       description: 'Selecciona la fuente nativa de esta cámara. El plugin conserva el video comprimido y convierte únicamente el audio.',
-    },
-    {
-      type: 'submit',
-      key: 'homekit4kExport',
-      title: 'Exportar esta cámara a Apple Home',
-      group: 'HOMEKIT 4K',
-      description: 'Publica un accesorio independiente para esta cámara. Detecta H.264 o HEVC desde la fuente; después aparece su QR y PIN. Si falla, muestra el error original.',
-      onClick: async config => {
-        if (!pending) {
-          pending = true;
-          error = undefined;
-          const targetSource = typeof config.homekit4kSource === 'string' ? config.homekit4kSource : selected;
-          activeJob = publish(targetSource)
-            .catch(failure => {
-              error = new SecretRedactor().text(failure instanceof Error ? failure.message : String(failure));
-            })
-            .finally(() => {
-              pending = false;
-              activeJob = undefined;
-            });
+      onSet: async (newSourceId: string) => {
+        if (newSourceId && newSourceId !== selected) {
+          await publish(newSourceId);
         }
-        if (activeJob) {
-          const timeoutMs = options?.exportWaitMs ?? 15_000;
-          await Promise.race([
-            activeJob,
-            new Promise(resolve => setTimeout(resolve, timeoutMs)),
-          ]);
-        }
-        return {
-          toast: {
-            type: error ? 'error' : 'success',
-            message: error
-              ? `Error al exportar: ${error}`
-              : '¡Cámara exportada a HomeKit! Escanea el código QR a continuación.',
-          },
-        };
       },
     },
     {
@@ -76,8 +34,8 @@ export function cameraSettingsSchema(
       group: 'EMPAREJAMIENTO',
       readonly: true,
       store: false,
-      description: 'Publicación, emparejamiento y error de esta cámara.',
-      onGet: async () => JSON.stringify({ ...(await admin.snapshot()).accessories.find(item => item.cameraId === camera.id), pending, error }, null, 2),
+      description: 'Publicación, emparejamiento y estado en vivo de esta cámara en Apple Home.',
+      onGet: async () => JSON.stringify((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id) ?? { cameraId: camera.id, published: true, status: 'PUBLISHING_OR_ACTIVE' }, null, 2),
     },
     {
       type: 'string',
@@ -87,24 +45,8 @@ export function cameraSettingsSchema(
       format: 'image',
       readonly: true,
       store: false,
-      description: 'QR independiente de esta cámara con la etiqueta amarilla de HOMEKIT 4K. Se oculta al emparejar. Actualiza el panel después de publicar o quitarla de Apple Home.',
-      onGet: async () => {
-        if (pending) {
-          return brandedHomeKitPlaceholderQr(
-            'GENERANDO',
-            [
-              'Generando código QR...',
-              'Publicando accesorio HomeKit independiente.',
-              'Detectando códec de video y preparando transmisión.',
-              'El código QR aparecerá en unos segundos.',
-            ],
-            'PUBLICANDO',
-            camera.name || 'HOMEKIT 4K',
-            'warn',
-          );
-        }
-        return admin.accessoryPairingQr(camera.id);
-      },
+      description: 'Código QR independiente generado automáticamente para esta cámara con la etiqueta amarilla de HOMEKIT 4K. Escanéalo en la app Casa de Apple.',
+      onGet: async () => admin.accessoryPairingQr(camera.id),
     },
     {
       type: 'string',
@@ -113,8 +55,8 @@ export function cameraSettingsSchema(
       group: 'EMPAREJAMIENTO',
       readonly: true,
       store: false,
-      description: 'Código manual independiente. Se oculta al emparejar.',
-      onGet: async () => (await admin.accessoryPairing(camera.id))?.manualCode ?? '',
+      description: 'Código manual independiente de 8 dígitos para enlazar en Apple Home si no se usa el QR.',
+      onGet: async () => (await admin.accessoryPairing(camera.id))?.manualCode ?? '--- -- ---',
     },
     {
       type: 'submit',
