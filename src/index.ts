@@ -27,7 +27,7 @@ export default class HomeKit4K extends BasePlugin {
   readonly identities: IdentityStore;
   readonly flags: FeatureFlagStore;
   readonly version = new VersionManager(buildInfo);
-  readonly registryServer = new LocalRegistryServer();
+  readonly registryServer: LocalRegistryServer;
   readonly sessions = new SessionManager();
   readonly hap = new InspectableHapAdapter();
   readonly video: NativeVideoEngine;
@@ -41,6 +41,7 @@ export default class HomeKit4K extends BasePlugin {
   private starting?: Promise<void>;
   constructor(logger: LoggerService, api: PluginAPI, storage: DeviceStorage) {
     super(logger, api, storage);
+    this.registryServer = new LocalRegistryServer(api.storagePath);
     this.host = new CameraUiAdapter(api, logger);
     this.video = new NativeVideoEngine(this.host);
     this.diagnostics = new Diagnostics(record => this.host.writeLog(record), 500, api.storagePath);
