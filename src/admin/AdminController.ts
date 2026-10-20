@@ -22,7 +22,7 @@ import { verifyFixtureEvidence, FixtureVerificationError, type VerifiedFixtureEv
 import { buildInfo, fixtureBuildInfo, fixtureManifestBase64 } from '../generated/build-info.ts';
 import { NativePassthroughVerifier } from '../media/NativePassthroughVerifier.ts';
 import type { VideoEvidence } from '../types/media.ts';
-import type { CameraAccessoryManager, PairingView } from '../accessories/CameraAccessoryManager.ts';
+import { brandedHomeKitPlaceholderQr, type CameraAccessoryManager, type PairingView } from '../accessories/CameraAccessoryManager.ts';
 import type { HomeKitVideoMode } from '../accessories/AccessoryConfigStore.ts';
 import type { MqttPtzBridge } from '../mqtt/MqttPtzBridge.ts';
 import type { MqttSettings } from '../mqtt/MqttSettingsStore.ts';
@@ -121,7 +121,36 @@ export class AdminController {
     return this.accessories?.pairing(cameraId);
   }
   async accessoryPairingQr(cameraId: string): Promise<string> {
-    return this.accessories?.pairingQr(cameraId) ?? '';
+    const qr = await this.accessories?.pairingQr(cameraId);
+    if (qr) return qr;
+    const cameraName = this.host.cameraDevice(cameraId)?.name ?? 'HOMEKIT 4K';
+    const snapshot = await this.snapshot();
+    const cameraView = snapshot.accessories.find(item => item.cameraId === cameraId);
+    if (cameraView?.paired) {
+      return brandedHomeKitPlaceholderQr(
+        'EMPAREJADA',
+        [
+          'Cámara emparejada con Apple Home',
+          'Esta cámara ya está vinculada a tu casa.',
+          'Para volver a ver el QR de emparejamiento,',
+          'elimina la cámara de la app Casa en tu iPhone o Mac.',
+        ],
+        'EMPAREJADA',
+        cameraName,
+        'success',
+      );
+    }
+    return brandedHomeKitPlaceholderQr(
+      'NO EXPORTADA',
+      [
+        'Cámara no exportada a HomeKit',
+        'Haz clic en «Exportar esta cámara a Apple Home»',
+        'arriba para generar el código QR de emparejamiento.',
+      ],
+      'LISTA',
+      cameraName,
+      'info',
+    );
   }
   async ptzInfo(cameraId: string) { return this.accessories?.ptzInfo(cameraId); }
   async setPtzEnabled(cameraId: string, enabled: boolean): Promise<void> {

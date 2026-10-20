@@ -149,6 +149,64 @@ export async function brandedHomeKitSetupQr(setupUri: string, manualCode = '--- 
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
+export function brandedHomeKitPlaceholderQr(
+  statusBadge: string,
+  lines: string[],
+  footerBadge = 'ESTADO',
+  accessoryName = 'HOMEKIT 4K',
+  variant: 'info' | 'success' | 'warn' = 'info',
+): string {
+  const safeName = escapeXml(accessoryName.trim().slice(0, 48) || 'HOMEKIT 4K');
+  const safeBadge = escapeXml(statusBadge.trim().slice(0, 24));
+  const safeFooter = escapeXml(footerBadge.trim().slice(0, 24));
+
+  const accentColor = variant === 'success' ? '#10B981' : variant === 'warn' ? '#F59E0B' : '#3B82F6';
+  const accentBg = variant === 'success' ? '#ECFDF5' : variant === 'warn' ? '#FFFBEB' : '#EFF6FF';
+
+  let iconSvg = '';
+  if (variant === 'success') {
+    iconSvg = `<circle cx="245" cy="235" r="44" fill="${accentBg}" stroke="${accentColor}" stroke-width="3"/>`
+      + `<path d="M231 235L241 245L259 227" fill="none" stroke="${accentColor}" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  } else if (variant === 'warn') {
+    iconSvg = `<circle cx="245" cy="235" r="44" fill="${accentBg}" stroke="${accentColor}" stroke-width="3"/>`
+      + `<path d="M245 217V239" stroke="${accentColor}" stroke-width="4" stroke-linecap="round"/>`
+      + `<circle cx="245" cy="251" r="2.5" fill="${accentColor}"/>`;
+  } else {
+    iconSvg = `<circle cx="245" cy="235" r="44" fill="${accentBg}" stroke="${accentColor}" stroke-width="3"/>`
+      + `<path d="M232 241L245 228L258 241V253H250V244H240V253H232Z" fill="${accentColor}"/>`
+      + `<path d="M229 241L245 225L261 241" fill="none" stroke="${accentColor}" stroke-width="3.5" stroke-linejoin="round"/>`;
+  }
+
+  const textTspans = lines
+    .map((line, i) => {
+      const y = 315 + i * 26;
+      const isBold = i === 0 || i === 1;
+      const color = i === 0 ? '#172033' : i === 1 ? '#253047' : '#687890';
+      const size = i === 0 ? '17' : i === 1 ? '15' : '13';
+      const weight = isBold ? '700' : '500';
+      return `<text x="245" y="${y}" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="${size}" font-weight="${weight}" fill="${color}">${escapeXml(line)}</text>`;
+    })
+    .join('');
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="490" height="575" viewBox="0 0 490 575" role="img" aria-label="Apple HomeKit status for ${safeName}">`
+    + `<rect x="10" y="10" width="470" height="555" rx="42" fill="#F3F5F9" stroke="#D7DCE5" stroke-width="2"/>`
+    + `<rect x="22" y="22" width="446" height="531" rx="34" fill="#FFFFFF"/>`
+    + `<path d="M48 80L77 54L106 80V106H86V87H68V106H48Z" fill="#F2B705"/>`
+    + `<path d="M45 80L77 50L109 80" fill="none" stroke="#F2B705" stroke-width="5" stroke-linejoin="round"/>`
+    + `<text x="435" y="73" text-anchor="end" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="20" font-weight="700" letter-spacing="2" fill="${accentColor}">${safeBadge}</text>`
+    + `<text x="126" y="102" text-anchor="start" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="15" font-weight="600" fill="#253047">${safeName}</text>`
+    + `<rect x="48" y="125" width="394" height="394" rx="30" fill="#FFFFFF" stroke="#E4E8EE" stroke-width="2"/>`
+    + iconSvg
+    + textTspans
+    + `<rect x="48" y="526" width="240" height="32" rx="16" fill="#E7EBF2"/>`
+    + `<text x="168" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#687890">APPLE HOMEKIT HAP</text>`
+    + `<rect x="300" y="526" width="142" height="32" rx="16" fill="#141B2A"/>`
+    + `<text x="371" y="548" text-anchor="middle" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">${safeFooter}</text>`
+    + `</svg>`;
+
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
+
 const PIN_FORMAT = /^(\d{3})-(\d{2})-(\d{3})$/u;
 const FORBIDDEN_PINS = new Set(['00000000', '11111111', '22222222', '33333333', '44444444', '55555555',
   '66666666', '77777777', '88888888', '99999999', '12345678', '87654321', '03145154']);
@@ -828,6 +886,16 @@ export class CameraAccessoryManager {
       if (this.closed) throw new Error('Plugin stopped before accessory publication');
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`, category: 17 });
       this.refreshStatus(cameraId);
+      try {
+        const pairing = await this.pairing(cameraId);
+        if (pairing) {
+          const name = this.host.cameraDevice(cameraId)?.name ?? 'HOMEKIT 4K';
+          live.cachedQr = await brandedHomeKitSetupQr(pairing.setupUri, pairing.manualCode, name);
+        }
+      } catch (qrError) {
+        this.diagnostics.logger.log({ severity: 'WARN', component: 'hap', stage: 'qr-prewarm-failed', cameraId,
+          message: qrError instanceof Error ? qrError.message : String(qrError) });
+      }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'accessory-published', cameraId, sourceId,
         message: 'Independent HomeKit IP camera accessory published', details: { sourceId, videoMode,
           videoCodec: inspection.codec?.value, width: inspection.width?.value, height: inspection.height?.value,
@@ -853,7 +921,7 @@ export class CameraAccessoryManager {
       let sample: import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample | undefined;
       for (let attempt = 1; attempt <= 3; attempt++) {
         try {
-          sample = await this.host.captureVideoMediaSample(cameraId, id, 'FMP4', 'hevc', 3_000);
+          sample = await this.host.captureVideoMediaSample(cameraId, id, 'FMP4', 'hevc', 1_500);
           if (sample && sample.fmp4SampleBytes && sample.durationMs > 0) break;
         } catch (error) {
           if (attempt === 3) {

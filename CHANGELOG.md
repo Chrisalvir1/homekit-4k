@@ -2,6 +2,7 @@
 
 ## [0.6.1]
 
+- **Instant Branded Pairing QR & Modal Export Fix:** Eliminated premature 250ms race abort on camera export submit, awaiting accessory publication before form refresh so the setup QR code renders instantly without closing or reopening the modal. Pre-warmed pairing QR generation upon HAP accessory publication and added high-fidelity branded SVG placeholders for unexported and already-paired accessories, ensuring Camera.UI's fallback app icon is never displayed in the pairing frame.
 - **HEVC HKSV3 Audio Clock Synchronization (16 kHz):** Scaled Opus RTP timestamps by $16\text{k} / 48\text{k}$ (320 ticks per 20ms frame) to match HomeKit's negotiated 16 kHz audio sample rate (`sampleRate: 1`), eliminating the 3x timestamp forward surge and completely resolving the cyclic 1-second audio / mute stutter.
 - **Parasitic Microphone Whine & Artifact Elimination:** Implemented a specialized Butterworth 2-pole bandpass filter (`highpass=f=150:poles=2,lowpass=f=3500:poles=2`), FFT adaptive noise reduction (`afftdn=nf=-40`), clean gain boost, and switched Opus encoding to `-application voip -b:a 48k -vbr off`, completely eliminating the 6.28 kHz hardware whistle, background cricket buzz, and metallic CELT ringing across all HEVC live streams and recordings.
 - **Independent Audio Jitter Buffer Operation:** Omitted periodic audio RTCP Sender Reports in HKSV3 Multi-Tier RTP so HomeKit plays live audio continuously without inter-stream clock clashes against video.
