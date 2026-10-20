@@ -7,8 +7,6 @@ import { SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
 
 const VIDEO_PT = 99;
 const AUDIO_PT = 111;
-const RTP_STREAM_ID_EXT = 'urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id';
-const RID = '1';
 
 export interface WebRtcIceCandidate { candidate: string; sdpMid?: string; sdpMLineIndex?: number }
 export interface WebRtcOfferResult { sdpOffer: string; candidates: WebRtcIceCandidate[]; sframe?: { kid: bigint; key: Buffer } }
@@ -51,20 +49,9 @@ export function enrichSdpOffer(sdp: string, tier: { width: number; height: numbe
   lines.splice(connIndex < 0 ? videoIndex + 1 : connIndex + 1, 0, `b=AS:${peakBitrateKbps}`, `b=TIAS:${peakBitrateBps}`);
   nextSectionIndex += 2;
 
-  const usedExtIds = new Set<number>();
-  for (const line of lines) {
-    const match = /^a=extmap:(\d+)/.exec(line);
-    if (match) usedExtIds.add(Number(match[1]));
-  }
-  let freeExtId = 1;
-  while (usedExtIds.has(freeExtId) && freeExtId < 15) freeExtId++;
-
-  const additions = [
-    `a=extmap:${freeExtId} ${RTP_STREAM_ID_EXT}`,
-    `a=rid:${RID} send max-width=${tier.width};max-height=${tier.height};max-fps=${tier.frameRate};max-br=${peakBitrateBps}`,
-    `a=simulcast:send ${RID}`,
-  ];
-  lines.splice(nextSectionIndex, 0, ...additions);
+  // Do not advertise RID/simulcast: Werift does not implement a simulcast sender.
+  // A single native HEVC track carries the measured tier; b=AS/TIAS above expresses
+  // its allowed bandwidth without an SDP/RTP contradiction.
   return lines.join('\r\n');
 }
 
@@ -327,6 +314,7 @@ export class WebRtcSecureVideoSession {
           output.header.payloadType = AUDIO_PT;
           output.header.ssrc = this.audioSsrc;
           this.audioTrack.writeRtp(output);
+          this.audioOutputPackets++;
         }
       } catch (error) { this.report('audio-sframe', toError(error)); void this.close(); }
     });
