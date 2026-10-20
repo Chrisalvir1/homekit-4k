@@ -72,8 +72,18 @@ export class CameraUiAdapter {
   private emit: (event: LogInput) => void = () => undefined;
   private readonly resolver = new CapabilityResolver();
   private readonly mapper = new ServiceMapper();
+  private readonly sensorChangeListeners = new Set<() => void>();
   constructor(private readonly api: PluginAPI, private readonly logger: LoggerService) {}
   setObserver(observer: (event: LogInput) => void): void { this.emit = observer; }
+  onSensorsChanged(listener: () => void): () => void {
+    this.sensorChangeListeners.add(listener);
+    return () => { this.sensorChangeListeners.delete(listener); };
+  }
+  private notifySensorsChanged(): void {
+    for (const listener of this.sensorChangeListeners) {
+      try { listener(); } catch { /* ignore */ }
+    }
+  }
   private change(stage: string, cameraId?: string, details?: unknown): void {
     this.emit({ severity: 'INFO', message: `Host ${stage}`, component: 'camera-ui', stage, cameraId, details });
   }
@@ -99,6 +109,17 @@ export class CameraUiAdapter {
       if (camera.onDetectionEvent) subscriptions.push(camera.onDetectionEvent.subscribe(event =>
         this.change(`detection.${event.type}`, camera.id, { type: event.type, origin: 'unknown' })));
       this.change('camera-added', camera.id);
+      if (!camera.connected) {
+        try {
+          const rawProxy = (this.api as unknown as { proxy?: { createProxy(ns: string): { connect(): Promise<void> } } }).proxy;
+          if (rawProxy) {
+            void rawProxy.createProxy(`camera.${camera.id}.controller.rpc`).connect().catch(err => {
+              this.emit({ severity: 'WARN', message: `Camera connect RPC failed: ${err instanceof Error ? err.message : String(err)}`,
+                component: 'camera-ui', stage: 'connect', cameraId: camera.id });
+            });
+          }
+        } catch { /* ignore */ }
+      }
     } catch (error) {
       this.dispose(this.cameraSubscriptions, camera.id);
       this.emit({ severity: 'ERROR', message: 'Camera observation failed', component: 'camera-ui', stage: 'attach', cameraId: camera.id, details: error });
@@ -133,14 +154,22 @@ export class CameraUiAdapter {
       }));
       if (sensor.onCapabilitiesChanged) subscriptions.push(sensor.onCapabilitiesChanged.subscribe(() => changed('sensor-capabilities')));
       if (sensor.onConnectedChanged) subscriptions.push(sensor.onConnectedChanged.subscribe(connected => changed('sensor-connection', { connected })));
-      if (sensor.onAssignmentChanged) subscriptions.push(sensor.onAssignmentChanged.subscribe(() => changed('sensor-assignment')));
+      if (sensor.onAssignmentChanged) subscriptions.push(sensor.onAssignmentChanged.subscribe(() => {
+        changed('sensor-assignment');
+        this.notifySensorsChanged();
+      }));
       changed('sensor-added');
+      this.notifySensorsChanged();
     } catch (error) {
       this.dispose(this.sensorSubscriptions, sensor.id);
       this.emit({ severity: 'ERROR', message: 'Sensor observation failed', component: 'camera-ui', stage: 'attach', details: error });
     }
   }
-  sensorReleased(id: string): void { this.dispose(this.sensorSubscriptions, id); this.sensors.delete(id); }
+  sensorReleased(id: string): void {
+    this.dispose(this.sensorSubscriptions, id);
+    this.sensors.delete(id);
+    this.notifySensorsChanged();
+  }
   sourceForAudioLab(cameraId: string, sourceId: string): CameraDeviceSource {
     const camera = this.assigned.get(cameraId);
     if (!camera || camera.name !== 'HOMEKIT 4K LAB CAMERA') throw new Error('Only the explicitly named synthetic laboratory camera is allowed for audio captures');

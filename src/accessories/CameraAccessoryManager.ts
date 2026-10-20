@@ -21,6 +21,7 @@ import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hk
 import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingDelegate.ts';
 import { HapWebRtcDelegate } from '../hksv3/HapWebRtcDelegate.ts';
 import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
+import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 
 interface LiveAccessory {
@@ -70,6 +71,7 @@ interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSo
 
 async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string): Promise<string | undefined> {
   if (!go2rtcStreamName) return undefined;
+  const fallbackLocalUrl = `rtsp://admin:admin@127.0.0.1:2101/${go2rtcStreamName}`;
   try {
     const candidates = [
       ...(storagePath ? [
@@ -90,12 +92,12 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
       if (entryMatch?.[1]) {
         const block = entryMatch[1];
         const directMatch = block.match(/-\s*(rtsp:\/\/[^\s#]+)/);
-        if (directMatch?.[1]) return directMatch[1];
+        if (directMatch?.[1] && !directMatch[1].includes('127.0.0.1')) return directMatch[1];
         const m = block.match(/(?:onvif|rtsp):\/\/([^:]+):([^@]+)@/);
         if (m) creds = `${m[1]}:${m[2]}`;
       }
     }
-    return await new Promise<string | undefined>(resolve => {
+    return await new Promise<string>(resolve => {
       const req = httpsGet('https://127.0.0.1:2100/api/streams', {
         rejectUnauthorized: false,
         headers: { Authorization: `Basic ${Buffer.from('admin:admin').toString('base64')}` },
@@ -108,18 +110,20 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
             const s = streams[go2rtcStreamName];
             if (s?.producers?.[0]?.url) {
               const raw = s.producers[0].url as string;
-              const full = creds ? raw.replace('rtsp://***@', `rtsp://${creds}@`) : raw;
-              resolve(full);
-              return;
+              if (raw.startsWith('rtsp://') && !raw.includes('127.0.0.1')) {
+                const full = creds ? raw.replace('rtsp://***@', `rtsp://${creds}@`) : raw;
+                resolve(full);
+                return;
+              }
             }
           } catch { /* ignore */ }
-          resolve(undefined);
+          resolve(fallbackLocalUrl);
         });
       });
-      req.on('error', () => resolve(undefined));
-      req.setTimeout(3000, () => { req.destroy(); resolve(undefined); });
+      req.on('error', () => resolve(fallbackLocalUrl));
+      req.setTimeout(3000, () => { req.destroy(); resolve(fallbackLocalUrl); });
     });
-  } catch { return undefined; }
+  } catch { return fallbackLocalUrl; }
 }
 
 function escapeXml(value: string): string {
@@ -819,7 +823,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, '0.6.1');
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);
@@ -884,10 +888,12 @@ export class CameraAccessoryManager {
         || detections.some(d => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(d.label ?? ''))
         || (loose.types?.length ?? 0) > 0;
       if (!live.controller?.motionService || !hasDetection) return;
+      const eventKey = loose.id || `evt-${type}-${Date.now()}`;
       if (type === 'end' || loose.state === 'ended') {
         if (loose.id) live.activeMotionEvents.delete(loose.id);
+        else live.activeMotionEvents.clear();
       } else {
-        if (loose.id) live.activeMotionEvents.add(loose.id);
+        live.activeMotionEvents.add(eventKey);
       }
       this.updateMotionState(live, runtime, cameraId);
     }));

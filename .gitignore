@@ -26,6 +26,7 @@ config.local.*
 *.log
 logs/
 diagnostic-bundles/
+backups/
 *-diagnostics.zip
 *.diagnostic.zip
 *.zip

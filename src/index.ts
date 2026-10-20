@@ -51,6 +51,10 @@ export default class HomeKit4K extends BasePlugin {
     this.identities = new IdentityStore(api.storagePath);
     this.flags = new FeatureFlagStore(api.storagePath);
     this.accessories = new CameraAccessoryManager(this.host, this.hap, this.identities, this.video, this.diagnostics, api.storagePath);
+    this.host.onSensorsChanged(() => {
+      if (this.stopping) return;
+      this.accessories.sensorsChanged().catch(error => this.diagnostics.error(error));
+    });
     this.mqtt = new MqttPtzBridge(this.host, this.accessories, this.diagnostics, api.storagePath);
     this.admin = new AdminController(this.host, this.sessions, this.diagnostics, this.flags, this.version,
       new DiagnosticBundleExporter(api.storagePath), this.hap, this.video, undefined, this.audio, this.accessories, this.mqtt);

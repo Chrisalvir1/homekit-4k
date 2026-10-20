@@ -56,13 +56,13 @@ export class LocalRegistryServer {
   }
 
   getGitVersions(): { versions: string[]; latest: string } {
-    let versions = ['0.6.1', '0.6.0', '0.5.9', '0.5.8', '0.5.6', '0.5.5', '0.5.4', '0.5.3', '0.5.2', '0.5.1', '0.5.0', '0.4.0'];
-    let latest = '0.6.1';
+    let versions = ['0.6.2', '0.6.1', '0.6.0', '0.5.9', '0.5.8', '0.5.6', '0.5.5', '0.5.4', '0.5.3', '0.5.2', '0.5.1', '0.5.0', '0.4.0'];
+    let latest = '0.6.2';
     try {
       const raw = execSync('git tag -l --sort=-v:refname', { cwd: this.workspaceRoot, encoding: 'utf8', timeout: 2000 });
       const tags = raw.split('\n').map(t => t.trim().replace(/^v/, '')).filter(Boolean);
       if (tags.length > 0) {
-        versions = Array.from(new Set(['0.6.1', '0.6.0', ...tags]));
+        versions = Array.from(new Set(['0.6.2', '0.6.1', '0.6.0', ...tags]));
       }
     } catch {
       /* Fallback to known versions */
