@@ -121,8 +121,16 @@ export class WebRtcSecureVideoSession {
   private audioCipher: ReturnType<HomeKitSFrameSession['createAudioCipher']> | undefined;
   private starting = false;
   private closed = false;
+  private videoInputPackets = 0;
+  private videoOutputPackets = 0;
+  private audioInputPackets = 0;
+  private audioOutputPackets = 0;
+  private mediaStartedAt: number | undefined;
+  private firstVideoInputReported = false;
+  private firstAudioInputReported = false;
+  private readonly remoteCandidateTypes: string[] = [];
 
-  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void = () => undefined,
+  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error?: Error, details?: Record<string, unknown>) => void = () => undefined,
     private readonly options: WebRtcSessionOptions = {}) {
     this.sframeEnabled = options.sframeEnabled ?? true;
     this.sframe = this.sframeEnabled ? new HomeKitSFrameSession() : undefined;
@@ -154,12 +162,19 @@ export class WebRtcSecureVideoSession {
     const dtlsDisposers = replayEarlyDtls(this.pc);
     this.disposers.push(...dtlsDisposers);
 
+    const iceStateSub = this.pc.iceConnectionStateChange.subscribe(state => this.reportInfo('ice-state', { state }));
+    this.disposers.push(() => iceStateSub.unSubscribe());
+    for (const transport of this.pc.dtlsTransports) {
+      const dtlsStateSub = transport.onStateChange.subscribe(state => this.reportInfo('dtls-state', { state }));
+      this.disposers.push(() => dtlsStateSub.unSubscribe());
+    }
     const iceSub = this.pc.onIceCandidate.subscribe(candidate => {
       if (candidate?.candidate) this.candidates.push({ candidate: candidate.candidate, sdpMid: candidate.sdpMid ?? undefined,
         sdpMLineIndex: candidate.sdpMLineIndex ?? undefined });
     });
     this.disposers.push(() => iceSub.unSubscribe());
     const stateSub = this.pc.connectionStateChange.subscribe(state => {
+      this.reportInfo('connection-state', { state });
       if (state === 'connected') void this.startMedia();
       else if (state === 'failed' || state === 'closed' || state === 'disconnected') void this.close();
     });
@@ -195,6 +210,7 @@ export class WebRtcSecureVideoSession {
     if (this.options.tier) {
       sdpOffer = enrichSdpOffer(sdpOffer, this.options.tier);
     }
+    this.reportInfo('offer-ready', { localCandidateTypes: candidateTypes(this.candidates), candidateCount: this.candidates.length, sframe: this.sframeEnabled });
     return { sdpOffer, candidates: [...this.candidates], ...(this.sframe ? { sframe: this.sframe.exportKeyData() } : {}) };
   }
 
@@ -202,10 +218,14 @@ export class WebRtcSecureVideoSession {
     this.assertOpen();
     if (!sdpAnswer.trim()) throw new Error('WebRTC answer SDP is empty');
     await this.pc.setRemoteDescription({ type: 'answer', sdp: sdpAnswer });
+    this.remoteCandidateTypes.push(...candidateTypes(candidates));
+    this.reportInfo('answer-applied', { remoteCandidateTypes: this.remoteCandidateTypes, candidateCount: candidates.length });
     for (const candidate of candidates) {
       try {
         await this.pc.addIceCandidate(candidate);
-      } catch { /* ignore unsupported candidate */ }
+      } catch (error) {
+        this.report('remote-candidate-rejected', toError(error));
+      }
     }
   }
 
@@ -232,6 +252,12 @@ export class WebRtcSecureVideoSession {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.reportInfo('session-summary', {
+      connectionState: this.pc.connectionState, iceState: this.pc.iceConnectionState,
+      durationMs: this.mediaStartedAt ? Date.now() - this.mediaStartedAt : 0,
+      videoInputPackets: this.videoInputPackets, videoOutputPackets: this.videoOutputPackets,
+      audioInputPackets: this.audioInputPackets, audioOutputPackets: this.audioOutputPackets,
+    });
     for (const dispose of this.disposers.splice(0)) { try { dispose(); } catch (error) { this.report('unsubscribe', toError(error)); } }
     if (this.stream) { const stream = this.stream; this.stream = undefined; await stream.stop().catch(error => this.report('source-cleanup', toError(error))); }
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
@@ -251,9 +277,16 @@ export class WebRtcSecureVideoSession {
     // Request GOP keyframe from Camera.UI; audio=true requests native RTSP audio from Camera.UI
     const stream = this.source.createRtpSession({ video: true, audio: true, gop: true, backchannel: false });
     this.stream = stream;
+    this.mediaStartedAt = Date.now();
+    this.reportInfo('source-opened', { video: true, audio: true, gop: true });
     const videoSub = stream.onVideoRtp.subscribe((packet: RtpPacket) => {
       if (this.closed) return;
       try {
+        this.videoInputPackets++;
+        if (!this.firstVideoInputReported) {
+          this.firstVideoInputReported = true;
+          this.reportInfo('first-video-input', { payloadType: packet.header.payloadType, marker: packet.header.marker, payloadBytes: packet.payload.length });
+        }
         if (!this.sframeEnabled) {
           // Forward every native HEVC RTP packet; assembling an access unit here
           // would delay/drop fragments and change the compressed video payload.
@@ -261,17 +294,23 @@ export class WebRtcSecureVideoSession {
           output.header.payloadType = VIDEO_PT;
           output.header.ssrc = this.videoSsrc;
           this.videoTrack.writeRtp(output);
+          this.videoOutputPackets++;
           return;
         }
         const accessUnit = assembler.push(packet);
         if (!accessUnit) return;
         const protectedFrame = this.videoCipher!.encrypt(accessUnit.data);
-        for (const output of this.videoPacketizer!.packetize(protectedFrame, accessUnit.timestamp)) this.videoTrack.writeRtp(output);
+        for (const output of this.videoPacketizer!.packetize(protectedFrame, accessUnit.timestamp)) { this.videoTrack.writeRtp(output); this.videoOutputPackets++; }
       } catch (error) { this.report('video-sframe', toError(error)); void this.close(); }
     });
     const audioSub = stream.onAudioRtp.subscribe((packet: RtpPacket) => {
       if (this.closed || packet.payload.length === 0) return;
       try {
+        this.audioInputPackets++;
+        if (!this.firstAudioInputReported) {
+          this.firstAudioInputReported = true;
+          this.reportInfo('first-audio-input', { payloadType: packet.header.payloadType, payloadBytes: packet.payload.length });
+        }
         if (this.audioTranscoder) {
           this.audioTranscoder.pushRtp(packet.payload, 'PCMA');
           return;
@@ -281,6 +320,7 @@ export class WebRtcSecureVideoSession {
           const encrypted = this.audioCipher.encrypt(packet.payload);
           for (const output of this.audioPacketizer.packetize(encrypted, packet.header.timestamp)) {
             this.audioTrack.writeRtp(output);
+            this.audioOutputPackets++;
           }
         } else {
           const output = WeriftRtpPacket.deSerialize(packet.serialize());
@@ -301,11 +341,15 @@ export class WebRtcSecureVideoSession {
             const rtp = WeriftRtpPacket.deSerialize(packet);
             if (this.sframeEnabled && this.audioCipher && this.audioPacketizer) {
               const encrypted = this.audioCipher!.encrypt(rtp.payload);
-              for (const output of this.audioPacketizer!.packetize(encrypted, rtp.header.timestamp)) this.audioTrack.writeRtp(output);
+              for (const output of this.audioPacketizer!.packetize(encrypted, rtp.header.timestamp)) {
+                this.audioTrack.writeRtp(output);
+                this.audioOutputPackets++;
+              }
             } else {
               rtp.header.payloadType = AUDIO_PT;
               rtp.header.ssrc = this.audioSsrc;
               this.audioTrack.writeRtp(rtp);
+              this.audioOutputPackets++;
             }
           } catch (error) { this.report('audio-sframe', toError(error)); void this.close(); }
         };
@@ -315,6 +359,7 @@ export class WebRtcSecureVideoSession {
         await transcoder.start(audioSsrc);
       }
       if (this.closed) return;
+      this.reportInfo('source-starting', { videoPayloadType: VIDEO_PT, audioPayloadType: AUDIO_PT, audioCodec: 'opus' });
       // Start media stream: video stays in native passthrough; audio transcoded directly to Opus in node-av C++
       await stream.startStream({
         video: { mtu: 1200, payloadType: VIDEO_PT, ssrc: this.videoSsrc },
@@ -329,11 +374,20 @@ export class WebRtcSecureVideoSession {
         },
       });
       if (this.closed) return;
+      this.reportInfo('source-started', {});
     } catch (error) { this.report('camera-ui-start', toError(error)); await this.close(); }
     finally { this.starting = false; }
   }
 
+  private reportInfo(stage: string, details: Record<string, unknown>): void {
+    this.report(stage, undefined, details);
+  }
+
   private assertOpen(): void { if (this.closed) throw new Error('WebRTC secure video session is closed'); }
+}
+
+function candidateTypes(candidates: readonly WebRtcIceCandidate[]): string[] {
+  return candidates.map(candidate => / typ ([a-z]+)/u.exec(candidate.candidate)?.[1] ?? 'unknown');
 }
 
 function toError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }

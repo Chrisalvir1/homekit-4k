@@ -702,9 +702,9 @@ export class CameraAccessoryManager {
         peakBitrate: secureTiers[0].peakBitrate,
       } : undefined;
       webRtcDelegate = new HapWebRtcDelegate(high.source, 6,
-        (stage, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3-webrtc', stage,
+        (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3-webrtc', stage,
           cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
-          errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined }),
+          errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
         undefined, defaultTier);
       const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
