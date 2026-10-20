@@ -34,6 +34,19 @@ test('SRTP protects RTP payload, preserves header, appends tag and handles seque
   assert.throws(() => context.protect(Buffer.alloc(8)), /Invalid RTP/);
 });
 
+test('SRTP receiver authenticates and decrypts HomeKit microphone RTP while rejecting tampering', () => {
+  const sender = new SrtpContext(masterKey, masterSalt);
+  const receiver = new SrtpContext(masterKey, masterSalt);
+  const clear = Buffer.alloc(16); clear[0] = 0x80; clear[1] = 111;
+  clear.writeUInt16BE(23, 2); clear.writeUInt32BE(96_000, 4); clear.writeUInt32BE(0x10203040, 8); clear.write('opus', 12);
+  const encrypted = sender.protect(clear);
+  assert.deepEqual(receiver.unprotect(encrypted), clear);
+  assert.throws(() => receiver.unprotect(encrypted), /replayed or stale/u);
+  const tampered = Buffer.from(encrypted); tampered[12] = tampered[12]! ^ 0x01;
+  assert.throws(() => receiver.unprotect(tampered), /SRTP authentication failed/u);
+  sender.close(); receiver.close();
+});
+
 test('HomeKit manual setup codes use the expected 3-2-3 form and reject reserved values', () => {
   assert.match(formatHomeKitPin(20_817_463), /^\d{3}-\d{2}-\d{3}$/u);
   assert.throws(() => formatHomeKitPin(3145154), /not allowed/);
@@ -63,5 +76,14 @@ test('per-camera accessory config persists selected source and exactly five safe
     assert.equal(reloaded.presets.length, 5); assert.equal(reloaded.defaultPreset, 0);
     await assert.rejects(store.update('camera-B', current => ({ ...current,
       presets: [{ name: 'bad', position: { pan: 5, tilt: 0, zoom: 0 }, savedAt: '', includeInPatrol: true }, null, null, null, null] })));
+  } finally { await t.close(); }
+});
+
+test('new cameras are not exported before the codec and source are explicitly confirmed', async () => {
+  const t = await temporary();
+  try {
+    const config = await new AccessoryConfigStore(t.root).get('new-camera');
+    assert.equal(config.exportEnabled, false);
+    assert.equal(config.sourceId, undefined);
   } finally { await t.close(); }
 });

@@ -64,3 +64,15 @@ test('Camera.UI video Admin puts the selected-language summary and bounded compa
   assert.equal(json.includes('payload'), false);
   assert.equal(json.includes('rtsp://'), false);
 });
+
+test('global HomeKit export form delegates mode selection to codec detection instead of defaulting to H.264', async () => {
+  let enabledWith: unknown[] = [];
+  const admin = { enableHomeKitCamera: async (...args: unknown[]) => { enabledWith = args; } };
+  const storage = { values: { adminLanguage: 'ES' }, setValue: async () => undefined };
+  const schemas = adminSchema(admin as never, { error: () => undefined } as never, {} as never, storage as never);
+  assert.equal(schemas.some(schema => schema.key === 'homeKitVideoMode'), false);
+  const submit = schemas.find(schema => schema.key === 'enableHomeKitCamera');
+  assert.ok(submit && submit.type === 'submit');
+  await submit.onClick({ homeKitCameraId: 'camera', homeKitSourceId: 'native' });
+  assert.deepEqual(enabledWith, ['camera', 'native']);
+});

@@ -9,7 +9,7 @@ export interface WebRtcSessionPort {
   createOffer(): Promise<{ sdpOffer: string; candidates: Array<{ candidate: string; sdpMid?: string; sdpMLineIndex?: number }>; sframe?: { kid: bigint; key: Buffer } }>;
   applyAnswer(sdp: string, candidates?: readonly { candidate: string; sdpMid?: string; sdpMLineIndex?: number }[]): Promise<void>;
   applyReoffer(sdp: string): Promise<{ sdpAnswer: string; sframe?: { kid: bigint; key: Buffer } }>;
-  updateReceiveKeys(keys: readonly unknown[], kids: readonly bigint[]): void;
+  updateReceiveKeys(keys: WebRTCUpdateSessionRequest['receiveKeysToAdd'], kids: readonly bigint[]): void;
   close(): Promise<void>;
 }
 export type WebRtcSessionFactory = (source: CameraDeviceSource, report: (stage: string, error?: Error, details?: Record<string, unknown>) => void,

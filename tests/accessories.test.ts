@@ -61,8 +61,8 @@ class FakeAccessory {
   _setupURI?: string;
   constructor(readonly displayName: string, readonly UUID: string) { FakeAccessory.instances.push(this); }
   getService(Type: new (...args: never[]) => FakeService) { return this.services.find(service => service instanceof Type); }
-  addService(Type: new (...args: never[]) => FakeService, ...args: never[]) {
-    const service = new Type(...args); this.services.push(service); return service;
+  addService(Type: FakeService | (new (...args: never[]) => FakeService), ...args: never[]) {
+    const service = Type instanceof FakeService ? Type : new Type(...args); this.services.push(service); return service;
   }
   configureController(_controller: unknown) {}
   on(event: string, handler: () => void) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]); }
@@ -88,7 +88,7 @@ const fakeHap = {
   AccessoryInfo: FakeAccessoryInfo,
   Service: { AccessoryInformation: FakeService, Doorbell: FakeService, Lightbulb: FakeService, Switch: FakeService, Battery: FakeService },
   Characteristic: { Manufacturer: 'manufacturer', Model: 'model', SerialNumber: 'serial', Name: 'name',
-    MotionDetected: 'motion', ProgrammableSwitchEvent: Object.assign('programmable-switch', { SINGLE_PRESS: 0 }) },
+    MotionDetected: 'motion', On: 'on', Brightness: 'brightness', ProgrammableSwitchEvent: Object.assign('programmable-switch', { SINGLE_PRESS: 0 }) },
   CameraController: FakeCameraController,
 } as unknown as HapRuntimeModule;
 
@@ -248,6 +248,49 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     });
     assert.equal(updatedValue, false, 'Event end must restore MotionDetected: false');
 
+    await manager.close();
+  } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
+});
+
+test('entities discovered after accessory publication are added to its existing HomeKit accessory', async () => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  try {
+    const fixture = hostFixture();
+    let sensors: SensorLike[] = [];
+    fixture.host.sensorsForCamera = (id: string) => id === 'lab-camera' ? sensors : [];
+    const diagnostics = new Diagnostics();
+    const manager = new CameraAccessoryManager(fixture.host,
+      { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+      new IdentityStore(t.root), fixture.video, diagnostics, t.root,
+      async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+    await manager.enable('lab-camera', 'loopback-h264');
+    const accessory = FakeAccessory.instances.at(-1)!;
+    const before = accessory.services.length;
+    const changes = new Observable<{ property: string; value: unknown }>();
+    sensors = [{ id: 'late-light', type: 'light', displayName: 'Late light', assignedCameraIds: ['lab-camera'],
+      capabilities: ['brightness'], getValue: (property: string) => property === 'on' ? false : property === 'brightness' ? 25 : undefined,
+      updateValue: async () => undefined, onPropertyChanged: changes } as unknown as SensorLike];
+    await manager.sensorsChanged();
+    assert.ok(accessory.services.length > before, `late-discovered Camera.UI light should create a HomeKit service: ${JSON.stringify(diagnostics.snapshot())}`);
+    assert.deepEqual((await manager.snapshot())[0]?.entities.map(entity => entity.id), ['late-light']);
+    const serviceCount = accessory.services.length;
+    await manager.sensorsChanged();
+    assert.equal(accessory.services.length, serviceCount, 'repeated sensor notifications must not duplicate HomeKit services');
+    await manager.close();
+  } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
+});
+
+test('HomeKit export refuses a manually selected mode that conflicts with the measured codec', async () => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  try {
+    const fixture = hostFixture();
+    const manager = new CameraAccessoryManager(fixture.host,
+      { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+      new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root,
+      async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+    await assert.rejects(manager.enable('lab-camera', 'loopback-h264', 'HKSV3_LOCAL_HEVC'), /conflicts with the confirmed source codec/u);
+    assert.equal((await manager.config.get('lab-camera')).exportEnabled, false);
+    assert.equal(FakeAccessory.instances.length, 0);
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });

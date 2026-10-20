@@ -5,12 +5,15 @@ import { CAMERA_MEDIA_PROFILE_VERSION, mediaProfileDescription, modeForCameraMed
 test('portable media profile selects HKSV3 only from HEVC evidence', () => {
   assert.equal(modeForCameraMedia({ probedCodec: 'HEVC' }), 'HKSV3_LOCAL_HEVC');
   assert.equal(modeForCameraMedia({ declaredCodec: 'h.265' }), 'HKSV3_LOCAL_HEVC');
+  assert.equal(modeForCameraMedia({ probedCodec: 'UNKNOWN', declaredCodec: 'HEVC' }), 'HKSV3_LOCAL_HEVC');
   assert.equal(modeForCameraMedia({ declaredCodec: 'unknown' }), undefined);
 });
 
 test('portable media profile selects classic HKSV only from H.264 evidence', () => {
   assert.equal(modeForCameraMedia({ probedCodec: 'H264' }), 'CLASSIC_H264');
   assert.equal(modeForCameraMedia({ declaredCodec: 'avc' }), 'CLASSIC_H264');
+  assert.equal(modeForCameraMedia({ probedCodec: 'unknown', declaredCodec: 'H264' }), 'CLASSIC_H264');
+  assert.equal(modeForCameraMedia({ probedCodec: 'HEVC', declaredCodec: 'H264' }), 'HKSV3_LOCAL_HEVC');
   assert.equal(modeForCameraMedia({}), undefined);
 });
 

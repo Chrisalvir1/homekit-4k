@@ -13,7 +13,14 @@ export interface CameraMediaFacts {
 }
 
 export function modeForCameraMedia(facts: CameraMediaFacts): HomeKitVideoMode | undefined {
-  const codec = (facts.probedCodec ?? facts.declaredCodec ?? '').trim().toUpperCase();
+  const fromProbe = modeForCodec(facts.probedCodec);
+  // A recognized runtime probe is authoritative. If the probe is absent or
+  // reports an unknown label, accept a recognized Camera.UI source declaration.
+  return fromProbe ?? modeForCodec(facts.declaredCodec);
+}
+
+function modeForCodec(value: string | undefined): HomeKitVideoMode | undefined {
+  const codec = value?.trim().toUpperCase();
   if (codec === 'HEVC' || codec === 'H265' || codec === 'H.265') return 'HKSV3_LOCAL_HEVC';
   if (codec === 'H264' || codec === 'H.264' || codec === 'AVC') return 'CLASSIC_H264';
   return undefined;

@@ -214,13 +214,16 @@ test('CameraUiAdapter probe wrapper is source-scoped, limited, bounded and cance
   try {
     const host = mockHost(t.root); const adapter = new CameraUiAdapter(host.api, host.logger);
     let receivedConfig: unknown; let never = false; const resolvePending: Array<(value: ProbeStream) => void> = [];
-    const src = { _id: 's', name: 'high', role: 'high-resolution', videoCodec: 'H264',
+    const src = { _id: 's', name: 'high', role: 'high-resolution', videoCodec: 'H264', backchannelAudioCodec: 'PCMA', backchannelDisabled: false,
       probeStream: async (config: unknown) => { receivedConfig = config; return never
         ? new Promise<ProbeStream>(resolve => { resolvePending.push(resolve); }) : probe('H264', 'High', 40); } };
     const camera = { id: 'cam', name: 'lab', connected: true, sources: [src], streamSource: src,
       highResolutionSource: src, midResolutionSource: undefined, lowResolutionSource: undefined };
     adapter.attach(camera as never);
     assert.deepEqual(adapter.videoSources('cam')[0]!.roles, ['DEFAULT', 'HIGH']);
+    const microphone = await adapter.probeBackchannel('cam', 's', { refresh: true });
+    assert.deepEqual(receivedConfig, { video: false, audio: false, microphone: true });
+    assert.deepEqual(microphone, { supported: true, codec: 'PCMA', disabled: false });
     await adapter.probeVideoSource('cam', 's');
     assert.deepEqual(receivedConfig, { video: true, audio: false, microphone: false });
     never = true;

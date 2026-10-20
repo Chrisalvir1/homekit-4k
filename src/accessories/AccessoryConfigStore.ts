@@ -17,7 +17,7 @@ export interface CameraAccessoryConfig {
 }
 interface State { schemaVersion: 1; cameras: Record<string, CameraAccessoryConfig> }
 
-const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: true, videoMode: 'CLASSIC_H264', ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
+const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: false, videoMode: 'CLASSIC_H264', ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
   presets: [null, null, null, null, null],
   tracking: { person: false, animal: false, vehicle: false } });
 

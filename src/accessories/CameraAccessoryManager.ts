@@ -328,9 +328,10 @@ export class CameraAccessoryManager {
       try {
         const runtime = this.runtime();
         for (const sensor of this.host.sensorsForCamera(cameraId)) {
-          if (sensor.type !== 'motion' || live.boundSensorIds.has(sensor.id)) continue;
+          if (live.boundSensorIds.has(sensor.id)) continue;
           live.boundSensorIds.add(sensor.id);
-          this.bindMotion(live, sensor, runtime, cameraId);
+          if (sensor.type === 'motion') this.bindMotion(live, sensor, runtime, cameraId);
+          this.bindCameraEntities(live, [sensor], runtime);
         }
       } catch (error) { this.diagnostics.error(error); }
       this.refreshStatus(cameraId);
@@ -345,17 +346,25 @@ export class CameraAccessoryManager {
   async enable(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode): Promise<void> {
     if (this.closed) throw new Error('HomeKit accessory manager is stopped');
     if (!cameraId.trim() || !sourceId.trim()) throw new Error('Camera ID and source ID are required');
-    let effectiveMode = videoMode;
-    if (!effectiveMode) {
+    const camera = this.host.cameraDevice(cameraId);
+    if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
+    const sourceDeclaration = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string } | undefined)?.codec;
+    let effectiveMode: HomeKitVideoMode | undefined;
+    let probeFailure: unknown;
+    for (const refresh of [false, true]) {
       try {
-        const camera = this.host.cameraDevice(cameraId);
-        const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-        effectiveMode = modeForCameraMedia({ probedCodec: probe?.codec?.value,
-          declaredCodec: (camera?.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec });
-        if (!effectiveMode) throw new Error('Camera.UI has not confirmed H.264 or HEVC for this source');
-      } catch {
-        effectiveMode = 'CLASSIC_H264';
-      }
+        const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh }))
+          .find(item => item.sourceId === sourceId);
+        effectiveMode = modeForCameraMedia({ probedCodec: probe?.codec?.value, declaredCodec: sourceDeclaration });
+        if (effectiveMode) break;
+      } catch (error) { probeFailure = error; }
+    }
+    if (!effectiveMode) {
+      const cause = probeFailure instanceof Error ? ` (${probeFailure.message})` : '';
+      throw new Error(`Camera.UI could not confirm H.264 or HEVC for source ${sourceId}; HomeKit export was not started${cause}`);
+    }
+    if (videoMode && videoMode !== effectiveMode) {
+      throw new Error(`Selected HomeKit mode ${videoMode} conflicts with the confirmed source codec; detected mode is ${effectiveMode}`);
     }
     if (effectiveMode !== 'CLASSIC_H264' && effectiveMode !== 'HKSV3_LOCAL_HEVC') throw new Error('Unsupported HomeKit video mode');
     await this.queue(cameraId, async () => {
@@ -646,8 +655,20 @@ export class CameraAccessoryManager {
         ?? camera.sources[0]?._id;
     }
     if (!sourceId) throw new Error('Choose a Camera.UI video source before exporting this camera');
-    const source = this.host.cameraSource(cameraId, sourceId);
+    let source = this.host.cameraSource(cameraId, sourceId);
     if (!source) throw new Error('The selected Camera.UI source is no longer available');
+    let backchannel = { supported: !!source.backchannelAudioCodec && !source.backchannelDisabled,
+      ...(source.backchannelAudioCodec ? { codec: String(source.backchannelAudioCodec) } : {}), disabled: source.backchannelDisabled === true };
+    try {
+      backchannel = await this.host.probeBackchannel(cameraId, sourceId, { refresh: true });
+      source = this.host.cameraSource(cameraId, sourceId) ?? source;
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId,
+        message: backchannel.supported ? `Camera.UI confirmed talkback codec ${backchannel.codec}` : 'Camera.UI did not declare a usable microphone/backchannel for this source',
+        details: { supported: backchannel.supported, codec: backchannel.codec, disabled: backchannel.disabled } });
+    } catch (error) {
+      this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'backchannel-probe-failed', cameraId, sourceId,
+        message: error instanceof Error ? error.message : String(error), details: { fallback: backchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
+    }
     const config = await this.config.get(cameraId);
     let videoMode = config.videoMode;
     try {
@@ -668,6 +689,20 @@ export class CameraAccessoryManager {
       secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
       const high = secureProfile.tiers.find(tier => tier.quality === 2);
       if (!high) throw new Error('Measured secure-video profile has no HIGH source');
+      let secureBackchannel = backchannel;
+      if (high.sourceId !== sourceId) {
+        try {
+          secureBackchannel = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: true });
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
+            message: secureBackchannel.supported ? `Camera.UI confirmed talkback codec ${secureBackchannel.codec}` : 'Camera.UI did not declare a usable microphone/backchannel for the selected HEVC source',
+            details: { supported: secureBackchannel.supported, codec: secureBackchannel.codec, disabled: secureBackchannel.disabled } });
+        } catch (error) {
+          secureBackchannel = { supported: !!high.source.backchannelAudioCodec && !high.source.backchannelDisabled,
+            ...(high.source.backchannelAudioCodec ? { codec: String(high.source.backchannelAudioCodec) } : {}), disabled: high.source.backchannelDisabled === true };
+          this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'backchannel-probe-failed', cameraId, sourceId: high.sourceId,
+            message: error instanceof Error ? error.message : String(error), details: { fallback: secureBackchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
+        }
+      }
       inspection = high.inspection;
       // Extract the go2rtc stream name from the Camera.UI RTSP URL.
       // high.source.name is the display name (e.g. "IPCAM IPC"), NOT the go2rtc
@@ -728,6 +763,7 @@ export class CameraAccessoryManager {
         errorCode: 'HKSV3_CMAF_UNVERIFIED' });
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
+        twoWayAudio: secureBackchannel.supported,
         webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
         recordingResolutions: [[1920, 1080, 30], [1280, 720, 30]],
         snapshot: async request => {
@@ -799,7 +835,7 @@ export class CameraAccessoryManager {
           height: { value: isAtLeast1080p ? 1080 : h264Measured.height!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
         };
       }
-      const h264Selected: SelectedCameraStream = { source, inspection };
+      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported };
       const h264Go2rtcStreamName = (() => {
         try {
           const rtspUrl = source.generateRTSPUrl({ video: true, audio: false });
@@ -844,7 +880,7 @@ export class CameraAccessoryManager {
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection,
-      sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(motionSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
+      sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
       const recorder = recordingDelegate;

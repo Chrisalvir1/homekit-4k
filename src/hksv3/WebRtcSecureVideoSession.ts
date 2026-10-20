@@ -1,9 +1,10 @@
 import { networkInterfaces } from 'node:os';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
-import { MediaStreamTrack, RtpPacket as WeriftRtpPacket, RTCPeerConnection, RTCRtpCodecParameters } from 'werift';
+import { MediaStreamTrack, RtpHeader, RtpPacket as WeriftRtpPacket, RTCPeerConnection, RTCRtpCodecParameters } from 'werift';
 import type { OpusRtpTranscoderPort } from './OpusRtpTranscoder.ts';
-import { HomeKitSFrameSession } from './SFrame.ts';
-import { SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
+import { HomeKitSFrameCipher, HomeKitSFrameSession, HomeKitSFrameSuite, decodeSFrameHeader,
+  deriveHomeKitSFrameStreamBaseKey } from './SFrame.ts';
+import { SFrameRtpDepacketizer, SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
 
 const VIDEO_PT = 99;
 const AUDIO_PT = 111;
@@ -119,6 +120,10 @@ export class WebRtcSecureVideoSession {
   private readonly audioPacketizer: SFrameRtpPacketizer;
   private readonly videoCipher: ReturnType<HomeKitSFrameSession['createVideoCipher']>;
   private readonly audioCipher: ReturnType<HomeKitSFrameSession['createAudioCipher']>;
+  private readonly backchannelAvailable: boolean;
+  private readonly receiveSFrameKeys = new Map<bigint, Buffer>();
+  private readonly receiveAudioCiphers = new Map<string, HomeKitSFrameCipher>();
+  private readonly microphoneDepacketizer = new SFrameRtpDepacketizer();
   private starting = false;
   private closed = false;
   private videoInputPackets = 0;
@@ -137,6 +142,7 @@ export class WebRtcSecureVideoSession {
     // Treating that preference as a bypass made this path forward raw HEVC/Opus RTP
     // and diverged from the reference transport. This does not transcode video.
     this.sframeEnabled = true;
+    this.backchannelAvailable = !!source.backchannelAudioCodec && !source.backchannelDisabled;
     this.sframe = new HomeKitSFrameSession();
     const bindIpv4 = options.iceInterfaceAddress ?? resolveLanIpv4Address();
     this.pc = new RTCPeerConnection({
@@ -153,7 +159,8 @@ export class WebRtcSecureVideoSession {
     this.videoTrack = new MediaStreamTrack({ kind: 'video' });
     this.audioTrack = new MediaStreamTrack({ kind: 'audio' });
     const videoSender = this.pc.addTransceiver(this.videoTrack, { direction: 'sendonly' }).sender;
-    const audioSender = this.pc.addTransceiver(this.audioTrack, { direction: 'sendonly' }).sender;
+    const audioTransceiver = this.pc.addTransceiver(this.audioTrack, { direction: this.backchannelAvailable ? 'sendrecv' : 'sendonly' });
+    const audioSender = audioTransceiver.sender;
     this.videoSsrc = videoSender.ssrc!;
     this.audioSsrc = audioSender.ssrc!;
     this.videoCipher = this.sframe.createVideoCipher(this.videoSsrc);
@@ -181,6 +188,15 @@ export class WebRtcSecureVideoSession {
       else if (state === 'failed' || state === 'closed' || state === 'disconnected') void this.close();
     });
     this.disposers.push(() => stateSub.unSubscribe());
+    if (this.backchannelAvailable) {
+      const remoteTrackSub = this.pc.onTrack.subscribe(track => {
+        if (track.kind !== 'audio') return;
+        const microphoneSub = track.onReceiveRtp.subscribe(packet => this.receiveMicrophoneRtp(packet));
+        this.disposers.push(() => microphoneSub.unSubscribe());
+        this.reportInfo('microphone-track-received', { codec: track.codec?.mimeType ?? 'unknown' });
+      });
+      this.disposers.push(() => remoteTrackSub.unSubscribe());
+    }
   }
 
   async createOffer(): Promise<WebRtcOfferResult> {
@@ -243,10 +259,46 @@ export class WebRtcSecureVideoSession {
     return { sdpAnswer, sframe: this.sframe.exportKeyData() };
   }
 
-  /** This send-only implementation has no Home-to-camera audio receiver/key store. */
-  updateReceiveKeys(keysToAdd: readonly unknown[], kidsToRemove: readonly bigint[]): void {
+  /** Install or retire the keys used for Home-to-camera SFrame audio. */
+  updateReceiveKeys(keysToAdd: readonly { kid: bigint; key: Buffer }[], kidsToRemove: readonly bigint[]): void {
     this.assertOpen();
-    if (keysToAdd.length || kidsToRemove.length) throw new Error('SFrame receive-key updates require the unimplemented talkback path');
+    if (!this.backchannelAvailable && (keysToAdd.length || kidsToRemove.length)) {
+      throw new Error('HomeKit sent SFrame receive keys but Camera.UI declared no camera backchannel');
+    }
+    for (const kid of kidsToRemove) {
+      this.receiveSFrameKeys.get(kid)?.fill(0);
+      this.receiveSFrameKeys.delete(kid);
+      for (const [key, cipher] of this.receiveAudioCiphers) if (key.startsWith(`${kid}:`)) {
+        cipher.close(); this.receiveAudioCiphers.delete(key);
+      }
+    }
+    for (const item of keysToAdd) {
+      if (!Buffer.isBuffer(item.key) || item.key.length !== 32 || item.kid < 0n) throw new Error('Invalid HomeKit SFrame receive key');
+      this.receiveSFrameKeys.get(item.kid)?.fill(0);
+      this.receiveSFrameKeys.set(item.kid, Buffer.from(item.key));
+    }
+    if (keysToAdd.length || kidsToRemove.length) this.reportInfo('microphone-sframe-keys-updated', { added: keysToAdd.length, removed: kidsToRemove.length });
+  }
+
+  private receiveMicrophoneRtp(packet: WeriftRtpPacket): void {
+    if (this.closed || !this.stream || !this.backchannelAvailable) return;
+    try {
+      const ciphertext = this.microphoneDepacketizer.push(packet);
+      if (!ciphertext) return;
+      const { kid } = decodeSFrameHeader(ciphertext);
+      let cipher = this.receiveAudioCiphers.get(`${kid}:${packet.header.ssrc}`);
+      if (!cipher) {
+        const groupKey = this.receiveSFrameKeys.get(kid);
+        if (!groupKey) throw new Error(`No HomeKit SFrame receive key for KID ${kid}`);
+        const baseKey = deriveHomeKitSFrameStreamBaseKey(groupKey, packet.header.ssrc);
+        try { cipher = new HomeKitSFrameCipher(kid, baseKey, HomeKitSFrameSuite.AES_256_CTR_HMAC_SHA512_32); }
+        finally { baseKey.fill(0); }
+        this.receiveAudioCiphers.set(`${kid}:${packet.header.ssrc}`, cipher);
+      }
+      const payload = cipher.decrypt(ciphertext);
+      const clear = new WeriftRtpPacket(new RtpHeader({ ...packet.header, payloadType: AUDIO_PT }), payload).serialize();
+      void this.stream.sendAudioPacket(clear).catch(error => this.report('microphone-backchannel-send', toError(error)));
+    } catch (error) { this.report('microphone-sframe-decrypt', toError(error)); }
   }
 
   async addIceCandidate(candidate: WebRtcIceCandidate): Promise<void> { this.assertOpen(); await this.pc.addIceCandidate(candidate); }
@@ -264,6 +316,11 @@ export class WebRtcSecureVideoSession {
     if (this.stream) { const stream = this.stream; this.stream = undefined; await stream.stop().catch(error => this.report('source-cleanup', toError(error))); }
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
       await transcoder.close().catch(error => this.report('audio-transcoder-cleanup', toError(error))); }
+    for (const key of this.receiveSFrameKeys.values()) key.fill(0);
+    this.receiveSFrameKeys.clear();
+    for (const cipher of this.receiveAudioCiphers.values()) cipher.close();
+    this.receiveAudioCiphers.clear();
+    this.microphoneDepacketizer.reset();
     this.videoTrack.stop(); this.audioTrack.stop();
     this.sframe.close();
     await this.pc.close().catch(error => this.report('webrtc-cleanup', toError(error)));
@@ -276,7 +333,7 @@ export class WebRtcSecureVideoSession {
     this.starting = true;
     const assembler = new VideoAccessUnitAssembler('HEVC');
     // Request GOP keyframe from Camera.UI; audio=true requests native RTSP audio from Camera.UI
-    const stream = this.source.createRtpSession({ video: true, audio: true, gop: true, backchannel: false });
+    const stream = this.source.createRtpSession({ video: true, audio: true, gop: true, backchannel: this.backchannelAvailable });
     this.stream = stream;
     this.mediaStartedAt = Date.now();
     this.reportInfo('source-opened', { video: true, audio: true, gop: true });
@@ -358,6 +415,13 @@ export class WebRtcSecureVideoSession {
           ssrc: audioIsTranscoded ? 0 : this.audioSsrc,
         },
       });
+      if (this.backchannelAvailable) {
+        try {
+          if (!stream.hasBackchannel) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
+          await stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT, clockRate: 48_000, channels: 1 });
+          this.reportInfo('microphone-backchannel-ready', { cameraCodec: this.source.backchannelAudioCodec });
+        } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
+      }
       if (this.closed) return;
       this.reportInfo('source-started', {});
     } catch (error) { this.report('camera-ui-start', toError(error)); await this.close(); }

@@ -141,19 +141,11 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       description: language === 'EN'
         ? 'Use the exact ID of the one Camera.UI camera to export as its own HomeKit accessory. This does not add or modify a Camera.UI camera.'
         : 'Escribe el ID exacto de una cámara de Camera.UI para exportarla como accesorio HomeKit independiente. No agrega ni modifica cámaras de Camera.UI.' },
-    { type: 'string', key: 'homeKitVideoMode', title: language === 'EN' ? 'HomeKit video protocol' : 'Protocolo de video HomeKit',
-      group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT', store: true, defaultValue: 'CLASSIC_H264',
-      enum: ['CLASSIC_H264', 'HKSV3_LOCAL_HEVC'],
-      enumLabels: language === 'EN' ? { CLASSIC_H264: 'Classic H.264 — existing route', HKSV3_LOCAL_HEVC: 'Secure Video local HEVC — experimental' }
-        : { CLASSIC_H264: 'H.264 clásico — ruta existente', HKSV3_LOCAL_HEVC: 'Video seguro HEVC local — experimental' },
-      description: language === 'EN'
-        ? 'Export the native H.264 or HEVC source without video encoding. HEVC live and CMAF recording use audio converted to Opus by this plugin. The separate HDS compatibility path negotiates AAC. Native HEVC export does not require an extra H.264 source. Apple Home playback and recording must still be verified.'
-        : 'Exporta la fuente nativa H.264 o HEVC sin recodificar video. El live HEVC y la grabación CMAF usan audio convertido a Opus por este plugin. La ruta de compatibilidad HDS negocia AAC por separado. La exportación HEVC nativa no exige otra fuente H.264. Falta verificar reproducción y grabación en Apple Home.' },
     { type: 'string', key: 'homeKitSourceId', title: language === 'EN' ? 'Exact video source ID' : 'ID exacto de la fuente de video',
       group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT', store: true, defaultValue: '',
       description: language === 'EN'
-        ? 'Select a native source belonging to this camera. The plugin measures its codec, dimensions and frame rate. It does not resize video to fabricate other qualities.'
-        : 'Elige una fuente nativa de esta cámara. El plugin mide su codec, resolución y fps. No redimensiona el video para fabricar otras calidades.' },
+        ? 'Select a native source belonging to this camera. The plugin detects H.264 or HEVC from Camera.UI metadata and a fresh media probe; unknown codecs are rejected. It does not resize video to fabricate other qualities.'
+        : 'Elige una fuente nativa de esta cámara. El plugin detecta H.264 o HEVC con los metadatos de Camera.UI y una medición reciente; rechaza códecs desconocidos. No redimensiona el video para fabricar otras calidades.' },
     { type: 'submit', key: 'enableHomeKitCamera', title: language === 'EN' ? 'Publish selected camera to HomeKit' : 'Publicar la cámara seleccionada en HomeKit',
       group: language === 'EN' ? 'HOMEKIT CAMERA' : 'CÁMARA HOMEKIT',
       description: language === 'EN'
@@ -162,8 +154,7 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, fl
       onClick: async (config: Record<string, unknown>) => {
         const cameraId = typeof config.homeKitCameraId === 'string' ? config.homeKitCameraId.trim() : '';
         const sourceId = typeof config.homeKitSourceId === 'string' ? config.homeKitSourceId.trim() : '';
-        const mode = config.homeKitVideoMode === 'HKSV3_LOCAL_HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264';
-        await admin.enableHomeKitCamera(cameraId, sourceId, mode);
+        await admin.enableHomeKitCamera(cameraId, sourceId);
         return { toast: { type: 'success', message: language === 'EN'
           ? 'The HomeKit camera is published on the local network. Pair it with the QR or manual code below.'
           : 'La cámara HomeKit está publicada en la red local. Empareja con el QR o código manual de abajo.' } };

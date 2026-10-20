@@ -18,6 +18,17 @@ test('HKSV3 transport builds a local WebRTC HEVC/Opus offer with SFrame key data
   } finally { await session.close(); }
 });
 
+test('HKSV3 SDP negotiates microphone receive only when Camera.UI declares a backchannel codec', async () => {
+  const source = { backchannelAudioCodec: 'PCMA', backchannelDisabled: false } as unknown as CameraDeviceSource;
+  const session = new WebRtcSecureVideoSession(source);
+  try {
+    const offer = await session.createOffer();
+    const audio = offer.sdpOffer.split(/(?=m=)/u).find(section => section.startsWith('m=audio'));
+    assert.ok(audio);
+    assert.match(audio, /a=sendrecv/u);
+  } finally { await session.close(); }
+});
+
 test('HKSV3 WebRTC offer keeps sender SFrame key material when controller preference is false', async () => {
   const source = {} as CameraDeviceSource;
   const session = new WebRtcSecureVideoSession(source, () => undefined, { sframeEnabled: false });
