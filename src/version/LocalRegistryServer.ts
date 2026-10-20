@@ -131,25 +131,20 @@ export class LocalRegistryServer {
   }
 
   private createPackageArchive(_version: string): string {
-    const packageJson = JSON.parse(readFileSync(join(this.workspaceRoot, 'package.json'), 'utf8')) as { files?: string[] };
+    const bundleDir = join(this.workspaceRoot, 'bundle');
+    const packageJson = JSON.parse(readFileSync(join(bundleDir, 'package.json'), 'utf8')) as { files?: string[]; version?: string };
     const staging = mkdtempSync(join(tmpdir(), 'homekit4k-package-'));
     const packageDir = join(staging, 'package');
     mkdirSync(packageDir);
     const nextArchive = `${this.archivePath}.next`;
     try {
-      cpSync(join(this.workspaceRoot, 'package.json'), join(packageDir, 'package.json'));
+      if (!packageJson.version || !existsSync(join(bundleDir, 'bundle.zip'))) {
+        throw new Error('Camera.UI bundle is incomplete; refusing to serve an update without bundle.zip');
+      }
+      cpSync(join(bundleDir, 'package.json'), join(packageDir, 'package.json'));
       for (const entry of packageJson.files ?? []) {
-        const source = join(this.workspaceRoot, entry);
+        const source = join(bundleDir, entry);
         if (!existsSync(source)) throw new Error(`Package file is missing: ${entry}`);
-        if (entry === 'docs') {
-          const trackedDocs = execFileSync('git', ['ls-files', '-z', '--', 'docs'], { cwd: this.workspaceRoot }).toString().split('\0').filter(Boolean);
-          for (const doc of trackedDocs) {
-            const target = join(packageDir, doc);
-            mkdirSync(join(target, '..'), { recursive: true });
-            cpSync(join(this.workspaceRoot, doc), target, { dereference: true });
-          }
-          continue;
-        }
         cpSync(source, join(packageDir, entry), { recursive: true, dereference: true });
       }
       execFileSync('tar', ['-czf', nextArchive, '-C', staging, 'package'], { stdio: 'ignore', timeout: 30_000 });
