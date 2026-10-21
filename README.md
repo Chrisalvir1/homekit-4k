@@ -12,10 +12,9 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Next release prepared: 0.6.16 (not published).** The latest public npm
-version is 0.6.15. Runtime behavior was validated on the developer MacBook with
-Camera.UI 2.3.0 using package 0.6.12; this preparation still needs real-host
-checks for the new auto-provisioning and H.264 recording-audio defaults.
+**Release 0.6.17** adds LAN-aware HomeKit/mDNS advertisement. Runtime behavior
+was validated on the developer MacBook with Camera.UI 2.3.0; see the changelog
+for the scope of each release and its validation evidence.
 
 ## Current behavior
 
@@ -63,6 +62,5 @@ replace playback, recording, or detection confirmation in Apple Home. See the
 
 The package is public on npm under a proprietary license: users may download,
 install, and run an unmodified copy; modifying or redistributing it is not
-permitted without the author's written permission. Version 0.6.16 is not yet
-published. Use Camera.UI's supported plugin installer to install the latest
-public release.
+permitted without the author's written permission. Version 0.6.17 is the current release.
+Use Camera.UI's supported plugin installer to install the latest public release.

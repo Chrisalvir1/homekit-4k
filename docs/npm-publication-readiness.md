@@ -1,6 +1,6 @@
 # npm release readiness
 
-Audit date: 2026-10-21. Prepared package version: 0.6.16.
+Audit date: 2026-10-21. Prepared package version: 0.6.17.
 
 ## Registry and local authentication
 
@@ -41,3 +41,11 @@ Audit date: 2026-10-21. Prepared package version: 0.6.16.
   direct runtime testing before claiming operational support.
 - Do not publish or change the public npm `latest` tag until the owner has
   confirmed authentication and the final package dry run is clean.
+
+## 0.6.17 LAN advertisement validation
+
+The HAP advertiser binds to detected private IPv4 interface names. On the
+developer MacBook, mDNS lookup for all seven exported accessories returned the
+LAN address `192.168.110.204`; HomeKit services were discoverable on the LAN
+interface. Build, typecheck, lint, tests, and bundle smoke checks passed before
+release. This does not claim cross-platform runtime validation.

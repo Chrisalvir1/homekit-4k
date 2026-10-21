@@ -28,6 +28,7 @@ import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
 import { applyDetectionMotion, detectionCategories } from './DetectionMotion.ts';
+import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
   cameraId: string;
@@ -967,7 +968,13 @@ export class CameraAccessoryManager {
     this.live.set(cameraId, live);
     try {
       if (this.closed) throw new Error('Plugin stopped before accessory publication');
-      await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`, category: 17 });
+      const hapInterfaces = resolveHomeKitBindInterfaces();
+      const hapBind = hapInterfaces.length ? [...hapInterfaces, '0.0.0.0'] : undefined;
+      this.diagnostics.logger.log({ severity: hapBind ? 'INFO' : 'WARN', component: 'hap', stage: 'network-binding', cameraId,
+        message: hapBind ? `Publishing HomeKit on LAN interface(s): ${hapInterfaces.join(', ')}` : 'No private IPv4 interface found; using HAP-NodeJS default interface selection',
+        details: { interfaces: hapInterfaces, ipv4Only: !!hapBind } });
+      await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`,
+        category: 17, ...(hapBind ? { bind: hapBind } : {}) });
       // Apply each codec's recording-audio default only after HAP restores its
       // per-accessory state. Independent versions leave a saved choice intact
       // when the same camera changes between H.264 and HEVC routes.

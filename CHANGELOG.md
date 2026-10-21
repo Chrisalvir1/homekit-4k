@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.17] — LAN-aware HomeKit advertisement
+
+- Bind HomeKit/mDNS publication to detected private IPv4 interfaces, so
+  accessories resolve to the Camera.UI host's LAN address instead of loopback.
+  Interface names are selected dynamically to follow Wi-Fi/Ethernet address
+  changes; when no private IPv4 interface exists, HAP keeps its default
+  interface selection. This changes discovery/advertisement only; video, audio,
+  HKSV/HKSV3, detection, and pairing data are untouched.
+- Validate LAN binding with unit coverage, runtime mDNS resolution, build,
+  typecheck, lint, tests, and Camera.UI bundle smoke checks.
+
 ## [0.6.16] — Shared codec profiles for newly assigned cameras
 
 - Removed the embedded loopback npm registry from plugin startup. Public installs
