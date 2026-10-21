@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.13] — release candidate preparation
+
+- Correct the public README to describe the 0.6.12 runtime evidence and its
+  limits instead of the obsolete 0.4.0 phase status.
+- Narrow the npm package allowlist to compiled runtime files, required HAP
+  runtime files, documentation, and the official logo. This removes stale
+  compiler copies, source maps, and nested binary shims from the release
+  tarball. No media, detection, pairing, or camera runtime behavior changed.
+- Public publication remains blocked pending the author's license choice and
+  final publication authorization.
+
 ## [0.6.12]
 
 - Keep very brief visual events asserted for at least one second so a same-tick SDK start/end cannot collapse into a missed HomeKit notification. Long detections still follow the SDK lifecycle; pending release is canceled on renewed motion and disposed on unpublish. Applies to both H.264 and HEVC exports.
