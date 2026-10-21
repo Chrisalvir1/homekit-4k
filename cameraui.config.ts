@@ -3,6 +3,8 @@ const config: CameraUiBuildOptions = { input: ['dist/index.js'], mode: 'producti
   external: ['@homebridge/hap-nodejs'],
   additionalFiles: [
     { source: 'docs', target: 'docs' },
-    { source: '.bundle-assets/hap-nodejs', target: 'vendor/hap-nodejs' },
+    // Kept inside the bundle so Camera.UI can install without fetching npm
+    // dependencies before it extracts bundle.zip.
+    { source: '.bundle-assets/hap-nodejs', target: 'node_modules/@homebridge/hap-nodejs' },
   ] };
 export default config;

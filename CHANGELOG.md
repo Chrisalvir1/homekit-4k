@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.15] — Camera.UI platform install targets
+
+- Declare macOS, Windows, and Linux on x64 and ARM64 as npm install targets,
+  matching Camera.UI's supported server platforms. Runtime testing remains
+  verified on macOS ARM64 only; the other targets require host-specific checks.
+- Keep the official logo in the published bundle and assert the install target
+  matrix and package version in the bundle smoke test.
+- Publish the Camera.UI-generated `bundle/` artifact rather than the source
+  repository root. This removes source-only runtime dependencies from the npm
+  install path and ships the `cameraui` metadata, `bundle.zip`, and logo that
+  Camera.UI consumes.
+- Embed the pinned HAP runtime and its complete production dependency tree in
+  `bundle.zip`. Camera.UI therefore performs no dependency download after
+  extracting the npm package, avoiding installation failures caused by a
+  user-owned npm cache with incorrect permissions.
+
 ## [0.6.14] — npm account scope correction
 
 - Rename the public package from `@chrisalvir/camera-ui-homekit-4k` to

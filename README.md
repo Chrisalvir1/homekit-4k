@@ -6,10 +6,10 @@ HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
 Apple Home accessories. Camera.UI remains the source of camera streams,
 capabilities, sensors, and detector configuration.
 
-**Version 0.6.14.** Runtime behavior was validated on the developer MacBook
-with Camera.UI 2.3.0 using the previous package, 0.6.12. Version 0.6.14 fixes
-the npm scope to match the owner's npm account and does not change camera runtime
-behavior. Runtime evidence and limits are in
+**Next release prepared: 0.6.15 (not published).** Runtime behavior was
+validated on the developer MacBook with Camera.UI 2.3.0 using package 0.6.12.
+Version 0.6.14 fixed the npm scope to match the owner's npm account and did not
+change camera runtime behavior. Runtime evidence and limits are in
 [`docs/deployment-0.6.12.md`](docs/deployment-0.6.12.md).
 
 ## Current behavior
@@ -33,14 +33,12 @@ behavior. Runtime evidence and limits are in
 
 ## Requirements and installation
 
-The package currently declares Camera.UI >=2.3.0 and Node.js >=22.18.0. The
-development validation used Camera.UI's official local bundle installer. Public
-npm installation is not available yet; use Camera.UI's supported plugin
-installer after a public release is announced.
-
-The current package manifest restricts installation to macOS ARM64. That limit
-must be confirmed or removed before promising support for other Camera.UI
-platforms.
+The package declares Camera.UI >=2.3.0 and Node.js >=22.18.0. Starting with
+0.6.15, npm allows installation on macOS, Windows, and Linux on x64 or ARM64.
+The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
+Intel still need real-host validation before they can be called verified.
+In Camera.UI's plugin store, search for the shorter text `camera-ui-homekit-4k`
+and select the scoped package `@chrisalvir1/camera-ui-homekit-4k`.
 
 ## Development
 

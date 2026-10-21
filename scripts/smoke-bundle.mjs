@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { readFile, mkdtemp, rm, mkdir, writeFile, symlink } from 'node:fs/promises';
+import { readFile, mkdtemp, rm, mkdir, writeFile, symlink, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { EventEmitter } from 'node:events';
@@ -11,11 +11,15 @@ const root = resolve('bundle');
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const pinnedHap = JSON.parse(await readFile(new URL('../vendor/hap-nodejs/package.json', import.meta.url), 'utf8'));
 assert.equal(manifest.name, '@chrisalvir1/camera-ui-homekit-4k');
+assert.deepEqual([...manifest.os].sort(), ['darwin', 'linux', 'win32']);
+assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
+assert.equal(manifest.version, '0.6.15');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
-assert.equal(manifest.dependencies['@homebridge/hap-nodejs'], 'file:dist/vendor/hap-nodejs');
-for (const [name, version] of Object.entries(pinnedHap.dependencies)) {
-  assert.equal(manifest.dependencies[name], version, `HAP dependency ${name} must survive Camera.UI bundle extraction`);
-}
+assert.ok(manifest.files.includes('logo.png'), 'published Camera.UI package must expose logo.png before bundle extraction');
+const publishedLogo = await readFile(join(root, 'logo.png'));
+assert.equal(publishedLogo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+assert.deepEqual(manifest.dependencies ?? {}, {},
+  'Camera.UI must not fetch runtime dependencies before it extracts bundle.zip');
 const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-bundle-smoke-'));
 const previousDirectory = process.cwd();
 try {
@@ -34,27 +38,21 @@ try {
   // SDK is deliberately host-provided by the CLI. Inject the installed SDK into this isolated fixture.
   await mkdir(join(temporary, 'node_modules/@camera.ui'), { recursive: true });
   await symlink(process.env.CAMERA_UI_SDK_ROOT || dirname(dirname(require.resolve('@camera.ui/sdk'))), join(temporary, 'node_modules/@camera.ui/sdk'), 'dir');
-  await mkdir(join(temporary, 'node_modules/@homebridge'), { recursive: true });
   // Import the actual extracted HAP, rather than the workspace HAP that can
-  // mask a missing runtime dependency in the release artifact.
-  await symlink(join(temporary, 'dist/vendor/hap-nodejs'), join(temporary, 'node_modules/@homebridge/hap-nodejs'), 'dir');
-  const hapRequire = createRequire(require.resolve('@homebridge/hap-nodejs'));
+  // mask a missing runtime dependency in the release artifact. HAP and all
+  // of its dependencies must have arrived through bundle.zip alone.
+  const bundledHap = join(temporary, 'dist/node_modules/@homebridge/hap-nodejs');
   for (const name of Object.keys(pinnedHap.dependencies)) {
-    let dependencyRoot = dirname(hapRequire.resolve(name));
-    for (;;) {
-      let metadata;
-      try { metadata = JSON.parse(await readFile(join(dependencyRoot, 'package.json'), 'utf8')); } catch { /* Keep walking. */ }
-      if (metadata?.name === name) break;
-      const parent = dirname(dependencyRoot);
-      assert.notEqual(parent, dependencyRoot, `Cannot locate fixture dependency ${name}`);
-      dependencyRoot = parent;
+    const segments = name.split('/');
+    try {
+      await access(join(bundledHap, 'node_modules', ...segments));
+    } catch {
+      assert.fail(`Bundled HAP dependency ${name} is missing`);
     }
-    await mkdir(dirname(join(temporary, 'node_modules', name)), { recursive: true });
-    await symlink(dependencyRoot, join(temporary, 'node_modules', name), 'dir');
   }
   const contract = require(join(temporary, 'contract.cjs')).contract;
   assert.deepEqual(getContractValidationErrors(contract), []);
-  assert.equal(JSON.parse(await readFile(join(temporary, 'dist/vendor/hap-nodejs/package.json'), 'utf8')).version,
+  assert.equal(JSON.parse(await readFile(join(bundledHap, 'package.json'), 'utf8')).version,
     pinnedHap.version);
   const Plugin = require(join(temporary, manifest.main)).default;
   process.chdir(temporary); // Same cwd contract as the real host's NodePluginRuntime.
