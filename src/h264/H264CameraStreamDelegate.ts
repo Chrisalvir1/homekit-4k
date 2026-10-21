@@ -252,8 +252,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         !['PROBED', 'OBSERVED'].includes(this.selected.inspection.width?.provenance ?? '') ||
         !['PROBED', 'OBSERVED'].includes(this.selected.inspection.height?.provenance ?? '') ||
         !Number.isInteger(sourceWidth) || !Number.isInteger(sourceHeight) ||
-        request.video.width !== videoPlan.outputWidth || request.video.height !== videoPlan.outputHeight) {
-        throw new Error(`H.264 HomeKit resolution must match the selected output ${videoPlan.outputWidth}x${videoPlan.outputHeight} for measured source ${sourceWidth}x${sourceHeight}`);
+        ![request.video.width, request.video.height].every(value => Number.isInteger(value) && value > 0) ||
+        request.video.width > 1920 || request.video.height > 1080) {
+        throw new Error(`H.264 HomeKit request ${request.video.width}x${request.video.height} is invalid or exceeds 1080p; selected output ${videoPlan.outputWidth}x${videoPlan.outputHeight}`);
       }
       if (!Number.isInteger(request.video.mtu) || request.video.mtu < 256 || request.video.mtu > 1500) throw new Error('Invalid negotiated RTP MTU');
       if (request.audio.max_bit_rate !== undefined && (!Number.isFinite(request.audio.max_bit_rate) || request.audio.max_bit_rate < 6)) throw new Error('Invalid negotiated audio bitrate');
@@ -308,7 +309,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         }
       }, 1_000); session.rtcp.unref();
       const isNative = videoPlan.mode === 'passthrough' && profile.codec === 'OPUS' && typeof this.selected.source?.createRtpSession === 'function' && !this.factory;
-      this.report(`HomeKit negotiated H264 live: audio=${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; sourceVideo=${sourceWidth}x${sourceHeight}; outputVideo=${videoPlan.outputWidth}x${videoPlan.outputHeight}; videoMode=${videoPlan.mode}; videoEncoder=${videoPlan.encoder ?? 'none'}; transport=${isNative ? 'CAMERA_UI_RTP_PASSTHROUGH' : 'FFMPEG_RTP'}; videoReencode=${videoPlan.mode !== 'passthrough'} (target=${session.address})`, undefined, request.sessionID);
+      this.report(`HomeKit negotiated H264 live: audio=${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; requestedVideo=${request.video.width}x${request.video.height}; sourceVideo=${sourceWidth}x${sourceHeight}; outputVideo=${videoPlan.outputWidth}x${videoPlan.outputHeight}; videoMode=${videoPlan.mode}; videoEncoder=${videoPlan.encoder ?? 'none'}; transport=${isNative ? 'CAMERA_UI_RTP_PASSTHROUGH' : 'FFMPEG_RTP'}; videoReencode=${videoPlan.mode !== 'passthrough'} (target=${session.address})`, undefined, request.sessionID);
     } catch (error) { await this.stopSession(request.sessionID); throw safeError(error); }
   }
   async stopSession(id: string): Promise<void> {

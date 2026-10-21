@@ -58,6 +58,31 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
+test('paired controllers with a legacy 720p request start the selected 1080p H264 plan without changing audio', async () => {
+  const video = await receiver(), audio = await receiver();
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
+  let starts = 0;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'legacy', { source,
+    inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never },
+    () => undefined, runtime, (_input, profile, sendVideo, sendAudio) => ({
+      start: async () => {
+        starts++;
+        assert.equal(profile.videoPlan?.outputWidth, 1920); assert.equal(profile.videoPlan.outputHeight, 1080);
+        assert.equal(profile.codec, 'OPUS'); assert.equal(profile.sampleRate, 24);
+        sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); sendAudio(packet(profile.audioSsrc, profile.audioPt, 4800));
+      }, close: async () => undefined,
+    }));
+  try {
+    await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({ sessionID: 'legacy',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
+      (error, result) => error ? reject(error) : resolve(result!)));
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'legacy',
+      video: { ...(start as Extract<StreamingRequest, { type: 'start' }>).video, width: 1280, height: 720 } } as StreamingRequest, error => error ? reject(error) : resolve()));
+    assert.equal(starts, 1);
+  } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
+});
+
 test('H264 rejects unsupported negotiated audio before opening media and redacts process errors', async () => {
   const video = await receiver(), audio = await receiver(); let starts = 0;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source: {} as CameraDeviceSource, inspection }, () => undefined, runtime,

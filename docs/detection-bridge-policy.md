@@ -58,3 +58,13 @@ worker lifecycle, host connection events and per-camera source errors together.
 The same compiled policies apply to all current exports on reload and to future
 cameras assigned through Camera.UI. This does not guarantee every detector will
 recognize every scene or that Apple will save every event.
+
+## Live attempt follow-up — 0.6.10
+
+The first post-install Apple Home attempts failed before media startup because
+START requested dimensions different from the selected output. This was an
+overly strict plugin validation, not proof of a source or SRTP failure. The
+compatibility fix accepts positive legacy controller dimensions up to 1080p
+while keeping the source-derived output policy and recording/audio paths.
+Diagnostics now distinguish requested dimensions from actual selected output.
+A successful HAP START/packet counter is still not proof of iPhone playback.
