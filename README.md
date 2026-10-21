@@ -6,11 +6,16 @@ HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
 Apple Home accessories. Camera.UI remains the source of camera streams,
 capabilities, sensors, and detector configuration.
 
-**Next release prepared: 0.6.15 (not published).** Runtime behavior was
-validated on the developer MacBook with Camera.UI 2.3.0 using package 0.6.12.
-Version 0.6.14 fixed the npm scope to match the owner's npm account and did not
-change camera runtime behavior. Runtime evidence and limits are in
-[`docs/deployment-0.6.12.md`](docs/deployment-0.6.12.md).
+When Camera.UI assigns a camera to this plugin, the plugin probes its available
+source and publishes it automatically once it can confirm H.264 or HEVC. A user
+can stop a camera's export in that camera's settings; this choice persists and
+prevents automatic republication. An unavailable/unknown source is retried a
+few times; selecting a different source in that camera's settings retries it.
+
+**Next release prepared: 0.6.16 (not published).** The latest public npm
+version is 0.6.15. Runtime behavior was validated on the developer MacBook with
+Camera.UI 2.3.0 using package 0.6.12; this preparation still needs real-host
+checks for the new auto-provisioning and H.264 recording-audio defaults.
 
 ## Current behavior
 
@@ -52,13 +57,12 @@ pnpm smoke:bundle
 
 Automated checks and real-host evidence are different: test results do not
 replace playback, recording, or detection confirmation in Apple Home. See the
-validation documents under [`docs/`](docs/).
+[public codec-profile notes](https://github.com/Chrisalvir1/homekit-4k/blob/main/docs/HKSV3_HEVC_CHANGES.md).
 
 ## Public release status
 
-The package uses a proprietary license: users may download, install, and run an
-unmodified copy; modifying or redistributing it is not permitted without the
-author's written permission. Check npm for the first public release and use
-Camera.UI's supported plugin installer when the package becomes available
-there. See
-[`docs/npm-publication-readiness.md`](docs/npm-publication-readiness.md).
+The package is public on npm under a proprietary license: users may download,
+install, and run an unmodified copy; modifying or redistributing it is not
+permitted without the author's written permission. Version 0.6.16 is not yet
+published. Use Camera.UI's supported plugin installer to install the latest
+public release.

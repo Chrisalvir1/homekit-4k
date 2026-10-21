@@ -13,9 +13,11 @@ const pinnedHap = JSON.parse(await readFile(new URL('../vendor/hap-nodejs/packag
 assert.equal(manifest.name, '@chrisalvir1/camera-ui-homekit-4k');
 assert.deepEqual([...manifest.os].sort(), ['darwin', 'linux', 'win32']);
 assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
-assert.equal(manifest.version, '0.6.15');
+assert.equal(manifest.version, '0.6.16');
+assert.equal(manifest.license, 'SEE LICENSE IN LICENSE.md');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
 assert.ok(manifest.files.includes('logo.png'), 'published Camera.UI package must expose logo.png before bundle extraction');
+assert.ok(!manifest.files.includes('docs'), 'maintainer audit documents must not ship in the public npm package');
 const publishedLogo = await readFile(join(root, 'logo.png'));
 assert.equal(publishedLogo.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
 assert.deepEqual(manifest.dependencies ?? {}, {},
@@ -25,6 +27,12 @@ const previousDirectory = process.cwd();
 try {
   // CLI archives runtime files and removes staging files after ZIP creation.
   const archive = unzipSync(await readFile(join(root, 'bundle.zip')));
+  assert.ok(!Object.keys(archive).some(name => name.startsWith('dist/docs/')),
+    'internal audit/checkpoint documents must not ship inside the Camera.UI runtime archive');
+  const runtimeEntry = Buffer.from(archive['dist/index.js'] || []).toString('utf8');
+  assert.ok(runtimeEntry.length > 0, 'Camera.UI runtime entry must be present');
+  assert.ok(!runtimeEntry.includes('/Users/'), 'runtime bundle must not contain a developer home path');
+  assert.ok(!runtimeEntry.includes('CANONICAL_WORKSPACE'), 'runtime bundle must not contain a hard-coded development workspace');
   const logo = archive['logo.png'];
   assert.ok(logo, 'Camera.UI package must contain the plugin icon');
   assert.equal(Buffer.from(logo.subarray(0, 8)).toString('hex'), '89504e470d0a1a0a');

@@ -75,17 +75,30 @@ test('per-camera accessory config persists selected source and exactly five safe
       presets: [{ name: 'Front', position: { pan: 0.2, tilt: -0.1, zoom: 0.4 }, savedAt: '2026-10-16T00:00:00.000Z', includeInPatrol: true }, null, null, null, null], defaultPreset: 0 }));
     const reloaded = await new AccessoryConfigStore(t.root).get('camera-A');
     assert.equal(reloaded.exportEnabled, true); assert.equal(reloaded.sourceId, 'high');
+    assert.equal(reloaded.exportStoppedByUser, false);
     assert.equal(reloaded.presets.length, 5); assert.equal(reloaded.defaultPreset, 0);
     await assert.rejects(store.update('camera-B', current => ({ ...current,
       presets: [{ name: 'bad', position: { pan: 5, tilt: 0, zoom: 0 }, savedAt: '', includeInPatrol: true }, null, null, null, null] })));
   } finally { await t.close(); }
 });
 
-test('new cameras are not exported before the codec and source are explicitly confirmed', async () => {
+test('explicitly stopped accessories stay stopped across restarts while new camera profiles remain eligible', async () => {
+  const t = await temporary();
+  try {
+    const store = new AccessoryConfigStore(t.root);
+    await store.update('stopped-camera', current => ({ ...current, sourceId: 'source-1', exportStoppedByUser: true }));
+    const reloaded = new AccessoryConfigStore(t.root);
+    assert.equal((await reloaded.get('stopped-camera')).exportStoppedByUser, true);
+    assert.equal((await reloaded.get('new-camera')).exportStoppedByUser, false);
+  } finally { await t.close(); }
+});
+
+test('new cameras wait for a usable source before automatic profile provisioning', async () => {
   const t = await temporary();
   try {
     const config = await new AccessoryConfigStore(t.root).get('new-camera');
     assert.equal(config.exportEnabled, false);
+    assert.equal(config.exportStoppedByUser, false);
     assert.equal(config.sourceId, undefined);
   } finally { await t.close(); }
 });
@@ -93,15 +106,22 @@ test('new cameras are not exported before the codec and source are explicitly co
 test('legacy camera configs get one recording-audio initialization after HAP restore', async () => {
   const t = await temporary();
   try {
+    const created = await new AccessoryConfigStore(t.root).get('new-camera');
+    assert.equal(created.recordingAudioPolicyVersion, 0);
     const directory = join(t.root, 'accessories');
     await mkdir(directory, { recursive: true });
     await writeFile(join(directory, 'config.json'), JSON.stringify({ schemaVersion: 1, cameras: {
       'legacy-hevc': { exportEnabled: true, sourceId: 'source-hevc', videoMode: 'HKSV3_LOCAL_HEVC', ptzEnabled: false,
         patrolEnabled: false, patrolIntervalSeconds: 15, presets: [null, null, null, null, null],
         tracking: { person: false, animal: false, vehicle: false } },
+      'old-default-marker': { exportEnabled: true, videoMode: 'HKSV3_LOCAL_HEVC', ptzEnabled: false,
+        recordingAudioDefaultInitialized: true, patrolEnabled: false, patrolIntervalSeconds: 15, presets: [null, null, null, null, null],
+        tracking: { person: false, animal: false, vehicle: false } },
     } }));
     const store = new AccessoryConfigStore(t.root);
     assert.equal((await store.get('legacy-hevc')).recordingAudioDefaultInitialized, false);
+    assert.equal((await store.get('legacy-hevc')).recordingAudioPolicyVersion, 0);
+    assert.equal((await store.get('old-default-marker')).recordingAudioPolicyVersion, 1);
     await store.update('legacy-hevc', current => ({ ...current, recordingAudioDefaultInitialized: true }));
     assert.equal((await new AccessoryConfigStore(t.root).get('legacy-hevc')).recordingAudioDefaultInitialized, true);
   } finally { await t.close(); }

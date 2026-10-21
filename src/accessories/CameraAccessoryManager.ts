@@ -11,7 +11,7 @@ import type { IdentityStore } from '../identity/IdentityStore.ts';
 import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
 import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
 import type { InspectableHapAdapter, HapRuntimeModule } from '../hap/HapAdapter.ts';
-import { AccessoryConfigStore, type HomeKitVideoMode } from './AccessoryConfigStore.ts';
+import { AccessoryConfigStore, RECORDING_AUDIO_POLICY_VERSION, type HomeKitVideoMode } from './AccessoryConfigStore.ts';
 import { makeCameraController, makeSecureVideoController, type SelectedCameraStream } from './HapCameraAccessory.ts';
 import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
 import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
@@ -26,7 +26,7 @@ import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session
 import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
-import { initializeHksv3RecordingAudioDefault } from './RecordingAudioDefaults.ts';
+import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
 import { applyDetectionMotion, detectionCategories } from './DetectionMotion.ts';
 
 interface LiveAccessory {
@@ -60,9 +60,14 @@ export interface AccessoryView {
   published: boolean;
   paired: boolean;
   sourceId?: string;
+  videoMode?: HomeKitVideoMode;
   videoCodec?: string;
+  /** Dimensions advertised to HomeKit after any required compatibility conversion. */
   width?: number;
   height?: number;
+  /** Native dimensions measured from Camera.UI before any H.264 compatibility conversion. */
+  sourceWidth?: number;
+  sourceHeight?: number;
   processing: 'UNKNOWN_NOT_VERIFIED';
   audio: 'H264_NORMALIZED_AUDIO_UNVERIFIED' | 'PCMA_8KHZ_ADVERTISED_UNVERIFIED' | 'OPUS_48KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED' |
     'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED';
@@ -93,7 +98,6 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
         join(storagePath, '../../../go2rtc.yaml'),
       ] : []),
       join(process.env.HOME || '', 'Library/Application Support/camera.ui/camera.ui/volume/go2rtc.yaml'),
-      '/Users/chrisalvir/Library/Application Support/camera.ui/camera.ui/volume/go2rtc.yaml',
     ];
     let yaml = '';
     for (const cand of candidates) {
@@ -259,12 +263,15 @@ function serviceValue(sensor: SensorLike, property: string): boolean | undefined
   return typeof value === 'boolean' ? value : undefined;
 }
 
-/** Publishes one independent classic HAP camera accessory for an explicitly selected Camera.UI camera. */
+/** Publishes one independent HAP camera accessory for an assigned Camera.UI camera. */
 export class CameraAccessoryManager {
   readonly config: AccessoryConfigStore;
   private readonly live = new Map<string, LiveAccessory>();
   private readonly statuses = new Map<string, AccessoryView>();
   private readonly serial = new Map<string, Promise<void>>();
+  private readonly sourceReconcileTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly provisionRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly provisionAttempts = new Map<string, number>();
   private closed = false;
   private readonly patrolJobs = new Map<string, PtzPatrolJob>();
   private readonly pendingPositionMoves = new Map<string, Promise<void>>();
@@ -296,7 +303,28 @@ export class CameraAccessoryManager {
       const config = await this.config.get(cameraId);
       if (config.exportEnabled !== false && !this.live.has(cameraId)) await this.publish(cameraId, config.sourceId);
       else this.refreshStatus(cameraId);
+      this.scheduleSourceReconcile(cameraId, 8_000);
     });
+  }
+
+  /** Export an assigned camera once it has a usable Camera.UI source. */
+  async provisionIfNeeded(cameraId: string): Promise<boolean> {
+    const config = await this.config.get(cameraId);
+    if (config.exportEnabled || config.exportStoppedByUser || this.live.has(cameraId) || this.provisionRetryTimers.has(cameraId)) return false;
+    const camera = this.host.cameraDevice(cameraId);
+    const sourceId = config.sourceId ?? camera?.streamSource?._id ?? camera?.sources[0]?._id;
+    if (!camera || !sourceId) { this.scheduleProvisionRetry(cameraId); return false; }
+    try {
+      await this.enable(cameraId, sourceId);
+      this.provisionAttempts.delete(cameraId);
+      return true;
+    } catch (error) {
+      this.diagnostics.logger.log({ severity: 'WARN', component: 'provisioning', stage: 'camera-auto-export-failed', cameraId,
+        sourceId, message: error instanceof Error ? error.message : String(error),
+        details: { retry: 'Camera.UI assignment will be retried automatically; changing the selected source also retries publication.' } });
+      this.scheduleProvisionRetry(cameraId);
+      return false;
+    }
   }
 
   async cameraUnavailable(cameraId: string): Promise<void> {
@@ -353,7 +381,8 @@ export class CameraAccessoryManager {
     if (!cameraId.trim() || !sourceId.trim()) throw new Error('Camera ID and source ID are required');
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
-    const sourceDeclaration = (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string } | undefined)?.codec;
+    const selectedDeclaration = camera.sources.find(s => s._id === sourceId);
+    const sourceDeclaration = selectedDeclaration?.videoCodec ?? (selectedDeclaration as unknown as { codec?: string } | undefined)?.codec;
     let effectiveMode: HomeKitVideoMode | undefined;
     let probeFailure: unknown;
     for (const refresh of [false, true]) {
@@ -374,7 +403,8 @@ export class CameraAccessoryManager {
     if (effectiveMode !== 'CLASSIC_H264' && effectiveMode !== 'HKSV3_LOCAL_HEVC') throw new Error('Unsupported HomeKit video mode');
     await this.queue(cameraId, async () => {
       await this.unpublish(cameraId);
-      const config = await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode: effectiveMode, exportEnabled: false }));
+      const config = await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode: effectiveMode,
+        exportEnabled: false, exportStoppedByUser: false }));
       try {
         await this.publish(cameraId, config.sourceId);
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
@@ -387,15 +417,17 @@ export class CameraAccessoryManager {
   }
 
   async disable(cameraId: string): Promise<void> {
+    this.cancelProvisionRetry(cameraId);
     await this.queue(cameraId, async () => {
       await this.unpublish(cameraId);
-      await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
+      await this.config.update(cameraId, current => ({ ...current, exportEnabled: false, exportStoppedByUser: true }));
       this.refreshStatus(cameraId);
     });
   }
 
   /** Clears this accessory's local HAP pairing records. The Home app may also require removal on the iPhone. */
   async unlink(cameraId: string): Promise<void> {
+    this.cancelProvisionRetry(cameraId);
     await this.queue(cameraId, async () => {
       const live = this.live.get(cameraId);
       const identity = await this.identities.getOrCreate(cameraId);
@@ -404,7 +436,7 @@ export class CameraAccessoryManager {
       const hap = this.runtime();
       hap.AccessoryInfo.remove(username);
       hap.Accessory.cleanupAccessoryData(username);
-      await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
+      await this.config.update(cameraId, current => ({ ...current, exportEnabled: false, exportStoppedByUser: true }));
       this.statuses.delete(cameraId);
     });
   }
@@ -625,8 +657,9 @@ export class CameraAccessoryManager {
         const displayWidth = isH264 && (inspected.width?.value ?? 0) >= 1920 ? 1920 : inspected.width?.value;
         const displayHeight = isH264 && (inspected.height?.value ?? 0) >= 1080 ? 1080 : inspected.height?.value;
         return { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId, published: true,
-          paired: live.paired, sourceId: live.sourceId, videoCodec: inspected.codec?.value,
+          paired: live.paired, sourceId: live.sourceId, videoMode: live.videoMode, videoCodec: inspected.codec?.value,
           width: displayWidth, height: displayHeight,
+          sourceWidth: inspected.width?.value, sourceHeight: inspected.height?.value,
           processing: 'UNKNOWN_NOT_VERIFIED', audio: isH264 ? 'H264_NORMALIZED_AUDIO_UNVERIFIED' : 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED', entities: this.entityView(cameraId),
           ptz: await this.ptzInfo(cameraId),
           ...(live.error ? { error: live.error } : {}) } satisfies AccessoryView;
@@ -641,6 +674,10 @@ export class CameraAccessoryManager {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const timer of this.sourceReconcileTimers.values()) clearTimeout(timer);
+    this.sourceReconcileTimers.clear();
+    for (const timer of this.provisionRetryTimers.values()) clearTimeout(timer);
+    this.provisionRetryTimers.clear(); this.provisionAttempts.clear();
     await Promise.allSettled([...this.serial.values()]);
     for (const cameraId of [...this.patrolJobs.keys()]) {
       try { await this.setPtzPatrolEnabled(cameraId, false); }
@@ -678,8 +715,9 @@ export class CameraAccessoryManager {
     let videoMode = config.videoMode;
     try {
       const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
+      const declared = camera.sources.find(s => s._id === sourceId);
       videoMode = modeForCameraMedia({ probedCodec: probe?.codec?.value,
-        declaredCodec: (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec }) ?? videoMode;
+        declaredCodec: declared?.videoCodec ?? (declared as unknown as { codec?: string } | undefined)?.codec }) ?? videoMode;
     } catch { /* proceed with config.videoMode */ }
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
@@ -903,7 +941,15 @@ export class CameraAccessoryManager {
     // the advertised accessory underneath a pairing or live request.
     live.cameraSubscription = camera.onPropertyChange(['name', 'sources', 'info']).subscribe(() => {
       this.refreshStatus(cameraId);
+      this.scheduleSourceReconcile(cameraId);
     });
+    // A camera reboot may reconnect the same source ID without changing Camera.UI
+    // metadata. Re-probe after the RTSP buffer has settled so its actual codec and
+    // dimensions—not stale source declarations—select the HomeKit media route.
+    if (camera.onConnected) live.sensorSubscriptions.push(camera.onConnected.subscribe(connected => {
+      this.refreshStatus(cameraId);
+      if (connected) this.scheduleSourceReconcile(cameraId, 8_000);
+    }));
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
@@ -922,17 +968,24 @@ export class CameraAccessoryManager {
     try {
       if (this.closed) throw new Error('Plugin stopped before accessory publication');
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`, category: 17 });
-      // HAP restores controller state inside publish(). Apply the new-camera
-      // HEVC default only after that restore, so persisted HomeKit choices are
-      // not shadowed by the constructor's default false value.
-      if (videoMode === 'HKSV3_LOCAL_HEVC' && !config.recordingAudioDefaultInitialized) {
+      // Apply each codec's recording-audio default only after HAP restores its
+      // per-accessory state. Independent versions leave a saved choice intact
+      // when the same camera changes between H.264 and HEVC routes.
+      const recordingAudioPolicyVersion = RECORDING_AUDIO_POLICY_VERSION[videoMode];
+      if (shouldInitializeRecordingAudio(videoMode, config.recordingAudioPolicyVersion,
+        Boolean(recordingDelegate && audioSetting), recordingAudioPolicyVersion) && recordingDelegate && audioSetting) {
         const wasEnabled = audioSetting?.value === true || audioSetting?.value === 1;
-        const applied = initializeHksv3RecordingAudioDefault(videoMode, true, audioSetting);
-        await this.config.update(cameraId, current => ({ ...current, recordingAudioDefaultInitialized: true }));
-        this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-recording', stage: 'recording-audio-default-initialized',
-          cameraId, sourceId, message: applied ? 'Enabled recording audio after HAP restored state for this camera’s first HEVC/HKSV3 export'
+        const applied = initializeRecordingAudioDefault(videoMode, true, audioSetting);
+        // Ensure the delegate sees the post-migration value even on HAP builds
+        // where updateValue does not emit a change event synchronously.
+        recordingDelegate.setAudioEnabled(true);
+        await this.config.update(cameraId, current => ({ ...current, recordingAudioDefaultInitialized: true,
+          recordingAudioPolicyVersion }));
+        this.diagnostics.logger.log({ severity: 'INFO', component: videoMode === 'HKSV3_LOCAL_HEVC' ? 'hksv3-recording' : 'hksv-recording',
+          stage: 'recording-audio-default-initialized', cameraId, sourceId,
+          message: applied ? `Enabled recording audio after HAP restored state for this camera’s first ${videoMode} export`
             : wasEnabled ? 'Recording audio was already enabled after HAP restored state'
-              : 'Recording-audio default was marked initialized but no HomeKit audio characteristic was available' });
+              : `Enabled the ${videoMode} recording-audio default after migration`, details: { policyVersion: recordingAudioPolicyVersion } });
       }
       this.refreshStatus(cameraId);
       try {
@@ -965,7 +1018,8 @@ export class CameraAccessoryManager {
       let probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
         .find(item => item.sourceId === id);
       if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
-        const declared = (camera.sources.find(s => s._id === id) as unknown as { codec?: string })?.codec?.toUpperCase();
+        const declaredSource = camera.sources.find(s => s._id === id);
+        const declared = (declaredSource?.videoCodec ?? (declaredSource as unknown as { codec?: string } | undefined)?.codec)?.toUpperCase();
         const configMode = (await this.config.get(cameraId)).videoMode;
         if (configMode === 'HKSV3_LOCAL_HEVC' || declared === 'HEVC' || declared === 'H265' || probed?.codec?.value === 'HEVC') {
           probed = {
@@ -1242,10 +1296,95 @@ export class CameraAccessoryManager {
     live.paired = info?.paired() ?? false;
     const inspection = live.inspection;
     this.statuses.set(cameraId, { cameraId, name: this.host.cameraDevice(cameraId)?.name ?? cameraId, published: true,
-      paired: live.paired, sourceId: live.sourceId, videoCodec: inspection.codec?.value,
+      paired: live.paired, sourceId: live.sourceId, videoMode: live.videoMode, videoCodec: inspection.codec?.value,
       width: inspection.width?.value, height: inspection.height?.value, processing: 'UNKNOWN_NOT_VERIFIED',
       audio: live.videoMode === 'HKSV3_LOCAL_HEVC' ? 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED' : 'H264_NORMALIZED_AUDIO_UNVERIFIED',
       entities: this.entityView(cameraId), ...(live.error ? { error: live.error } : {}) });
+  }
+
+  /**
+   * Camera.UI can refresh a source's codec or dimensions after the native
+   * camera changes profile or reconnects. Keep the existing HAP identity and
+   * pairing, but rebuild the media graph when the confirmed stream changes.
+   */
+  private scheduleSourceReconcile(cameraId: string, delayMs = 4_000): void {
+    const existing = this.sourceReconcileTimers.get(cameraId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.sourceReconcileTimers.delete(cameraId);
+      void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error));
+    }, delayMs);
+    this.sourceReconcileTimers.set(cameraId, timer);
+  }
+
+  private cancelProvisionRetry(cameraId: string): void {
+    const timer = this.provisionRetryTimers.get(cameraId);
+    if (timer) clearTimeout(timer);
+    this.provisionRetryTimers.delete(cameraId);
+    this.provisionAttempts.delete(cameraId);
+  }
+
+  private scheduleProvisionRetry(cameraId: string): void {
+    const attempts = (this.provisionAttempts.get(cameraId) ?? 0) + 1;
+    this.provisionAttempts.set(cameraId, attempts);
+    if (attempts >= 4 || this.closed || this.provisionRetryTimers.has(cameraId)) return;
+    const timer = setTimeout(() => {
+      this.provisionRetryTimers.delete(cameraId);
+      void this.provisionIfNeeded(cameraId);
+    }, 8_000);
+    this.provisionRetryTimers.set(cameraId, timer);
+  }
+
+  private async reconcileSourceMedia(cameraId: string): Promise<void> {
+    if (this.closed) return;
+    await this.queue(cameraId, async () => {
+      const live = this.live.get(cameraId);
+      const camera = this.host.cameraDevice(cameraId);
+      if (!live || !camera) return;
+      let next: VideoSourceInspection | undefined;
+      try {
+        next = (await this.video.inspectCamera(cameraId, { probeSourceId: live.sourceId, refresh: true }))
+          .find(item => item.sourceId === live.sourceId);
+      } catch (error) {
+        this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'source-reconcile-probe-failed', cameraId, sourceId: live.sourceId,
+          message: error instanceof Error ? error.message : String(error) });
+        return;
+      }
+      const declaredSource = camera.sources.find(source => source._id === live.sourceId);
+      const nextMode = modeForCameraMedia({ probedCodec: next?.codec?.value,
+        declaredCodec: declaredSource?.videoCodec ?? (declaredSource as unknown as { codec?: string } | undefined)?.codec });
+      if (!next || !nextMode) return;
+      // A reconnect probe can identify the codec before Camera.UI has emitted
+      // dimensions. Missing fields are incomplete evidence, not a source change:
+      // retain the last confirmed values and wait for a later complete probe.
+      const codecChanged = next.codec?.value !== undefined && next.codec.value !== live.inspection.codec?.value;
+      const widthChanged = next.width?.value !== undefined && next.width.value !== live.inspection.width?.value;
+      const heightChanged = next.height?.value !== undefined && next.height.value !== live.inspection.height?.value;
+      const changed = nextMode !== live.videoMode || codecChanged || widthChanged || heightChanged;
+      if (!changed) {
+        live.inspection = {
+          ...live.inspection,
+          ...next,
+          width: next.width?.value === undefined ? live.inspection.width : next.width,
+          height: next.height?.value === undefined ? live.inspection.height : next.height,
+        };
+        this.refreshStatus(cameraId);
+        return;
+      }
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'source-media-changed', cameraId, sourceId: live.sourceId,
+        message: 'Camera.UI confirmed a new source codec or resolution; rebuilding the HomeKit media graph while preserving pairing.',
+        details: { previousMode: live.videoMode, nextMode, previousCodec: live.inspection.codec?.value, nextCodec: next.codec?.value,
+          previousSize: [live.inspection.width?.value, live.inspection.height?.value], nextSize: [next.width?.value, next.height?.value] } });
+      await this.unpublish(cameraId);
+      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: false }));
+      try {
+        await this.publish(cameraId, live.sourceId);
+        await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
+      } catch (error) {
+        await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
+        throw error;
+      }
+    });
   }
 
   private findPtz(cameraId: string): SensorLike | undefined {

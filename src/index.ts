@@ -18,7 +18,6 @@ import { CameraUiAudioAdapter } from './camera-ui/CameraUiAudioAdapter.ts';
 import { CameraAccessoryManager } from './accessories/CameraAccessoryManager.ts';
 import { MqttPtzBridge } from './mqtt/MqttPtzBridge.ts';
 import { cameraSettingsSchema } from './camera-ui/cameraSettingsSchema.ts';
-import { LocalRegistryServer } from './version/LocalRegistryServer.ts';
 import { modeForCameraMedia } from './media/CameraMediaProfile.ts';
 /** SDK entry/composition root for HomeKit camera export and runtime lifecycle. */
 export default class HomeKit4K extends BasePlugin {
@@ -27,7 +26,6 @@ export default class HomeKit4K extends BasePlugin {
   readonly identities: IdentityStore;
   readonly flags: FeatureFlagStore;
   readonly version = new VersionManager(buildInfo);
-  readonly registryServer: LocalRegistryServer;
   readonly sessions = new SessionManager();
   readonly hap = new InspectableHapAdapter();
   readonly video: NativeVideoEngine;
@@ -41,7 +39,6 @@ export default class HomeKit4K extends BasePlugin {
   private starting?: Promise<void>;
   constructor(logger: LoggerService, api: PluginAPI, storage: DeviceStorage) {
     super(logger, api, storage);
-    this.registryServer = new LocalRegistryServer(api.storagePath);
     this.host = new CameraUiAdapter(api, logger);
     this.video = new NativeVideoEngine(this.host);
     this.diagnostics = new Diagnostics(record => this.host.writeLog(record), 500, api.storagePath);
@@ -71,25 +68,28 @@ export default class HomeKit4K extends BasePlugin {
     if (this.stopping) return;
     this.host.attach(camera);
     // Camera.UI can deliver camera assignments before the lifecycle start event
-    // finishes. Wait for stores and HAP initialization before reconciling an
-    // explicitly exported accessory, otherwise an assigned camera can race
-    // startup and hit the HAP runtime before it is ready.
+    // finishes. Wait for stores and HAP initialization before reconciling or
+    // provisioning an assigned camera, otherwise it can race startup and hit
+    // the HAP runtime before it is ready.
     await this.start();
     if (this.stopping) return;
     camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
       let source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
+      const declaredSource = camera.sources.find(s => s._id === sourceId);
       let mode = modeForCameraMedia({ probedCodec: source?.codec?.value,
-        declaredCodec: (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec });
+        declaredCodec: declaredSource?.videoCodec ?? (declaredSource as unknown as { codec?: string } | undefined)?.codec });
       if (!mode) {
         source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: true })).find(item => item.sourceId === sourceId);
+        const refreshedDeclaration = camera.sources.find(s => s._id === sourceId);
         mode = modeForCameraMedia({ probedCodec: source?.codec?.value,
-          declaredCodec: (camera.sources.find(s => s._id === sourceId) as unknown as { codec?: string })?.codec });
+          declaredCodec: refreshedDeclaration?.videoCodec ?? (refreshedDeclaration as unknown as { codec?: string } | undefined)?.codec });
       }
       if (!mode) throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
       await this.accessories.enable(camera.id, sourceId, mode);
     }));
     try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
     try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error); }
+    await this.accessories.provisionIfNeeded(camera.id);
     await this.mqtt.refresh();
   }
   async onCameraReleased(cameraId: string): Promise<void> {
@@ -120,7 +120,6 @@ export default class HomeKit4K extends BasePlugin {
         try { await initialize(); } catch (error) { this.diagnostics.error(error); }
       }
       if (this.stopping) return;
-      try { await this.registryServer.start(); } catch (error) { this.diagnostics.error(error); }
       try { await this.accessories.start(); } catch (error) { this.diagnostics.error(error); }
       try { await this.mqtt.start(); } catch (error) { this.diagnostics.error(error); }
       this.diagnostics.logger.log({ message: 'HOMEKIT 4K ready; camera accessories publish only after explicit Admin action',
@@ -137,7 +136,6 @@ export default class HomeKit4K extends BasePlugin {
       this.unbind();
       await this.starting?.catch(error => this.diagnostics.error(error));
       await this.mqtt.close().catch(error => this.diagnostics.error(error));
-      await this.registryServer.close().catch(error => this.diagnostics.error(error));
       await this.accessories.close().catch(error => this.diagnostics.error(error));
       const results = await this.sessions.closeAll();
       for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);

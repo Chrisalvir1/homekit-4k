@@ -410,21 +410,9 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     }, SENDER_REPORT_INTERVAL_MS);
     running.rtcpTimer.unref?.();
 
-    let opusBaseTimestamp: number | undefined;
-    let opusStartTimestamp: number | undefined;
-    const sampleRateScale = 16_000 / 48_000;
-
     const onTranscodedPacket = (packet: Buffer) => {
       if (!isCurrent()) return;
       running.audioPackets++;
-      if (packet.length >= 12) {
-        const rawTimestamp = packet.readUInt32BE(4);
-        opusBaseTimestamp ??= rawTimestamp;
-        opusStartTimestamp ??= rawTimestamp;
-        const delta = (rawTimestamp - opusBaseTimestamp) >>> 0;
-        const scaled = (opusStartTimestamp + Math.round(delta * sampleRateScale)) >>> 0;
-        packet.writeUInt32BE(scaled, 4);
-      }
       if (!running.audioFirstPacketReported) {
         running.audioFirstPacketReported = true;
         this.report('audio-first-packet', undefined, sessionId, {

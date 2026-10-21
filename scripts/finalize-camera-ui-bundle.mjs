@@ -9,6 +9,9 @@ if (!['file:vendor/hap-nodejs', 'file:dist/vendor/hap-nodejs'].includes(manifest
 // publishing any npm dependency here would make installation depend on a
 // writable per-user npm cache.
 delete manifest.dependencies;
+// The Camera.UI CLI copies the source LICENSE file to LICENSE.md in the
+// publish directory; keep npm's metadata pointing at the file that ships.
+manifest.license = 'SEE LICENSE IN LICENSE.md';
 // Camera.UI reads logo.png from the npm artifact before it extracts bundle.zip.
 // The generated publishing directory therefore needs its own copy.
 await copyFile(new URL('../logo.png', import.meta.url), new URL('../bundle/logo.png', import.meta.url));

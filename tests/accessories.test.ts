@@ -193,6 +193,29 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
 
+test('assigned cameras auto-publish from the measured codec and explicit user stops prevent republication', async () => {
+  const t = await temporary();
+  FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  try {
+    const fixture = hostFixture();
+    const manager = new CameraAccessoryManager(fixture.host,
+      { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+      new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root,
+      async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+    assert.equal(await manager.provisionIfNeeded('lab-camera'), true);
+    const published = (await manager.snapshot())[0]!;
+    assert.equal(published.published, true);
+    assert.equal(published.sourceId, 'loopback-h264');
+    assert.equal(published.videoMode, 'CLASSIC_H264');
+    assert.equal((await manager.config.get('lab-camera')).exportEnabled, true);
+    await manager.disable('lab-camera');
+    assert.equal((await manager.config.get('lab-camera')).exportStoppedByUser, true);
+    assert.equal(await manager.provisionIfNeeded('lab-camera'), false);
+    assert.equal((await manager.snapshot())[0]!.published, false);
+    await manager.close();
+  } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
+});
+
 test('PTZ patrol ignores native Camera.UI preset names and reports missing default without inventing a target', async () => {
   const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
   try {

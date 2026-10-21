@@ -1,6 +1,22 @@
 import type { CameraDevice, JsonSchema } from '@camera.ui/sdk';
 import type { AdminController } from '../admin/AdminController.ts';
 
+function videoCompatibilityMessage(view: { videoMode?: string; videoCodec?: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number } | undefined): string {
+  const sourceWidth = view?.sourceWidth ?? view?.width;
+  const sourceHeight = view?.sourceHeight ?? view?.height;
+  if (!view?.videoCodec || !sourceWidth || !sourceHeight) {
+    return 'La fuente todavía no tiene un códec y resolución confirmados. Camera.UI volverá a sondearla tras una reconexión; no se cambia el emparejamiento HomeKit.';
+  }
+  const size = `${sourceWidth}×${sourceHeight}`;
+  if (view.videoMode === 'HKSV3_LOCAL_HEVC') {
+    return `Detectado: ${view.videoCodec} ${size}. Plan activo: HEVC/H.265 en passthrough para Live y HKSV3; solo se normaliza el audio.`;
+  }
+  if (sourceWidth <= 1920 && sourceHeight <= 1080) {
+    return `Detectado: ${view.videoCodec} ${size}. Plan activo: H.264 en passthrough para Live y HKSV; solo se normaliza el audio.`;
+  }
+  return `Detectado: ${view.videoCodec} ${size}. Plan activo: H.264 se convierte a 1920×1080 cuando Apple Home inicia Live/HKSV. Para conservar 2K/4K sin convertir vídeo, cambia la fuente a H.265/HEVC; al confirmarlo Camera.UI, el plugin reconstruirá automáticamente la ruta HKSV3 y conservará el emparejamiento.`;
+}
+
 /** Camera.UI's supported per-camera Hub form, including this camera's branded QR. */
 export function cameraSettingsSchema(
   camera: CameraDevice,
@@ -11,6 +27,16 @@ export function cameraSettingsSchema(
   const selected = camera.streamSource?._id ?? sources[0] ?? '';
 
   return [
+    {
+      type: 'string',
+      key: 'homekit4kVideoCompatibility',
+      title: 'Plan de video HomeKit',
+      group: 'HOMEKIT 4K',
+      readonly: true,
+      store: false,
+      description: 'Muestra el códec y la resolución confirmados por Camera.UI, y la ruta que usará HomeKit cuando inicie una sesión.',
+      onGet: async () => videoCompatibilityMessage((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id)),
+    },
     {
       type: 'string',
       key: 'homekit4kSource',

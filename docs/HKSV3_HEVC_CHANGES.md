@@ -1,25 +1,56 @@
-# HKSV3 + HEVC + Opus: resumen de cambios
+# Perfiles compartidos H.264/HKSV y HEVC/HKSV3
 
-Aplica a **toda cámara con fuente HEVC**: `src/index.ts` selecciona automáticamente `HKSV3_LOCAL_HEVC` cuando la fuente probada es HEVC (H.264 usa `CLASSIC_H264`). Video siempre en passthrough (`-c:v copy`); solo el audio se transcodifica (PCMA → Opus).
+Los perfiles se seleccionan a partir del códec medido o declarado de la fuente
+cuando Camera.UI asigna una cámara con una fuente utilizable. Viven en el plugin
+y no dependen del ID o nombre de una cámara concreta. Cada accesorio conserva su
+identidad, fuente y preferencias de Apple Home.
 
-## Stream en vivo (ya verificado)
-- `src/hap/SrtpContext.ts`: SRTCP (`protectRtcp`, RFC 3711).
-- `src/hksv3/LocalRtpDelegate.ts`: conserva los SSRC preparados, enlaza a `sourceAddress` y envía Sender Reports cada 500 ms.
-- Tier de video/audio anunciado = `1` (se conserva para no romper el emparejamiento).
+La cámara se publica automáticamente al asignarla si el códec se puede confirmar
+y existe una fuente usable. Si el usuario elige «Dejar de exportar», ese
+accesorio no se publica automáticamente de nuevo. Si la fuente aún no está
+disponible o el sondeo falla, el plugin reintenta hasta tres veces y permite
+reintentar al cambiar la fuente desde sus ajustes.
 
-## Detección de movimiento
-- `src/accessories/CameraAccessoryManager.ts`:
-  - `sensorsChanged()` ahora enlaza sensores de movimiento registrados **después** de publicar (OpenCV se registra ~24 ms tarde; antes nunca se enlazaba, por eso `MotionDetected` no llegaba a HomeKit).
-  - `onDetectionEvent` acepta `event.types` y `event.triggers`, y consulta los sensores vigentes.
+## Rutas
 
-## Grabación de eventos (CMAF, Opus)
-Causa raíz (log): `CMAF fragment lacks timing or a leading keyframe`. FFmpeg usaba `-frag_duration 2s`, que corta a mitad del GOP (~3 s) y produce fragmentos sin keyframe inicial; el delegado abortaba toda la sesión.
-- `src/recording/AudioOnlyFmp4Session.ts`: `-frag_duration` → `-min_frag_duration` (fragmentos alineados a keyframe; verificado en vivo: 60 muestras, `keyframes=[0]`).
-- `src/recording/HevcOpusCmafDelegate.ts`:
-  - Inicia el prebuffer en cuanto Casa activa la grabación.
-  - Fragmentos inválidos se omiten en vez de matar la sesión; se recupera tras un fallo.
-  - Diagnósticos: `clip-start`, `clip-segment`, `clip-uploaded`, `cmaf-upload` (errores), `publishing-point`, `client-certificate`, `buffer-activity`.
-- Se mantiene `ingest` CMAF (el hub ya lo aprovisionó: publishing point, certificado y llave guardados), por lo que no se rompe el vínculo.
+- HEVC/H.265 usa la ruta segura HKSV3 separada de H.264. El video live y de
+  grabación se conserva comprimido; este cambio no añade transcodificación de
+  video.
+- H.264 usa HKSV. El video medido de hasta 1920×1080 va en passthrough; fuentes
+  mayores usan la conversión existente a 1920×1080.
+- El audio H.264 live usa la negociación y normalización de su ruta HKSV. Esta
+  regla se mantiene separada del transporte live HEVC/HKSV3.
+- El audio live se negocia y se envía por la ruta RTP/WebRTC HEVC existente.
+- La grabación HKSV y HKSV3 usa audio AAC-LC cuando Casa tiene
+  `RecordingAudioActive` habilitado y la fuente ofrece audio.
+- Los sensores y eventos de Camera.UI que estén asignados a una cámara se
+  enlazan con su accesorio HomeKit. El plugin no cambia los umbrales ni asigna
+  CoreML/OpenCV por su cuenta; HomeKit decide qué clips guarda y qué etiqueta
+  muestra el hub.
 
-## Verificación
-`pnpm check`: 171 pruebas OK, 6 omitidas (requieren FFmpeg).
+La activación de OpenCV/CoreML y la asignación de sus sensores se hacen en
+Camera.UI. Que esos plugins estén instalados o habilitados globalmente no prueba
+que sus sensores estén asignados a cada cámara. El plugin solo puede exportar
+las entidades y eventos que Camera.UI entregue asociados a esa cámara.
+
+## Defaults de audio de grabación
+
+El valor de `RecordingAudioActive` se restaura de forma independiente para cada
+accesorio HomeKit. El plugin enciende el audio una vez por perfil y cámara,
+después de restaurar el estado HAP, y guarda la versión aplicada solo si el
+controlador y la característica están disponibles. H.264 y HEVC tienen números
+de versión independientes para que cambiar el códec no reescriba la elección
+guardada en el otro perfil. Las preferencias elegidas después en Casa se
+conservan en publicaciones futuras.
+
+Una entrada de cámara que no contenga audio no puede producir audio real para
+la grabación. En ese caso los diagnósticos mostrarán `audioCodec: none`; no se
+debe confundir con el audio Opus del stream live, que usa una captura separada.
+
+## Límites de verificación
+
+Las pruebas locales verifican los defaults de ambos perfiles. La
+confirmación de extremo a extremo requiere que el Home Hub solicite un clip y
+que Casa guarde una grabación con audio real. Las etiquetas de persona, animal y
+vehículo solo se consideran confirmadas cuando los eventos Camera.UI llegan al
+puente y el hub guarda el clip correspondiente.
