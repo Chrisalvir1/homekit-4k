@@ -68,3 +68,32 @@ compatibility fix accepts positive legacy controller dimensions up to 1080p
 while keeping the source-derived output policy and recording/audio paths.
 Diagnostics now distinguish requested dimensions from actual selected output.
 A successful HAP START/packet counter is still not proof of iPhone playback.
+
+## Shared motion lifecycle correction — 0.6.11
+
+The previous implementation cleared all SDK event IDs after 15 seconds and
+forced a false MotionDetected edge, even while the SDK aggregate event remained
+active. That could interrupt a longer vehicle/animal/motion event and discard
+independent active events. The shared bridge now keeps motion true while any
+SDK event or assigned motion sensor is active and clears it on the actual end.
+There is no camera-name or video-codec exception. A fake-clock regression test
+checks that advancing past 15 seconds cannot truncate an active event.
+
+HomeKit motion transitions are logged per camera. Diagnostic category summaries
+normalize SDK `car`/`truck` and `dog`/`cat` observations to vehicle/animal without
+storing names, face identities, images, boxes or arbitrary labels. These summaries
+are diagnostic evidence of what Camera.UI emitted, not Apple clip categories.
+
+The HAP dependency packaging failure observed during 0.6.10 installation was
+repaired using the host dependency installer while the worker was stopped.
+At 20:33:26 Costa Rica it restarted successfully; the following observation had
+zero worker errors and exits, and all five assigned accessories published.
+The user confirmed Tapo video with audio in Casa. Live diagnostics showed
+AAC-ELD/24 kHz mono and actual selected output 1920×1080; the source was
+2304×1296. H.264 and HEVC recording initializations and HDS media requests were
+observed, but saved animal/vehicle clips in Apple Home remain unverified.
+
+For future updates the bundle manifest declares all pinned HAP runtime
+dependencies at the package root, where extraction cannot remove them. The smoke
+imports the extracted HAP with only manifest-declared fixture dependencies;
+it no longer substitutes the workspace HAP and masks missing packaged libraries.

@@ -212,7 +212,7 @@ test('PTZ patrol ignores native Camera.UI preset names and reports missing defau
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
 
-test('Camera detection events for person, vehicle, and visual triggers update HomeKit MotionDetected', async () => {
+test('Camera detection events for person, vehicle, and visual triggers update HomeKit MotionDetected', async context => {
   const t = await temporary();
   FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
   try {
@@ -241,6 +241,9 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
       event: { id: 'evt-1', state: 'active', types: ['person', 'vehicle'] },
     });
     assert.equal(updatedValue, true, 'Person/vehicle detection must assert MotionDetected: true in HomeKit');
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    context.mock.timers.tick(16_000);
+    assert.equal(updatedValue, true, 'An active SDK event must not be cut off after an arbitrary 15 seconds');
 
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'end',

@@ -8,6 +8,20 @@ export interface DetectionMotionEvent {
   segments?: Array<{ detections?: Array<{ label?: string }> }>;
 }
 
+/** Diagnostic categories only. Never use these labels to filter SDK events. */
+export function detectionCategories(event: DetectionMotionEvent): string[] {
+  const labels = [...(event.types ?? []), ...(event.det ?? []).map(item => item.label),
+    ...(event.segments?.flatMap(segment => segment.detections ?? []) ?? []).map(item => item.label)];
+  const categories = new Set<string>();
+  for (const label of labels) {
+    const normalized = label?.toLowerCase();
+    if (normalized === 'person') categories.add('person');
+    else if (['vehicle', 'car', 'truck', 'bus', 'motorcycle', 'bicycle', 'train', 'boat'].includes(normalized ?? '')) categories.add('vehicle');
+    else if (['animal', 'dog', 'cat', 'bird', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe'].includes(normalized ?? '')) categories.add('animal');
+  }
+  return [...categories].sort();
+}
+
 export function applyDetectionMotion(active: Set<string>, type: string, event: DetectionMotionEvent): boolean {
   // Terminal messages often omit detection details. Always release their event.
   if (type === 'end' || event.state === 'ended') {

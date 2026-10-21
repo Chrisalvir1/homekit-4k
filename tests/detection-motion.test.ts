@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDetectionMotion } from '../src/accessories/DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories } from '../src/accessories/DetectionMotion.ts';
+
+test('diagnostics distinguish SDK vehicle/animal observations without retaining detector identities', () => {
+  assert.deepEqual(detectionCategories({ types: ['motion'], segments: [{ detections: [
+    { label: 'car' }, { label: 'dog' }, { label: 'person' }, { label: 'custom-name' },
+  ] }] }), ['animal', 'person', 'vehicle']);
+  assert.deepEqual(detectionCategories({ types: ['audio'] }), []);
+});
 
 test('visual SDK events accept detector labels without person-only filtering', () => {
   for (const label of ['person', 'car', 'truck', 'dog', 'cat', 'bird', 'custom-detector-object']) {

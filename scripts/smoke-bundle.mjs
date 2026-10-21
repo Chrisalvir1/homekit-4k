@@ -13,6 +13,9 @@ const pinnedHap = JSON.parse(await readFile(new URL('../vendor/hap-nodejs/packag
 assert.equal(manifest.name, '@chrisalvir/camera-ui-homekit-4k');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
 assert.equal(manifest.dependencies['@homebridge/hap-nodejs'], 'file:dist/vendor/hap-nodejs');
+for (const [name, version] of Object.entries(pinnedHap.dependencies)) {
+  assert.equal(manifest.dependencies[name], version, `HAP dependency ${name} must survive Camera.UI bundle extraction`);
+}
 const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-bundle-smoke-'));
 const previousDirectory = process.cwd();
 try {
@@ -32,7 +35,23 @@ try {
   await mkdir(join(temporary, 'node_modules/@camera.ui'), { recursive: true });
   await symlink(process.env.CAMERA_UI_SDK_ROOT || dirname(dirname(require.resolve('@camera.ui/sdk'))), join(temporary, 'node_modules/@camera.ui/sdk'), 'dir');
   await mkdir(join(temporary, 'node_modules/@homebridge'), { recursive: true });
-  await symlink(dirname(dirname(require.resolve('@homebridge/hap-nodejs'))), join(temporary, 'node_modules/@homebridge/hap-nodejs'), 'dir');
+  // Import the actual extracted HAP, rather than the workspace HAP that can
+  // mask a missing runtime dependency in the release artifact.
+  await symlink(join(temporary, 'dist/vendor/hap-nodejs'), join(temporary, 'node_modules/@homebridge/hap-nodejs'), 'dir');
+  const hapRequire = createRequire(require.resolve('@homebridge/hap-nodejs'));
+  for (const name of Object.keys(pinnedHap.dependencies)) {
+    let dependencyRoot = dirname(hapRequire.resolve(name));
+    for (;;) {
+      let metadata;
+      try { metadata = JSON.parse(await readFile(join(dependencyRoot, 'package.json'), 'utf8')); } catch { /* Keep walking. */ }
+      if (metadata?.name === name) break;
+      const parent = dirname(dependencyRoot);
+      assert.notEqual(parent, dependencyRoot, `Cannot locate fixture dependency ${name}`);
+      dependencyRoot = parent;
+    }
+    await mkdir(dirname(join(temporary, 'node_modules', name)), { recursive: true });
+    await symlink(dependencyRoot, join(temporary, 'node_modules', name), 'dir');
+  }
   const contract = require(join(temporary, 'contract.cjs')).contract;
   assert.deepEqual(getContractValidationErrors(contract), []);
   assert.equal(JSON.parse(await readFile(join(temporary, 'dist/vendor/hap-nodejs/package.json'), 'utf8')).version,
