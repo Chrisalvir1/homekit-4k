@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.6.13] — release candidate preparation
+## [0.6.13] — public package preparation
 
 - Correct the public README to describe the 0.6.12 runtime evidence and its
   limits instead of the obsolete 0.4.0 phase status.
@@ -8,8 +8,8 @@
   runtime files, documentation, and the official logo. This removes stale
   compiler copies, source maps, and nested binary shims from the release
   tarball. No media, detection, pairing, or camera runtime behavior changed.
-- Public publication remains blocked pending the author's license choice and
-  final publication authorization.
+- Add owner-selected proprietary use terms and public-release metadata. No media,
+  detection, pairing, or camera runtime behavior changed.
 
 ## [0.6.12]
 

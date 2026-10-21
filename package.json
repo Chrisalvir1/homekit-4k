@@ -2,8 +2,7 @@
   "name": "@chrisalvir/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
   "version": "0.6.13",
-  "private": true,
-  "description": "Exports selected Camera.UI cameras to HomeKit; HEVC video passthrough and camera-audio-to-Opus routes are under validation.",
+  "description": "Exports Camera.UI cameras to Apple Home with H.264/HKSV and HEVC/HKSV3 streaming paths.",
   "homepage": "https://github.com/Chrisalvir1/homekit-4k",
   "repository": {
     "type": "git",
@@ -13,7 +12,11 @@
     "url": "https://github.com/Chrisalvir1/homekit-4k/issues"
   },
   "author": "Chrisalvir",
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,6 +30,7 @@
     "vendor/hap-nodejs/PATCH.md",
     "vendor/hap-nodejs/README.md",
     "docs",
+    "LICENSE",
     "logo.png",
     "README.md",
     "CHANGELOG.md"
@@ -55,7 +59,6 @@
     "smoke:bundle": "node scripts/smoke-bundle.mjs",
     "examples": "pnpm build && node scripts/examples.mjs",
     "bundle:camera-ui": "pnpm build && cui bundle && node scripts/finalize-camera-ui-bundle.mjs",
-    "prepublishOnly": "node -e \"throw new Error('Publication is not authorized')\"",
     "test:audio": "pnpm build && node scripts/audio-lab/test-audio.mjs"
   },
   "dependencies": {
