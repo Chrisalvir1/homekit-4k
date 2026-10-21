@@ -13,7 +13,7 @@ const pinnedHap = JSON.parse(await readFile(new URL('../vendor/hap-nodejs/packag
 assert.equal(manifest.name, '@chrisalvir1/camera-ui-homekit-4k');
 assert.deepEqual([...manifest.os].sort(), ['darwin', 'linux', 'win32']);
 assert.deepEqual([...manifest.cpu].sort(), ['arm64', 'x64']);
-assert.equal(manifest.version, '0.6.18');
+assert.equal(manifest.version, '0.6.19');
 assert.equal(manifest.license, 'SEE LICENSE IN LICENSE.md');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
 assert.ok(manifest.files.includes('logo.png'), 'published Camera.UI package must expose logo.png before bundle extraction');

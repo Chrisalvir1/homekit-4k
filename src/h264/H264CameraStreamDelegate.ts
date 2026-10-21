@@ -48,7 +48,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     return this.selected.h264VideoPlan ?? resolveH264VideoPlan(width!, height!, this.runtime.h264VideoEncoder);
   }
   options(): CameraStreamingOptions {
-    const fps = Math.max(1, Math.round(this.selected.inspection.fps?.value ?? 15));
+    const fps = Math.min(30, Math.max(1, Math.round(this.selected.inspection.fps?.value ?? 15)));
     const width = this.selected.inspection.width?.value;
     const height = this.selected.inspection.height?.value;
     if (this.selected.inspection.codec?.value !== 'H264' ||
@@ -59,7 +59,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       throw new Error('H.264 passthrough requires a probed/observed source codec and resolution');
     }
     const plan = this.videoPlan();
+    // Keep the same standard H.264 negotiation choices as Camera.UI's
+    // HomeKit plugin. A single source-sized tuple differs from the known
+    // working HAP implementation and may prevent some controllers choosing
+    // a live-stream configuration. These are requested output modes, not
+    // source measurements: start() retains this camera's measured video plan.
+    const presets: Array<[number, number, number]> = [
+      [320, 180, 30], [320, 240, 15], [320, 240, 30], [480, 270, 30], [480, 360, 30],
+      [640, 360, 30], [640, 480, 30], [1280, 720, 30], [1280, 960, 30], [1920, 1080, 30],
+    ];
     const resolutions: Array<[number, number, number]> = [[plan.outputWidth, plan.outputHeight, fps]];
+    for (const preset of presets) {
+      if (preset[0] <= plan.outputWidth && preset[1] <= plan.outputHeight &&
+        !resolutions.some(value => value.every((part, index) => part === preset[index]))) resolutions.push(preset);
+    }
     return {
       supportedCryptoSuites: [0],
       video: {

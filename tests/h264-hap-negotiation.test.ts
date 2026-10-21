@@ -108,14 +108,18 @@ test('H264 HKSV rejects AAC-ELD or non-48kHz selections without creating a silen
   await session.stop(); await session.stop();
 });
 
-test('H264 advertises only the measured native source resolution for passthrough', () => {
+test('H264 retains native output and advertises classic HomeKit negotiation presets', () => {
   const sensor1080p = { sourceId: 'tapo-1080p', codec: { value: 'H264', provenance: 'PROBED' },
     width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor1080p }, () => undefined, runtime);
   const options = delegate.options();
   const primary = options.video.resolutions[0]!;
   assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera must advertise standard 1080p to HomeKit');
-  assert.deepEqual(options.video.resolutions, [[1920, 1080, 15]], 'Do not offer fake downscaled tiers when video encoding is disabled');
+  for (const preset of [[1920, 1080, 30], [1280, 720, 30], [640, 360, 30], [320, 240, 15]]) {
+    assert.ok(options.video.resolutions.some(value => value.every((part, index) => part === preset[index])),
+      `Missing HomeKit negotiation preset ${preset.join('x')}`);
+  }
+  assert.equal(new Set(options.video.resolutions.map(value => value.join(':'))).size, options.video.resolutions.length);
   assert.equal(options.audio?.codecs[0]?.type, 'OPUS');
 });
 
@@ -125,7 +129,8 @@ test('H264 refuses unmeasured sources and exposes measured high-resolution sourc
   assert.throws(() => unknown.options(), /probed\/observed source codec and resolution/);
   const tooLarge = new H264CameraStreamDelegate({} as CameraUiAdapter, '2k', { source: {} as CameraDeviceSource,
     inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never }, () => undefined, runtime);
-  assert.deepEqual(tooLarge.options().video.resolutions, [[1920, 1080, 30]]);
+  assert.deepEqual(tooLarge.options().video.resolutions[0], [1920, 1080, 30]);
+  assert.ok(tooLarge.options().video.resolutions.every(([width, height]) => width <= 1920 && height <= 1080));
 });
 
 test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/tvOS without error', async () => {

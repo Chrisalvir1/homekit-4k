@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.19] — Restore H.264 live negotiation presets
+
+- Restore the ten standard HomeKit H.264 resolution/frame-rate choices, limited
+  to the camera's selected output dimensions. Keep the measured native H.264
+  mode first, with the existing 1080p output policy unchanged.
+- This changes the H.264 live capability offer only. The Mac mini playback
+  result is pending; H.264 audio encoding, H.264 HKSV recording, all HEVC/HKSV3
+  paths, and pairing data are unchanged.
+
 ## [0.6.18] — H.264 live Opus clock synchronization
 
 - Rescale live Opus RTP timestamp deltas from the fixed 48 kHz RTP clock to the
