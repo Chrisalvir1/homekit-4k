@@ -269,7 +269,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       void ready.catch(() => undefined);
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled || session.generation !== 0) return;
-        const output = track.timeline.rewrite(packet, 0); output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
+        const output = track === session.audio && profile.codec === 'OPUS'
+          ? track.timeline.rewrite(packet, 0, Date.now(), 48_000)
+          : track.timeline.rewrite(packet, 0);
+        output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
         const csrcBytes = (output[0]! & 15) * 4;
         let header = 12 + csrcBytes;
         if (output[0]! & 16) header += 4 + output.readUInt16BE(header + 2) * 4;

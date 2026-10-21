@@ -23,6 +23,25 @@ test('H264 replacement keeps sequence and RTP clock continuous across encoder re
   assert.equal(replacement[1], 0xe3); assert.equal(replacement.readUInt32BE(8), 1234);
   assert.throws(() => clock.rewrite(Buffer.alloc(2), 1), /Invalid/);
 });
+test('H264 Opus output timestamps match HomeKit negotiated clock for native and FFmpeg 48k RTP inputs', () => {
+  const clock24 = new H264RtpContinuity(24_000);
+  const first24 = clock24.rewrite(packet(1, 0xffff_ff00), 0, 1000, 48_000);
+  const next24 = clock24.rewrite(packet(2, 704), 0, 1020, 48_000);
+  assert.equal((next24.readUInt32BE(4) - first24.readUInt32BE(4)) >>> 0, 480,
+    '20 ms Opus RTP delta must be 480 ticks when HomeKit negotiated 24 kHz');
+
+  const clock16 = new H264RtpContinuity(16_000);
+  const first16 = clock16.rewrite(packet(1, 5000), 0, 1000, 48_000);
+  const next16 = clock16.rewrite(packet(2, 5960), 0, 1020, 48_000);
+  assert.equal(next16.readUInt32BE(4) - first16.readUInt32BE(4), 320,
+    '20 ms Opus RTP delta must be 320 ticks when HomeKit negotiated 16 kHz');
+
+  const clockAacEld = new H264RtpContinuity(24_000);
+  const firstAac = clockAacEld.rewrite(packet(1, 0), 0, 1000);
+  const nextAac = clockAacEld.rewrite(packet(2, 480), 0, 1020);
+  assert.equal(nextAac.readUInt32BE(4) - firstAac.readUInt32BE(4), 480,
+    'AAC-ELD timestamps already use the negotiated 24 kHz clock and must not be rescaled');
+});
 test('H264 route binds the actual kernel-selected local address for mapped IPv4 without a connection-derived IP', async () => {
   const receiver = createSocket('udp4');
   await new Promise<void>(resolve => receiver.bind(0, '127.0.0.1', resolve));

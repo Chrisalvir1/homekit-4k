@@ -47,22 +47,10 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         }
       });
 
-      let opusBaseTimestamp: number | undefined;
-      let opusStartTimestamp: number | undefined;
-      const sampleRateScale = (this.profile.sampleRate * 1000) / 48_000;
-
       const audioSub = session.onAudioRtp.subscribe((packet: RtpPacket) => {
         if (this.disposed) return;
         try {
           const buf = typeof packet.serialize === 'function' ? packet.serialize() : Buffer.isBuffer(packet) ? packet : Buffer.from(packet as unknown as Uint8Array);
-          if (this.profile.codec === 'OPUS' && buf.length >= 12) {
-            const rawTimestamp = buf.readUInt32BE(4);
-            opusBaseTimestamp ??= rawTimestamp;
-            opusStartTimestamp ??= rawTimestamp;
-            const delta = (rawTimestamp - opusBaseTimestamp) >>> 0;
-            const scaled = (opusStartTimestamp + Math.round(delta * sampleRateScale)) >>> 0;
-            buf.writeUInt32BE(scaled, 4);
-          }
           this.audio(buf);
         } catch (error) {
           this.fail(error instanceof Error ? error : new Error(String(error)));

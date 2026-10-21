@@ -12,9 +12,10 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Release 0.6.17** adds LAN-aware HomeKit/mDNS advertisement. Runtime behavior
-was validated on the developer MacBook with Camera.UI 2.3.0; see the changelog
-for the scope of each release and its validation evidence.
+**Working version 0.6.18** fixes negotiated Opus RTP timestamp scaling for
+H.264 live streams. **Release 0.6.17** adds LAN-aware HomeKit/mDNS advertisement.
+Runtime behavior was validated on the developer MacBook with Camera.UI 2.3.0;
+see the changelog for the scope of each release and its validation evidence.
 
 ## Current behavior
 

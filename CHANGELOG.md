@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.18] — H.264 live Opus clock synchronization
+
+- Rescale live Opus RTP timestamp deltas from the fixed 48 kHz RTP clock to the
+  sample rate negotiated with HomeKit. Apply the same conversion to Camera.UI's
+  native RTP route and the FFmpeg fallback so audio RTP and SRTCP Sender Reports
+  use one clock. Video payloads and H.264 HKSV recording are unchanged.
+- Add regression coverage for 16 kHz and 24 kHz Opus clocks, RTP timestamp wrap,
+  and AAC-ELD timestamps.
+
 ## [0.6.17] — LAN-aware HomeKit advertisement
 
 - Bind HomeKit/mDNS publication to detected private IPv4 interfaces, so
