@@ -68,3 +68,30 @@ The user reported frozen HEVC after the directory rollback. The original package
 The four versioned HEVC/SRTP source files have zero diff from `0e4431a378f52ad96a2b226c7555332b76e6893e`; their restored runtime implementations and the recording modules were not edited. A standalone audio probe reproduced exit 183 with exactly 251 stderr bytes: FFmpeg cannot open the existing direct RTSP input (`Invalid data found when processing input`). An unsigned-SSRC hypothesis was rejected by an actual loopback test: the existing unsigned representation succeeds with the host binary. The known orphan recording FFmpeg PID 61650 (parent 1) was terminated; the input error persisted, so that orphan is not established as the cause. Camera.UI itself displayed IPCAM IPC Status Error and stream_1 Error, in addition to the Apple Home freeze. No physical-camera settings, source URLs or pairing files were edited. Camera.UI on the MacBook was quit and relaunched once to clear local host connections; recovery still requires verification.
 
 H.264 source work is preserved separately in `/Users/chrisalvir/Desktop/GITHUB PROJECT/HOMEKIT 4K H264 LAB`, branch `codex/h264-isolated`, with private package identity `@chrisalvir/camera-ui-homekit-4k-h264-lab`. This lab is NOT installed. It has no dependency link to the active HEVC runtime. Before lab deployment, require a separate worker, storage and accessory identity namespace, H.264-only export, and no overwrite of the HEVC package. Do not resume H.264 deployment while HEVC remains unconfirmed.
+# H.264 resolution policy (2026-10-20)
+
+HomeKit 4K applies the following policy only to measured H.264 sources, for both
+live streaming and H.264 HKSV recordings:
+
+- At or below 1920×1080, keep the source H.264 video in passthrough at its
+  measured dimensions. The plugin transcodes audio according to the existing
+  negotiated HomeKit audio route; this video policy does not change that route.
+- Above 1920×1080, encode video to 1920×1080 using a locally verified H.264
+  encoder (`h264_videotoolbox` when usable, otherwise `libx264`). Audio handling
+  remains the existing H.264 live/HKSV implementation.
+- If the source dimensions or a usable encoder cannot be verified, fail the
+  high-resolution route clearly instead of claiming passthrough or advertising
+  an output that the pipeline cannot produce.
+
+This follows the official Camera.UI HomeKit plugin's negotiated H.264 output
+profiles and Camera.UI's native RTP path, which passes through H.264 packets
+when the codec is already supported. HomeKit 4K adds an explicit high-resolution
+conversion because an advertised 1080p profile alone does not guarantee that a
+larger source is actually scaled. The live and recording delegates share the
+same measured-source policy. HEVC/HKSV3 is a separate path and is not changed by
+this policy.
+
+Automated validation covers passthrough planning at 1080p/720p, the >1080p
+conversion plan, and a real Camera.UI FFmpeg recording fixture from 2304×1296
+H.264 to 1920×1080 H.264 fMP4 with AAC-LC audio. This validates the local media
+pipeline; it does not by itself certify playback in Apple Home.

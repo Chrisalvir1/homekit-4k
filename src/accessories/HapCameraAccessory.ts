@@ -9,6 +9,7 @@ import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { AacEldRtpTranscoder, type AacEldRtpTranscoderPort } from '../audio/AacEldRtpTranscoder.ts';
 import { OpusRtpTranscoder, resolveCameraUiFfmpegPath, type OpusRtpTranscoderPort } from '../hksv3/OpusRtpTranscoder.ts';
+import type { H264VideoPlan } from '../h264/VideoProcessing.ts';
 
 // hap-nodejs declares these as const enums, so use their wire values instead
 // of attempting runtime access through the type-only declaration.
@@ -18,6 +19,7 @@ export interface SelectedCameraStream {
   source: CameraDeviceSource;
   inspection: VideoSourceInspection;
   talkbackAvailable?: boolean;
+  h264VideoPlan?: H264VideoPlan;
 }
 
 export interface CameraStreamState {
@@ -271,13 +273,13 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
 }
 
 export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean,
-  recordingDelegate: CameraRecordingDelegate): CameraController {
+  recordingDelegate: CameraRecordingDelegate, recordingResolutions?: Array<[number, number, number]>): CameraController {
   const streamingOptions = delegate.options();
   return new hap.CameraController({ cameraStreamCount: 10, delegate, streamingOptions, sensors: { motion: hasMotion },
     recording: { delegate: recordingDelegate, options: {
       prebufferLength: 8_000,
       mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
-      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: [[1920, 1080, 30], [1280, 720, 30]] },
+      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: recordingResolutions ?? [[1920, 1080, 30], [1280, 720, 30]] },
       audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
     } } });
 }

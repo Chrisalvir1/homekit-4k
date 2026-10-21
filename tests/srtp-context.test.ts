@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { AccessoryConfigStore } from '../src/accessories/AccessoryConfigStore.ts';
 import { brandedHomeKitSetupQr, formatHomeKitPin } from '../src/accessories/CameraAccessoryManager.ts';
@@ -85,5 +87,22 @@ test('new cameras are not exported before the codec and source are explicitly co
     const config = await new AccessoryConfigStore(t.root).get('new-camera');
     assert.equal(config.exportEnabled, false);
     assert.equal(config.sourceId, undefined);
+  } finally { await t.close(); }
+});
+
+test('legacy camera configs get one recording-audio initialization after HAP restore', async () => {
+  const t = await temporary();
+  try {
+    const directory = join(t.root, 'accessories');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'config.json'), JSON.stringify({ schemaVersion: 1, cameras: {
+      'legacy-hevc': { exportEnabled: true, sourceId: 'source-hevc', videoMode: 'HKSV3_LOCAL_HEVC', ptzEnabled: false,
+        patrolEnabled: false, patrolIntervalSeconds: 15, presets: [null, null, null, null, null],
+        tracking: { person: false, animal: false, vehicle: false } },
+    } }));
+    const store = new AccessoryConfigStore(t.root);
+    assert.equal((await store.get('legacy-hevc')).recordingAudioDefaultInitialized, false);
+    await store.update('legacy-hevc', current => ({ ...current, recordingAudioDefaultInitialized: true }));
+    assert.equal((await new AccessoryConfigStore(t.root).get('legacy-hevc')).recordingAudioDefaultInitialized, true);
   } finally { await t.close(); }
 });

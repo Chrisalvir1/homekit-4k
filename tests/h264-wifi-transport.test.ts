@@ -36,15 +36,11 @@ test('H264 route binds the actual kernel-selected local address for mapped IPv4 
   } finally { endpoint.socket.close(); receiver.close(); }
   await assert.rejects(h264RouteEndpoint('not-an-IP', 30000), /Invalid/);
 });
-test('H264 existing transcode mode respects every negotiated profile and level instead of forcing Main 4.0', () => {
-  for (const hardware of [true, false]) for (const value of [0, 1, 2] as const) {
-    const args = liveArgs('local.nut', { codec: 'OPUS', sampleRate: 24, packetTime: 20,
-      bitrateKbps: 32, variableBitrate: true, videoSsrc: 1, audioSsrc: 2, videoPt: 99, audioPt: 110, mtu: 1378,
-      transcodeVideo: true, h264VideoToolbox: hardware, videoProfile: value, videoLevel: value }, 20000, 20002);
-    assert.equal(args[args.indexOf('-profile:v') + 1], ['baseline', 'main', 'high'][value]);
-    assert.equal(args[args.indexOf('-level') + 1], (hardware ? ['31', '32', '40'] : ['3.1', '3.2', '4.0'])[value]);
-    assert.equal(args[args.indexOf('-bf') + 1], '0');
-  }
+test('H264 live RTP transport keeps the compressed video bitstream and never requests encoder settings', () => {
+  const args = liveArgs('local.nut', { codec: 'OPUS', sampleRate: 24, packetTime: 20,
+    bitrateKbps: 32, variableBitrate: true, videoSsrc: 1, audioSsrc: 2, videoPt: 99, audioPt: 110, mtu: 1378 }, 20000, 20002);
+  assert.equal(args[args.indexOf('-c:v') + 1], 'copy');
+  assert.ok(!args.some(arg => arg.includes('scale') || arg === 'libx264' || arg === 'h264_videotoolbox' || arg === '-b:v'));
 });
 
 test('real HAP configuration includes release metadata while firmware values alone do not invalidate its cache', async () => {

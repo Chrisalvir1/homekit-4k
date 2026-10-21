@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyDetectionMotion } from '../src/accessories/DetectionMotion.ts';
+
+test('visual SDK events accept detector labels without person-only filtering', () => {
+  for (const label of ['person', 'car', 'truck', 'dog', 'cat', 'bird', 'custom-detector-object']) {
+    const active = new Set<string>();
+    assert.equal(applyDetectionMotion(active, 'segment-start', { id: 'event', types: [], segments: [{ detections: [{ label }] }] }), true);
+    assert.equal(active.has('event'), true);
+    applyDetectionMotion(active, 'segment-update', { id: 'event', segments: [{ detections: [{ label }] }] });
+    assert.equal(active.size, 1);
+    applyDetectionMotion(active, 'segment-end', { id: 'event', segments: [{ detections: [{ label }] }] });
+    assert.equal(active.size, 1, 'segment end is not the end of the aggregate SDK event');
+    applyDetectionMotion(active, 'end', { id: 'event', types: ['audio'] });
+    assert.equal(active.size, 0, 'terminal event releases motion even without matching labels');
+  }
+});
+
+test('motion event bridge isolates cameras, overlapping events and nonvisual triggers', () => {
+  const first = new Set<string>(); const otherCamera = new Set<string>();
+  applyDetectionMotion(first, 'start', { id: 'a', types: ['motion'] });
+  applyDetectionMotion(first, 'start', { id: 'b', triggers: [{ type: 'line-crossing' }] });
+  applyDetectionMotion(first, 'end', { id: 'a' });
+  assert.deepEqual([...first], ['b']);
+  assert.equal(applyDetectionMotion(otherCamera, 'start', { id: 'audio', types: ['audio'], triggers: [{ type: 'audio' }] }), false);
+  assert.equal(otherCamera.size, 0);
+  applyDetectionMotion(first, 'end', {});
+  assert.equal(first.size, 0);
+});

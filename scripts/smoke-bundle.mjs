@@ -61,7 +61,8 @@ try {
   assert.equal(plugin.hap.available, true);
   assert.ok(['NATIVE', 'PORTABLE'].includes(plugin.hap.cryptoProvider));
   const hapVersion = plugin.hap.version; const cryptoProvider = plugin.hap.cryptoProvider;
-  assert.ok(plugin.storageSchema.some(field => field.key === 'admin.overview'));
+  assert.ok(!plugin.storageSchema.some(field => field.key.startsWith('admin.')),
+    'operator-only Admin and diagnostics controls must remain outside the public Camera.UI plugin settings');
   await plugin.stop();
   console.log('Camera.UI bundle smoke passed: protocol', PROTOCOL_LEVEL,
     '; SDK injection fixture only, no real host/media. HAP:', hapVersion, cryptoProvider);

@@ -2,11 +2,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
+import { h264VideoEncoderArgs, h264VideoFilter, type H264VideoPlan } from './VideoProcessing.ts';
 
 export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 8 | 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
-  transcodeVideo?: boolean; h264VideoToolbox?: boolean; fps?: number; maxBitrateKbps?: number;
-  width?: number; height?: number; videoProfile?: 0 | 1 | 2; videoLevel?: 0 | 1 | 2 }
+  videoPlan?: H264VideoPlan; videoBitrateKbps?: number; videoFps?: number }
 export interface H264LiveSession { start(): Promise<void>; close(): Promise<void> }
 
 /** In-memory native Camera.UI RTP streaming session: zero extra processes, zero RTSP socket contention. */
@@ -86,11 +86,6 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         () => endSub?.unsubscribe?.(),
       );
 
-      const fps = Math.min(30, Math.max(1, this.profile.fps ?? 15));
-      const width = this.profile.width ?? 1920;
-      const height = this.profile.height ?? 1080;
-      const bitrate = (this.profile.maxBitrateKbps ? Math.min(this.profile.maxBitrateKbps, 2996) : 2000) * 1000;
-
       await session.startStream({
         hardware: 'auto',
         video: {
@@ -98,10 +93,10 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
           mtu: Math.max(256, this.profile.mtu - 10),
           ssrc: this.profile.videoSsrc,
           payloadType: this.profile.videoPt,
-          fps,
-          width,
-          height,
-          bitrate,
+          fps: this.profile.videoFps ?? 30,
+          width: this.profile.videoPlan?.outputWidth,
+          height: this.profile.videoPlan?.outputHeight,
+          bitrate: (this.profile.videoBitrateKbps ?? 2500) * 1000,
         },
         audio: {
           codec: this.profile.codec === 'OPUS' ? 'opus' : 'aac',
@@ -147,29 +142,13 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
   const pktSize = Math.min(profile.mtu - 10, 1188);
   const video = `rtp://127.0.0.1:${videoPort}?rtcpport=${videoPort}&pkt_size=${pktSize}`;
   const audio = `rtp://127.0.0.1:${audioPort}?rtcpport=${audioPort}&pkt_size=${pktSize}`;
-  const fps = Math.min(30, Math.max(1, profile.fps ?? 15));
-  const codecProfile = ['baseline', 'main', 'high'][profile.videoProfile ?? 1]!;
-  const codecLevel = ['3.1', '3.2', '4.0'][profile.videoLevel ?? 2]!;
-  const gop = fps * 2;
-  const bitrate = profile.maxBitrateKbps ? `${Math.min(profile.maxBitrateKbps, 2996)}k` : '2000k';
-  const width = profile.width ?? 1920;
-  const height = profile.height ?? 1080;
-  const videoArgs = profile.transcodeVideo
-    ? [
-        '-map', '0:v:0', '-an',
-        '-vf', `scale=${width}:${height}`, '-pix_fmt', 'yuv420p', '-bf', '0',
-        ...(profile.h264VideoToolbox
-          ? ['-c:v', 'h264_videotoolbox', '-b:v', bitrate, '-profile:v', codecProfile, '-level', codecLevel.replace('.', ''), '-realtime', '1', '-g', String(gop), '-r', String(fps)]
-          : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-b:v', bitrate, '-profile:v', codecProfile, '-level', codecLevel, '-g', String(gop), '-r', String(fps)]),
-        '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
-        '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
-      ]
-    : [
-        '-map', '0:v:0', '-an', '-c:v', 'copy', '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
-        '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
-      ];
+  const videoPlan = profile.videoPlan;
+  const videoArgs = videoPlan?.mode === 'transcode-1080p'
+    ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, profile.videoBitrateKbps ?? 2500, profile.videoFps ?? 30)]
+    : ['-c:v', 'copy'];
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
-    ...videoArgs,
+    '-map', '0:v:0', '-an', ...videoArgs, '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
+    '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
     '-map', '0:a:0?', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']

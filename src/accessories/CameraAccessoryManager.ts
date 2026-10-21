@@ -16,6 +16,7 @@ import { makeCameraController, makeSecureVideoController, type SelectedCameraStr
 import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
 import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
 import { inspectH264AudioRuntime, type H264AudioRuntime } from '../h264/AudioRuntime.ts';
+import { resolveH264VideoPlan } from '../h264/VideoProcessing.ts';
 import { applyFmp4TierMeasurement } from '../hksv3/Fmp4TierMeasurement.ts';
 import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hksv3/LocalRtpDelegate.ts';
 import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingDelegate.ts';
@@ -24,6 +25,9 @@ import { OpusRtpTranscoder, resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTr
 import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
 import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
+import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
+import { initializeHksv3RecordingAudioDefault } from './RecordingAudioDefaults.ts';
+import { applyDetectionMotion } from './DetectionMotion.ts';
 
 interface LiveAccessory {
   cameraId: string;
@@ -68,7 +72,6 @@ export interface AccessoryView {
 }
 
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
-import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 
 interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSourceId: string; audioInputCodec: 'auto' | 'aac' | 'opus' | 'pcma' }
 
@@ -800,42 +803,28 @@ export class CameraAccessoryManager {
       const initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false }))
         .find(item => item.sourceId === sourceId);
       if (initial && initial.probeStatus === 'AVAILABLE' && initial.codec?.value === 'H264' &&
-        initial.width && initial.height) {
+        initial.codec.provenance === 'PROBED' && initial.width?.provenance === 'PROBED' && initial.height?.provenance === 'PROBED' &&
+        Number.isInteger(initial.width.value) && Number.isInteger(initial.height.value)) {
         h264Measured = initial;
       }
       if (!h264Measured) {
         this.diagnostics.logger.log({
-          severity: 'WARN',
+          severity: 'ERROR',
           component: 'hap',
-          stage: 'probe-fallback',
+          stage: 'h264-passthrough-rejected',
           cameraId,
           sourceId,
-          message: 'H264 live probe did not settle within startup window; publishing accessory with standard 1080p H.264 configuration',
+          message: 'H.264 export requires a probed Camera.UI source codec and resolution; no declared 1080p fallback is used',
         });
-        const fallbackRole = source.role === 'high-resolution' ? 'HIGH' as const
-          : source.role === 'mid-resolution' ? 'MEDIUM' as const
-          : source.role === 'low-resolution' ? 'LOW' as const
-          : 'HIGH' as const;
-        inspection = {
-          sourceId,
-          role: fallbackRole,
-          codec: { value: 'H264', provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          width: { value: 1920, provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          height: { value: 1080, provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          fps: { value: 30, provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          inspectedAt: new Date().toISOString(),
-          probeStatus: 'AVAILABLE',
-          warnings: ['Probing deferred; using standard 1080p fallback'],
-        };
-      } else {
-        const isAtLeast1080p = (h264Measured.width?.value ?? 0) >= 1920 && (h264Measured.height?.value ?? 0) >= 1080;
-        inspection = {
-          ...h264Measured,
-          width: { value: isAtLeast1080p ? 1920 : h264Measured.width!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
-          height: { value: isAtLeast1080p ? 1080 : h264Measured.height!.value, provenance: 'PROBED', observedAt: new Date().toISOString() },
-        };
+        throw new Error('H.264 passthrough cannot publish this camera until Camera.UI has measured its source codec and resolution.');
       }
-      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported };
+      inspection = h264Measured;
+      const h264Runtime = await this.h264AudioRuntime();
+      const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
+      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported, h264VideoPlan };
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
+        message: `H.264 source ${h264VideoPlan.sourceWidth}x${h264VideoPlan.sourceHeight} -> HomeKit ${h264VideoPlan.outputWidth}x${h264VideoPlan.outputHeight}; ${h264VideoPlan.mode}`,
+        details: { mode: h264VideoPlan.mode, encoder: h264VideoPlan.encoder ?? 'none' } });
       const h264Go2rtcStreamName = (() => {
         try {
           const rtspUrl = source.generateRTSPUrl({ video: true, audio: false });
@@ -849,14 +838,15 @@ export class CameraAccessoryManager {
       delegate = new HapCameraStreamDelegate(this.host, cameraId, h264Selected,
         (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
-          cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), await this.h264AudioRuntime(),
+          cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), h264Runtime,
         undefined, h264Go2rtcStreamName, h264DirectRtspUrl);
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
-          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl);
-      controller = makeCameraController(runtime, delegate, true, recordingDelegate);
+          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, h264VideoPlan);
+      controller = makeCameraController(runtime, delegate, true, recordingDelegate,
+        [[h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))]]);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }
@@ -917,37 +907,26 @@ export class CameraAccessoryManager {
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
-      const loose = event as unknown as {
-        id?: string;
-        types?: string[];
-        triggers?: Array<{ type: string }>;
-        state?: string;
-        det?: Array<{ label?: string }>;
-        segments?: Array<{ detections?: Array<{ label?: string; moving?: boolean }> }>;
-      };
-      const hasTypes = Array.isArray(loose.types) && loose.types.length > 0;
-      const hasTriggers = Array.isArray(loose.triggers) && loose.triggers.length > 0;
-      const detections = (loose.segments?.flatMap(s => s.detections ?? []) ?? []).concat(loose.det ?? []);
-      const hasDetections = detections.length > 0;
-      const hasDetection = (!hasTypes && !hasTriggers && !hasDetections)
-        || loose.types?.some(t => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(t))
-        || loose.triggers?.some(trigger => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(trigger.type))
-        || detections.some(d => ['motion', 'person', 'vehicle', 'animal', 'package', 'face'].includes(d.label ?? ''))
-        || (loose.types?.length ?? 0) > 0;
-      if (!live.controller?.motionService || !hasDetection) return;
-      const eventKey = loose.id || `evt-${type}-${Date.now()}`;
-      if (type === 'end' || loose.state === 'ended') {
-        if (loose.id) live.activeMotionEvents.delete(loose.id);
-        else live.activeMotionEvents.clear();
-      } else {
-        live.activeMotionEvents.add(eventKey);
-      }
+      if (!live.controller?.motionService) return;
+      if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
       this.updateMotionState(live, runtime, cameraId);
     }));
     this.live.set(cameraId, live);
     try {
       if (this.closed) throw new Error('Plugin stopped before accessory publication');
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`, category: 17 });
+      // HAP restores controller state inside publish(). Apply the new-camera
+      // HEVC default only after that restore, so persisted HomeKit choices are
+      // not shadowed by the constructor's default false value.
+      if (videoMode === 'HKSV3_LOCAL_HEVC' && !config.recordingAudioDefaultInitialized) {
+        const wasEnabled = audioSetting?.value === true || audioSetting?.value === 1;
+        const applied = initializeHksv3RecordingAudioDefault(videoMode, true, audioSetting);
+        await this.config.update(cameraId, current => ({ ...current, recordingAudioDefaultInitialized: true }));
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-recording', stage: 'recording-audio-default-initialized',
+          cameraId, sourceId, message: applied ? 'Enabled recording audio after HAP restored state for this camera’s first HEVC/HKSV3 export'
+            : wasEnabled ? 'Recording audio was already enabled after HAP restored state'
+              : 'Recording-audio default was marked initialized but no HomeKit audio characteristic was available' });
+      }
       this.refreshStatus(cameraId);
       try {
         const pairing = await this.pairing(cameraId);

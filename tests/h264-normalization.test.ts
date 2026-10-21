@@ -15,6 +15,7 @@ import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts
 import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
 import { syntheticOpusOgg } from '../src/audio/SyntheticOpusOgg.ts';
 import { parseAacRtp } from '../src/audio/AacRtpPacket.ts';
+import { resolveH264VideoPlan } from '../src/h264/VideoProcessing.ts';
 
 const binary = process.env.HOMEKIT4K_H264_FFMPEG;
 const exec = promisify(execFile);
@@ -34,13 +35,45 @@ test('H264 profiles copy video, negotiate audio bitrate and never force an inter
   assert.ok(!recording.includes('anullsrc')); assert.ok(!h264RecordingArgs('local', false, 96, 1000).includes('-map:a'));
 });
 
-test('H264 liveArgs scales to negotiated resolution and clamps MTU packet size to 1188', () => {
-  const iphoneProfile: H264LiveProfile = { ...profile, transcodeVideo: true, width: 1280, height: 720, mtu: 1378 };
+test('H264 liveArgs always copies video and clamps MTU packet size to 1188', () => {
+  const iphoneProfile: H264LiveProfile = { ...profile, mtu: 1378 };
   const args = liveArgs('rtsp://127.0.0.1/native', iphoneProfile, 3000, 3002);
-  assert.ok(args.includes('scale=1280:720'), 'Must scale to iPhone negotiated 720p resolution');
+  assert.equal(args[args.indexOf('-c:v') + 1], 'copy');
+  assert.ok(!args.some(arg => arg === 'scale' || arg.startsWith('scale=') || arg.includes('libx264') || arg.includes('h264_videotoolbox')),
+    'H.264 live path must never scale or invoke a video encoder');
   const videoDest = args[args.indexOf('-f') + 2]!;
   assert.ok(videoDest.includes('pkt_size=1188'), 'Must clamp pkt_size to 1188 bytes for MTU safety');
 });
+
+test('Camera.UI FFmpeg downscales measured high-resolution H264 to 1080p while preserving AAC-LC recording audio',
+  { skip: !binary, timeout: 60_000 }, async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'homekit4k-h264-1080p-'));
+    let recording: H264RecordingSession | undefined;
+    try {
+      const runtime = await inspectH264AudioRuntime(binary);
+      assert.ok(runtime.h264VideoEncoder, 'Camera.UI FFmpeg must expose a working H.264 encoder for high-resolution input');
+      const input = join(directory, 'source-2304x1296.mp4');
+      await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=2304x1296:rate=15',
+        '-f', 'lavfi', '-i', 'sine=frequency=997:sample_rate=48000', '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast',
+        '-g', '15', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '1', input]);
+      const plan = resolveH264VideoPlan(2304, 1296, runtime.h264VideoEncoder);
+      const config = { ...configuration, videoCodec: { ...configuration.videoCodec,
+        resolution: [1920, 1080, 15], parameters: { bitRate: 1800 } } } as CameraRecordingConfiguration;
+      recording = new H264RecordingSession({} as CameraDeviceSource, true, config, binary, input, () => undefined, plan);
+      const abort = new AbortController();
+      await recording.startStream({ fragDuration: 500_000 });
+      const init = await recording.initSegment;
+      const first = await recording.streamBoxes(abort.signal).next();
+      assert.ok(first.value);
+      const video = Fmp4Inspector.inspectInit(init);
+      assert.equal(video.codec, 'h264'); assert.equal(video.width, 1920); assert.equal(video.height, 1080);
+      const audio = AudioRecordingInspector.inspectInit(init);
+      assert.equal(audio.config.profile, 'AAC_LC'); assert.equal(audio.config.sampleRate, 48000); assert.equal(audio.config.channels, 1);
+    } finally {
+      await recording?.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 
 test('H264 compound sender reports use common NTP/CNAME, Opus 48kHz and native video 90kHz', () => {
   const now = 1_700_000_000_123;
