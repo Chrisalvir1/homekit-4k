@@ -1,14 +1,15 @@
 # Public npm publication readiness
 
-Audit date: 2026-10-20. Release version: 0.6.13.
+Audit date: 2026-10-20. Release version: 0.6.14.
 
 ## Registry check
 
-The default Camera.UI package registry for `@chrisalvir` is the local registry
+The default Camera.UI package registry for `@chrisalvir1` is the local registry
 at `http://127.0.0.1:4874/`. It reports its locally installed `0.6.12` package;
 that result is not evidence of a public npm release. A direct read-only request
-to `https://registry.npmjs.org/@chrisalvir%2fcamera-ui-homekit-4k` returned HTTP
-404, so the package is not currently present in the public npm registry.
+to the old `@chrisalvir/camera-ui-homekit-4k` identity returned HTTP 404. The
+authenticated npm username is `chrisalvir1`, so this release changes the scope
+to `@chrisalvir1/camera-ui-homekit-4k` before initial publication.
 
 ## Release checks
 
@@ -18,9 +19,9 @@ to `https://registry.npmjs.org/@chrisalvir%2fcamera-ui-homekit-4k` returned HTTP
   those terms.
 - The npm `private` field and the publication guard are removed for this
   approved release.
-- `pnpm whoami --registry=https://registry.npmjs.org/` returned unauthorized:
-  this environment is not logged in to the public npm registry yet. Do not
-  paste an npm password or token into chat.
+- The owner confirmed npm account access as `chrisalvir1` and enabled 2FA. Use
+  that account for the first public publication; never paste a password, OTP,
+  or recovery code into chat.
 - `publishConfig` pins this package's publish target to the official npm
   registry with public access, overriding the local Camera.UI scope registry.
 - The prior README described version 0.4.0 and contradicted the 0.6.12 runtime
@@ -40,8 +41,8 @@ to `https://registry.npmjs.org/@chrisalvir%2fcamera-ui-homekit-4k` returned HTTP
 
 1. Confirm third-party license notices for the vendored HAP dependency; its
    Apache-2.0 license is included.
-2. Log in to npm for `@chrisalvir` with a publishing account and 2FA; confirm
-   the account can publish this scope.
+2. Confirm `pnpm whoami --registry=https://registry.npmjs.org/` returns
+   `chrisalvir1` and that npm prompts for the current 2FA code during publish.
 3. Build a clean bundle, run the repository checks, and inspect `pnpm pack
    --dry-run --json` for accidental files, secrets, and required runtime files.
 4. Tag the exact reviewed commit.

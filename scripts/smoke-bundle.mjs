@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const root = resolve('bundle');
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const pinnedHap = JSON.parse(await readFile(new URL('../vendor/hap-nodejs/package.json', import.meta.url), 'utf8'));
-assert.equal(manifest.name, '@chrisalvir/camera-ui-homekit-4k');
+assert.equal(manifest.name, '@chrisalvir1/camera-ui-homekit-4k');
 assert.equal(manifest.cameraui.protocolLevel, PROTOCOL_LEVEL);
 assert.equal(manifest.dependencies['@homebridge/hap-nodejs'], 'file:dist/vendor/hap-nodejs');
 for (const [name, version] of Object.entries(pinnedHap.dependencies)) {

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.14] — npm account scope correction
+
+- Rename the public package from `@chrisalvir/camera-ui-homekit-4k` to
+  `@chrisalvir1/camera-ui-homekit-4k` so its scope matches the authenticated npm
+  username. Update local bundle validation, Camera.UI's development registry,
+  and bundle smoke checks to use the same identity. No camera runtime behavior
+  changed.
+
 ## [0.6.13] — public package preparation
 
 - Correct the public README to describe the 0.6.12 runtime evidence and its

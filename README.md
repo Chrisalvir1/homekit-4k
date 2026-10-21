@@ -6,10 +6,10 @@ HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
 Apple Home accessories. Camera.UI remains the source of camera streams,
 capabilities, sensors, and detector configuration.
 
-**Version 0.6.13.** Runtime behavior was validated on the developer MacBook
-with Camera.UI 2.3.0 using the previous package, 0.6.12. Version 0.6.13 updates
-release documentation and the npm package contents; it does not change camera
-runtime behavior. Runtime evidence and limits are in
+**Version 0.6.14.** Runtime behavior was validated on the developer MacBook
+with Camera.UI 2.3.0 using the previous package, 0.6.12. Version 0.6.14 fixes
+the npm scope to match the owner's npm account and does not change camera runtime
+behavior. Runtime evidence and limits are in
 [`docs/deployment-0.6.12.md`](docs/deployment-0.6.12.md).
 
 ## Current behavior

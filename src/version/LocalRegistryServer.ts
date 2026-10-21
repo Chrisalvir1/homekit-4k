@@ -9,7 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 // Keep this port independent from the old in-worker registry (4873). Camera.UI
 // stops a plugin worker before it downloads that plugin's update.
 const REGISTRY_PORT = 4874;
-const SCOPE = '@chrisalvir';
+const SCOPE = '@chrisalvir1';
+const PACKAGE_NAME = `${SCOPE}/camera-ui-homekit-4k`;
 const SCOPE_LINE = `${SCOPE}:registry=http://127.0.0.1:${REGISTRY_PORT}/`;
 const CANONICAL_WORKSPACE = '/Users/chrisalvir/Desktop/GITHUB PROJECT/HOMEKIT 4K PLUGIN CUI';
 const ARCHIVE_NAME = 'camera-ui-homekit-4k.tgz';
@@ -30,7 +31,7 @@ const server = http.createServer((req, res) => {
     catch (e) { res.writeHead(503); res.end('Package archive unavailable'); }
     return;
   }
-  if (url.includes('@chrisalvir/camera-ui-homekit-4k')) {
+  if (url.includes('@chrisalvir1/camera-ui-homekit-4k')) {
     try { const data = fs.readFileSync(path.join(dir, 'packument.json')); res.writeHead(200, {'content-type':'application/json','content-length':data.length}); res.end(data); }
     catch (e) { res.writeHead(503); res.end('Package metadata unavailable'); }
     return;
@@ -54,7 +55,7 @@ function configureNpmrc(): void {
   const npmrcPath = join(homedir(), '.npmrc');
   try {
     const existing = existsSync(npmrcPath) ? readFileSync(npmrcPath, 'utf8') : '';
-    const lines = existing.split(/\r?\n/u).filter(line => !/^@chrisalvir:registry=/u.test(line));
+    const lines = existing.split(/\r?\n/u).filter(line => !/^@chrisalvir1:registry=/u.test(line));
     lines.push(SCOPE_LINE);
     writeFileSync(npmrcPath, `${lines.filter((line, index, all) => line || index < all.length - 1).join('\n')}\n`, 'utf8');
   } catch { /* A read-only host can still use the direct bundle installation path. */ }
@@ -79,7 +80,7 @@ export class LocalRegistryServer {
     const archive = readFileSync(archivePath);
     const shasum = createHash('sha1').update(archive).digest('hex');
     const integrity = `sha512-${createHash('sha512').update(archive).digest('base64')}`;
-    const tarball = `http://127.0.0.1:${REGISTRY_PORT}/@chrisalvir/camera-ui-homekit-4k/-/camera-ui-homekit-4k-${packageJson.version}.tgz`;
+    const tarball = `http://127.0.0.1:${REGISTRY_PORT}/${PACKAGE_NAME}/-/camera-ui-homekit-4k-${packageJson.version}.tgz`;
     const manifest = {
       name: packageJson.name,
       version: packageJson.version,
