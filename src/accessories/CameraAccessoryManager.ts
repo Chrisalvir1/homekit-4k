@@ -44,6 +44,8 @@ interface LiveAccessory {
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
   motionActive?: boolean;
+  motionStartedAt?: number;
+  motionReleaseTimer?: ReturnType<typeof setTimeout>;
   boundSensorIds: Set<string>;
   paired: boolean;
   error?: string;
@@ -1076,8 +1078,27 @@ export class CameraAccessoryManager {
     const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
       .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
     const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
+    if (isMotion && live.motionReleaseTimer) {
+      clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined;
+    }
     if (live.motionActive === isMotion) return;
+    // HAP can batch notifications: an SDK start/end in the same tick must
+    // remain visible long enough for the hub to receive the true edge.
+    if (!isMotion && live.motionActive && live.motionStartedAt !== undefined) {
+      const remaining = 1_000 - (Date.now() - live.motionStartedAt);
+      if (remaining > 0) {
+        if (!live.motionReleaseTimer) {
+          live.motionReleaseTimer = setTimeout(() => {
+            live.motionReleaseTimer = undefined;
+            if (!this.closed && this.live.get(cameraId) === live) this.updateMotionState(live, hap, cameraId);
+          }, remaining);
+          live.motionReleaseTimer.unref?.();
+        }
+        return;
+      }
+    }
     live.motionActive = isMotion;
+    if (isMotion) live.motionStartedAt = Date.now();
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
     this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-state', cameraId,
       message: isMotion ? 'HomeKit motion active' : 'HomeKit motion inactive',
@@ -1198,6 +1219,7 @@ export class CameraAccessoryManager {
   }
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
+    if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error); }
     await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error));

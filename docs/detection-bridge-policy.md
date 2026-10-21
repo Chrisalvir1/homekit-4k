@@ -97,3 +97,24 @@ For future updates the bundle manifest declares all pinned HAP runtime
 dependencies at the package root, where extraction cannot remove them. The smoke
 imports the extracted HAP with only manifest-declared fixture dependencies;
 it no longer substitutes the workspace HAP and masks missing packaged libraries.
+
+## Real vehicle attempt and minimum pulse — 0.6.12
+
+At 20:47:11.684 Costa Rica the SDK emitted a vehicle event for Tapo. The bridge
+set motion true and false in the same millisecond. The hub requested H.264/AAC-LC
+HDS media at 20:47:11.748, and the session delivered two fragments (783,578
+bytes). This proves vehicle-event forwarding and media delivery for that attempt,
+not a saved Apple vehicle clip. A one-second minimum true state now protects
+brief events against HAP notification batching; ongoing events retain their full
+SDK lifetime. Renewed motion cancels a pending release, and cleanup clears the
+timer. The regression test covers both the same-tick pulse and an event longer
+than 15 seconds. No live/audio/recording delegate was changed for this fix.
+
+The 0.6.11 official Camera.UI update completed with HAP dependencies at the
+package root. At 20:46:19 the real worker was ready, at 20:46:42 all five assigned
+accessories were published, and the observed startup had no errors or exits.
+Read-only host configuration inspection confirmed person/vehicle/animal
+confidence thresholds of 0.5 for those five cameras and CoreML/OpenCV assignment.
+Static-object suppression is enabled: a stationary parked vehicle does not by
+itself constitute a new moving-object event. Other adopted cameras without these
+plugin assignments are not silently enabled or exported by this plugin.

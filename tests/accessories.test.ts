@@ -236,12 +236,12 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
       async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
     await manager.enable('lab-camera', 'loopback-h264');
 
+    context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'start',
       event: { id: 'evt-1', state: 'active', types: ['person', 'vehicle'] },
     });
     assert.equal(updatedValue, true, 'Person/vehicle detection must assert MotionDetected: true in HomeKit');
-    context.mock.timers.enable({ apis: ['setTimeout'] });
     context.mock.timers.tick(16_000);
     assert.equal(updatedValue, true, 'An active SDK event must not be cut off after an arbitrary 15 seconds');
 
@@ -250,6 +250,15 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
       event: { id: 'evt-1', state: 'ended', types: ['person', 'vehicle'] },
     });
     assert.equal(updatedValue, false, 'Event end must restore MotionDetected: false');
+    const events = (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent;
+    events.emit({ type: 'segment-start', event: { id: 'brief-car', segments: [{ detections: [{ label: 'car' }] }] } });
+    events.emit({ type: 'end', event: { id: 'brief-car', state: 'ended' } });
+    assert.equal(updatedValue, true, 'A same-tick vehicle event must not disappear before HAP sends it');
+    context.mock.timers.tick(999);
+    assert.equal(updatedValue, true);
+    context.mock.timers.tick(1);
+    assert.equal(updatedValue, false, 'The brief-event latch must release after one second');
+
 
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
