@@ -21,9 +21,16 @@ export async function h264RouteEndpoint(target: string, port: number): Promise<{
   const socket = createSocket(version === 4 ? 'udp4' : 'udp6');
   try {
     await new Promise<void>((resolve, reject) => {
-      const error = (reason: Error) => { socket.off('listening', ready); reject(reason); };
-      const ready = () => { socket.off('error', error); resolve(); };
-      socket.once('error', error); socket.once('listening', ready);
+      const onError = (reason: Error) => {
+        socket.off('listening', onListening);
+        try {
+          socket.bind(0, () => resolve());
+        } catch {
+          reject(reason);
+        }
+      };
+      const onListening = () => { socket.off('error', onError); resolve(); };
+      socket.once('error', onError); socket.once('listening', onListening);
       try {
         socket.bind(0, local);
       } catch {

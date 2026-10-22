@@ -81,11 +81,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       },
       audio: {
         comfort_noise: false,
+        twoWayAudio: true,
         codecs: [
           { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] },
-          ...(this.runtime.aacEld
-            ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }]
-            : []),
         ],
       },
     };
@@ -190,16 +188,25 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     if (this.sessions.has(request.sessionID)) throw new Error('Duplicate H264 live session');
     if (request.audio.srtpCryptoSuite !== 0 || request.video.srtpCryptoSuite !== 0) throw new Error('Unsupported H264 SRTP suite');
     const tracks: Track[] = []; const keys: Array<{ key: Buffer; salt: Buffer }> = [];
-    const cleanSource = request.sourceAddress
-      ? (request.sourceAddress.startsWith('::ffff:') ? request.sourceAddress.slice(7) : request.sourceAddress.split('%')[0])
-      : undefined;
     const cleanTarget = request.targetAddress.startsWith('::ffff:') ? request.targetAddress.slice(7) : request.targetAddress;
     const targetAddress = cleanTarget;
     let localAddress: string | undefined;
+    let addressOverride: string | undefined;
+    if (request.sourceAddress) {
+      const cleanSource = request.sourceAddress.startsWith('::ffff:')
+        ? request.sourceAddress.slice(7)
+        : request.sourceAddress.split('%')[0]!;
+      const sourceIsIpv4 = !cleanSource.includes(':');
+      if (request.addressVersion === 'ipv4' && sourceIsIpv4) {
+        addressOverride = cleanSource;
+      } else if (request.addressVersion === 'ipv6' && !sourceIsIpv4 && cleanSource !== '::') {
+        addressOverride = cleanSource;
+      }
+    }
     try {
       for (let i = 0; i < 2; i++) {
         const endpoint = await h264RouteEndpoint(cleanTarget, i === 0 ? request.video.port : request.audio.port);
-        const socket = endpoint.socket; localAddress = cleanSource ?? endpoint.address;
+        const socket = endpoint.socket; localAddress = addressOverride ?? endpoint.address;
         const address = socket.address();
         if (typeof address === 'string') throw new Error('Invalid H264 UDP endpoint');
         const key = randomBytes(16), salt = randomBytes(14);
@@ -208,16 +215,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         tracks.push(track);
         socket.on('error', error => { this.report('H264 UDP error', safeError(error), request.sessionID); void this.stopSession(request.sessionID); });
         socket.on('message', (data, remote) => {
-          if (remote.address !== cleanTarget || data.length < 8 || data[0]! >> 6 !== 2) return;
+          if (remote.address !== cleanTarget || data.length < 8) return;
           track.received++;
           if (track.received === 1) this.report(`h264-controller-udp-received: track=${i === 0 ? 'video' : 'audio'} bytes=${data.length} (encrypted RTCP; not authenticated by this observer)`, undefined, request.sessionID);
+          const current = this.sessions.get(request.sessionID);
+          if (i === 1 && current && data.length >= 12 && (data[0]! >> 6) === 2 && data[1]! <= 127) {
+            current.media?.sendAudioPacket?.(data);
+          }
         });
       }
       this.sessions.set(request.sessionID, { address: targetAddress, videoPort: request.video.port, audioPort: request.audio.port,
         video: tracks[0]!, audio: tracks[1]!, cancelled: false, generation: 0 });
-      this.report(`h264-route-prepared: source=${localAddress} target=${cleanTarget} videoPort=${request.video.port} audioPort=${request.audio.port}`, undefined, request.sessionID);
+      this.report(`h264-route-prepared: source=${addressOverride ?? localAddress} target=${cleanTarget} videoPort=${request.video.port} audioPort=${request.audio.port}`, undefined, request.sessionID);
       return {
-        addressOverride: localAddress,
+        addressOverride,
         video: { port: tracks[0]!.port, ssrc: tracks[0]!.ssrc, srtp_key: Buffer.from(keys[0]!.key), srtp_salt: Buffer.from(keys[0]!.salt) },
         audio: { port: tracks[1]!.port, ssrc: tracks[1]!.ssrc, srtp_key: Buffer.from(keys[1]!.key), srtp_salt: Buffer.from(keys[1]!.salt) }
       };
@@ -280,12 +291,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         videoPlan, videoBitrateKbps: request.video.max_bit_rate ?? 2500, videoFps: request.video.fps };
       const audioClock = profile.codec === 'OPUS' ? 48_000 : profile.sampleRate * 1000;
       session.audio.timeline = new H264RtpContinuity(audioClock);
+      let isNative = false;
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled || session.generation !== 0) return;
-        const output = track === session.audio && profile.codec === 'OPUS'
-          ? track.timeline.rewrite(packet, 0, Date.now(), 48_000)
-          : track.timeline.rewrite(packet, 0);
-        output[1] = (output[1]! & 0x80) | pt; output.writeUInt32BE(track.ssrc, 8);
+        const output = isNative
+          ? Buffer.from(packet)
+          : (track === session.audio && profile.codec === 'OPUS'
+            ? track.timeline.rewrite(packet, 0, Date.now(), 48_000)
+            : track.timeline.rewrite(packet, 0));
+        output[1] = (output[1]! & 0x80) | (pt & 0x7f);
+        output.writeUInt32BE(track.ssrc, 8);
         const csrcBytes = (output[0]! & 15) * 4;
         let header = 12 + csrcBytes;
         if (output[0]! & 16) header += 4 + output.readUInt16BE(header + 2) * 4;
@@ -298,21 +313,24 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       };
       const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
-        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
+        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: !!this.selected.talkbackAvailable, gop: true })
         : 'rtsp://127.0.0.1/stream');
+      const useNative = videoPlan.mode === 'passthrough' && profile.codec === 'OPUS' && typeof this.selected.source?.createRtpSession === 'function';
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
-        : videoPlan.mode === 'passthrough' && profile.codec === 'OPUS' && typeof this.selected.source?.createRtpSession === 'function'
+        : useNative
           ? new CameraUiNativeH264LiveSession(this.selected.source, profile,
             packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure, this.directRtspUrl)
           : new H264LiveRtpSession(this.runtime, input, profile, packet => send(packet, session.video, session.videoPort, profile.videoPt),
             packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
+      isNative = session.media instanceof CameraUiNativeH264LiveSession;
       try {
         await session.media.start();
       } catch (mediaError) {
         if (session.media instanceof CameraUiNativeH264LiveSession) {
           this.report('Camera.UI native RTP session failed, falling back to FFmpeg RTP', safeError(mediaError), request.sessionID);
           try { await session.media.close(); } catch { /* ignore */ }
+          isNative = false;
           session.media = new H264LiveRtpSession(this.runtime, input, profile,
             packet => send(packet, session.video, session.videoPort, profile.videoPt),
             packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
@@ -333,7 +351,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           catch (error) { failure(safeError(error)); }
         }
       }, 1_000); session.rtcp.unref();
-      const isNative = session.media instanceof CameraUiNativeH264LiveSession;
+      isNative = session.media instanceof CameraUiNativeH264LiveSession;
       this.report(`HomeKit negotiated H264 live: audio=${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; requestedVideo=${request.video.width}x${request.video.height}; sourceVideo=${sourceWidth}x${sourceHeight}; outputVideo=${videoPlan.outputWidth}x${videoPlan.outputHeight}; videoMode=${videoPlan.mode}; videoEncoder=${videoPlan.encoder ?? 'none'}; transport=${isNative ? 'CAMERA_UI_RTP_PASSTHROUGH' : 'FFMPEG_RTP'}; videoReencode=${videoPlan.mode !== 'passthrough'} (target=${session.address})`, undefined, request.sessionID);
     } catch (error) { await this.stopSession(request.sessionID); throw safeError(error); }
   }

@@ -7,7 +7,7 @@ import { h264VideoEncoderArgs, h264VideoFilter, type H264VideoPlan } from './Vid
 export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 8 | 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
   videoPlan?: H264VideoPlan; videoBitrateKbps?: number; videoFps?: number }
-export interface H264LiveSession { start(): Promise<void>; close(): Promise<void> }
+export interface H264LiveSession { start(): Promise<void>; close(): Promise<void>; sendAudioPacket?(packet: Buffer): void }
 
 /** In-memory native Camera.UI RTP streaming session: zero extra processes, zero RTSP socket contention. */
 export class CameraUiNativeH264LiveSession implements H264LiveSession {
@@ -87,9 +87,9 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
           bitrate: (this.profile.videoBitrateKbps ?? 2500) * 1000,
         },
         audio: {
-          codec: this.profile.codec === 'OPUS' ? 'opus' : 'aac',
+          codec: 'opus',
           mtu: 1200,
-          sampleRate: (this.profile.sampleRate ?? 24) * 1000,
+          sampleRate: 48000,
           channels: 1,
           ssrc: this.profile.audioSsrc,
           payloadType: this.profile.audioPt,
@@ -99,6 +99,14 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
     } catch (error) {
       await this.close();
       throw safeError(error);
+    }
+  }
+
+  sendAudioPacket(packet: Buffer): void {
+    try {
+      this.rtpSession?.sendAudioPacket?.(packet);
+    } catch {
+      // Ignore backchannel errors
     }
   }
 

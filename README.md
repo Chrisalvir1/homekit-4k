@@ -12,9 +12,10 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Working version 0.6.21** resolves the HomeKit live stream "Sin respuesta" timeout by
-responding immediately to HAP start requests without blocking on packets, optimizes multihome UDP routing,
-and fixes live audio to 48 kHz Opus without the screeching/distortion present in the official plugin.
+**Working version 0.6.22** resolves the HomeKit live stream "Sin respuesta" issue by
+strictly matching IP address versions in HAP prepareStream, preserving native RFC 6184 NAL unit integrity,
+and delivering crystal-clear 48 kHz Opus audio with video passthrough for $\le$1080p and Apple Silicon 2K hardware transcoding for >1080p.
+**Release 0.6.21** non-blocking H.264 start response.
 **Release 0.6.19** restores standard H.264 resolution choices in the HomeKit offer.
 **Release 0.6.18** added initial Opus negotiation handling. **Release 0.6.17** adds LAN-aware mDNS.
 Runtime behavior was validated on the developer MacBook with Camera.UI 2.3.0;
