@@ -9,6 +9,7 @@ import { SrtpContext } from '../hap/SrtpContext.ts';
 import { safeError, type H264AudioRuntime } from './AudioRuntime.ts';
 import { CameraUiNativeH264LiveSession, CameraUiTalkbackSession, H264LiveRtpSession, type H264LiveProfile, type H264LiveSession } from './LiveRtpSession.ts';
 import { resolveH264VideoPlan } from './VideoProcessing.ts';
+import { isH264RingSource } from './LiveAudioPolicy.ts';
 
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats; timeline: H264RtpContinuity; received: number; talkbackLogged?: boolean };
@@ -357,7 +358,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
         ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
         : 'rtsp://127.0.0.1/stream');
-      const useNative = profile.codec === 'OPUS' &&
+      const isRing = isH264RingSource(this.selected.source.name, this.selected.source);
+      const useNative = profile.codec === 'OPUS' && (this.selected.liveAudioCodec === 'OPUS' || isRing) &&
         typeof this.selected.source?.createRtpSession === 'function';
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)

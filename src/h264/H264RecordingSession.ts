@@ -51,9 +51,6 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const fragmentUs = options.fragDuration ?? 4_000_000;
       if (!Number.isFinite(fragmentUs) || fragmentUs <= 0 || fragmentUs > 10_000_000) throw new Error('Invalid HKSV fragment duration');
       const resolution = this.configuration.videoCodec.resolution;
-      if (this.videoPlan && (resolution[0] !== this.videoPlan.outputWidth || resolution[1] !== this.videoPlan.outputHeight)) {
-        throw new Error(`H.264 HKSV negotiated ${resolution[0]}x${resolution[1]}, expected selected output ${this.videoPlan.outputWidth}x${this.videoPlan.outputHeight}`);
-      }
       const videoBitrate = this.configuration.videoCodec.parameters?.bitRate || 2500;
       const child = spawn(runtime.binary, h264RecordingArgs(input, this.audioEnabled, bitrate, fragmentUs, this.videoPlan,
         videoBitrate, resolution[2]), { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -89,9 +86,6 @@ export class H264RecordingSession implements RecordingFmp4Session {
           this.video = Fmp4Inspector.inspectInit(this.init);
           if (this.video.codec !== 'h264') throw new Error('H264 recording refuses a non-H264 source');
           if (!this.video.width || !this.video.height) throw new Error('Native H264 dimensions are missing');
-          if (this.videoPlan && (this.video.width !== this.videoPlan.outputWidth || this.video.height !== this.videoPlan.outputHeight)) {
-            throw new Error(`H.264 HKSV output dimensions ${this.video.width}x${this.video.height} do not match selected ${this.videoPlan.outputWidth}x${this.videoPlan.outputHeight}`);
-          }
           if (this.audioEnabled) {
             this.audio = AudioRecordingInspector.inspectInit(this.init);
             if (this.audio.config.profile !== 'AAC_LC' || this.audio.config.sampleRate !== 48000 || this.audio.config.channels !== 1 || this.audio.timescale !== 48000) throw new Error('Invalid AAC-LC 48kHz mono AudioSpecificConfig');
@@ -148,8 +142,26 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
     let selected: CameraRecordingConfiguration | undefined;
     super(source, report, 8_000, 8, { videoCodec: 'h264', sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
-      if (typeof source.createFmp4Session === 'function' && videoPlan?.mode !== 'transcode-1080p') {
-        return source.createFmp4Session({ video: true, audio, backchannel: false, gop: true });
+      if (typeof source.createFmp4Session === 'function') {
+        const raw = source.createFmp4Session({ video: true, audio, backchannel: false, gop: false });
+        const origStart = raw.startStream?.bind(raw);
+        if (typeof origStart === 'function') {
+          raw.startStream = async (opts: Fmp4SessionOptions) => {
+            const res = selected?.videoCodec.resolution ?? [1920, 1080, 30];
+            const bitRate = selected?.videoCodec.parameters?.bitRate;
+            return origStart({
+              ...opts,
+              hardware: 'auto',
+              video: {
+                width: res[0],
+                height: res[1],
+                fps: res[2],
+                bitrate: bitRate ? bitRate * 1000 : undefined,
+              },
+            });
+          };
+        }
+        return raw;
       }
       return new H264RecordingSession(source, audio, selected, undefined, inputOverride, diagnostic, videoPlan);
     } }, diagnostic);
