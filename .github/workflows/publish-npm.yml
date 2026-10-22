@@ -57,4 +57,13 @@ jobs:
 
       - name: Publish with npm trusted publishing
         working-directory: bundle
-        run: npm publish --access public
+        if: github.event_name == 'push'
+        run: npm publish --access public --tag beta
+
+      - name: Point beta dist-tag at the published version
+        working-directory: bundle
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          package_name="$(node -p 'require("./package.json").name')"
+          package_version="$(node -p 'require("./package.json").version')"
+          npm dist-tag add "${package_name}@${package_version}" beta
