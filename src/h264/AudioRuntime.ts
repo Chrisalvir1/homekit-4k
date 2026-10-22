@@ -13,7 +13,7 @@ const probes = new Map<string, { expires: number; result: Promise<H264InputAudio
 export const safeError = (error: unknown): Error => new Error(new SecretRedactor().text(error instanceof Error ? error.message : String(error)));
 export function inputArgs(input: string): string[] {
   return /^rtsps?:/iu.test(input)
-    ? ['-fflags', '+discardcorrupt+nobuffer', '-flags', 'low_delay', '-thread_queue_size', '1024', '-probesize', '1000000', '-analyzeduration', '1500000', '-rtsp_transport', 'tcp', '-i', input]
+    ? ['-fflags', '+discardcorrupt+nobuffer', '-flags', 'low_delay', '-probesize', '250000', '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-i', input]
     : ['-i', input];
 }
 export async function capture(binary: string, args: string[], timeoutMs = 10_000): Promise<string> {

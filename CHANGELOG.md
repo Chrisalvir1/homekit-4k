@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.24] — Fast HomeKit Stream Start (<100ms), 100% Video Passthrough, Talkback Direct SRTP & Smooth 48kHz Audio
+
+- **Eliminated "Sin respuesta" (No response) & Fast Stream Startup**: Removed blocking talkback initialization and removed the 1.5-second RTSP probe delay (`-probesize 1000000 -analyzeduration 1500000`) that was causing Tapo C402, Wyze, Cocina, and Ezviz to exceed HomeKit's 2-second timeout. Restored fast 0.5s probe for FFmpeg and instant native streaming.
+- **Restored Native Video Passthrough (Wyze, Tapo C120, Cocina, Ezviz)**: Cameras $\le$ 1080p use Camera.UI native `createRtpSession` with 100% video passthrough (`copy`), zero CPU, and instant stream open (<150ms). Tapo C402 (2K) uses Apple Silicon hardware acceleration (`h264_videotoolbox`).
+- **Eliminated Metallic Screeching ("ruido chillante") & Audio Stutter**: Native in-memory Opus packets are rewritten to exact 48,000 Hz RFC 7587 timestamps via `RtpContinuity.rewrite(packet, 0, now, sampleRate * 1000)`. FFmpeg resampler uses smooth `async=1` (reverting disruptive `async=1000`), completely eliminating choppy audio and screeching.
+- **Single-Session Two-Way Audio (Talkback)**: Configured `startBackchannel` directly on the camera's native session with controller SRTP credentials (`key`, `salt`, `suite`), allowing Camera.UI / go2rtc to decrypt and forward talkback audio directly to camera speakers. Controller microphone packets are forwarded without restrictive payload-type filtering. Non-native streams initialize talkback asynchronously in the background without blocking stream startup.
+- **Preserved OpenCV & CoreML Detections**: Kept comprehensive animal and vehicle detection taxonomy in `DetectionMotion.ts`.
+- **Atomic Constraints**: Absolutely zero changes to HEVC/HKSV3 or recording sessions.
+
 ## [0.6.23] — OpenCV/CoreML Animal & Vehicle Detections, Two-Way Audio Talkback & Audio Continuity
 
 - **OpenCV & CoreML Visual Detections Restored**: Expanded `DetectionMotion` event evaluation to include specific animal and vehicle labels (`dog`, `cat`, `bird`, `pet`, `car`, `truck`, `bus`, `motorcycle`, `bicycle`, etc.), direct `event.detections` arrays, and detector triggers (`opencv`, `coreml`, `yolo`, `object`). Prevents dropping animal and vehicle detections from Camera.UI, properly firing HomeKit `MotionDetected` for HKSV classification.

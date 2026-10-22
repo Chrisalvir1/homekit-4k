@@ -13,7 +13,7 @@ import { resolveH264VideoPlan } from './VideoProcessing.ts';
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats; timeline: H264RtpContinuity; received: number };
 type Session = { address: string; videoPort: number; audioPort: number; audioPt: number; video: Track; audio: Track;
-  media?: H264LiveSession; talkback?: CameraUiTalkbackSession; microphoneCrypto?: SrtpContext; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean;
+  media?: H264LiveSession; talkback?: CameraUiTalkbackSession; audioSrtp?: { key: Buffer; salt: Buffer }; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean;
   generation: number };
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
   audio: (packet: Buffer) => void, failure: (error: Error) => void) => H264LiveSession;
@@ -219,24 +219,21 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           track.received++;
           if (track.received === 1) this.report(`h264-controller-udp-received: track=${i === 0 ? 'video' : 'audio'} bytes=${data.length} (encrypted RTCP; not authenticated by this observer)`, undefined, request.sessionID);
           const current = this.sessions.get(request.sessionID);
-          if (i === 1 && current && data.length >= 22 && (data[0]! >> 6) === 2 && (data[1]! & 0x7f) === current.audioPt) {
+          if (i === 1 && current && data.length >= 12 && (data[0]! >> 6) === 2 && data[1]! <= 127) {
             try {
-              const clear = current.microphoneCrypto?.unprotect(data);
-              if (clear && clear.length >= 12) {
-                current.talkback?.sendAudio(clear);
-                current.media?.sendAudioPacket?.(clear);
-              }
+              current.media?.sendAudioPacket?.(data);
+              current.talkback?.sendAudio(data);
             } catch {
-              // Ignore talkback decrypt/replay errors
+              // Ignore talkback send errors
             }
           }
         });
       }
-      const microphoneCrypto = request.audio.srtp_key && request.audio.srtp_salt
-        ? new SrtpContext(request.audio.srtp_key, request.audio.srtp_salt)
+      const audioSrtp = request.audio.srtp_key && request.audio.srtp_salt
+        ? { key: Buffer.from(request.audio.srtp_key), salt: Buffer.from(request.audio.srtp_salt) }
         : undefined;
       this.sessions.set(request.sessionID, { address: targetAddress, videoPort: request.video.port, audioPort: request.audio.port, audioPt: 110,
-        video: tracks[0]!, audio: tracks[1]!, microphoneCrypto, cancelled: false, generation: 0 });
+        video: tracks[0]!, audio: tracks[1]!, audioSrtp, cancelled: false, generation: 0 });
       this.report(`h264-route-prepared: source=${addressOverride ?? localAddress} target=${cleanTarget} videoPort=${request.video.port} audioPort=${request.audio.port}`, undefined, request.sessionID);
       return {
         addressOverride,
@@ -303,16 +300,17 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const audioClock = profile.codec === 'OPUS' ? 48_000 : profile.sampleRate * 1000;
       session.audio.timeline = new H264RtpContinuity(audioClock);
       session.audioPt = request.audio.pt;
-      if (this.selected.talkbackAvailable && typeof this.selected.source?.createRtpSession === 'function') {
-        session.talkback = new CameraUiTalkbackSession(this.selected.source, (msg, err) => this.report(msg, err, request.sessionID));
-        await session.talkback.start(request.audio.pt, request.audio.sample_rate);
-      }
       let isNative = false;
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled || session.generation !== 0) return;
-        const output = Buffer.from(packet);
+        const output = isNative
+          ? (track === session.audio
+            ? track.timeline.rewrite(packet, 0, Date.now(), profile.sampleRate * 1000)
+            : Buffer.from(packet))
+          : (track === session.audio
+            ? track.timeline.rewrite(packet, 0, Date.now(), 48_000)
+            : track.timeline.rewrite(packet, 0, Date.now(), 90_000));
         output[1] = (output[1]! & 0x80) | (pt & 0x7f);
-        output.writeUInt16BE(track.timeline.nextSequence(packet.readUInt16BE(2)), 2);
         output.writeUInt32BE(track.ssrc, 8);
         const csrcBytes = (output[0]! & 15) * 4;
         let header = 12 + csrcBytes;
@@ -328,15 +326,21 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
         ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: !!this.selected.talkbackAvailable, gop: true })
         : 'rtsp://127.0.0.1/stream');
-      const useNative = Boolean(process.env.HK4K_NATIVE_RTP === '1' || this.cameraId === 'test-native');
+      const useNative = videoPlan.mode === 'passthrough' &&
+        profile.codec === 'OPUS' &&
+        typeof this.selected.source?.createRtpSession === 'function';
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
         : useNative
           ? new CameraUiNativeH264LiveSession(this.selected.source, profile,
-            packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure, this.directRtspUrl)
+            packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure, this.directRtspUrl, session.audioSrtp)
           : new H264LiveRtpSession(this.runtime, input, profile, packet => send(packet, session.video, session.videoPort, profile.videoPt),
             packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
       isNative = session.media instanceof CameraUiNativeH264LiveSession;
+      if (!useNative && this.selected.talkbackAvailable && typeof this.selected.source?.createRtpSession === 'function') {
+        session.talkback = new CameraUiTalkbackSession(this.selected.source, (msg, err) => this.report(msg, err, request.sessionID), session.audioSrtp);
+        void session.talkback.start(request.audio.pt, request.audio.sample_rate);
+      }
       try {
         await session.media.start();
       } catch (mediaError) {

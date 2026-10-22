@@ -23,14 +23,16 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
     private readonly audio: (packet: Buffer) => void,
     private readonly failure: (error: Error) => void,
     private readonly directRtspUrl?: string,
+    private readonly audioSrtp?: { key: Buffer; salt: Buffer },
   ) {}
 
   async start(): Promise<void> {
     if (this.disposed) throw new Error('Camera.UI RTP session already closed');
     try {
+      const hasBackchannel = !!this.audioSrtp;
       const urlOrOptions = this.directRtspUrl ?? (typeof this.source.generateRTSPUrl === 'function'
-        ? this.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
-        : { video: true, audio: true, backchannel: false, gop: true });
+        ? this.source.generateRTSPUrl({ video: true, audio: true, backchannel: hasBackchannel, gop: true })
+        : { video: true, audio: true, backchannel: hasBackchannel, gop: true });
       const session = this.source.createRtpSession(urlOrOptions as unknown as string);
       if (!session || typeof session.startStream !== 'function' || !session.onVideoRtp?.subscribe) {
         throw new Error('Camera.UI source returned an invalid RTP session');
@@ -78,7 +80,7 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         hardware: 'auto',
         video: {
           codec: 'h264',
-          mtu: Math.max(256, this.profile.mtu - 10),
+          mtu: Math.max(256, this.profile.mtu - 16),
           ssrc: this.profile.videoSsrc,
           payloadType: this.profile.videoPt,
           fps: this.profile.videoFps ?? 30,
@@ -89,13 +91,28 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         audio: {
           codec: 'opus',
           mtu: 1200,
-          sampleRate: 48000,
+          sampleRate: this.profile.sampleRate * 1000,
           channels: 1,
           ssrc: this.profile.audioSsrc,
           payloadType: this.profile.audioPt,
           frameDuration: this.profile.packetTime ?? 20,
         },
       });
+
+      if (this.audioSrtp && typeof session.startBackchannel === 'function') {
+        await session.startBackchannel({
+          decoderCodec: this.profile.codec === 'OPUS' ? 'libopus' : 'libfdk_aac',
+          payloadType: this.profile.audioPt,
+          clockRate: 48000,
+          channels: 1,
+          fmtp: this.profile.codec === 'OPUS' ? 'minptime=10;useinbandfec=1' : undefined,
+          srtp: {
+            key: this.audioSrtp.key,
+            salt: this.audioSrtp.salt,
+            suite: 'AES_CM_128_HMAC_SHA1_80',
+          },
+        }).catch(() => undefined);
+      }
     } catch (error) {
       await this.close();
       throw safeError(error);
@@ -104,7 +121,7 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
 
   sendAudioPacket(packet: Buffer): void {
     try {
-      this.rtpSession?.sendAudioPacket?.(packet);
+      void this.rtpSession?.sendAudioPacket?.(packet);
     } catch {
       // Ignore backchannel errors
     }
@@ -149,7 +166,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1000:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
 }
 
@@ -161,9 +178,10 @@ export class CameraUiTalkbackSession {
   constructor(
     private readonly source: CameraDeviceSource,
     private readonly report: (msg: string, err?: Error) => void,
+    private readonly audioSrtp?: { key: Buffer; salt: Buffer },
   ) {}
 
-  async start(payloadType: number, sampleRate: number): Promise<void> {
+  async start(payloadType: number, _sampleRate: number): Promise<void> {
     if (this.closed || typeof this.source.createRtpSession !== 'function') return;
     try {
       const urlOrOptions = typeof this.source.generateRTSPUrl === 'function'
@@ -177,10 +195,15 @@ export class CameraUiTalkbackSession {
         await session.startBackchannel({
           decoderCodec: 'libopus',
           payloadType,
-          clockRate: sampleRate * 1000,
+          clockRate: 48000,
           channels: 1,
+          srtp: this.audioSrtp ? {
+            key: this.audioSrtp.key,
+            salt: this.audioSrtp.salt,
+            suite: 'AES_CM_128_HMAC_SHA1_80',
+          } : undefined,
         });
-        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=${sampleRate * 1000}`);
+        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=48000`);
       }
     } catch (error) {
       this.report('h264-talkback-start-failed', error instanceof Error ? error : new Error(String(error)));
