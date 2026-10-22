@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.26-beta.1] — H.264 live audio and authenticated talkback validation
+
+- Match Camera.UI HomeKit's negotiated Opus timestamp mapping and Sender Report clock; keep the 48 kHz source clock distinct from the Apple negotiated output timeline.
+- Advertise the actual kernel-selected RTP interface rather than a possibly stale HAP source address on multihomed hosts.
+- Authenticate/decrypt HomeKit microphone SRTP once in the H.264 delegate, then forward clear RTP to Camera.UI's backchannel. Preserve the Marker bit, use the negotiated payload type, and report initialization/forwarding failures.
+- Offer two-way audio only for a source with a confirmed return channel; close standalone talkback sessions and initialize them when native live falls back to FFmpeg.
+- Local build/typecheck/lint, regression checks and four bounded offline source-to-SRTP audio samples pass. Apple Home listening and physical speaker validation are pending on the Mac mini; this prerelease uses the beta npm tag and does not replace latest.
+- No changes to HEVC/HKSV3, H.264 recordings/detections, pairing data or camera configuration.
+
 ## [0.6.24] — Fast HomeKit Stream Start (<100ms), 100% Video Passthrough, Talkback Direct SRTP & Smooth 48kHz Audio
 
 - **Eliminated "Sin respuesta" (No response) & Fast Stream Startup**: Removed blocking talkback initialization and removed the 1.5-second RTSP probe delay (`-probesize 1000000 -analyzeduration 1500000`) that was causing Tapo C402, Wyze, Cocina, and Ezviz to exceed HomeKit's 2-second timeout. Restored fast 0.5s probe for FFmpeg and instant native streaming.

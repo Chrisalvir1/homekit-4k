@@ -13,6 +13,8 @@ export interface H264LiveSession { start(): Promise<void>; close(): Promise<void
 export class CameraUiNativeH264LiveSession implements H264LiveSession {
   private rtpSession?: RtpSession;
   private disposed = false;
+  private backchannelReady = false;
+  private sendFailureLogged = false;
   private closing?: Promise<void>;
   private subscriptions: Array<() => void> = [];
 
@@ -23,13 +25,14 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
     private readonly audio: (packet: Buffer) => void,
     private readonly failure: (error: Error) => void,
     private readonly directRtspUrl?: string,
-    private readonly audioSrtp?: { key: Buffer; salt: Buffer },
+    private readonly enableTalkback = false,
+    private readonly report: (message: string) => void = () => undefined,
   ) {}
 
   async start(): Promise<void> {
     if (this.disposed) throw new Error('Camera.UI RTP session already closed');
     try {
-      const hasBackchannel = !!this.audioSrtp;
+      const hasBackchannel = this.enableTalkback;
       const urlOrOptions = this.directRtspUrl ?? (typeof this.source.generateRTSPUrl === 'function'
         ? this.source.generateRTSPUrl({ video: true, audio: true, backchannel: hasBackchannel, gop: true })
         : { video: true, audio: true, backchannel: hasBackchannel, gop: true });
@@ -99,19 +102,26 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         },
       });
 
-      if (this.audioSrtp && typeof session.startBackchannel === 'function') {
-        await session.startBackchannel({
-          decoderCodec: this.profile.codec === 'OPUS' ? 'libopus' : 'libfdk_aac',
-          payloadType: this.profile.audioPt,
-          clockRate: this.profile.sampleRate * 1000,
-          channels: 1,
-          fmtp: this.profile.codec === 'OPUS' ? 'minptime=10;useinbandfec=1' : undefined,
-          srtp: {
-            key: this.audioSrtp.key,
-            salt: this.audioSrtp.salt,
-            suite: 'AES_CM_128_HMAC_SHA1_80',
-          },
-        }).catch(() => undefined);
+      if (this.enableTalkback && typeof session.startBackchannel === 'function') {
+        try {
+          await session.startBackchannel({
+            decoderCodec: this.profile.codec === 'OPUS' ? 'libopus' : 'libfdk_aac',
+            payloadType: this.profile.audioPt,
+            clockRate: this.profile.sampleRate * 1000,
+            channels: 1,
+            fmtp: this.profile.codec === 'OPUS' ? 'minptime=10;useinbandfec=1' : undefined,
+          });
+          const backchannelAvailable = session.hasBackchannel;
+          this.backchannelReady = backchannelAvailable === true;
+          this.report(backchannelAvailable === false
+            ? 'h264-talkback-backchannel-unavailable: RTSP source has no sendonly audio track'
+            : `h264-talkback-backchannel-ready: pt=${this.profile.audioPt} clock=${this.profile.sampleRate * 1000}`);
+        } catch (error) {
+          // A camera can still provide its live stream when its RTSP source
+          // does not expose a usable talkback track. Preserve the live path,
+          // but record the reason instead of silently hiding the failure.
+          this.report(`h264-talkback-backchannel-failed: ${safeError(error).message}`);
+        }
       }
     } catch (error) {
       await this.close();
@@ -120,11 +130,17 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
   }
 
   sendAudioPacket(packet: Buffer): void {
+    if (this.disposed || !this.backchannelReady) return;
+    // The H.264 delegate authenticates/decrypts the HomeKit SRTP packet once.
+    // Camera.UI consumes clear RTP here, so it must not decrypt it again.
+    const onError = (error: unknown) => {
+      if (this.sendFailureLogged) return;
+      this.sendFailureLogged = true;
+      this.report(`h264-talkback-forward-failed: ${safeError(error).message}`);
+    };
     try {
-      void this.rtpSession?.sendAudioPacket?.(packet);
-    } catch {
-      // Ignore backchannel errors
-    }
+      void Promise.resolve(this.rtpSession?.sendAudioPacket?.(packet)).catch(onError);
+    } catch (error) { onError(error); }
   }
 
   private fail(error: Error): void {
@@ -178,7 +194,6 @@ export class CameraUiTalkbackSession {
   constructor(
     private readonly source: CameraDeviceSource,
     private readonly report: (msg: string, err?: Error) => void,
-    private readonly audioSrtp?: { key: Buffer; salt: Buffer },
   ) {}
 
   async start(payloadType: number, _sampleRate: number): Promise<void> {
@@ -190,30 +205,29 @@ export class CameraUiTalkbackSession {
       const session = this.source.createRtpSession(urlOrOptions as unknown as string);
       if (!session) return;
       this.rtpSession = session;
-      await session.startStream?.({ video: undefined, audio: undefined }).catch(() => undefined);
+      await session.startStream({ video: undefined, audio: undefined });
       if (typeof session.startBackchannel === 'function') {
         await session.startBackchannel({
           decoderCodec: 'libopus',
           payloadType,
           clockRate: _sampleRate * 1000,
           channels: 1,
-          srtp: this.audioSrtp ? {
-            key: this.audioSrtp.key,
-            salt: this.audioSrtp.salt,
-            suite: 'AES_CM_128_HMAC_SHA1_80',
-          } : undefined,
         });
-        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=${_sampleRate * 1000}`);
+        const backchannelAvailable = (session as RtpSession & { hasBackchannel?: boolean }).hasBackchannel;
+        this.report(backchannelAvailable === false
+          ? 'h264-talkback-backchannel-unavailable: RTSP source has no sendonly audio track'
+          : `h264-talkback-backchannel-ready: pt=${payloadType} clock=${_sampleRate * 1000}`);
       }
     } catch (error) {
-      this.report('h264-talkback-start-failed', error instanceof Error ? error : new Error(String(error)));
+      this.report('h264-talkback-start-failed', safeError(error));
+      await this.close();
     }
   }
 
   sendAudio(packet: Buffer): void {
     if (this.closed || !this.rtpSession) return;
     try {
-      void this.rtpSession.sendAudioPacket?.(packet);
+      void Promise.resolve(this.rtpSession.sendAudioPacket?.(packet)).catch(error => this.report('h264-talkback-forward-failed', safeError(error)));
     } catch {
       // Ignore send errors
     }

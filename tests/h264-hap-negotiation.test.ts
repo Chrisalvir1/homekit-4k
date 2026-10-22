@@ -8,6 +8,7 @@ import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
 import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
 import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { safeError } from '../src/h264/AudioRuntime.ts';
+import { CameraUiNativeH264LiveSession } from '../src/h264/LiveRtpSession.ts';
 
 function packet(ssrc: number, pt: number, timestamp: number): Buffer {
   const data = Buffer.alloc(16); data[0] = 0x80; data[1] = pt | 0x80; data.writeUInt16BE(1, 2); data.writeUInt32BE(timestamp, 4); data.writeUInt32BE(ssrc, 8); data.set([1, 2, 3, 4], 12); return data;
@@ -56,6 +57,75 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
     assert.deepEqual(report.subarray(-10), tag); assert.equal(report.readUInt32BE(4), prepared.audio.ssrc);
     await delegate.stopSession('h264-session'); await delegate.stopSession('h264-session'); assert.equal(stopped, 1);
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
+});
+
+test('H264 talkback advertises the bound LAN address and forwards marker-bit Opus microphone RTP', async () => {
+  const video = await receiver(), audio = await receiver();
+  const reports: string[] = [];
+  let receivedMicPackets = 0;
+  let clearMicrophone: Buffer | undefined;
+  const micSender = new SrtpContext(Buffer.alloc(16, 1), Buffer.alloc(14, 2));
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'talkback',
+    { source, inspection, talkbackAvailable: true }, message => reports.push(message), runtime,
+    () => ({ start: async () => undefined, close: async () => undefined,
+      sendAudioPacket: data => { receivedMicPackets++; clearMicrophone = data; } }));
+  const mic = createSocket('udp4');
+  try {
+    assert.equal(delegate.options().audio?.twoWayAudio, true);
+    const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({
+      sessionID: 'h264-talkback', sourceAddress: '127.0.0.2', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 },
+      audio: { port: audio.port, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16, 1), srtp_salt: Buffer.alloc(14, 2) },
+    } as PrepareStreamRequest, (error, result) => error ? reject(error) : resolve(result!)));
+    assert.equal(prepared.addressOverride, '127.0.0.1', 'the controller must use the address of the bound RTP sockets');
+    const audioEndpoint = prepared.audio;
+    if (!audioEndpoint || !('port' in audioEndpoint)) throw new Error('Missing prepared audio RTP endpoint');
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'h264-talkback' } as StreamingRequest,
+      error => error ? reject(error) : resolve()));
+
+    const markerPacket = packet(0x12345678, 110, 960);
+    await new Promise<void>((resolve, reject) => mic.send(micSender.protect(markerPacket), audioEndpoint.port, prepared.addressOverride!, error => error ? reject(error) : resolve()));
+    for (let i = 0; i < 20 && receivedMicPackets === 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(receivedMicPackets, 1, 'negotiated Opus RTP with M=1 must reach the media backchannel');
+    assert.deepEqual(clearMicrophone, markerPacket, 'Camera.UI must receive authenticated clear RTP, without the SRTP tag');
+    assert.ok(reports.some(message => message.includes('h264-talkback-authenticated')));
+    const tampered = micSender.protect(packet(0x12345678, 110, 1920));
+    tampered[tampered.length - 1]! ^= 1;
+    await new Promise<void>((resolve, reject) => mic.send(tampered, audioEndpoint.port, prepared.addressOverride!, error => error ? reject(error) : resolve()));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(receivedMicPackets, 1, 'unauthenticated microphone packets must not reach Camera.UI');
+  } finally {
+    await delegate.close(); micSender.close(); mic.close(); video.socket.close(); audio.socket.close();
+  }
+});
+
+test('H264 native backchannel consumes clear microphone RTP without a second SRTP decrypt', async () => {
+  let config: Record<string, unknown> | undefined;
+  let forwarded: Buffer | undefined;
+  const observable = { subscribe: () => ({ unsubscribe() {} }) };
+  const backend = {
+    onVideoRtp: observable, onAudioRtp: observable, onError: observable,
+    hasBackchannel: true,
+    startStream: async () => undefined,
+    startBackchannel: async (value: Record<string, unknown>) => { config = value; },
+    sendAudioPacket: async (data: Buffer) => { forwarded = data; }, stop: async () => undefined,
+  };
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test', createRtpSession: () => backend } as unknown as CameraDeviceSource;
+  const session = new CameraUiNativeH264LiveSession(source, {
+    codec: 'OPUS', sampleRate: 24, packetTime: 20, bitrateKbps: 32, variableBitrate: true,
+    videoSsrc: 1, audioSsrc: 2, videoPt: 99, audioPt: 110, mtu: 1200,
+  }, () => undefined, () => undefined, () => assert.fail('media must remain running'), undefined, true);
+  try {
+    await session.start();
+    assert.equal(config?.clockRate, 24000);
+    assert.equal(config?.payloadType, 110);
+    assert.equal(config?.srtp, undefined, 'SRTP authentication belongs to the H.264 delegate');
+    const clear = packet(1234, 110, 480);
+    session.sendAudioPacket(clear);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(forwarded, clear);
+  } finally { await session.close(); }
 });
 
 test('paired controllers with a legacy 720p request start the selected 1080p H264 plan without changing audio', async () => {
@@ -313,13 +383,13 @@ test('H264 delegates directly to Camera.UI native RTP session without spawning F
   }
 });
 
-test('H264 live stream preserves RFC 7587 48kHz Opus RTP clock regardless of negotiated 24kHz/16kHz sample rate', async () => {
+test('H264 live stream maps 48kHz Opus source timestamps to the HomeKit negotiated audio clock', async () => {
   const video = await receiver(), audio = await receiver();
   const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
   const factory: H264LiveFactory = (_input, profile, sendVideo, sendAudio) => ({
     start: async () => {
       sendVideo(packet(profile.videoSsrc, profile.videoPt, 90_000));
-      // Simulate two 20ms Opus frames from FFmpeg (delta = 960 ticks at 48 kHz)
+      // Native Camera.UI and FFmpeg both produce Opus RTP on a 48 kHz clock.
       sendAudio(packet(profile.audioSsrc, profile.audioPt, 1_000_000));
       sendAudio(packet(profile.audioSsrc, profile.audioPt, 1_000_960));
     },
@@ -352,7 +422,7 @@ test('H264 live stream preserves RFC 7587 48kHz Opus RTP clock regardless of neg
     const ts1 = p1.readUInt32BE(4);
     const ts2 = p2.readUInt32BE(4);
     const delta = (ts2 - ts1) >>> 0;
-    assert.equal(delta, 960, 'Opus RTP delta between consecutive 20ms packets must be exactly 960 ticks (48kHz clock) for HomeKit');
+    assert.equal(delta, 480, '20ms Opus source packets map from 960 ticks at 48kHz to 480 ticks at negotiated 24kHz');
   } finally {
     await delegate.close();
     video.socket.close();
