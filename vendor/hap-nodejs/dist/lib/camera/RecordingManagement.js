@@ -471,14 +471,17 @@ class RecordingManagement {
         const currentConfigurationHash = this.computeConfigurationHash(serialized.configurationHash.algorithm);
         hksvDebug("deserialize: hasSavedSelectedConfig=%s savedHash=%s currentHash=%s hashMatch=%s recordingActive=%s", !!serialized.selectedConfiguration, serialized.configurationHash?.hash?.slice(0, 12), currentConfigurationHash.slice(0, 12), currentConfigurationHash === serialized.configurationHash?.hash, serialized.recordingActive);
         if (serialized.selectedConfiguration) {
-            if (currentConfigurationHash === serialized.configurationHash.hash) {
+            try {
                 this.selectedConfiguration = {
                     base64: serialized.selectedConfiguration,
                     parsed: this.parseSelectedConfiguration(serialized.selectedConfiguration),
                 };
+                if (currentConfigurationHash !== serialized.configurationHash?.hash) {
+                    hksvDebug("deserialize: restored saved selectedConfiguration despite configuration hash change");
+                }
             }
-            else {
-                hksvDebug("deserialize: discarding saved selectedConfiguration — supportedConfiguration hash changed since last run");
+            catch (err) {
+                hksvDebug("deserialize: discarding saved selectedConfiguration — failed to parse: %s", err);
                 changedState = true;
             }
         }
