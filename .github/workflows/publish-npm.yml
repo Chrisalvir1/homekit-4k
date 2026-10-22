@@ -4,7 +4,18 @@ on:
   push:
     tags:
       - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to publish
+        required: true
+        type: string
+
+concurrency:
+  group: npm-${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -18,6 +29,8 @@ jobs:
     steps:
       - name: Check out release tag
         uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.release_tag || github.event.release.tag_name || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -33,10 +46,12 @@ jobs:
 
       - name: Verify release tag matches package version
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
         run: |
           expected="v$(node -p 'require("./package.json").version')"
-          test "$GITHUB_REF_NAME" = "$expected" || {
-            echo "Tag $GITHUB_REF_NAME does not match package version $expected" >&2
+          test "$RELEASE_TAG" = "$expected" || {
+            echo "Tag $RELEASE_TAG does not match package version $expected" >&2
             exit 1
           }
 
@@ -57,13 +72,11 @@ jobs:
 
       - name: Publish with npm trusted publishing
         working-directory: bundle
-        if: github.event_name == 'push'
-        run: npm publish --access public --tag beta
-
-      - name: Point beta dist-tag at the published version
-        working-directory: bundle
-        if: github.event_name == 'workflow_dispatch'
         run: |
           package_name="$(node -p 'require("./package.json").name')"
           package_version="$(node -p 'require("./package.json").version')"
-          npm dist-tag add "${package_name}@${package_version}" beta
+          if npm view "${package_name}@${package_version}" version --registry=https://registry.npmjs.org/ > /dev/null 2>&1; then
+            echo "${package_name}@${package_version} is already published; immutable version retained."
+            exit 0
+          fi
+          npm publish --access public --tag beta
