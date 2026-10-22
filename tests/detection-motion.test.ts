@@ -34,3 +34,14 @@ test('motion event bridge isolates cameras, overlapping events and nonvisual tri
   applyDetectionMotion(first, 'end', {});
   assert.equal(first.size, 0);
 });
+
+test('OpenCV and CoreML direct detections and specific animal/vehicle types trigger motion', () => {
+  const active = new Set<string>();
+  assert.equal(applyDetectionMotion(active, 'start', { id: 'dog-event', types: ['dog'] }), true);
+  assert.equal(active.has('dog-event'), true);
+  assert.equal(applyDetectionMotion(active, 'start', { id: 'car-event', types: ['opencv'], detections: [{ label: 'car' }] }), true);
+  assert.equal(active.has('car-event'), true);
+  assert.equal(applyDetectionMotion(active, 'start', { id: 'bird-event', types: ['coreml'], segments: [{ attributes: [{ type: 'bird', label: 'falcon' }] }] }), true);
+  assert.equal(active.has('bird-event'), true);
+  assert.deepEqual(detectionCategories({ detections: [{ label: 'cat' }], types: ['vehicle'] }), ['animal', 'vehicle']);
+});

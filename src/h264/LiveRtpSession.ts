@@ -149,8 +149,63 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1000:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
+}
+
+/** Standalone talkback session managing the camera speaker backchannel via Camera.UI / go2rtc. */
+export class CameraUiTalkbackSession {
+  private rtpSession?: RtpSession;
+  private closed = false;
+
+  constructor(
+    private readonly source: CameraDeviceSource,
+    private readonly report: (msg: string, err?: Error) => void,
+  ) {}
+
+  async start(payloadType: number, sampleRate: number): Promise<void> {
+    if (this.closed || typeof this.source.createRtpSession !== 'function') return;
+    try {
+      const urlOrOptions = typeof this.source.generateRTSPUrl === 'function'
+        ? this.source.generateRTSPUrl({ video: false, audio: 'opus', backchannel: true, gop: false })
+        : { video: false, audio: 'opus', backchannel: true, gop: false };
+      const session = this.source.createRtpSession(urlOrOptions as unknown as string);
+      if (!session) return;
+      this.rtpSession = session;
+      await session.startStream?.({ video: undefined, audio: undefined }).catch(() => undefined);
+      if (typeof session.startBackchannel === 'function') {
+        await session.startBackchannel({
+          decoderCodec: 'libopus',
+          payloadType,
+          clockRate: sampleRate * 1000,
+          channels: 1,
+        });
+        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=${sampleRate * 1000}`);
+      }
+    } catch (error) {
+      this.report('h264-talkback-start-failed', error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  sendAudio(packet: Buffer): void {
+    if (this.closed || !this.rtpSession) return;
+    try {
+      void this.rtpSession.sendAudioPacket?.(packet);
+    } catch {
+      // Ignore send errors
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    try {
+      await this.rtpSession?.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    this.rtpSession = undefined;
+  }
 }
 /** One demuxer: native H264 packets and normalized audio share the input timeline. */
 export class H264LiveRtpSession implements H264LiveSession {
@@ -183,6 +238,9 @@ export class H264LiveRtpSession implements H264LiveSession {
       });
       await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     } catch (error) { await this.close(); throw safeError(error); }
+  }
+  sendAudioPacket(_packet: Buffer): void {
+    // Talkback is forwarded via CameraUiTalkbackSession
   }
   private fail(error: Error): void { if (this.cancelled) return; this.failure(safeError(error)); void this.close(); }
   async close(): Promise<void> {
