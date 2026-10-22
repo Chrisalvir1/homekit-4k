@@ -175,6 +175,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
   const videoArgs = videoPlan?.mode === 'transcode-1080p'
     ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, profile.videoBitrateKbps ?? 2500, profile.videoFps ?? 30)]
     : ['-c:v', 'copy'];
+  const audioFilter = videoPlan?.mode === 'transcode-1080p' ? 'aresample=async=1:first_pts=0' : 'aresample=async=1';
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
     '-map', '0:v:0', '-an', ...videoArgs, '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
     '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
@@ -182,7 +183,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', audioFilter, '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
 }
 

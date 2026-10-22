@@ -99,7 +99,9 @@ export class H264RecordingSession implements RecordingFmp4Session {
         if (!video.count || video.keyframeIndices[0] !== 0) throw new Error('H264 HKSV fragment must contain video and start at a keyframe');
         if (this.audio) {
           const audio = AudioRecordingInspector.inspectFragment(fragment, this.audio);
-          if (this.nextAudioTime !== undefined && Math.abs(audio.decodeTime - this.nextAudioTime) > 1) throw new Error('H264 HKSV AAC decode timeline is discontinuous');
+          if (this.nextAudioTime !== undefined && Math.abs(audio.decodeTime - this.nextAudioTime) > 48000) {
+            this.report('h264-audio-discontinuous', { expected: this.nextAudioTime, actual: audio.decodeTime });
+          }
           this.nextAudioTime = audio.endDecodeTime;
         }
         if (this.queue.length >= 8 || this.queue.reduce((sum, data) => sum + data.length, 0) + fragment.length > 64 * 1024 * 1024) throw new Error('H264 HKSV consumer queue exceeded bounds');
@@ -142,27 +144,6 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
     let selected: CameraRecordingConfiguration | undefined;
     super(source, report, 8_000, 8, { videoCodec: 'h264', sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
-      if (typeof source.createFmp4Session === 'function') {
-        const raw = source.createFmp4Session({ video: true, audio, backchannel: false, gop: false });
-        const origStart = raw.startStream?.bind(raw);
-        if (typeof origStart === 'function') {
-          raw.startStream = async (opts: Fmp4SessionOptions) => {
-            const res = selected?.videoCodec.resolution ?? [1920, 1080, 30];
-            const bitRate = selected?.videoCodec.parameters?.bitRate;
-            return origStart({
-              ...opts,
-              hardware: 'auto',
-              video: {
-                width: res[0],
-                height: res[1],
-                fps: res[2],
-                bitrate: bitRate ? bitRate * 1000 : undefined,
-              },
-            });
-          };
-        }
-        return raw;
-      }
       return new H264RecordingSession(source, audio, selected, undefined, inputOverride, diagnostic, videoPlan);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
