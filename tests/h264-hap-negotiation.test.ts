@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto';
 import type { CameraDeviceSource } from '@camera.ui/sdk';
 import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
-import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
+import { H264CameraStreamDelegate, h264AudioRtpClockRate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
 import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { safeError } from '../src/h264/AudioRuntime.ts';
 import { CameraUiNativeH264LiveSession } from '../src/h264/LiveRtpSession.ts';
@@ -60,33 +60,46 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
-test('live H.264 audio policy preserves Ring Opus and selects AAC-ELD for other camera sources', () => {
+test('live H.264 audio policy preserves Ring Opus, prefers AAC-ELD, and falls back to Opus when unavailable', () => {
   assert.equal(h264LiveAudioCodec('Ring Lavandería', {} as CameraDeviceSource), 'OPUS');
   assert.equal(h264LiveAudioCodec('Patio', { _id: 'cui_ring_patio_p2p' } as unknown as CameraDeviceSource), 'OPUS');
   assert.equal(h264LiveAudioCodec('Tapo C120', { _id: 'tapo_c120' } as unknown as CameraDeviceSource), 'AAC_ELD');
+  assert.equal(h264LiveAudioCodec('Tapo C120', { _id: 'tapo_c120' } as unknown as CameraDeviceSource, false), 'OPUS');
   assert.equal(h264LiveAudioCodec('Wyze', { name: 'Wyze Cam v3' } as unknown as CameraDeviceSource), 'AAC_ELD');
 });
 
-test('H264 AAC-ELD policy advertises AAC-ELD exclusively after runtime encoder verification', () => {
+test('H264 fallback Opus uses the RFC 7587 48 kHz RTP clock while Ring retains its validated clock', () => {
+  assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection }, 'OPUS', 24), 24_000);
+  assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection, liveAudioRtpClockRate: 48_000 }, 'OPUS', 24), 48_000);
+  assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection }, 'AAC_ELD', 24), 24_000);
+});
+
+test('H264 AAC-ELD policy prefers AAC-ELD and retains Opus for controllers with a cached profile', () => {
   const source = {} as CameraDeviceSource;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-eld', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: true });
   assert.deepEqual(delegate.options().audio?.codecs, [
-    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
+    { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
   ]);
   const unavailable = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-missing', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: false });
-  assert.deepEqual(unavailable.options().audio?.codecs, [], 'never expose the known-problematic Opus fallback');
+  assert.deepEqual(unavailable.options().audio?.codecs, [], 'AAC-ELD must not be advertised without a verified encoder');
+  const ring = new H264CameraStreamDelegate({} as CameraUiAdapter, 'ring',
+    { source, inspection, liveAudioCodec: 'OPUS' }, () => undefined, { ...runtime, aacEld: true });
+  assert.deepEqual(ring.options().audio?.codecs, [
+    { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+  ], 'Ring keeps its established Opus-only negotiation');
 });
 
-test('H264 AAC-ELD policy accepts only HomeKit AAC-ELD and configures the live encoder at the negotiated rate', async () => {
+test('H264 AAC-ELD policy accepts negotiated AAC-ELD and cached Opus at their negotiated rates', async () => {
   const video = await receiver(), audio = await receiver();
   const source = {} as CameraDeviceSource;
-  let selectedCodec: string | undefined;
+  const selectedCodecs: string[] = [];
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-live', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: true }, (_input, profile, sendVideo, sendAudio) => ({
       start: async () => {
-        selectedCodec = profile.codec;
+        selectedCodecs.push(profile.codec);
         assert.equal(profile.sampleRate, 24);
         sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000));
         sendAudio(packet(profile.audioSsrc, profile.audioPt, 480));
@@ -100,9 +113,18 @@ test('H264 AAC-ELD policy accepts only HomeKit AAC-ELD and configures the live e
     await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'aac-live',
       audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld', sample_rate: 24, pt: 111 } } as StreamingRequest,
     error => error ? reject(error) : resolve()));
-    assert.equal(selectedCodec, 'AAC_ELD');
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(audio.packets.length > 0);
+    await delegate.stopSession('aac-live');
+
+    await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({ sessionID: 'opus-cached',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
+    (error, result) => error ? reject(error) : resolve(result!)));
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'opus-cached' } as StreamingRequest,
+      error => error ? reject(error) : resolve()));
+    assert.deepEqual(selectedCodecs, ['AAC_ELD', 'OPUS']);
+    assert.equal(h264AudioRtpClockRate({ source, inspection, liveAudioRtpClockRate: 48_000 }, 'OPUS', 24), 48_000);
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 

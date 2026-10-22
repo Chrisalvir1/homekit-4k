@@ -18,6 +18,10 @@ type Session = { address: string; videoPort: number; audioPort: number; audioPt:
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
   audio: (packet: Buffer) => void, failure: (error: Error) => void) => H264LiveSession;
 
+export function h264AudioRtpClockRate(selected: SelectedCameraStream, codec: 'OPUS' | 'AAC_ELD', sampleRate: 16 | 24): number {
+  return codec === 'OPUS' ? selected.liveAudioRtpClockRate ?? sampleRate * 1_000 : sampleRate * 1_000;
+}
+
 export function h264SenderReport(track: { ssrc: number; stats: Stats }, clock: number, cname: string, now = Date.now()): Buffer {
   const sr = Buffer.alloc(28); sr[0] = 0x80; sr[1] = 200; sr.writeUInt16BE(6, 2); sr.writeUInt32BE(track.ssrc >>> 0, 4);
   sr.writeUInt32BE((Math.floor(now / 1000) + 2_208_988_800) >>> 0, 8);
@@ -84,9 +88,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         twoWayAudio: !!this.selected.talkbackAvailable,
         codecs: this.selected.liveAudioCodec === 'AAC_ELD'
           ? (this.runtime.aacEld
-            ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }]
+            // Some HomeKit controllers keep a previously negotiated Opus
+            // profile (notably iPhone on the local LAN) and send it in START
+            // even after this accessory advertises AAC-ELD. Advertise AAC
+            // first, while also accepting the Opus fallback for that request.
+            ? [
+              { type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [24 as const] },
+              { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] },
+            ]
             : [])
-          : [{ type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] }],
+          : [{ type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }],
       },
     };
   }
@@ -281,13 +292,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
     try {
       const codec = request.audio.codec === 'OPUS'
-        ? this.selected.liveAudioCodec === 'AAC_ELD' ? undefined : 'OPUS'
+        ? this.selected.liveAudioCodec === 'AAC_ELD' && !this.runtime.aacEld ? undefined : 'OPUS'
         : (request.audio.codec === 'AAC-eld' || (request.audio.codec as string) === 'AAC_ELD') && this.runtime.aacEld
-          ? this.selected.liveAudioCodec === 'OPUS' ? undefined : 'AAC_ELD'
+          ? this.selected.liveAudioCodec === 'AAC_ELD' ? 'AAC_ELD' : undefined
           : undefined;
       const sampleRate = request.audio.sample_rate;
+      const packetTime = request.audio.packet_time ?? 20;
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||
-        ![8, 16, 24].includes(sampleRate)) throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
+        (codec === 'AAC_ELD' ? sampleRate !== 24 || packetTime !== 20 : ![16, 24].includes(sampleRate))) {
+        throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
+      }
       const sourceWidth = this.selected.inspection.width?.value;
       const sourceHeight = this.selected.inspection.height?.value;
       const videoPlan = this.videoPlan();
@@ -302,7 +316,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       }
       if (!Number.isInteger(request.video.mtu) || request.video.mtu < 256 || request.video.mtu > 1500) throw new Error('Invalid negotiated RTP MTU');
       if (request.audio.max_bit_rate !== undefined && (!Number.isFinite(request.audio.max_bit_rate) || request.audio.max_bit_rate < 6)) throw new Error('Invalid negotiated audio bitrate');
-      const profile: H264LiveProfile = { codec, sampleRate: sampleRate as 8 | 16 | 24, packetTime: request.audio.packet_time ?? 20,
+      const profile: H264LiveProfile = { codec, sampleRate: sampleRate as 16 | 24, packetTime,
         bitrateKbps: Math.min(64, request.audio.max_bit_rate ?? 48), variableBitrate: request.audio.bit_rate === 0,
         videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
         videoPlan, videoBitrateKbps: request.video.max_bit_rate ?? 2500, videoFps: request.video.fps };
@@ -310,7 +324,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       // input clock. Camera.UI's own HomeKit delegate rescales those RTP
       // timestamps to the clock negotiated with Apple before sending them.
       // Keep the SR clock on that same negotiated timeline.
-      const audioClock = profile.sampleRate * 1000;
+      const audioClock = h264AudioRtpClockRate(this.selected, profile.codec, profile.sampleRate);
       session.audio.timeline = new H264RtpContinuity(audioClock);
       session.audioPt = request.audio.pt;
       let isNative = false;

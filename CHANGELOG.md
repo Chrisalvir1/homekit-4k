@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.26-beta.4] — H.264 Wi-Fi live negotiation fallback
+
+- The Mac mini log showed that an iPhone on the local Wi-Fi completed HAP `PREPARE`, then requested Opus at 24 kHz in `START`; beta.3 advertised only AAC-ELD and rejected the request before sending RTP. This explains why cellular playback through the Home Hub worked while direct local playback failed.
+- Keep AAC-ELD 24 kHz first for non-Ring H.264 cameras and also advertise/accept Opus at 16/24 kHz for controllers using a cached Opus selection. Use the RFC 7587 48 kHz RTP clock for this Opus route. Ring remains on its existing Opus-only profile.
+- HEVC/HKSV3, H.264 recording/detection, pairing, video passthrough and camera settings are unchanged. Unit/integration checks pass; direct iPhone Wi-Fi playback still needs confirmation after installation.
+
 ## [0.6.26-beta.3] — H.264 live audio AAC-ELD fallback; preserve Ring Opus
 
 - H.264 non-Ring sources now advertise AAC-ELD only, and only after the installed Camera.UI FFmpeg passes an actual AAC-ELD encode check. This prevents HomeKit choosing the Opus route that the latest iPhone log shows on C120, Wyze, EZVIZ and C402.

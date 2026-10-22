@@ -21,6 +21,8 @@ export interface SelectedCameraStream {
   talkbackAvailable?: boolean;
   /** Live H.264 audio codec policy. Ring stays on its known-good Opus path. */
   liveAudioCodec?: 'OPUS' | 'AAC_ELD';
+  /** Opus RTP always uses 48 kHz for non-Ring paths; retain Ring's verified timeline. */
+  liveAudioRtpClockRate?: 24_000 | 48_000;
   h264VideoPlan?: H264VideoPlan;
 }
 

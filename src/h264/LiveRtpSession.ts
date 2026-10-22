@@ -4,7 +4,7 @@ import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
 import { h264VideoEncoderArgs, h264VideoFilter, type H264VideoPlan } from './VideoProcessing.ts';
 
-export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 8 | 16 | 24; packetTime: number;
+export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
   videoPlan?: H264VideoPlan; videoBitrateKbps?: number; videoFps?: number }
 export interface H264LiveSession { start(): Promise<void>; close(): Promise<void>; sendAudioPacket?(packet: Buffer): void }
