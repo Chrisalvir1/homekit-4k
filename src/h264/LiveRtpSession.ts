@@ -182,7 +182,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=first_pts=0', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1', '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
 }
 
@@ -196,7 +196,7 @@ export class CameraUiTalkbackSession {
     private readonly report: (msg: string, err?: Error) => void,
   ) {}
 
-  async start(payloadType: number, _sampleRate: number): Promise<void> {
+  async start(codec: 'OPUS' | 'AAC_ELD', payloadType: number, _sampleRate: number): Promise<void> {
     if (this.closed || typeof this.source.createRtpSession !== 'function') return;
     try {
       const urlOrOptions = typeof this.source.generateRTSPUrl === 'function'
@@ -208,10 +208,11 @@ export class CameraUiTalkbackSession {
       await session.startStream({ video: undefined, audio: undefined });
       if (typeof session.startBackchannel === 'function') {
         await session.startBackchannel({
-          decoderCodec: 'libopus',
+          decoderCodec: codec === 'OPUS' ? 'libopus' : 'libfdk_aac',
           payloadType,
           clockRate: _sampleRate * 1000,
           channels: 1,
+          fmtp: codec === 'OPUS' ? 'minptime=10;useinbandfec=1' : undefined,
         });
         const backchannelAvailable = (session as RtpSession & { hasBackchannel?: boolean }).hasBackchannel;
         this.report(backchannelAvailable === false

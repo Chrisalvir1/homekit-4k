@@ -303,7 +303,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       // Its encoder still emits complete 480-sample AUs at 24 kHz. Do not
       // reject the controller's packet-time preference before opening media.
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||
-        (codec === 'AAC_ELD' ? sampleRate !== 24 || ![20, 30, 40, 60].includes(packetTime) : ![16, 24].includes(sampleRate))) {
+        (codec === 'AAC_ELD' ? ![16, 24].includes(sampleRate) || ![20, 30, 40, 60].includes(packetTime) : ![16, 24].includes(sampleRate))) {
         throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
       }
       const sourceWidth = this.selected.inspection.width?.value;
@@ -355,7 +355,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       };
       const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
-        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: !!this.selected.talkbackAvailable, gop: true })
+        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
         : 'rtsp://127.0.0.1/stream');
       const useNative = profile.codec === 'OPUS' &&
         typeof this.selected.source?.createRtpSession === 'function';
@@ -386,7 +386,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       if (session.media instanceof H264LiveRtpSession && this.selected.talkbackAvailable &&
         typeof this.selected.source?.createRtpSession === 'function') {
         session.talkback = new CameraUiTalkbackSession(this.selected.source, (msg, err) => this.report(msg, err, request.sessionID));
-        void session.talkback.start(request.audio.pt, request.audio.sample_rate);
+        void session.talkback.start(profile.codec, request.audio.pt, request.audio.sample_rate);
       }
       if (session.cancelled) throw new Error('H264 live startup cancelled');
       const cname = `h264-${randomBytes(8).toString('hex')}`;

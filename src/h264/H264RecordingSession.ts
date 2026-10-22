@@ -15,7 +15,7 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
     : ['-c:v', 'copy'];
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input), '-map', '0:v:0', ...video,
     ...(audio ? ['-map', '0:a:0?', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '1',
-      '-b:a', `${bitrate}k`, '-af', 'aresample=async=1:first_pts=0'] : ['-an']),
+      '-b:a', `${bitrate}k`, '-af', 'aresample=async=1'] : ['-an']),
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
     '-flush_packets', '1', '-f', 'mp4', 'pipe:1'];
 }
@@ -43,12 +43,9 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const runtime = await inspectH264AudioRuntime(this.binaryPath);
       const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: true });
       if (this.audioEnabled) {
-        try {
-          const observed = await probeH264Audio(input, runtime.binary);
-          this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels });
-        } catch (probeError) {
-          this.report('h264-audio-input-fallback', { message: probeError instanceof Error ? probeError.message : String(probeError) });
-        }
+        void probeH264Audio(input, runtime.binary)
+          .then(observed => this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels }))
+          .catch(probeError => this.report('h264-audio-input-fallback', { message: probeError instanceof Error ? probeError.message : String(probeError) }));
       }
       if (this.stopping) throw new Error('H264 recording startup cancelled');
       const fragmentUs = options.fragDuration ?? 4_000_000;
@@ -151,6 +148,9 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
     let selected: CameraRecordingConfiguration | undefined;
     super(source, report, 8_000, 8, { videoCodec: 'h264', sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
+      if (typeof source.createFmp4Session === 'function' && videoPlan?.mode !== 'transcode-1080p') {
+        return source.createFmp4Session({ video: true, audio, backchannel: false, gop: true });
+      }
       return new H264RecordingSession(source, audio, selected, undefined, inputOverride, diagnostic, videoPlan);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
