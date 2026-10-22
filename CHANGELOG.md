@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.20] — Fix H.264 live Opus RFC 7587 48kHz clock & Baseline profile
+
+- Fixed Opus RTP timestamp clock to maintain the RFC 7587 standard 48,000 Hz
+  timeline regardless of negotiated sample rate (8, 16, or 24 kHz), preventing
+  audio buffer underruns, pacing mismatch, and silence in Apple HomeKit live streams.
+- Aligned RTCP Sender Report timestamps with the 48 kHz Opus audio clock for
+  exact A/V lip-sync with the 90 kHz video clock.
+- Restricted H.264 live streaming video profile advertisement to Baseline (`[0]`)
+  as mandated by Apple HomeKit HAP for SRTP live streams.
+- All HEVC/HKSV3 streaming, recording, detection, and pairing logic remain
+  strictly untouched (atomic rule).
+
 ## [0.6.19] — Restore H.264 live negotiation presets
 
 - Restore the ten standard HomeKit H.264 resolution/frame-rate choices, limited

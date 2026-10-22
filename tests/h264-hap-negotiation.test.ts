@@ -121,6 +121,7 @@ test('H264 retains native output and advertises classic HomeKit negotiation pres
   }
   assert.equal(new Set(options.video.resolutions.map(value => value.join(':'))).size, options.video.resolutions.length);
   assert.equal(options.audio?.codecs[0]?.type, 'OPUS');
+  assert.deepEqual(options.video.codec.profiles, [0], 'H.264 must advertise Baseline profile only for HomeKit live streaming');
 });
 
 test('H264 refuses unmeasured sources and exposes measured high-resolution sources at 1080p', () => {
@@ -305,6 +306,53 @@ test('H264 delegates directly to Camera.UI native RTP session without spawning F
 
     await delegate.stopSession('h264-native-session');
     assert.equal(stopped, true, 'Native RTP session must be stopped');
+  } finally {
+    await delegate.close();
+    video.socket.close();
+    audio.socket.close();
+  }
+});
+
+test('H264 live stream preserves RFC 7587 48kHz Opus RTP clock regardless of negotiated 24kHz/16kHz sample rate', async () => {
+  const video = await receiver(), audio = await receiver();
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
+  const factory: H264LiveFactory = (_input, profile, sendVideo, sendAudio) => ({
+    start: async () => {
+      sendVideo(packet(profile.videoSsrc, profile.videoPt, 90_000));
+      // Simulate two 20ms Opus frames from FFmpeg (delta = 960 ticks at 48 kHz)
+      sendAudio(packet(profile.audioSsrc, profile.audioPt, 1_000_000));
+      sendAudio(packet(profile.audioSsrc, profile.audioPt, 1_000_960));
+    },
+    close: async () => undefined,
+  });
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'clock-test', { source, inspection }, () => undefined, runtime, factory);
+  try {
+    const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({
+      sessionID: 'opus-clock-session',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 },
+    } as PrepareStreamRequest, (error, result) => error ? reject(error) : resolve(result!)));
+
+    const opus24kRequest = {
+      sessionID: 'opus-clock-session',
+      type: 'start',
+      video: { width: 1920, height: 1080, fps: 30, mtu: 1200, pt: 99, max_bit_rate: 2000 },
+      audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 24, bit_rate: 0 },
+    } as unknown as StreamingRequest;
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(opus24kRequest, error => error ? reject(error) : resolve()));
+
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(prepared.audio && 'srtp_key' in prepared.audio);
+    const audioInfo = prepared.audio as { srtp_key: Buffer; srtp_salt: Buffer };
+    const audioDecrypt = new SrtpContext(audioInfo.srtp_key, audioInfo.srtp_salt);
+    const p1 = audioDecrypt.unprotect(audio.packets[0]!);
+    const p2 = audioDecrypt.unprotect(audio.packets[1]!);
+    audioDecrypt.close();
+
+    const ts1 = p1.readUInt32BE(4);
+    const ts2 = p2.readUInt32BE(4);
+    const delta = (ts2 - ts1) >>> 0;
+    assert.equal(delta, 960, 'Opus RTP delta between consecutive 20ms packets must be exactly 960 ticks (48kHz clock) for HomeKit');
   } finally {
     await delegate.close();
     video.socket.close();

@@ -76,7 +76,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     return {
       supportedCryptoSuites: [0],
       video: {
-        codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
+        codec: { profiles: [0], levels: [0, 1, 2] },
         resolutions,
       },
       audio: {
@@ -275,7 +275,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         bitrateKbps: Math.min(64, request.audio.max_bit_rate ?? 48), variableBitrate: request.audio.bit_rate === 0,
         videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
         videoPlan, videoBitrateKbps: request.video.max_bit_rate ?? 2500, videoFps: request.video.fps };
-      session.audio.timeline = new H264RtpContinuity(profile.sampleRate * 1000);
+      const audioClock = profile.codec === 'OPUS' ? 48_000 : profile.sampleRate * 1000;
+      session.audio.timeline = new H264RtpContinuity(audioClock);
       let resolveReady!: () => void; let completeVideo = false;
       const sessionStart = Date.now();
       const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; session.rejectReady = reject; });
@@ -315,7 +316,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       if (session.cancelled) throw new Error('H264 live startup cancelled');
       const cname = `h264-${randomBytes(8).toString('hex')}`;
       session.rtcp = setInterval(() => {
-        for (const [track, port, clock] of [[session.video, session.videoPort, 90_000], [session.audio, session.audioPort, profile.sampleRate * 1000]] as const) {
+        for (const [track, port, clock] of [[session.video, session.videoPort, 90_000], [session.audio, session.audioPort, audioClock]] as const) {
           if (!track.stats || session.cancelled) continue;
           if (Date.now() - track.stats.at > 20_000) { failure(new Error('H264 live media stalled for 20 seconds')); break; }
           try { track.socket.send(track.crypto.protectRtcp(h264SenderReport({ ssrc: track.ssrc, stats: track.stats }, clock, cname)), port, session.address, error => {

@@ -12,10 +12,10 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Working version 0.6.19** restores standard H.264 resolution choices in the
-HomeKit live-stream offer. The Mac mini playback check is still pending.
-**Release 0.6.18** fixes negotiated Opus RTP timestamp scaling for H.264 live
-streams. **Release 0.6.17** adds LAN-aware HomeKit/mDNS advertisement.
+**Working version 0.6.20** fixes the H.264 live Opus RTP clock to 48 kHz (RFC 7587),
+aligns RTCP Sender Reports, and enforces Baseline profile for HomeKit live streaming.
+**Release 0.6.19** restores standard H.264 resolution choices in the HomeKit offer.
+**Release 0.6.18** added initial Opus negotiation handling. **Release 0.6.17** adds LAN-aware mDNS.
 Runtime behavior was validated on the developer MacBook with Camera.UI 2.3.0;
 see the changelog for the scope of each release and its validation evidence.
 
