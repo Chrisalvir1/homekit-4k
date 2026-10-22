@@ -293,6 +293,14 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(16_000);
     assert.equal(updatedValue, true, 'An active SDK event must not be cut off after an arbitrary 15 seconds');
 
+    // A visual update after the old four-second pulse threshold must not write
+    // false behind the manager's state latch; doing so suppresses the next true.
+    (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
+      type: 'segment-update',
+      event: { id: 'evt-1', state: 'active', types: ['person', 'vehicle'] },
+    });
+    assert.equal(updatedValue, true, 'An H.264 update must not leave HomeKit motion false while the SDK event remains active');
+
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'end',
       event: { id: 'evt-1', state: 'ended', types: ['person', 'vehicle'] },

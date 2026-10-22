@@ -1016,7 +1016,13 @@ export class CameraAccessoryManager {
         if (categories.length) {
           this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
             message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
-          if (live.motionActive && live.motionStartedAt && (Date.now() - live.motionStartedAt > 4_000)) {
+          // The H.264 path uses MotionDetected as the HKSV event trigger. Do not
+          // pulse the characteristic directly: that bypasses motionActive, so
+          // updateMotionState() can believe motion is still true while HomeKit
+          // has already received false and then suppress the matching true edge.
+          // Keep the existing HEVC behavior unchanged.
+          if (live.videoMode !== 'CLASSIC_H264' && live.motionActive && live.motionStartedAt
+            && (Date.now() - live.motionStartedAt > 4_000)) {
             live.controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
             setTimeout(() => {
               if (!this.closed && this.live.get(cameraId) === live) {

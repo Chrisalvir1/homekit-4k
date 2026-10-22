@@ -118,3 +118,32 @@ confidence thresholds of 0.5 for those five cameras and CoreML/OpenCV assignment
 Static-object suppression is enabled: a stationary parked vehicle does not by
 itself constitute a new moving-object event. Other adopted cameras without these
 plugin assignments are not silently enabled or exported by this plugin.
+
+## Beta 12 release candidate — 2026-10-22
+
+The 0.6.26-beta.10 worker log showed repeated visual detections and HDS media
+delivery for C402, Ezviz, Wyze and C120. It also exposed an H.264-only state bug:
+after a visual event had lasted four seconds, the bridge wrote `MotionDetected`
+false directly but left its internal `motionActive` latch true. The scheduled
+reconciliation then returned early because the internal state still matched
+true, suppressing the next true notification. The workspace correction disables
+that artificial false pulse for `CLASSIC_H264` and preserves the existing
+HEVC/HKSV3 branch unchanged. A regression test exercises a continuing visual
+event after the four-second threshold.
+
+Beta 12 changes are limited to `src/accessories/CameraAccessoryManager.ts`, its
+regression in `tests/accessories.test.ts`, the changelog and package version.
+The technical-memory entry is this document. Before release, build, typecheck,
+lint and tests passed: 233 passed, 0 failed, 7 skipped for unavailable native
+Camera.UI FFmpeg integration. The npm/GitHub publication and Mac mini install
+remain pending until the tagged GitHub Action completes.
+
+The same log has two separate C402 H.264 recorder stalls (`no media for 30s`
+and `no media for 60s`), each ending with zero media fragments. Other C402 HDS
+requests and the Ezviz/Wyze/C120 requests did deliver media fragments. The
+available log does not prove whether those two empty windows came from the
+Camera.UI RTSP source, the relay, or FFmpeg, so the motion-state correction must
+not be described as fixing those source stalls. No HEVC/HKSV3, live H.264 media,
+audio, pairing or camera configuration was changed. The correction changes the
+release candidate only; Home app saved clips still require end-to-end
+confirmation after installation.

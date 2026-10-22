@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.26-beta.12] — Preserve H.264 motion event state
+
+- Stop sending the artificial four-second `MotionDetected=false` pulse for H.264 while the Camera.UI visual event remains active. The pulse bypassed the manager's state latch and could suppress subsequent motion updates, preventing reliable HKSV event recording.
+- Add a regression test for an H.264 visual event that remains active beyond the former pulse threshold.
+- No changes to HEVC/HKSV3, live H.264 media/audio, pairing, or camera configuration. This fixes the H.264 motion-state transition; empty C402 recording windows seen in logs remain a separate unresolved source/ingest issue.
+
 ## [0.6.26-beta.10] — Restore H.264 HKSV Motion Sensor Correlation & Recording Profiles
 
 - **HomeKit Motion Sensor Correlation (`ContributingSensors` & `MotionEnabled`)**: Added HomeKit `MotionEnabled` (set to `true`) and `ContributingSensors` characteristics to `CameraController.motionService` in `CLASSIC_H264`. Whenever motion or visual detections trigger, `ContributingSensors` is updated with the Base64 TLV of the accessory UUID. Modern Apple HomeKit hubs (iOS 15–18 / tvOS 15–18) require these characteristics to correlate motion sensor events with camera recording triggers and timeline clips.
