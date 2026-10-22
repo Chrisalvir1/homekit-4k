@@ -135,8 +135,11 @@ Beta 12 changes are limited to `src/accessories/CameraAccessoryManager.ts`, its
 regression in `tests/accessories.test.ts`, the changelog and package version.
 The technical-memory entry is this document. Before release, build, typecheck,
 lint and tests passed: 233 passed, 0 failed, 7 skipped for unavailable native
-Camera.UI FFmpeg integration. The npm/GitHub publication and Mac mini install
-remain pending until the tagged GitHub Action completes.
+Camera.UI FFmpeg integration. Commit `9306c2c` and tag `v0.6.26-beta.12` were
+pushed to GitHub. The tagged publish workflow completed successfully, and npm's
+`beta` dist-tag resolves to `0.6.26-beta.12`. The Mac mini install remains
+pending: the browser refused the Camera.UI page because its HTTPS certificate is
+untrusted, so no certificate warning was bypassed and no worker was reloaded.
 
 The same log has two separate C402 H.264 recorder stalls (`no media for 30s`
 and `no media for 60s`), each ending with zero media fragments. Other C402 HDS
