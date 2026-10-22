@@ -14,7 +14,7 @@ import type { InspectableHapAdapter, HapRuntimeModule } from '../hap/HapAdapter.
 import { AccessoryConfigStore, RECORDING_AUDIO_POLICY_VERSION, type HomeKitVideoMode } from './AccessoryConfigStore.ts';
 import { makeCameraController, makeSecureVideoController, type SelectedCameraStream } from './HapCameraAccessory.ts';
 import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
-import { h264LiveAudioCodec, isH264RingSource } from '../h264/LiveAudioPolicy.ts';
+import { applyH264AudioServiceIdentity, h264LiveAudioCodec, isH264RingSource } from '../h264/LiveAudioPolicy.ts';
 import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
 import { inspectH264AudioRuntime, type H264AudioRuntime } from '../h264/AudioRuntime.ts';
 import { resolveH264VideoPlan } from '../h264/VideoProcessing.ts';
@@ -880,14 +880,12 @@ export class CameraAccessoryManager {
       const h264Runtime = await this.h264AudioRuntime();
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
       const ringAudioPath = isH264RingSource(camera.name, source);
-      const liveAudioCodec = h264LiveAudioCodec(camera.name, source, h264Runtime.aacEld);
+      const liveAudioCodec = h264LiveAudioCodec(camera.name, source);
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-live-audio-policy', cameraId, sourceId,
-        message: ringAudioPath ? 'Preserving the validated Ring Opus live-audio path' : liveAudioCodec === 'AAC_ELD'
-          ? 'Using verified AAC-ELD for H.264 live audio' : 'AAC-ELD is unavailable; using the H.264 Opus fallback with a 48 kHz RTP clock',
-        details: { codec: liveAudioCodec, aacEldAvailable: h264Runtime.aacEld, ringAudioPath,
-          ...(!ringAudioPath ? { opusFallback: true, rtpClockRate: 48_000 } : {}) } });
-      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported, liveAudioCodec,
-        ...(!ringAudioPath ? { liveAudioRtpClockRate: 48_000 } : {}), h264VideoPlan };
+        message: ringAudioPath ? 'Preserving the validated Ring Opus live-audio path' : h264Runtime.aacEld
+          ? 'Using AAC-ELD exclusively for normalized H.264 live audio' : 'AAC-ELD encoder unavailable; non-Ring H.264 live audio is not offered',
+        details: { codec: liveAudioCodec, aacEldAvailable: h264Runtime.aacEld, ringAudioPath } });
+      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported, liveAudioCodec, h264VideoPlan };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
         message: `H.264 source ${h264VideoPlan.sourceWidth}x${h264VideoPlan.sourceHeight} -> HomeKit ${h264VideoPlan.outputWidth}x${h264VideoPlan.outputHeight}; ${h264VideoPlan.mode}`,
         details: { mode: h264VideoPlan.mode, encoder: h264VideoPlan.encoder ?? 'none' } });
@@ -929,7 +927,12 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
-    if (controller) accessory.configureController(controller);
+    if (controller) {
+      accessory.configureController(controller);
+      if (videoMode === 'CLASSIC_H264' && delegate instanceof HapCameraStreamDelegate) {
+        applyH264AudioServiceIdentity(controller as CameraController, delegate.selected.liveAudioCodec ?? 'AAC_ELD');
+      }
+    }
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
     const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.26-beta.5] — AAC-ELD for non-Ring H.264, including local Wi-Fi
+
+- Offer and accept AAC-ELD 24 kHz mono exclusively for all non-Ring H.264 sources, including current and future Tapo, Wyze, Ezviz and generic cameras. Ring keeps its existing Opus route.
+- Give only non-Ring H.264 RTP services stable, versioned identities so HomeKit refreshes cached Opus capabilities. HAP's configuration hash excludes characteristic values; changing the audio list or plugin firmware alone did not change the service graph. Accessory/pairing, recording and sensor identities remain stable; subsequent boots reuse the same new RTP identities.
+- Fail explicitly if AAC-ELD encoding is unavailable. An empty audio offer is unsafe because HAP inserts a synthetic Opus offer.
+- Audit found Ezviz and Wyze set to streaming only in Apple Home for both presence modes. Enabled their requested event recording in the audited home; person, animal, vehicle and audio recording settings are enabled. C120 already allowed recording. These are household settings, not package defaults: choose “Stream & Allow Recording” for new accessories in Apple Home.
+- No changes to HEVC/HKSV3, Ring media processing or H.264 recording/detection implementations. Real FFmpeg AAC-ELD encode/decode and RTP timing tests pass; migration tests verify wire codec, refreshed live IIDs and preserved recording/sensor IDs.
+
 ## [0.6.26-beta.4] — H.264 Wi-Fi live negotiation fallback
 
 - The Mac mini log showed that an iPhone on the local Wi-Fi completed HAP `PREPARE`, then requested Opus at 24 kHz in `START`; beta.3 advertised only AAC-ELD and rejected the request before sending RTP. This explains why cellular playback through the Home Hub worked while direct local playback failed.

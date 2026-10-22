@@ -52,6 +52,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     return this.selected.h264VideoPlan ?? resolveH264VideoPlan(width!, height!, this.runtime.h264VideoEncoder);
   }
   options(): CameraStreamingOptions {
+    if (this.selected.liveAudioCodec !== 'OPUS' && !this.runtime.aacEld) {
+      // An empty codec list makes HAP insert a synthetic Opus offer. Refuse
+      // publication instead of silently reintroducing the rejected audio path.
+      throw new Error('Non-Ring H.264 live audio requires a working FFmpeg AAC-ELD encoder');
+    }
     const fps = Math.min(30, Math.max(1, Math.round(this.selected.inspection.fps?.value ?? 15)));
     const width = this.selected.inspection.width?.value;
     const height = this.selected.inspection.height?.value;
@@ -86,18 +91,14 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       audio: {
         comfort_noise: false,
         twoWayAudio: !!this.selected.talkbackAvailable,
-        codecs: this.selected.liveAudioCodec === 'AAC_ELD'
-          ? (this.runtime.aacEld
-            // Some HomeKit controllers keep a previously negotiated Opus
-            // profile (notably iPhone on the local LAN) and send it in START
-            // even after this accessory advertises AAC-ELD. Advertise AAC
-            // first, while also accepting the Opus fallback for that request.
-            ? [
-              { type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [24 as const] },
-              { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] },
-            ]
-            : [])
-          : [{ type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }],
+        codecs: this.selected.liveAudioCodec === 'OPUS'
+          ? [{ type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }]
+          : (this.runtime.aacEld
+            // Keep non-Ring H.264 on the normalized AAC-ELD route. Offering
+            // Opus as a compatibility fallback lets local Wi-Fi sessions
+            // bypass normalization and can cause a loud buzzing stream.
+            ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [24 as const] }]
+            : []),
       },
     };
   }
@@ -292,9 +293,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
     try {
       const codec = request.audio.codec === 'OPUS'
-        ? this.selected.liveAudioCodec === 'AAC_ELD' && !this.runtime.aacEld ? undefined : 'OPUS'
+        ? this.selected.liveAudioCodec === 'OPUS' ? 'OPUS' : undefined
         : (request.audio.codec === 'AAC-eld' || (request.audio.codec as string) === 'AAC_ELD') && this.runtime.aacEld
-          ? this.selected.liveAudioCodec === 'AAC_ELD' ? 'AAC_ELD' : undefined
+          ? this.selected.liveAudioCodec !== 'OPUS' ? 'AAC_ELD' : undefined
           : undefined;
       const sampleRate = request.audio.sample_rate;
       const packetTime = request.audio.packet_time ?? 20;

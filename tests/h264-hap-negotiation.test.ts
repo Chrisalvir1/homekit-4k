@@ -34,9 +34,9 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
     assert.equal(profile.bitrateKbps, 32); assert.equal(profile.sampleRate, 24);
     return { start: async () => { sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); sendAudio(packet(profile.audioSsrc, profile.audioPt, 4800)); }, close: async () => { stopped++; } };
   };
-  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source, inspection }, () => undefined, runtime, factory);
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source, inspection, liveAudioCodec: 'OPUS' }, () => undefined, runtime, factory);
   try {
-    assert.equal(delegate.options().audio?.codecs.length, 1, 'AAC-ELD must not be advertised without a verified encoder');
+    assert.equal(delegate.options().audio?.codecs.length, 1, 'an explicitly selected Ring Opus route must remain advertised');
     const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({ sessionID: 'h264-session',
       sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
       video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
@@ -60,31 +60,31 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
-test('live H.264 audio policy preserves Ring Opus, prefers AAC-ELD, and falls back to Opus when unavailable', () => {
+test('live H.264 audio policy preserves Ring Opus and keeps AAC-ELD for every other camera', () => {
   assert.equal(h264LiveAudioCodec('Ring Lavandería', {} as CameraDeviceSource), 'OPUS');
   assert.equal(h264LiveAudioCodec('Patio', { _id: 'cui_ring_patio_p2p' } as unknown as CameraDeviceSource), 'OPUS');
-  assert.equal(h264LiveAudioCodec('Tapo C120', { _id: 'tapo_c120' } as unknown as CameraDeviceSource), 'AAC_ELD');
-  assert.equal(h264LiveAudioCodec('Tapo C120', { _id: 'tapo_c120' } as unknown as CameraDeviceSource, false), 'OPUS');
-  assert.equal(h264LiveAudioCodec('Wyze', { name: 'Wyze Cam v3' } as unknown as CameraDeviceSource), 'AAC_ELD');
+  for (const name of ['Tapo C120', 'Tapo C402', 'Wyze', 'EZVIZ', 'New unknown H264 camera']) {
+    assert.equal(h264LiveAudioCodec(name, {} as CameraDeviceSource), 'AAC_ELD', `${name} must not use native Opus`);
+  }
 });
 
-test('H264 fallback Opus uses the RFC 7587 48 kHz RTP clock while Ring retains its validated clock', () => {
+test('Ring Opus uses its negotiated RTP clock while AAC-ELD stays on 24 kHz', () => {
   assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection }, 'OPUS', 24), 24_000);
   assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection, liveAudioRtpClockRate: 48_000 }, 'OPUS', 24), 48_000);
   assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection }, 'AAC_ELD', 24), 24_000);
 });
 
-test('H264 AAC-ELD policy prefers AAC-ELD and retains Opus for controllers with a cached profile', () => {
+test('H264 AAC-ELD policy offers AAC-ELD only and preserves Ring Opus-only negotiation', () => {
   const source = {} as CameraDeviceSource;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-eld', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: true });
   assert.deepEqual(delegate.options().audio?.codecs, [
     { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
-    { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
   ]);
   const unavailable = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-missing', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: false });
-  assert.deepEqual(unavailable.options().audio?.codecs, [], 'AAC-ELD must not be advertised without a verified encoder');
+  assert.throws(() => unavailable.options(), /requires a working FFmpeg AAC-ELD encoder/,
+    'an empty list would make HAP inject Opus, so missing AAC-ELD must fail explicitly');
   const ring = new H264CameraStreamDelegate({} as CameraUiAdapter, 'ring',
     { source, inspection, liveAudioCodec: 'OPUS' }, () => undefined, { ...runtime, aacEld: true });
   assert.deepEqual(ring.options().audio?.codecs, [
@@ -92,7 +92,7 @@ test('H264 AAC-ELD policy prefers AAC-ELD and retains Opus for controllers with 
   ], 'Ring keeps its established Opus-only negotiation');
 });
 
-test('H264 AAC-ELD policy accepts negotiated AAC-ELD and cached Opus at their negotiated rates', async () => {
+test('H264 AAC-ELD accepts AAC-ELD and rejects stale cached Opus profiles', async () => {
   const video = await receiver(), audio = await receiver();
   const source = {} as CameraDeviceSource;
   const selectedCodecs: string[] = [];
@@ -121,10 +121,9 @@ test('H264 AAC-ELD policy accepts negotiated AAC-ELD and cached Opus at their ne
       sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
       video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
     (error, result) => error ? reject(error) : resolve(result!)));
-    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'opus-cached' } as StreamingRequest,
-      error => error ? reject(error) : resolve()));
-    assert.deepEqual(selectedCodecs, ['AAC_ELD', 'OPUS']);
-    assert.equal(h264AudioRtpClockRate({ source, inspection, liveAudioRtpClockRate: 48_000 }, 'OPUS', 24), 48_000);
+    await assert.rejects(new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'opus-cached' } as StreamingRequest,
+      error => error ? reject(error) : resolve())), /Unsupported negotiated H264 audio format/);
+    assert.deepEqual(selectedCodecs, ['AAC_ELD']);
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
@@ -136,7 +135,7 @@ test('H264 talkback advertises the bound LAN address and forwards marker-bit Opu
   const micSender = new SrtpContext(Buffer.alloc(16, 1), Buffer.alloc(14, 2));
   const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'talkback',
-    { source, inspection, talkbackAvailable: true }, message => reports.push(message), runtime,
+    { source, inspection, talkbackAvailable: true, liveAudioCodec: 'OPUS' }, message => reports.push(message), runtime,
     () => ({ start: async () => undefined, close: async () => undefined,
       sendAudioPacket: data => { receivedMicPackets++; clearMicrophone = data; } }));
   const mic = createSocket('udp4');
@@ -201,7 +200,7 @@ test('paired controllers with a legacy 720p request start the selected 1080p H26
   const video = await receiver(), audio = await receiver();
   const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
   let starts = 0;
-  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'legacy', { source,
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'legacy', { source, liveAudioCodec: 'OPUS',
     inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never },
     () => undefined, runtime, (_input, profile, sendVideo, sendAudio) => ({
       start: async () => {
@@ -250,7 +249,7 @@ test('H264 HKSV rejects AAC-ELD or non-48kHz selections without creating a silen
 test('H264 retains native output and advertises classic HomeKit negotiation presets', () => {
   const sensor1080p = { sourceId: 'tapo-1080p', codec: { value: 'H264', provenance: 'PROBED' },
     width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
-  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor1080p }, () => undefined, runtime);
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor1080p }, () => undefined, { ...runtime, aacEld: true });
   const options = delegate.options();
   const primary = options.video.resolutions[0]!;
   assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera must advertise standard 1080p to HomeKit');
@@ -259,16 +258,16 @@ test('H264 retains native output and advertises classic HomeKit negotiation pres
       `Missing HomeKit negotiation preset ${preset.join('x')}`);
   }
   assert.equal(new Set(options.video.resolutions.map(value => value.join(':'))).size, options.video.resolutions.length);
-  assert.equal(options.audio?.codecs[0]?.type, 'OPUS');
+  assert.equal(options.audio?.codecs[0]?.type, 'AAC-eld');
   assert.deepEqual(options.video.codec.profiles, [0], 'H.264 must advertise Baseline profile only for HomeKit live streaming');
 });
 
 test('H264 refuses unmeasured sources and exposes measured high-resolution sources at 1080p', () => {
   const unknown = new H264CameraStreamDelegate({} as CameraUiAdapter, 'unknown', { source: {} as CameraDeviceSource,
-    inspection: { ...(inspection as Record<string, unknown>), codec: { value: 'H264', provenance: 'DECLARED' } } as never }, () => undefined, runtime);
+    inspection: { ...(inspection as Record<string, unknown>), codec: { value: 'H264', provenance: 'DECLARED' } } as never }, () => undefined, { ...runtime, aacEld: true });
   assert.throws(() => unknown.options(), /probed\/observed source codec and resolution/);
   const tooLarge = new H264CameraStreamDelegate({} as CameraUiAdapter, '2k', { source: {} as CameraDeviceSource,
-    inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never }, () => undefined, runtime);
+    inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never }, () => undefined, { ...runtime, aacEld: true });
   assert.deepEqual(tooLarge.options().video.resolutions[0], [1920, 1080, 30]);
   assert.ok(tooLarge.options().video.resolutions.every(([width, height]) => width <= 1920 && height <= 1080));
 });
@@ -301,7 +300,7 @@ test('H264 reconfigure requests retain the native source and never restart video
       close: async () => { closedMediaCount++; },
     };
   };
-  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source, inspection },
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source, inspection, liveAudioCodec: 'OPUS' },
     message => reports.push(message), runtime, factory);
   try {
     await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({
@@ -395,7 +394,7 @@ test('H264 delegates directly to Camera.UI native RTP session without spawning F
   const delegate = new H264CameraStreamDelegate(
     {} as CameraUiAdapter,
     'test-native',
-    { source, inspection },
+    { source, inspection, liveAudioCodec: 'OPUS' },
     msg => reports.push(msg),
     runtime,
   );
@@ -464,7 +463,7 @@ test('H264 live stream maps 48kHz Opus source timestamps to the HomeKit negotiat
     },
     close: async () => undefined,
   });
-  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'clock-test', { source, inspection }, () => undefined, runtime, factory);
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'clock-test', { source, inspection, liveAudioCodec: 'OPUS' }, () => undefined, runtime, factory);
   try {
     const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({
       sessionID: 'opus-clock-session',
