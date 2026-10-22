@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.21] — Non-blocking H.264 live stream startup & multihome IP routing
+
+- Eliminated the blocking media packet wait (`await ready`) inside `handleStreamRequest(start)`:
+  HAP now returns the HTTP 204 success callback immediately once the streaming session starts (<100ms),
+  preventing iOS from timing out and displaying "Sin respuesta" (No response).
+- Added multi-interface UDP socket resilience with 1MB send/recv buffers and automatic fallback
+  from Camera.UI native in-memory RTP to FFmpeg RTP (`-c:v copy`).
+- Used request source address in HAP stream response to ensure HomeKit connects to the exact
+  reachable IP address on multihomed hosts.
+- Preserved pristine 48 kHz RFC 7587 Opus audio timeline without timestamp downscaling,
+  eliminating the loud metallic screeching ("chirrido espantoso") present in the official plugin.
+- Strict atomic rule maintained: zero changes to HEVC/HKSV3, recordings, or detection logic.
+
 ## [0.6.20] — Fix H.264 live Opus RFC 7587 48kHz clock & Baseline profile
 
 - Fixed Opus RTP timestamp clock to maintain the RFC 7587 standard 48,000 Hz

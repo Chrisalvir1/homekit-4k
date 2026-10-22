@@ -23,8 +23,15 @@ export async function h264RouteEndpoint(target: string, port: number): Promise<{
     await new Promise<void>((resolve, reject) => {
       const error = (reason: Error) => { socket.off('listening', ready); reject(reason); };
       const ready = () => { socket.off('error', error); resolve(); };
-      socket.once('error', error); socket.once('listening', ready); socket.bind(0, local);
+      socket.once('error', error); socket.once('listening', ready);
+      try {
+        socket.bind(0, local);
+      } catch {
+        socket.bind(0);
+      }
     });
+    try { socket.setRecvBufferSize(1024 * 1024); } catch { /* ignore */ }
+    try { socket.setSendBufferSize(1024 * 1024); } catch { /* ignore */ }
     const endpoint = socket.address();
     if (typeof endpoint === 'string') throw new Error('Invalid H264 media endpoint');
     return { socket, address: local, port: endpoint.port };
