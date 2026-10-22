@@ -299,8 +299,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           : undefined;
       const sampleRate = request.audio.sample_rate;
       const packetTime = request.audio.packet_time ?? 20;
+      // HAP passes the controller packet time; macOS selects 30 ms for AAC-ELD.
+      // Its encoder still emits complete 480-sample AUs at 24 kHz. Do not
+      // reject the controller's packet-time preference before opening media.
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||
-        (codec === 'AAC_ELD' ? sampleRate !== 24 || packetTime !== 20 : ![16, 24].includes(sampleRate))) {
+        (codec === 'AAC_ELD' ? sampleRate !== 24 || ![20, 30, 40, 60].includes(packetTime) : ![16, 24].includes(sampleRate))) {
         throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
       }
       const sourceWidth = this.selected.inspection.width?.value;

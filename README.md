@@ -12,7 +12,7 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Beta 0.6.26-beta.5** uses AAC-ELD 24 kHz mono for live audio on every
+**Beta 0.6.26-beta.6** uses AAC-ELD 24 kHz mono for live audio on every
 non-Ring H.264 camera. Ring retains its existing Opus route. This policy applies
 automatically to current and future H.264 exports and includes a one-time refresh
 of their live-service identities to replace cached Opus capabilities without

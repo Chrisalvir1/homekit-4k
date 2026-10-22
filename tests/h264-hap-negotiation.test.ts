@@ -111,7 +111,7 @@ test('H264 AAC-ELD accepts AAC-ELD and rejects stale cached Opus profiles', asyn
       video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
     (error, result) => error ? reject(error) : resolve(result!)));
     await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'aac-live',
-      audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld', sample_rate: 24, pt: 111 } } as StreamingRequest,
+      audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld', sample_rate: 24, packet_time: 30, pt: 111 } } as StreamingRequest,
     error => error ? reject(error) : resolve()));
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(audio.packets.length > 0);

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.26-beta.6] — Accept HAP AAC-ELD packet-time selections
+
+- A real macOS Home attempt on beta.5 selected AAC-ELD 24 kHz with packet_time=30. The delegate incorrectly required 20 and rejected START before opening video or audio. Accept the 20/30/40/60 ms controller packet-time values; retain the encoder's complete 480-sample AAC-ELD access units and 24 kHz RTP clock.
+- Regression test reproduces the macOS 30 ms request. Ring, HEVC/HKSV3 and recording/detection code are unchanged.
+
 ## [0.6.26-beta.5] — AAC-ELD for non-Ring H.264, including local Wi-Fi
 
 - Offer and accept AAC-ELD 24 kHz mono exclusively for all non-Ring H.264 sources, including current and future Tapo, Wyze, Ezviz and generic cameras. Ring keeps its existing Opus route.
