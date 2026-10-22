@@ -2,7 +2,7 @@
 
 ## Boundaries
 
-Only H.264 live transport is changed. HEVC/HKSV3 source files, H.264 recording/detection paths and HomeKit identity/pairing data are untouched. No camera name, IP address or original audio codec selects a special implementation.
+Only H.264 live transport and incomplete H.264 startup recovery are changed. HEVC/HKSV3 source files, H.264 recording/detection paths and HomeKit identity/pairing data are untouched. No camera name, IP address or original audio codec selects a special implementation.
 
 ## Findings and correction
 
@@ -21,3 +21,7 @@ Two-way audio requires a real upstream `sendonly` track. Native Ring relay SDP e
 - Four existing three-second camera captures (C120, C402, Wyze, EZVIZ) were processed offline through node-av, the production H.264 delegate, UDP and SRTP decryption. Each recovered payload was byte-identical to encoder output; all successive 20 ms output deltas were 480 at negotiated 24 kHz; decoded samples showed no clipping. C120/C402 captures were nearly silent, so they do not prove audible microphone quality.
 - Raw captures, logs, keys and local network details remain outside Git/npm. Offline evidence cannot prove Apple Home playback or a physical camera speaker.
 - Publish/install beta on the Mac mini, verify C120/Wyze listening, C402 live startup/audio, EZVIZ listening and Ring speaking individually. Read the new authenticated/backchannel logs. Promote a stable version only after those checks succeed. Preserve 0.6.25 for rollback through Camera.UI's version selector.
+
+## Mac mini installation follow-up
+
+Beta.1 was built/published successfully by GitHub Actions and installed through Camera.UI's normal version selector. The runtime confirmed ready/started and Apple clients read the new firmware. Startup logs revealed that both Ring cloud sources were rejected for incomplete cached measurements; the other four H.264 sources published. Beta.2 refreshes incomplete H.264 probes and schedules an H.264-only publication retry with 10–60 second backoff while export remains enabled. The HEVC publication branch and recording delegates are unchanged. This follow-up is part of the live validation, not evidence of physical microphone playback.

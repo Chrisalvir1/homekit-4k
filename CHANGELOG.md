@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.26-beta.2] — Recover H.264 publication from incomplete startup probes
+
+- Refresh missing H.264 video measurements before refusing publication. Retry incomplete H.264 sources with 10–60 second backoff while export remains enabled, preserving existing identity/pairing. This addresses Ring cloud relays that were not re-published after the beta.1 worker reload.
+- Keep the beta.1 H.264 live clock, route and authenticated microphone changes. HEVC/HKSV3 and recording/detection implementations are unchanged.
+- Apple Home listening and physical speaker validation remain pending; npm latest is not promoted by this beta.
+
 ## [0.6.26-beta.1] — H.264 live audio and authenticated talkback validation
 
 - Match Camera.UI HomeKit's negotiated Opus timestamp mapping and Sender Report clock; keep the 48 kHz source clock distinct from the Apple negotiated output timeline.

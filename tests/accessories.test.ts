@@ -216,6 +216,29 @@ test('assigned cameras auto-publish from the measured codec and explicit user st
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
 
+test('H264 refreshes an incomplete cached probe before rejecting publication after a worker restart', async () => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const fixture = hostFixture();
+  const original = fixture.video.inspectCamera.bind(fixture.video);
+  const requests: boolean[] = [];
+  fixture.video.inspectCamera = async (id, options = {}) => {
+    requests.push(!!options.refresh);
+    const measured = await original(id, options);
+    return options.refresh ? measured : measured.map(item => ({ ...item, width: undefined, height: undefined }));
+  };
+  const manager = new CameraAccessoryManager(fixture.host,
+    { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+    new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root,
+    async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+  try {
+    await manager.config.update('lab-camera', current => ({ ...current, sourceId: 'loopback-h264', videoMode: 'CLASSIC_H264', exportEnabled: true }));
+    await manager.cameraAvailable('lab-camera');
+    assert.ok(requests.includes(true), 'incomplete cached SDP must trigger a fresh source measurement');
+    assert.equal((await manager.snapshot())[0]!.published, true);
+    assert.equal((await manager.snapshot())[0]!.videoMode, 'CLASSIC_H264');
+  } finally { await manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
+});
+
 test('PTZ patrol ignores native Camera.UI preset names and reports missing default without inventing a target', async () => {
   const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
   try {

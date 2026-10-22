@@ -274,6 +274,8 @@ export class CameraAccessoryManager {
   private readonly provisionRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly provisionAttempts = new Map<string, number>();
   private closed = false;
+  private readonly h264PublicationRetries = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly h264PublicationAttempts = new Map<string, number>();
   private readonly patrolJobs = new Map<string, PtzPatrolJob>();
   private readonly pendingPositionMoves = new Map<string, Promise<void>>();
   private readonly stoppingPtz = new Set<string>();
@@ -675,6 +677,8 @@ export class CameraAccessoryManager {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const timer of this.h264PublicationRetries.values()) clearTimeout(timer);
+    this.h264PublicationRetries.clear(); this.h264PublicationAttempts.clear();
     for (const timer of this.sourceReconcileTimers.values()) clearTimeout(timer);
     this.sourceReconcileTimers.clear();
     for (const timer of this.provisionRetryTimers.values()) clearTimeout(timer);
@@ -841,8 +845,16 @@ export class CameraAccessoryManager {
         } });
     } else {
       let h264Measured: VideoSourceInspection | undefined;
-      const initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false }))
+      let initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false }))
         .find(item => item.sourceId === sourceId);
+      // Cloud H.264 relays can return an incomplete cached SDP immediately
+      // after a worker restart. Request fresh measured metadata before rejecting
+      // the source; never replace missing dimensions with a fabricated 1080p.
+      if (!initial || initial.probeStatus !== 'AVAILABLE' || initial.codec?.value !== 'H264' ||
+        initial.width?.provenance !== 'PROBED' || initial.height?.provenance !== 'PROBED') {
+        initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: true }))
+          .find(item => item.sourceId === sourceId);
+      }
       if (initial && initial.probeStatus === 'AVAILABLE' && initial.codec?.value === 'H264' &&
         initial.codec.provenance === 'PROBED' && initial.width?.provenance === 'PROBED' && initial.height?.provenance === 'PROBED' &&
         Number.isInteger(initial.width.value) && Number.isInteger(initial.height.value)) {
@@ -857,8 +869,12 @@ export class CameraAccessoryManager {
           sourceId,
           message: 'H.264 export requires a probed Camera.UI source codec and resolution; no declared 1080p fallback is used',
         });
+        this.scheduleH264PublicationRetry(cameraId);
         throw new Error('H.264 passthrough cannot publish this camera until Camera.UI has measured its source codec and resolution.');
       }
+      const pendingH264Retry = this.h264PublicationRetries.get(cameraId);
+      if (pendingH264Retry) clearTimeout(pendingH264Retry);
+      this.h264PublicationRetries.delete(cameraId); this.h264PublicationAttempts.delete(cameraId);
       inspection = h264Measured;
       const h264Runtime = await this.h264AudioRuntime();
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
@@ -1322,6 +1338,19 @@ export class CameraAccessoryManager {
       void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error));
     }, delayMs);
     this.sourceReconcileTimers.set(cameraId, timer);
+  }
+
+  private scheduleH264PublicationRetry(cameraId: string): void {
+    if (this.closed || this.h264PublicationRetries.has(cameraId)) return;
+    const attempt = this.h264PublicationAttempts.get(cameraId) ?? 0;
+    this.h264PublicationAttempts.set(cameraId, attempt + 1);
+    const timer = setTimeout(() => {
+      this.h264PublicationRetries.delete(cameraId);
+      if (this.closed || this.live.has(cameraId)) return;
+      void this.cameraAvailable(cameraId).catch(error => this.diagnostics.error(error));
+    }, Math.min(60_000, 10_000 * 2 ** Math.min(attempt, 3)));
+    timer.unref();
+    this.h264PublicationRetries.set(cameraId, timer);
   }
 
   private cancelProvisionRetry(cameraId: string): void {
