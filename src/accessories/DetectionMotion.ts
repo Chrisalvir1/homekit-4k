@@ -76,3 +76,18 @@ export function applyDetectionMotion(active: Set<string>, type: string, event: D
   active.add(event.id || 'unidentified-camera-event');
   return true;
 }
+
+export function encodeContributingSensors(sensorUUIDs: string[]): Buffer {
+  if (!sensorUUIDs.length) return Buffer.alloc(0);
+  const parts: Buffer[] = [];
+  for (const id of sensorUUIDs) {
+    const raw = Buffer.from(id.replace(/-/g, ''), 'hex');
+    if (raw.length === 16) {
+      parts.push(Buffer.concat([Buffer.from([0x01, 0x10]), raw]));
+    }
+  }
+  if (!parts.length) return Buffer.alloc(0);
+  const body = Buffer.concat(parts);
+  return Buffer.concat([Buffer.from([0x01, body.length]), body]);
+}
+

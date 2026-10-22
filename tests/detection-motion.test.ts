@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDetectionMotion, detectionCategories } from '../src/accessories/DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, encodeContributingSensors } from '../src/accessories/DetectionMotion.ts';
 
 test('diagnostics distinguish SDK vehicle/animal observations without retaining detector identities', () => {
   assert.deepEqual(detectionCategories({ types: ['motion'], segments: [{ detections: [
@@ -44,4 +44,11 @@ test('OpenCV and CoreML direct detections and specific animal/vehicle types trig
   assert.equal(applyDetectionMotion(active, 'start', { id: 'bird-event', types: ['coreml'], segments: [{ attributes: [{ type: 'bird', label: 'falcon' }] }] }), true);
   assert.equal(active.has('bird-event'), true);
   assert.deepEqual(detectionCategories({ detections: [{ label: 'cat' }], types: ['vehicle'] }), ['animal', 'vehicle']);
+});
+
+test('encodeContributingSensors formats TLV list of sensor UUIDs for HomeKit Secure Video', () => {
+  assert.equal(encodeContributingSensors([]).length, 0);
+  assert.equal(encodeContributingSensors(['invalid-uuid']).length, 0);
+  const encoded = encodeContributingSensors(['5019a1a4-d6e7-4e2c-b2ff-989d60219540']);
+  assert.equal(encoded.toString('base64'), 'ARIBEFAZoaTW504ssv+YnWAhlUA=');
 });

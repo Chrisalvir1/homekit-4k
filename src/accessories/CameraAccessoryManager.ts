@@ -28,11 +28,12 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
-import { applyDetectionMotion, detectionCategories } from './DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, encodeContributingSensors } from './DetectionMotion.ts';
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
   cameraId: string;
+  accessoryId: string;
   username: string;
   accessory: Accessory;
   controller?: CameraController | SecureVideoController;
@@ -938,13 +939,35 @@ export class CameraAccessoryManager {
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) {
       accessory.configureController(controller);
-      if (videoMode === 'CLASSIC_H264' && delegate instanceof HapCameraStreamDelegate) {
-        applyH264AudioServiceIdentity(controller as CameraController, delegate.selected.liveAudioCodec ?? 'AAC_ELD');
+      if (videoMode === 'CLASSIC_H264') {
+        if (delegate instanceof HapCameraStreamDelegate) {
+          applyH264AudioServiceIdentity(controller as CameraController, delegate.selected.liveAudioCodec ?? 'AAC_ELD');
+        }
+        const motion = controller.motionService as unknown as {
+          testCharacteristic?(c: unknown): boolean;
+          addCharacteristic?(c: unknown): void;
+          setCharacteristic?(c: unknown, val: unknown): void;
+          updateCharacteristic?(c: unknown, val: unknown): void;
+        } | undefined;
+        if (motion && typeof motion.testCharacteristic === 'function') {
+          if (!motion.testCharacteristic(runtime.Characteristic.MotionEnabled)) {
+            motion.addCharacteristic?.(runtime.Characteristic.MotionEnabled);
+          }
+          motion.setCharacteristic?.(runtime.Characteristic.MotionEnabled, true);
+
+          if (!motion.testCharacteristic(runtime.Characteristic.ContributingSensors)) {
+            motion.addCharacteristic?.(runtime.Characteristic.ContributingSensors);
+          }
+          motion.updateCharacteristic?.(
+            runtime.Characteristic.ContributingSensors,
+            encodeContributingSensors([]).toString('base64')
+          );
+        }
       }
     }
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
-    const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
+    const live: LiveAccessory = { cameraId, accessoryId: identity.accessoryId, username, accessory, ...(controller ? { controller } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection,
@@ -1198,6 +1221,16 @@ export class CameraAccessoryManager {
     live.motionActive = isMotion;
     if (isMotion) live.motionStartedAt = Date.now();
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
+    const motion = live.controller.motionService as unknown as {
+      testCharacteristic?(c: unknown): boolean;
+      updateCharacteristic?(c: unknown, val: unknown): void;
+    };
+    if (typeof motion.testCharacteristic === 'function' && motion.testCharacteristic(hap.Characteristic.ContributingSensors)) {
+      motion.updateCharacteristic?.(
+        hap.Characteristic.ContributingSensors,
+        encodeContributingSensors(isMotion ? [live.accessoryId] : []).toString('base64')
+      );
+    }
     this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-state', cameraId,
       message: isMotion ? 'HomeKit motion active' : 'HomeKit motion inactive',
       details: { active: isMotion, hostSensorActive: hostSensorsDetected, activeEvents: live.activeMotionEvents.size } });

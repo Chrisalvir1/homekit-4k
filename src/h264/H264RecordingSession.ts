@@ -15,7 +15,7 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
     : ['-c:v', 'copy'];
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input), '-map', '0:v:0', ...video,
     ...(audio ? ['-map', '0:a:0?', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '1',
-      '-b:a', `${bitrate}k`, '-af', 'aresample=async=1'] : ['-an']),
+      '-b:a', `${bitrate}k`, '-af', 'aresample=async=1:first_pts=0'] : ['-an']),
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
     '-flush_packets', '1', '-f', 'mp4', 'pipe:1'];
 }
@@ -55,7 +55,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const child = spawn(runtime.binary, h264RecordingArgs(input, this.audioEnabled, bitrate, fragmentUs, this.videoPlan,
         videoBitrate, resolution[2]), { stdio: ['ignore', 'pipe', 'pipe'] });
       this.child = child; this.lastOutput = Date.now();
-      this.watchdog = setInterval(() => { if (Date.now() - this.lastOutput > 30_000) this.fail(new Error('H264 HKSV produced no media for 30 seconds')); }, 1000); this.watchdog.unref();
+      this.watchdog = setInterval(() => { if (Date.now() - this.lastOutput > 60_000) this.fail(new Error('H264 HKSV produced no media for 60 seconds')); }, 1000); this.watchdog.unref();
       let stderr = '';
       child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4096); });
       child.stdout.on('data', (chunk: Buffer) => { try { this.consume(chunk); } catch (error) { this.fail(safeError(error)); } });

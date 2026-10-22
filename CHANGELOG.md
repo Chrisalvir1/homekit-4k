@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.26-beta.10] — Restore H.264 HKSV Motion Sensor Correlation & Recording Profiles
+
+- **HomeKit Motion Sensor Correlation (`ContributingSensors` & `MotionEnabled`)**: Added HomeKit `MotionEnabled` (set to `true`) and `ContributingSensors` characteristics to `CameraController.motionService` in `CLASSIC_H264`. Whenever motion or visual detections trigger, `ContributingSensors` is updated with the Base64 TLV of the accessory UUID. Modern Apple HomeKit hubs (iOS 15–18 / tvOS 15–18) require these characteristics to correlate motion sensor events with camera recording triggers and timeline clips.
+- **Universal H.264 Recording Profiles**: Advertised H.264 profiles `[0, 1, 2]` (Baseline, Main, High) in `makeCameraController` instead of restricting strictly to Main profile `[1]`, ensuring compatibility with cameras outputting High or Baseline profile.
+- **Audio Sample Timestamp Alignment**: Added `:first_pts=0` to `aresample=async=1` in `h264RecordingArgs` to ensure audio decode timestamps start at 0, matching the video keyframe in the initial fMP4 fragment.
+- **Watchdog Margin for Wi-Fi Feeds**: Extended H.264 HKSV session watchdog from 30s to 60s, preventing transient network lag on Wi-Fi cameras (Tapo C402, Ezviz, Wyze) from tearing down prebuffered sessions.
+- **Zero Invasiveness**: Ring Opus live audio, non-Ring AAC-ELD live stream audio, and all HEVC/HKSV3 pipelines are locked and completely unchanged.
+
 ## [0.6.26-beta.6] — Accept HAP AAC-ELD packet-time selections
 
 - A real macOS Home attempt on beta.5 selected AAC-ELD 24 kHz with packet_time=30. The delegate incorrectly required 20 and rejected START before opening video or audio. Accept the 20/30/40/60 ms controller packet-time values; retain the encoder's complete 480-sample AAC-ELD access units and 24 kHz RTP clock.
