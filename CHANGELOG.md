@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.26-beta.13] — H.264 Live Negotiation and Source Liveness
+
+- Advertise only the measured H.264 output dimensions and frame rate that the live path can actually send. Sources above 1080p continue to use the existing explicit 1080p compatibility tier.
+- Add an H.264-only live video RTP inactivity watchdog: fail startup if no video arrives within 15 seconds and stop a stream that goes silent for 5 seconds.
+- Keep AAC-ELD live audio for non-Ring H.264 sources, Ring Opus audio, H.264 recording/detection, and all HEVC/HKSV3 paths unchanged.
+- Validation covers negotiation and lifecycle behavior; this release has not been verified against a physical HomeKit controller.
+
 ## [0.6.26-beta.10] — Restore H.264 HKSV Motion Sensor Correlation & Recording Profiles
 
 - **HomeKit Motion Sensor Correlation (`ContributingSensors` & `MotionEnabled`)**: Added HomeKit `MotionEnabled` (set to `true`) and `ContributingSensors` characteristics to `CameraController.motionService` in `CLASSIC_H264`. Whenever motion or visual detections trigger, `ContributingSensors` is updated with the Base64 TLV of the accessory UUID. Modern Apple HomeKit hubs (iOS 15–18 / tvOS 15–18) require these characteristics to correlate motion sensor events with camera recording triggers and timeline clips.
