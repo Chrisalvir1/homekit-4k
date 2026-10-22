@@ -103,7 +103,7 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         await session.startBackchannel({
           decoderCodec: this.profile.codec === 'OPUS' ? 'libopus' : 'libfdk_aac',
           payloadType: this.profile.audioPt,
-          clockRate: 48000,
+          clockRate: this.profile.sampleRate * 1000,
           channels: 1,
           fmtp: this.profile.codec === 'OPUS' ? 'minptime=10;useinbandfec=1' : undefined,
           srtp: {
@@ -166,7 +166,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=first_pts=0', '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
 }
 
@@ -195,7 +195,7 @@ export class CameraUiTalkbackSession {
         await session.startBackchannel({
           decoderCodec: 'libopus',
           payloadType,
-          clockRate: 48000,
+          clockRate: _sampleRate * 1000,
           channels: 1,
           srtp: this.audioSrtp ? {
             key: this.audioSrtp.key,
@@ -203,7 +203,7 @@ export class CameraUiTalkbackSession {
             suite: 'AES_CM_128_HMAC_SHA1_80',
           } : undefined,
         });
-        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=48000`);
+        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=${_sampleRate * 1000}`);
       }
     } catch (error) {
       this.report('h264-talkback-start-failed', error instanceof Error ? error : new Error(String(error)));

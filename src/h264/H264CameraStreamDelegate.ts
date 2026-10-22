@@ -215,16 +215,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         tracks.push(track);
         socket.on('error', error => { this.report('H264 UDP error', safeError(error), request.sessionID); void this.stopSession(request.sessionID); });
         socket.on('message', (data, remote) => {
-          if (remote.address !== cleanTarget || data.length < 8) return;
+          if (remote.address !== cleanTarget || data.length < 12) return;
           track.received++;
-          if (track.received === 1) this.report(`h264-controller-udp-received: track=${i === 0 ? 'video' : 'audio'} bytes=${data.length} (encrypted RTCP; not authenticated by this observer)`, undefined, request.sessionID);
+          if (track.received === 1) this.report(`h264-controller-udp-received: track=${i === 0 ? 'video' : 'audio'} bytes=${data.length}`, undefined, request.sessionID);
           const current = this.sessions.get(request.sessionID);
-          if (i === 1 && current && data.length >= 12 && (data[0]! >> 6) === 2 && data[1]! <= 127) {
-            try {
-              current.media?.sendAudioPacket?.(data);
-              current.talkback?.sendAudio(data);
-            } catch {
-              // Ignore talkback send errors
+          if (i === 1 && current) {
+            const pt = data.readUInt8(1) & 127;
+            const isRtp = (data[0]! >> 6) === 2 && (pt > 90 || pt === 0);
+            if (isRtp) {
+              try {
+                current.media?.sendAudioPacket?.(data);
+                current.talkback?.sendAudio(data);
+              } catch {
+                // Ignore talkback send errors
+              }
             }
           }
         });
@@ -303,14 +307,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       let isNative = false;
       const send = (packet: Buffer, track: Track, port: number, pt: number) => {
         if (session.cancelled || session.generation !== 0) return;
-        const output = isNative
-          ? (track === session.audio
-            ? track.timeline.rewrite(packet, 0, Date.now(), profile.sampleRate * 1000)
-            : Buffer.from(packet))
-          : (track === session.audio
-            ? track.timeline.rewrite(packet, 0, Date.now(), 48_000)
-            : track.timeline.rewrite(packet, 0, Date.now(), 90_000));
+        const output = Buffer.from(packet);
         output[1] = (output[1]! & 0x80) | (pt & 0x7f);
+        output.writeUInt16BE(track.timeline.nextSequence(packet.readUInt16BE(2)), 2);
         output.writeUInt32BE(track.ssrc, 8);
         const csrcBytes = (output[0]! & 15) * 4;
         let header = 12 + csrcBytes;
@@ -326,8 +325,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
         ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: !!this.selected.talkbackAvailable, gop: true })
         : 'rtsp://127.0.0.1/stream');
-      const useNative = videoPlan.mode === 'passthrough' &&
-        profile.codec === 'OPUS' &&
+      const useNative = profile.codec === 'OPUS' &&
         typeof this.selected.source?.createRtpSession === 'function';
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
