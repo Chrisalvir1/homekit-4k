@@ -19,6 +19,8 @@ export interface SelectedCameraStream {
   source: CameraDeviceSource;
   inspection: VideoSourceInspection;
   talkbackAvailable?: boolean;
+  /** Live H.264 audio codec policy. Ring stays on its known-good Opus path. */
+  liveAudioCodec?: 'OPUS' | 'AAC_ELD';
   h264VideoPlan?: H264VideoPlan;
 }
 

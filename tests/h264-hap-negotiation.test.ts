@@ -9,6 +9,7 @@ import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264
 import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { safeError } from '../src/h264/AudioRuntime.ts';
 import { CameraUiNativeH264LiveSession } from '../src/h264/LiveRtpSession.ts';
+import { h264LiveAudioCodec } from '../src/h264/LiveAudioPolicy.ts';
 
 function packet(ssrc: number, pt: number, timestamp: number): Buffer {
   const data = Buffer.alloc(16); data[0] = 0x80; data[1] = pt | 0x80; data.writeUInt16BE(1, 2); data.writeUInt32BE(timestamp, 4); data.writeUInt32BE(ssrc, 8); data.set([1, 2, 3, 4], 12); return data;
@@ -56,6 +57,52 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
     const tag = createHmac('sha1', keys.srtcpAuthenticationKey).update(report.subarray(0, -10)).digest().subarray(0, 10);
     assert.deepEqual(report.subarray(-10), tag); assert.equal(report.readUInt32BE(4), prepared.audio.ssrc);
     await delegate.stopSession('h264-session'); await delegate.stopSession('h264-session'); assert.equal(stopped, 1);
+  } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
+});
+
+test('live H.264 audio policy preserves Ring Opus and selects AAC-ELD for other camera sources', () => {
+  assert.equal(h264LiveAudioCodec('Ring Lavandería', {} as CameraDeviceSource), 'OPUS');
+  assert.equal(h264LiveAudioCodec('Patio', { _id: 'cui_ring_patio_p2p' } as unknown as CameraDeviceSource), 'OPUS');
+  assert.equal(h264LiveAudioCodec('Tapo C120', { _id: 'tapo_c120' } as unknown as CameraDeviceSource), 'AAC_ELD');
+  assert.equal(h264LiveAudioCodec('Wyze', { name: 'Wyze Cam v3' } as unknown as CameraDeviceSource), 'AAC_ELD');
+});
+
+test('H264 AAC-ELD policy advertises AAC-ELD exclusively after runtime encoder verification', () => {
+  const source = {} as CameraDeviceSource;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-eld', { source, inspection, liveAudioCodec: 'AAC_ELD' },
+    () => undefined, { ...runtime, aacEld: true });
+  assert.deepEqual(delegate.options().audio?.codecs, [
+    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+  ]);
+  const unavailable = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-missing', { source, inspection, liveAudioCodec: 'AAC_ELD' },
+    () => undefined, { ...runtime, aacEld: false });
+  assert.deepEqual(unavailable.options().audio?.codecs, [], 'never expose the known-problematic Opus fallback');
+});
+
+test('H264 AAC-ELD policy accepts only HomeKit AAC-ELD and configures the live encoder at the negotiated rate', async () => {
+  const video = await receiver(), audio = await receiver();
+  const source = {} as CameraDeviceSource;
+  let selectedCodec: string | undefined;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-live', { source, inspection, liveAudioCodec: 'AAC_ELD' },
+    () => undefined, { ...runtime, aacEld: true }, (_input, profile, sendVideo, sendAudio) => ({
+      start: async () => {
+        selectedCodec = profile.codec;
+        assert.equal(profile.sampleRate, 24);
+        sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000));
+        sendAudio(packet(profile.audioSsrc, profile.audioPt, 480));
+      }, close: async () => undefined,
+    }));
+  try {
+    await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({ sessionID: 'aac-live',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
+    (error, result) => error ? reject(error) : resolve(result!)));
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'aac-live',
+      audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld', sample_rate: 24, pt: 111 } } as StreamingRequest,
+    error => error ? reject(error) : resolve()));
+    assert.equal(selectedCodec, 'AAC_ELD');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(audio.packets.length > 0);
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 

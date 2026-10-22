@@ -82,9 +82,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       audio: {
         comfort_noise: false,
         twoWayAudio: !!this.selected.talkbackAvailable,
-        codecs: [
-          { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] },
-        ],
+        codecs: this.selected.liveAudioCodec === 'AAC_ELD'
+          ? (this.runtime.aacEld
+            ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }]
+            : [])
+          : [{ type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] }],
       },
     };
   }
@@ -279,9 +281,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
     try {
       const codec = request.audio.codec === 'OPUS'
-        ? 'OPUS'
+        ? this.selected.liveAudioCodec === 'AAC_ELD' ? undefined : 'OPUS'
         : (request.audio.codec === 'AAC-eld' || (request.audio.codec as string) === 'AAC_ELD') && this.runtime.aacEld
-          ? 'AAC_ELD'
+          ? this.selected.liveAudioCodec === 'OPUS' ? undefined : 'AAC_ELD'
           : undefined;
       const sampleRate = request.audio.sample_rate;
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||

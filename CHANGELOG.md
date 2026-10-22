@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.26-beta.3] — H.264 live audio AAC-ELD fallback; preserve Ring Opus
+
+- H.264 non-Ring sources now advertise AAC-ELD only, and only after the installed Camera.UI FFmpeg passes an actual AAC-ELD encode check. This prevents HomeKit choosing the Opus route that the latest iPhone log shows on C120, Wyze, EZVIZ and C402.
+- Ring sources retain their existing Opus-only live-audio negotiation and two-way-audio capability. The negotiated audio codec is enforced at stream start so a controller cannot silently select the other route.
+- No changes to HEVC/HKSV3, video transport, H.264 HKSV recordings, detection, pairing, or camera settings. Physical playback through Apple Home still requires confirmation after installation.
+
 ## [0.6.26-beta.2] — Recover H.264 publication from incomplete startup probes
 
 - Refresh missing H.264 video measurements before refusing publication. Retry incomplete H.264 sources with 10–60 second backoff while export remains enabled, preserving existing identity/pairing. This addresses Ring cloud relays that were not re-published after the beta.1 worker reload.
