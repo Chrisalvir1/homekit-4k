@@ -48,7 +48,9 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
+  activeMotionSensors: Set<string>;
   h264DetectionExpiryTimers: Map<string, ReturnType<typeof setTimeout>>;
+  h264SensorExpiryTimers: Map<string, ReturnType<typeof setTimeout>>;
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
@@ -369,7 +371,7 @@ export class CameraAccessoryManager {
         for (const sensor of this.host.sensorsForCamera(cameraId)) {
           if (live.boundSensorIds.has(sensor.id)) continue;
           live.boundSensorIds.add(sensor.id);
-          if (sensor.type === 'motion' && live.videoMode === 'HKSV3_LOCAL_HEVC') this.bindMotion(live, sensor, runtime, cameraId);
+          if (['motion', 'object', 'occupancy'].includes(sensor.type)) this.bindMotion(live, sensor, runtime, cameraId);
           this.bindCameraEntities(live, [sensor], runtime);
         }
       } catch (error) { this.diagnostics.error(error); }
@@ -744,7 +746,6 @@ export class CameraAccessoryManager {
     let webRtcDelegate: HapWebRtcDelegate | undefined;
     let recordingDelegate: CameraUiHdsRecordingDelegate | undefined;
     let controller: CameraController | SecureVideoController | undefined;
-    let h264MotionService: Service | undefined;
     let secureProfile: Awaited<ReturnType<CameraAccessoryManager['measuredSecureVideoTiers']>> | undefined;
     if (videoMode === 'HKSV3_LOCAL_HEVC') {
       secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
@@ -937,11 +938,7 @@ export class CameraAccessoryManager {
       if (!recordingResolutions.some(r => r[0] === 640)) {
         recordingResolutions.push([640, 360, recordingFps]);
       }
-      const motionService = accessory.getService(runtime.Service.MotionSensor)
-        ?? accessory.addService(runtime.Service.MotionSensor, 'Motion Sensor');
-      h264MotionService = motionService;
-      motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
-      controller = makeCameraController(runtime, delegate, motionService, recordingDelegate, recordingResolutions);
+      controller = makeCameraController(runtime, delegate, true, recordingDelegate, recordingResolutions);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }
@@ -954,11 +951,12 @@ export class CameraAccessoryManager {
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
     const live: LiveAccessory = { cameraId, accessoryId: identity.accessoryId, username, accessory, ...(controller ? { controller } : {}),
-      ...(h264MotionService ? { motionService: h264MotionService } : {}), delegate,
+      delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection,
-      sensorSubscriptions: [], activeMotionEvents: new Set(), h264DetectionExpiryTimers: new Map(),
+      sensorSubscriptions: [], activeMotionEvents: new Set(), activeMotionSensors: new Set(),
+      h264DetectionExpiryTimers: new Map(), h264SensorExpiryTimers: new Map(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
@@ -1001,9 +999,7 @@ export class CameraAccessoryManager {
     }));
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
-    if (videoMode === 'HKSV3_LOCAL_HEVC') {
-      for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
-    }
+    for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService && !live.motionService) return;
@@ -1225,7 +1221,7 @@ export class CameraAccessoryManager {
     const hostSensorsDetected = live.videoMode === 'HKSV3_LOCAL_HEVC'
       ? this.host.sensorsForCamera(cameraId).some(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type) && serviceValue(sensor, 'detected') === true)
       : false;
-    const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
+    const isMotion = live.activeMotionEvents.size > 0 || live.activeMotionSensors.size > 0 || hostSensorsDetected;
     if (isMotion && live.motionReleaseTimer) {
       clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined;
     }
@@ -1302,13 +1298,49 @@ export class CameraAccessoryManager {
     live.h264DetectionExpiryTimers.delete(eventId);
   }
 
-  private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule, cameraId: string): void {
-    this.updateMotionState(live, hap, cameraId);
-    live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
-      if (change.property === 'detected') {
+  private scheduleSensorExpiry(live: LiveAccessory, cameraId: string, sensorId: string, delayMs: number, hap: HapRuntimeModule): void {
+    this.clearSensorExpiry(live, sensorId);
+    const timer = setTimeout(() => {
+      if (this.closed || this.live.get(cameraId) !== live || live.h264SensorExpiryTimers.get(sensorId) !== timer) return;
+      live.h264SensorExpiryTimers.delete(sensorId);
+      if (live.activeMotionSensors.delete(sensorId)) {
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'sensor-timeout-cleared', cameraId,
+          message: 'Released unlatched H.264 sensor motion after safety timeout', details: { sensorId } });
         this.updateMotionState(live, hap, cameraId);
       }
-    }));
+    }, delayMs);
+    timer.unref?.();
+    live.h264SensorExpiryTimers.set(sensorId, timer);
+  }
+
+  private clearSensorExpiry(live: LiveAccessory, sensorId: string): void {
+    const timer = live.h264SensorExpiryTimers.get(sensorId);
+    if (timer) clearTimeout(timer);
+    live.h264SensorExpiryTimers.delete(sensorId);
+  }
+
+  private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule, cameraId: string): void {
+    if (live.videoMode === 'HKSV3_LOCAL_HEVC') {
+      this.updateMotionState(live, hap, cameraId);
+      live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
+        if (change.property === 'detected') {
+          this.updateMotionState(live, hap, cameraId);
+        }
+      }));
+    } else {
+      live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
+        if (change.property === 'detected') {
+          if (change.value === true) {
+            live.activeMotionSensors.add(sensor.id);
+            this.scheduleSensorExpiry(live, cameraId, sensor.id, 15_000, hap);
+          } else {
+            live.activeMotionSensors.delete(sensor.id);
+            this.clearSensorExpiry(live, sensor.id);
+          }
+          this.updateMotionState(live, hap, cameraId);
+        }
+      }));
+    }
   }
 
   private bindCameraEntities(live: LiveAccessory, sensors: SensorLike[], hap: HapRuntimeModule): void {
@@ -1419,6 +1451,8 @@ export class CameraAccessoryManager {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     for (const timer of live.h264DetectionExpiryTimers.values()) clearTimeout(timer);
     live.h264DetectionExpiryTimers.clear();
+    for (const timer of live.h264SensorExpiryTimers.values()) clearTimeout(timer);
+    live.h264SensorExpiryTimers.clear();
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error); }
     await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error));

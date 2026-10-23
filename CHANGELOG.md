@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.26-beta.27] — Restore proven 0.6.25 motion topology for Tapo C402, Wyze & Ezviz unlatching, and C120/Ezviz live audio fix
+
+- **Restore 0.6.25 CameraController Motion Sensor Topology**:
+  - Returned to `makeCameraController(runtime, delegate, true, recordingDelegate, recordingResolutions)`, allowing `hap.CameraController` to manage and link `this.motionService` internally with `recordingManagementService.addLinkedService`.
+  - Re-enabled motion sensor binding (`bindMotion`) for all H.264 cameras (`motion`, `object`, `occupancy`), restoring Tapo C402's verified 0.6.25 motion detection and HKSV clip recordings.
+- **Unlatch Wyze & Ezviz Motion Detection**:
+  - Bound sensor motion to dynamic activation sets with an automatic 15-second safety release timeout, preventing stale host sensors from permanently holding `MotionDetected: true`.
+  - Both visual events from Camera.UI SDK and hardware PIR sensors now generate crisp `0 -> 1 -> 0` rising/falling edges, reliably triggering Apple Home notifications and HKSV recordings on Wyze and Ezviz.
+- **Fix Tapo C120 & Ezviz Live Stream Audio**:
+  - In `LiveRtpSession.ts`, unified the audio filter to `aresample=async=1:first_pts=0` across both passthrough and transcoding modes, aligning the audio timeline from sample 0 and filling Wi-Fi jitter gaps to eliminate muting and intermittent dropouts on Tapo C120.
+  - In `AudioRuntime.ts`, increased FFmpeg input `probesize` and `analyzeduration` to 1,000,000 (1s) so Ezviz audio tracks are consistently discovered and mapped without startup delay.
+- **Fast HKSV Native Recording Fallback**:
+  - Reduced `stallMs` in `H264NativeRecordingSession` from 25s to 4s, ensuring fast fallback to the normalized FFmpeg recording session before Apple HomeKit HDS closes the session.
+- **Strict Scope**:
+  - Stream audio: AAC-ELD (24 kHz) for non-Ring H.264, Opus (48 kHz) for Ring live stream.
+  - Recording audio: AAC-LC mono.
+  - HEVC / HKSV3 pipeline remains 100% untouched.
+
 ## [0.6.26-beta.26] — Exact Camera.UI official event-driven motion pipeline, instant H264 recovery & HKSV audio alignment
 
 - **Direct Event-Driven Motion Pipeline (Matching Official `camera-ui-homekit`)**:

@@ -175,7 +175,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
   const videoArgs = videoPlan?.mode === 'transcode-1080p'
     ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, profile.videoBitrateKbps ?? 2500, profile.videoFps ?? 30)]
     : ['-c:v', 'copy'];
-  const audioFilter = videoPlan?.mode === 'transcode-1080p' ? 'aresample=async=1:first_pts=0' : 'aresample=async=1';
+  const audioFilter = 'aresample=async=1:first_pts=0';
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
     '-map', '0:v:0', '-an', ...videoArgs, '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
     '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,

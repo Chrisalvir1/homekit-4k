@@ -16,7 +16,7 @@ export class H264NativeRecordingSession implements RecordingFmp4Session {
     private readonly configuration: CameraRecordingConfiguration, private readonly plan: H264VideoPlan | undefined,
     private readonly fallback: () => RecordingFmp4Session,
     private readonly report: (stage: string, details: Record<string, string | number | boolean>) => void,
-    private readonly stallMs = 25_000) {
+    private readonly stallMs = 4_000) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; });
     void this.initSegment.catch(() => undefined);
   }
