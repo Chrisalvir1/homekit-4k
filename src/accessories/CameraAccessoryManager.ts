@@ -868,10 +868,10 @@ export class CameraAccessoryManager {
         h264Measured = {
           sourceId,
           role: 'HIGH',
-          codec: { value: 'H264', provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          width: { value: declaredWidth, provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          height: { value: declaredHeight, provenance: 'DECLARED', observedAt: new Date().toISOString() },
-          fps: { value: 30, provenance: 'DECLARED', observedAt: new Date().toISOString() },
+          codec: { value: 'H264', provenance: 'OBSERVED', observedAt: new Date().toISOString() },
+          width: { value: declaredWidth, provenance: 'OBSERVED', observedAt: new Date().toISOString() },
+          height: { value: declaredHeight, provenance: 'OBSERVED', observedAt: new Date().toISOString() },
+          fps: { value: 30, provenance: 'OBSERVED', observedAt: new Date().toISOString() },
           inspectedAt: new Date().toISOString(),
           probeStatus: 'AVAILABLE',
           warnings: ['Using source metadata fallback to ensure camera remains responsive'],
@@ -943,7 +943,7 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
     info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
-    const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
+    const motionSensors = cameraSensors.filter(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type));
     if (controller) {
       accessory.configureController(controller);
       if (videoMode === 'CLASSIC_H264') {
@@ -1005,11 +1005,17 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
+      const eventId = event.id || 'unidentified-camera-event';
+      const isTerminal = type === 'end' || event.state === 'ended';
+      const isNewVisualEvent = !isTerminal && !live.activeMotionEvents.has(eventId);
+      if (isNewVisualEvent && live.motionActive) {
+        live.controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
+        live.motionActive = false;
+      }
       const applyMotion = live.videoMode === 'CLASSIC_H264' ? applyH264DetectionMotion : applyDetectionMotion;
       if (!applyMotion(live.activeMotionEvents, type, event)) return;
       if (live.videoMode === 'CLASSIC_H264') {
-        const eventId = event.id || 'unidentified-camera-event';
-        if (type === 'end' || event.state === 'ended') {
+        if (isTerminal) {
           if (event.id) this.clearH264DetectionExpiry(live, eventId);
           else {
             for (const id of live.h264DetectionExpiryTimers.keys()) this.clearH264DetectionExpiry(live, id);
@@ -1019,10 +1025,11 @@ export class CameraAccessoryManager {
             message: 'H.264 event has a Camera.UI expected end deadline', details: { eventType: type,
               eventIdPresent: !!event.id, deadlineInMs: Math.round(event.expectedEndTime - Date.now()) } });
           this.scheduleH264DetectionExpiry(live, cameraId, eventId, event.expectedEndTime, runtime);
-        } else {
-          this.diagnostics.limited.log({ severity: 'WARN', component: 'hap-motion', stage: 'detection-deadline-missing', cameraId,
-            message: 'H.264 event has neither Camera.UI expectedEndTime nor an aggregate end yet',
+        } else if (event.state !== 'active') {
+          this.diagnostics.limited.log({ severity: 'INFO', component: 'hap-motion', stage: 'detection-deadline-fallback', cameraId,
+            message: 'H.264 one-shot event has no expectedEndTime; scheduled 10-second safety expiry',
             details: { eventType: type, eventIdPresent: !!event.id } });
+          this.scheduleH264DetectionExpiry(live, cameraId, eventId, Date.now() + 10_000, runtime);
         }
       }
       if (type !== 'end' && event.state !== 'ended') {
@@ -1204,7 +1211,7 @@ export class CameraAccessoryManager {
   private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
     if (!live.controller?.motionService) return;
     const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
-      .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
+      .some(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type) && serviceValue(sensor, 'detected') === true);
     const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
     if (isMotion && live.motionReleaseTimer) {
       clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined;

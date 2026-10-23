@@ -1,6 +1,12 @@
 # Changelog
 
-## [0.6.26-beta.20] — Ensure H.264 camera responsiveness & universal motion dispatch
+## [0.6.26-beta.21] — Fix Ezviz publication ("Sin respuesta") & H.264 motion detection & recording
+
+- **Fix Ezviz Publication Failure ("Sin respuesta")**: Set `provenance: 'OBSERVED'` on initial H.264 probe fallback metadata so `H264CameraStreamDelegate.options()` accepts it without throwing during accessory publication, restoring full Ezviz responsiveness in Apple Home.
+- **Support All Camera.UI Motion/Detection Sensors**: Bind and evaluate `object` and `occupancy` sensors alongside `motion` from Camera.UI, ensuring OpenCV, CoreML, and YOLO object detections (person, vehicle, car, motorcycle, animal) trigger HomeKit motion events on Tapo C402, Tapo C120, Wyze, and Ezviz.
+- **Fresh Rising Edge for New Visual Detections**: When a new visual event arrives while motion is active, pulse `MotionDetected` to `false` and reset `live.motionActive = false`, delivering a guaranteed `0 -> 1` rising edge to Apple Home to reliably trigger push notifications and HKSV clip recordings.
+- **Safety Expiry for One-Shot Detector Events**: Automatically schedule a 10-second safety timeout on one-shot detector events lacking `expectedEndTime`, preventing camera motion state from permanently locking on `true`.
+- **Strict Scope Boundaries**: HEVC/HKSV3 routes, live streaming, and live audio (AAC-ELD 24kHz for non-Ring, Opus 48kHz for Ring) remain 100% untouched.
 
 - **Universal Sensor Motion Dispatch**: Evaluate `hostSensorsDetected` across all cameras, ensuring Camera.UI motion sensors (ONVIF, OpenCV, CoreML, PIR) trigger HomeKit motion events on Tapo C402, Wyze, Ezviz and Tapo C120.
 - **Prevent Stale Motion Latching**: Automatically assign a 10-second fallback expiry deadline to H.264 detection events lacking Camera.UI `expectedEndTime`, preventing motion state from being permanently latched.
