@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.6.27] — H.264 codec recovery, HomeKit re-publish & fresh pairing QR
+
+- Normalize codec names reported by Camera.UI (including MIME-style H.264
+  names), use FFmpeg codec metadata when direct codec metadata is missing, and
+  retain declared codec information when a probe returns an unknown value.
+- Retry source inspection and H.264 publication when the active codec or
+  dimensions are not confirmed. Retries stop when the camera is unavailable,
+  explicitly stopped, unlinked, or the manager closes.
+- After unlinking a camera's local HomeKit pairing, re-publish it and clear the
+  stale paired state so Camera.UI displays a new QR code. Add a per-camera
+  control to retry inspection and publication.
+- Advertise AAC-ELD only when the runtime encoder supports the exact 24 kHz
+  configuration HomeKit negotiates; retain the existing Opus options.
+- Scope media negotiation and encoder changes to H.264. HEVC/HKSV3 settings,
+  streaming, recording, and pairing paths are unchanged.
+
 ## [0.6.24] — Fast HomeKit Stream Start (<100ms), 100% Video Passthrough, Talkback Direct SRTP & Smooth 48kHz Audio
 
 - **Eliminated "Sin respuesta" (No response) & Fast Stream Startup**: Removed blocking talkback initialization and removed the 1.5-second RTSP probe delay (`-probesize 1000000 -analyzeduration 1500000`) that was causing Tapo C402, Wyze, Cocina, and Ezviz to exceed HomeKit's 2-second timeout. Restored fast 0.5s probe for FFmpeg and instant native streaming.

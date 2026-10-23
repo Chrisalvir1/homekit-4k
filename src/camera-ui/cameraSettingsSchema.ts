@@ -61,7 +61,8 @@ export function cameraSettingsSchema(
       readonly: true,
       store: false,
       description: 'Publicación, emparejamiento y estado en vivo de esta cámara en Apple Home.',
-      onGet: async () => JSON.stringify((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id) ?? { cameraId: camera.id, published: true, status: 'PUBLISHING_OR_ACTIVE' }, null, 2),
+      onGet: async () => JSON.stringify((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id) ??
+        { cameraId: camera.id, published: false, paired: false, status: 'NOT_PUBLISHED' }, null, 2),
     },
     {
       type: 'string',
@@ -86,14 +87,26 @@ export function cameraSettingsSchema(
     },
     {
       type: 'submit',
+      key: 'homekit4kRetryPublication',
+      title: 'Reintentar sondeo y publicación',
+      group: 'HOMEKIT 4K',
+      description: 'Vuelve a detectar el códec y la resolución de la fuente seleccionada. Si el accesorio no está emparejado, genera un QR nuevo al publicarlo.',
+      onClick: async () => {
+        if (!selected) throw new Error('Esta cámara no tiene una fuente de video seleccionable.');
+        await admin.enableHomeKitCamera(camera.id, selected);
+        return { toast: { type: 'success', message: 'Accesorio publicado. Revisa el estado y el QR de HomeKit.' } };
+      },
+    },
+    {
+      type: 'submit',
       key: 'homekit4kUnlink',
-      title: 'Desenlazar de Apple Home',
+      title: 'Restablecer vínculo y generar QR',
       group: 'EMPAREJAMIENTO',
       color: 'warn',
-      description: 'Elimina el emparejamiento local de esta cámara. Si aún aparece en Apple Home, quítala también desde la app Casa.',
+      description: 'Primero elimina esta cámara desde la app Casa de Apple. Después, este botón borra el vínculo local, vuelve a publicar el accesorio y genera un nuevo QR.',
       onClick: async () => {
         await admin.unlinkHomeKitCamera(camera.id);
-        return { toast: { type: 'success', message: 'Emparejamiento local borrado.' } };
+        return { toast: { type: 'success', message: 'Accesorio republicado. El nuevo QR está disponible arriba.' } };
       },
     },
     {

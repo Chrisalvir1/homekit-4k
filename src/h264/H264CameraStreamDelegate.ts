@@ -84,6 +84,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         twoWayAudio: true,
         codecs: [
           { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] },
+          ...(this.runtime.aacEld ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const,
+            samplerate: [24 as const] }] : []),
         ],
       },
     };
@@ -282,7 +284,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           : undefined;
       const sampleRate = request.audio.sample_rate;
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||
-        ![8, 16, 24].includes(sampleRate)) throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
+        !(codec === 'OPUS' ? [8, 16, 24] : [24]).includes(sampleRate)) {
+        throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
+      }
       const sourceWidth = this.selected.inspection.width?.value;
       const sourceHeight = this.selected.inspection.height?.value;
       const videoPlan = this.videoPlan();
