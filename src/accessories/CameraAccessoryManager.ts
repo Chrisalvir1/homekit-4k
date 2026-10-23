@@ -368,7 +368,7 @@ export class CameraAccessoryManager {
         for (const sensor of this.host.sensorsForCamera(cameraId)) {
           if (live.boundSensorIds.has(sensor.id)) continue;
           live.boundSensorIds.add(sensor.id);
-          if (sensor.type === 'motion') this.bindMotion(live, sensor, runtime, cameraId);
+          if (sensor.type === 'motion' && live.videoMode === 'HKSV3_LOCAL_HEVC') this.bindMotion(live, sensor, runtime, cameraId);
           this.bindCameraEntities(live, [sensor], runtime);
         }
       } catch (error) { this.diagnostics.error(error); }
@@ -903,23 +903,20 @@ export class CameraAccessoryManager {
         details: { mode: h264VideoPlan.mode, encoder: h264VideoPlan.encoder ?? 'none' } });
       const h264Go2rtcStreamName = (() => {
         try {
-          const rtspUrl = source.generateRTSPUrl({ video: true, audio: false });
+          const rtspUrl = source.generateRTSPUrl({ video: true, audio: true });
           return new URL(rtspUrl).pathname.slice(1);
         } catch { return undefined; }
       })();
-      const h264RecordingRtspUrl = h264Go2rtcStreamName
-        ? `rtsp://admin:admin@127.0.0.1:2101/${h264Go2rtcStreamName}`
-        : undefined;
       delegate = new HapCameraStreamDelegate(this.host, cameraId, h264Selected,
         (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
           cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), h264Runtime,
-        undefined, h264Go2rtcStreamName, h264RecordingRtspUrl);
+        undefined, h264Go2rtcStreamName, undefined);
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
-          message: `H264 HKSV ${stage}`, details }), h264RecordingRtspUrl, h264VideoPlan,
+          message: `H264 HKSV ${stage}`, details }), undefined, h264VideoPlan,
         () => {
           const liveAcc = this.live.get(cameraId);
           if (liveAcc) {
@@ -1005,7 +1002,9 @@ export class CameraAccessoryManager {
     }));
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
-    for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
+    if (videoMode === 'HKSV3_LOCAL_HEVC') {
+      for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
+    }
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
@@ -1226,8 +1225,9 @@ export class CameraAccessoryManager {
 
   private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
     if (!live.controller?.motionService) return;
-    const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
-      .some(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type) && serviceValue(sensor, 'detected') === true);
+    const hostSensorsDetected = live.videoMode === 'HKSV3_LOCAL_HEVC'
+      ? this.host.sensorsForCamera(cameraId).some(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type) && serviceValue(sensor, 'detected') === true)
+      : false;
     const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
     if (isMotion && live.motionReleaseTimer) {
       clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined;

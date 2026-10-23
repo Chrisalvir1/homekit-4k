@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.26-beta.24] — Restore H.264 live stream audio & unlatch motion detection for Tapo and Wyze
+
+- **Fix H.264 Live Stream Audio (Ezviz, Tapo, Wyze)**: Removed the video-only RTSP URL override (`h264RecordingRtspUrl` with `audio: false`) from `HapCameraStreamDelegate`. Live streaming now uses Camera.UI's verified source RTSP URL with `audio: true`, restoring full live stream audio (AAC-ELD 24kHz / Opus for Ring) in Apple Home.
+- **Unlatch Motion Detection on Tapo C402, C120, and Wyze**: Isolated `hostSensorsDetected` and external sensor bindings exclusively to `HKSV3_LOCAL_HEVC`. In `CLASSIC_H264`, background sensors (OpenCV, CoreML, ONVIF) no longer pin HomeKit motion state permanently to `true`. Motion is driven by Camera.UI's `onDetectionEvent` (matching official plugin `hM.handleDetectionEvent`), guaranteeing fresh rising edges (`0 -> 1`) that alert Apple Home and initiate HKSV clip recordings.
+- **2K/3MP Downscaling Fallback with Audio (Tapo C402 / C120)**: FFmpeg recording fallback for cameras exceeding 1080p now connects via Camera.UI's audio-enabled RTSP source rather than a hardcoded video-only stream, ensuring full 48kHz audio and downscaled 1080p video for HomeKit recordings.
+- **Strict Scope Boundaries**: HEVC / HKSV3 code, live streaming pipelines, and live audio configurations remain 100% untouched.
+
 ## [0.6.26-beta.23] — Normalize H.264 fragment tfdt decode timing for Apple HomeKit HDS recording
 
 - **Crucial Fix for H.264 HKSV Recording Discard / Stalls (`CameraUiHdsRecordingDelegate`)**: `normalizeFragmentTfdt(data, offsets)` was previously skipped for H.264 because of an early return (`if (!video) return data;`). This caused raw, un-normalized fragment decode times (`tfdt`) to be yielded directly to Apple HomeKit HDS, which caused Apple Home to reject or fail to persist H.264 clips. Normalization is now applied to all recording fragments (H.264 and HEVC) matching official Camera.UI plugin behavior (`prepareFragment` / `uM`).
