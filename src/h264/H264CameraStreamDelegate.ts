@@ -9,7 +9,6 @@ import { SrtpContext } from '../hap/SrtpContext.ts';
 import { safeError, type H264AudioRuntime } from './AudioRuntime.ts';
 import { CameraUiNativeH264LiveSession, CameraUiTalkbackSession, H264LiveRtpSession, type H264LiveProfile, type H264LiveSession } from './LiveRtpSession.ts';
 import { resolveH264VideoPlan } from './VideoProcessing.ts';
-import { isH264RingSource } from './LiveAudioPolicy.ts';
 
 const FALLBACK_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
 
@@ -17,7 +16,7 @@ type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats; timeline: H264RtpContinuity; received: number; talkbackLogged?: boolean };
 type Session = { address: string; videoPort: number; audioPort: number; audioPt: number; video: Track; audio: Track;
   media?: H264LiveSession; talkback?: CameraUiTalkbackSession; microphoneCrypto?: SrtpContext; rtcp?: ReturnType<typeof setInterval>;
-  inactivity?: ReturnType<typeof setInterval>; startedAt: number; cancelled: boolean; generation: number };
+  startedAt: number; cancelled: boolean; generation: number };
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
   audio: (packet: Buffer) => void, failure: (error: Error) => void) => H264LiveSession;
 
@@ -55,11 +54,6 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     return this.selected.h264VideoPlan ?? resolveH264VideoPlan(width!, height!, this.runtime.h264VideoEncoder);
   }
   options(): CameraStreamingOptions {
-    if (this.selected.liveAudioCodec !== 'OPUS' && !this.runtime.aacEld) {
-      // An empty codec list makes HAP insert a synthetic Opus offer. Refuse
-      // publication instead of silently reintroducing the rejected audio path.
-      throw new Error('Non-Ring H.264 live audio requires a working FFmpeg AAC-ELD encoder');
-    }
     const fps = Math.min(30, Math.max(1, Math.round(this.selected.inspection.fps?.value ?? 15)));
     const width = this.selected.inspection.width?.value;
     const height = this.selected.inspection.height?.value;
@@ -71,11 +65,15 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       throw new Error('H.264 passthrough requires a probed/observed source codec and resolution');
     }
     const plan = this.videoPlan();
-    // This custom H.264 delegate doesn't adapt output dimensions to each
-    // controller request: passthrough sends the measured source unchanged,
-    // and the only conversion tier is the explicit <=1080p compatibility
-    // plan. Advertising smaller presets would claim modes we don't produce.
+    const presets: Array<[number, number, number]> = [
+      [320, 180, 30], [320, 240, 15], [320, 240, 30], [480, 270, 30], [480, 360, 30],
+      [640, 360, 30], [640, 480, 30], [1280, 720, 30], [1280, 960, 30], [1920, 1080, 30],
+    ];
     const resolutions: Array<[number, number, number]> = [[plan.outputWidth, plan.outputHeight, fps]];
+    for (const preset of presets) {
+      if (preset[0] <= plan.outputWidth && preset[1] <= plan.outputHeight &&
+        !resolutions.some(value => value.every((part, index) => part === preset[index]))) resolutions.push(preset);
+    }
     return {
       supportedCryptoSuites: [0],
       video: {
@@ -85,11 +83,12 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       audio: {
         comfort_noise: false,
         twoWayAudio: !!this.selected.talkbackAvailable,
-        codecs: this.selected.liveAudioCodec === 'OPUS'
-          ? [{ type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }]
-          : (this.runtime.aacEld
-            ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [24 as const] }]
-            : (() => { throw new Error('H264 streaming requires a working FFmpeg AAC-ELD encoder'); })()),
+        codecs: [
+          { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] },
+          ...(this.runtime.aacEld
+            ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [16 as const, 24 as const] }]
+            : []),
+        ],
       },
     };
   }
@@ -216,17 +215,14 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
     try {
       const codec = request.audio.codec === 'OPUS'
-        ? this.selected.liveAudioCodec === 'OPUS' ? 'OPUS' : undefined
+        ? 'OPUS'
         : (request.audio.codec === 'AAC-eld' || (request.audio.codec as string) === 'AAC_ELD') && this.runtime.aacEld
-          ? this.selected.liveAudioCodec !== 'OPUS' ? 'AAC_ELD' : undefined
+          ? 'AAC_ELD'
           : undefined;
       const sampleRate = request.audio.sample_rate;
       const packetTime = request.audio.packet_time ?? 20;
-      // HAP passes the controller packet time; macOS selects 30 ms for AAC-ELD.
-      // Its encoder still emits complete 480-sample AUs at 24 kHz. Do not
-      // reject the controller's packet-time preference before opening media.
       if (!codec || (request.audio.channel !== 1 && request.audio.channel !== undefined) ||
-        (codec === 'AAC_ELD' ? ![16, 24].includes(sampleRate) || ![20, 30, 40, 60].includes(packetTime) : ![16, 24].includes(sampleRate))) {
+        ![8, 16, 24].includes(sampleRate)) {
         throw new Error(`Unsupported negotiated H264 audio format: ${JSON.stringify(request.audio)}`);
       }
       const sourceWidth = this.selected.inspection.width?.value;
@@ -278,10 +274,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       };
       const failure = (error: Error) => { this.report('H264 live media failed', safeError(error), request.sessionID); void this.stopSession(request.sessionID); };
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
-        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
+        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: !!this.selected.talkbackAvailable, gop: true })
         : 'rtsp://127.0.0.1/stream');
-      const isRing = isH264RingSource(this.selected.source.name, this.selected.source);
-      const useNative = profile.codec === 'OPUS' && (this.selected.liveAudioCodec === 'OPUS' || isRing) &&
+      const useNative = profile.codec === 'OPUS' &&
         typeof this.selected.source?.createRtpSession === 'function';
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)
@@ -293,15 +288,6 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
       isNative = session.media instanceof CameraUiNativeH264LiveSession;
       session.startedAt = Date.now();
-      session.inactivity = setInterval(() => {
-        const lastVideoPacketAt = session.video.stats?.at;
-        if (!lastVideoPacketAt && Date.now() - session.startedAt >= 15_000) {
-          failure(new Error('H264 live source produced no video RTP within 15 seconds'));
-        } else if (lastVideoPacketAt && Date.now() - lastVideoPacketAt >= 5_000) {
-          failure(new Error('H264 live source stopped producing video RTP for 5 seconds'));
-        }
-      }, 1_000);
-      session.inactivity.unref();
       try {
         await session.media.start();
       } catch (mediaError) {
@@ -340,7 +326,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   }
   async stopSession(id: string): Promise<void> {
     const session = this.sessions.get(id); if (!session) return;
-    this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp); if (session.inactivity) clearInterval(session.inactivity);
+    this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp);
     this.report(`h264-session-stopped: videoPackets=${session.video.stats?.packets ?? 0} audioPackets=${session.audio.stats?.packets ?? 0} videoFeedback=${session.video.received} audioFeedback=${session.audio.received}`, undefined, id);
     try { await session.media?.close(); }
     finally {

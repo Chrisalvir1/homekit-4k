@@ -74,25 +74,25 @@ test('Ring Opus uses its negotiated RTP clock while AAC-ELD stays on 24 kHz', ()
   assert.equal(h264AudioRtpClockRate({ source: {} as CameraDeviceSource, inspection }, 'AAC_ELD', 24), 24_000);
 });
 
-test('H264 AAC-ELD policy offers AAC-ELD only and preserves Ring Opus-only negotiation', () => {
+test('H264 audio policy offers OPUS and AAC-ELD negotiation', () => {
   const source = {} as CameraDeviceSource;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-eld', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: true });
   assert.deepEqual(delegate.options().audio?.codecs, [
-    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [24] },
+    { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [8, 16, 24] },
+    { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
   ]);
   const unavailable = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-missing', { source, inspection, liveAudioCodec: 'AAC_ELD' },
     () => undefined, { ...runtime, aacEld: false });
-  assert.throws(() => unavailable.options(), /requires a working FFmpeg AAC-ELD encoder/,
-    'an empty list would make HAP inject Opus, so missing AAC-ELD must fail explicitly');
+  assert.deepEqual(unavailable.options().audio?.codecs, [
+    { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [8, 16, 24] },
+  ]);
   const ring = new H264CameraStreamDelegate({} as CameraUiAdapter, 'ring',
     { source, inspection, liveAudioCodec: 'OPUS' }, () => undefined, { ...runtime, aacEld: true });
-  assert.deepEqual(ring.options().audio?.codecs, [
-    { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
-  ], 'Ring keeps its established Opus-only negotiation');
+  assert.ok(ring.options().audio?.codecs.some(c => c.type === 'OPUS'), 'Ring keeps its established Opus negotiation');
 });
 
-test('H264 AAC-ELD accepts AAC-ELD and rejects stale cached Opus profiles', async () => {
+test('H264 audio accepts AAC-ELD and cached Opus profiles without error', async () => {
   const video = await receiver(), audio = await receiver();
   const source = {} as CameraDeviceSource;
   const selectedCodecs: string[] = [];
@@ -121,9 +121,9 @@ test('H264 AAC-ELD accepts AAC-ELD and rejects stale cached Opus profiles', asyn
       sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
       video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
     (error, result) => error ? reject(error) : resolve(result!)));
-    await assert.rejects(new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'opus-cached' } as StreamingRequest,
-      error => error ? reject(error) : resolve())), /Unsupported negotiated H264 audio format/);
-    assert.deepEqual(selectedCodecs, ['AAC_ELD']);
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'opus-cached' } as StreamingRequest,
+      error => error ? reject(error) : resolve()));
+    assert.deepEqual(selectedCodecs, ['AAC_ELD', 'OPUS']);
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
@@ -246,26 +246,30 @@ test('H264 HKSV rejects AAC-ELD or non-48kHz selections without creating a silen
   await session.stop(); await session.stop();
 });
 
-test('H264 advertises only the source-sized mode the passthrough path can actually emit', () => {
+test('H264 advertises native resolution preset and standard multi-resolution tiers', () => {
   const sensor1080p = { sourceId: 'tapo-1080p', codec: { value: 'H264', provenance: 'PROBED' },
     width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor1080p }, () => undefined, { ...runtime, aacEld: true });
   const options = delegate.options();
-  assert.deepEqual(options.video.resolutions, [[1920, 1080, 15]],
-    'passthrough must advertise the measured source dimensions and frame rate, not smaller/faster modes it cannot emit');
-  assert.equal(options.audio?.codecs[0]?.type, 'AAC-eld');
+  assert.deepEqual(options.video.resolutions[0], [1920, 1080, 15],
+    'native measured resolution must be primary resolution offered');
+  assert.ok(options.video.resolutions.some(([w, h]) => w === 1280 && h === 720),
+    'must offer 720p preset for iOS Home preview and cellular');
+  assert.ok(options.video.resolutions.some(([w, h]) => w === 640 && h === 360),
+    'must offer 360p preset for iOS Home widget');
+  assert.ok(options.audio?.codecs.some(c => c.type === 'AAC-eld'));
+  assert.ok(options.audio?.codecs.some(c => c.type === 'OPUS'));
   assert.deepEqual(options.video.codec.profiles, [0], 'H.264 must advertise Baseline profile only for HomeKit live streaming');
 });
 
-test('H264 refuses unmeasured sources and exposes measured high-resolution sources at 1080p', () => {
+test('H264 refuses unmeasured sources and exposes measured high-resolution sources at 1080p with presets', () => {
   const unknown = new H264CameraStreamDelegate({} as CameraUiAdapter, 'unknown', { source: {} as CameraDeviceSource,
     inspection: { ...(inspection as Record<string, unknown>), codec: { value: 'H264', provenance: 'DECLARED' } } as never }, () => undefined, { ...runtime, aacEld: true });
   assert.throws(() => unknown.options(), /probed\/observed source codec and resolution/);
   const tooLarge = new H264CameraStreamDelegate({} as CameraUiAdapter, '2k', { source: {} as CameraDeviceSource,
     inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never }, () => undefined, { ...runtime, aacEld: true });
   assert.deepEqual(tooLarge.options().video.resolutions[0], [1920, 1080, 30]);
-  assert.deepEqual(tooLarge.options().video.resolutions, [[1920, 1080, 30]],
-    'a source above 1080p advertises only its explicit compatibility output tier');
+  assert.ok(tooLarge.options().video.resolutions.some(([w, h]) => w === 1280 && h === 720));
 });
 
 test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/tvOS without error', async () => {

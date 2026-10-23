@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.26-beta.28] — Restore multi-resolution presets & dual Opus/AAC-ELD live stream negotiation
+
+- **Restored Standard Multi-Resolution Presets in Stream Options**:
+  - Re-advertised standard resolution tiers (320x180 up to 1920x1080) alongside native sensor resolution in `H264CameraStreamDelegate.options()`.
+  - Fixes "Sin respuesta" (No Response) on iOS/iPadOS HomeKit tile previews, portrait mode, cellular, and Picture-in-Picture for Tapo C402, Ezviz, Wyze, and C120.
+- **Robust Dual-Codec Live Audio Negotiation**:
+  - Advertised both OPUS (`[8, 16, 24]`) and AAC-eld (`[16, 24]`) in `options().audio.codecs` for H.264 streams, matching 0.6.25 and official `camera-ui-homekit`.
+  - In `handleStreamRequest`, accepted both OPUS (including cached profiles from paired accessories) and AAC-ELD without throwing unsupported format errors.
+  - Enabled `CameraUiNativeH264LiveSession` for all camera sources when OPUS is negotiated.
+  - Ring cameras preserve native Opus streaming.
+- **Removed Aggressive Inactivity Watchdog**:
+  - Eliminated the 5-second inactivity timeout that prematurely killed slow-starting RTSP streams before initial RTP packets arrived.
+- **Motion & HKSV Recording Unchanged**:
+  - Preserved proven beta.27 / 0.6.25 motion detection and HKSV clip recording topology.
+  - Preserved AAC-LC recording audio.
+  - HEVC / HKSV3 pipeline remains 100% untouched.
+
 ## [0.6.26-beta.27] — Restore proven 0.6.25 motion topology for Tapo C402, Wyze & Ezviz unlatching, and C120/Ezviz live audio fix
 
 - **Restore 0.6.25 CameraController Motion Sensor Topology**:
