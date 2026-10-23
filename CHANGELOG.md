@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.26-beta.23] — Normalize H.264 fragment tfdt decode timing for Apple HomeKit HDS recording
+
+- **Crucial Fix for H.264 HKSV Recording Discard / Stalls (`CameraUiHdsRecordingDelegate`)**: `normalizeFragmentTfdt(data, offsets)` was previously skipped for H.264 because of an early return (`if (!video) return data;`). This caused raw, un-normalized fragment decode times (`tfdt`) to be yielded directly to Apple HomeKit HDS, which caused Apple Home to reject or fail to persist H.264 clips. Normalization is now applied to all recording fragments (H.264 and HEVC) matching official Camera.UI plugin behavior (`prepareFragment` / `uM`).
+- **Strict Scope Boundaries**: HEVC / HKSV3 code, live streaming pipelines, and live audio (AAC-ELD 24kHz for standard H.264, Opus 48kHz for Ring) remain 100% untouched.
+
 ## [0.6.26-beta.22] — Exact alignment of H.264 motion detection & recording with Camera.UI official plugin
 
 - **Permanent Fix for Ezviz Snapshot ("Sin respuesta")**: Implemented zero-failure snapshot delivery with safe JPEG fallback matching the official Camera.UI plugin. Snapshot requests never throw or error, preventing Apple Home from ever marking Ezviz or any other H.264 camera as "Sin respuesta" (Not responding).

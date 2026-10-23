@@ -84,11 +84,12 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       const offsets = new Map<number, bigint>();
       const video = this.options.videoCodec === 'hevc' ? Fmp4Inspector.inspectInit(initial) : undefined;
       const prepare = (data: Buffer) => {
-        if (!video) return data;
-        const samples = Fmp4Inspector.inspectFragment(data, video);
+        const normalized = normalizeFragmentTfdt(data, offsets);
+        if (!video) return normalized;
+        const samples = Fmp4Inspector.inspectFragment(normalized, video);
         if (!samples.keyframeIndices.includes(0)) throw new Error('HDS HEVC fragment must start on a keyframe');
         const duration = samples.durations.reduce((sum, value) => sum + value, 0) / video.timescale * 1000;
-        return prependProducerReferenceTime(normalizeFragmentTfdt(data, offsets), (this.receivedAt.get(data) ?? Date.now()) - duration);
+        return prependProducerReferenceTime(normalized, (this.receivedAt.get(data) ?? Date.now()) - duration);
       };
       yield { data: Buffer.from(initial), isLast: false };
       emittedBytes += initial.length;
