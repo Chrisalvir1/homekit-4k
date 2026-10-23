@@ -2,7 +2,7 @@ import { createSocket, type RemoteInfo } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import type { Accessory, CameraController, CameraRecordingDelegate, CameraStreamingDelegate, CameraStreamingOptions, PrepareStreamRequest,
-  PrepareStreamResponse, SecureVideoController, SecureVideoControllerOptions, StreamingRequest, SRTPCryptoSuites } from '@homebridge/hap-nodejs';
+  PrepareStreamResponse, SecureVideoController, SecureVideoControllerOptions, Service, StreamingRequest, SRTPCryptoSuites } from '@homebridge/hap-nodejs';
 import type { HapRuntimeModule } from '../hap/HapAdapter.ts';
 import { SrtpContext } from '../hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
@@ -276,15 +276,15 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   }
 }
 
-export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean,
+export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean | Service,
   recordingDelegate: CameraRecordingDelegate, recordingResolutions?: Array<[number, number, number]>): CameraController {
   const streamingOptions = delegate.options();
-  return new hap.CameraController({ cameraStreamCount: 10, delegate, streamingOptions, sensors: { motion: hasMotion },
+  return new hap.CameraController({ cameraStreamCount: 10, delegate, streamingOptions, sensors: { motion: hasMotion as boolean },
     recording: { delegate: recordingDelegate, options: {
       prebufferLength: 8_000,
-      mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
+      mediaContainerConfiguration: [{ type: 0, fragmentLength: 4_000 }],
       video: { type: 0, parameters: { profiles: [0, 1, 2], levels: [0, 1, 2] }, resolutions: recordingResolutions ?? [[1920, 1080, 30], [1280, 720, 30]] },
-      audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
+      audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [0, 1, 2, 3, 4, 5] }] },
     } } });
 }
 

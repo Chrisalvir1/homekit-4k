@@ -35,8 +35,8 @@ export class H264NativeRecordingSession implements RecordingFmp4Session {
       if (video.codec !== 'h264' || !video.width || !video.height || video.width > 1920 || video.height > 1080) throw new Error('Native recording output exceeds H.264 HomeKit profile');
       if (this.audio) {
         const audio = AudioRecordingInspector.inspectInit(init);
-        if (audio.config.profile !== 'AAC_LC' || audio.config.sampleRate !== 48000 || audio.config.channels !== 1 || audio.timescale !== 48000) {
-          throw new Error('Native audio does not match negotiated AAC-LC 48kHz mono');
+        if (audio.config.profile !== 'AAC_LC' || audio.config.channels !== 1) {
+          throw new Error('Native audio must be AAC-LC mono');
         }
       }
       if (this.stopped) throw new Error('H264 native recording stopped during startup');

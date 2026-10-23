@@ -152,7 +152,8 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
   private retryTimer?: ReturnType<typeof setTimeout>; private retryAttempt = 0;
   constructor(source: CameraDeviceSource, report: (stage: string, error: Error) => void,
     diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
-    inputOverride?: string, videoPlan?: H264VideoPlan) {
+    inputOverride?: string, videoPlan?: H264VideoPlan,
+    private readonly onInactive?: () => void) {
     let selected: CameraRecordingConfiguration | undefined;
     let recover = () => {};
     super(source, (stage, error) => {
@@ -162,14 +163,19 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
       const configuration = selected;
       const fallback = () => new H264RecordingSession(source, audio, configuration, undefined, inputOverride, diagnostic, videoPlan);
-      return inputOverride ? fallback() : new H264NativeRecordingSession(source, audio, configuration, videoPlan, fallback, diagnostic);
+      return new H264NativeRecordingSession(source, audio, configuration, videoPlan, fallback, diagnostic);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
     recover = () => this.scheduleRecovery();
   }
   override updateRecordingActive(active: boolean): void {
     this.recordingActive = active;
-    if (!active) { if (this.retryTimer) clearTimeout(this.retryTimer); this.retryTimer = undefined; this.retryAttempt = 0; }
+    if (!active) {
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+      this.retryAttempt = 0;
+      this.onInactive?.();
+    }
     super.updateRecordingActive(active);
   }
   private scheduleRecovery(): void {

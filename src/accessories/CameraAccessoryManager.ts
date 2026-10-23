@@ -731,6 +731,21 @@ export class CameraAccessoryManager {
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
+    const username = accessoryUsername(identity.accessoryId);
+    const hapUuid = runtime.uuid.generate(identity.accessoryId);
+    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
+    accessory.category = 17; // HAP Categories.IP_CAMERA
+    const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
+    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
+    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
+    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
+    info.setCharacteristic(runtime.Characteristic.Name, camera.name);
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
+
+    const motionService = accessory.getService(runtime.Service.MotionSensor)
+      ?? accessory.addService(runtime.Service.MotionSensor, 'Motion Sensor');
+    motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
+
     let inspection: VideoSourceInspection;
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
@@ -898,20 +913,27 @@ export class CameraAccessoryManager {
           return new URL(rtspUrl).pathname.slice(1);
         } catch { return undefined; }
       })();
-      // Classic H.264 cameras (e.g. Tapo battery cameras) cannot tolerate
-      // competing direct RTSP connections while go2rtc is already attached.
-      // Use Camera.UI's go2rtc multiplexed source URL directly.
-      const h264DirectRtspUrl = undefined;
+      const h264RecordingRtspUrl = h264Go2rtcStreamName
+        ? `rtsp://admin:admin@127.0.0.1:2101/${h264Go2rtcStreamName}`
+        : undefined;
       delegate = new HapCameraStreamDelegate(this.host, cameraId, h264Selected,
         (message, error, sessionId) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : message.startsWith('HomeKit negotiated ') ? 'INFO' : 'WARN',
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
           cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), h264Runtime,
-        undefined, h264Go2rtcStreamName, h264DirectRtspUrl);
+        undefined, h264Go2rtcStreamName, h264RecordingRtspUrl);
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
-          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, h264VideoPlan);
+          message: `H264 HKSV ${stage}`, details }), h264RecordingRtspUrl, h264VideoPlan,
+        () => {
+          motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
+          const liveAcc = this.live.get(cameraId);
+          if (liveAcc) {
+            liveAcc.motionActive = false;
+            liveAcc.activeMotionEvents.clear();
+          }
+        });
       const recordingFps = Math.max(1, Math.round(inspection.fps?.value ?? 15));
       const recordingResolutions: Array<[number, number, number]> = [
         [h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, recordingFps],
@@ -922,21 +944,11 @@ export class CameraAccessoryManager {
       if (!recordingResolutions.some(r => r[0] === 640)) {
         recordingResolutions.push([640, 360, recordingFps]);
       }
-      controller = makeCameraController(runtime, delegate, true, recordingDelegate, recordingResolutions);
+      controller = makeCameraController(runtime, delegate, motionService, recordingDelegate, recordingResolutions);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }
     }
-    const username = accessoryUsername(identity.accessoryId);
-    const hapUuid = runtime.uuid.generate(identity.accessoryId);
-    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
-    accessory.category = 17; // HAP Categories.IP_CAMERA
-    const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
-    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
-    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
-    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
-    info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) {
@@ -944,26 +956,6 @@ export class CameraAccessoryManager {
       if (videoMode === 'CLASSIC_H264') {
         if (delegate instanceof HapCameraStreamDelegate) {
           applyH264AudioServiceIdentity(controller as CameraController, delegate.selected.liveAudioCodec ?? 'AAC_ELD');
-        }
-        const motion = controller.motionService as unknown as {
-          testCharacteristic?(c: unknown): boolean;
-          addCharacteristic?(c: unknown): void;
-          setCharacteristic?(c: unknown, val: unknown): void;
-          updateCharacteristic?(c: unknown, val: unknown): void;
-        } | undefined;
-        if (motion && typeof motion.testCharacteristic === 'function') {
-          if (!motion.testCharacteristic(runtime.Characteristic.MotionEnabled)) {
-            motion.addCharacteristic?.(runtime.Characteristic.MotionEnabled);
-          }
-          motion.setCharacteristic?.(runtime.Characteristic.MotionEnabled, true);
-
-          if (!motion.testCharacteristic(runtime.Characteristic.ContributingSensors)) {
-            motion.addCharacteristic?.(runtime.Characteristic.ContributingSensors);
-          }
-          motion.updateCharacteristic?.(
-            runtime.Characteristic.ContributingSensors,
-            encodeContributingSensors([]).toString('base64')
-          );
         }
       }
     }
@@ -1218,8 +1210,9 @@ export class CameraAccessoryManager {
 
   private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
     if (!live.controller?.motionService) return;
-    const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
-      .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
+    const hostSensorsDetected = live.videoMode === 'HKSV3_LOCAL_HEVC'
+      ? this.host.sensorsForCamera(cameraId).some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true)
+      : false;
     const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
     if (isMotion && live.motionReleaseTimer) {
       clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined;
@@ -1247,7 +1240,7 @@ export class CameraAccessoryManager {
       testCharacteristic?(c: unknown): boolean;
       updateCharacteristic?(c: unknown, val: unknown): void;
     };
-    if (typeof motion.testCharacteristic === 'function' && motion.testCharacteristic(hap.Characteristic.ContributingSensors)) {
+    if (live.videoMode === 'HKSV3_LOCAL_HEVC' && typeof motion.testCharacteristic === 'function' && motion.testCharacteristic(hap.Characteristic.ContributingSensors)) {
       motion.updateCharacteristic?.(
         hap.Characteristic.ContributingSensors,
         encodeContributingSensors(isMotion ? [live.accessoryId] : []).toString('base64')

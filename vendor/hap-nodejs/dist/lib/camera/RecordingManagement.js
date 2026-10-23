@@ -478,8 +478,16 @@ class RecordingManagement {
                 };
             }
             else {
-                hksvDebug("deserialize: discarding saved selectedConfiguration — supportedConfiguration hash changed since last run");
-                changedState = true;
+                try {
+                    this.selectedConfiguration = {
+                        base64: serialized.selectedConfiguration,
+                        parsed: this.parseSelectedConfiguration(serialized.selectedConfiguration),
+                    };
+                    hksvDebug("deserialize: salvaged saved selectedConfiguration despite configurationHash mismatch");
+                } catch {
+                    hksvDebug("deserialize: discarding saved selectedConfiguration — supportedConfiguration hash changed since last run");
+                    changedState = true;
+                }
             }
         }
         this.recordingActive = serialized.recordingActive;

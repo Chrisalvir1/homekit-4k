@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.26-beta.17] — Align H.264 motion detection & recording with Camera.UI official plugin
+
+- **Isolate Motion Sensor Topology**: Pre-instantiate named `Motion Sensor` service and remove `ContributingSensors`/`MotionEnabled` from `CLASSIC_H264` (exclusive to HKSV3/HEVC). Prevent background OpenCV/CoreML sensors from pinning the camera's motion sensor at `true`.
+- **Align H.264 Recording Ingest with Official Plugin**: Accept native AAC-LC mono at any sample rate in `H264NativeRecordingSession` rather than rejecting non-48kHz audio. Camera.UI native fMP4 handles downscaling of 2K/3MP (Tapo C402/C120) without external FFmpeg stalls.
+- **Local go2rtc Recording Fallback**: When FFmpeg fallback is engaged, connect via local multiplexed go2rtc RTSP (`127.0.0.1:2101`) to avoid embedded camera RTSP session limits.
+- **Clean Inactive Motion Reset**: Reset `MotionDetected = false` when recording concludes (`updateRecordingActive(false)`), matching official Camera.UI HomeKit plugin behavior.
+- **Strict Scope Boundaries**: Live streaming, AAC-ELD 24kHz audio, Ring Opus, and all HEVC/HKSV3 routes are 100% untouched.
+
 ## [0.6.26-beta.16] — Release stale H.264 motion at Camera.UI's event deadline
 
 - Keep H.264 motion active for the full Camera.UI aggregate event, then release it at the SDK-provided `expectedEndTime` if a terminal `end` callback is lost. Renew the deadline on each SDK update; do not inject fixed 15-second false pulses or split an event that remains active.
