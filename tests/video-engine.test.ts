@@ -161,6 +161,7 @@ test('NativeVideoEngine plans video-only, isolates sources and caches only sanit
   const host = {
     videoSources: () => [{ sourceId: 'src', role: 'DEFAULT' as const, roles: ['DEFAULT' as const, 'HIGH' as const], declaredCodec: 'H264' }],
     probeVideoSource: async () => { probes++; return probe('H264', 'High', 51); },
+    reportDiagnostic: () => undefined,
   } as unknown as CameraUiAdapter;
   const engine = new NativeVideoEngine(host, new SourceInspector(), new SourceSelector(), new VideoPolicy(), new VideoEvidenceCollector(), () => now);
   const plan = await engine.plan({ cameraId: 'cam', requestedRole: 'HIGH', route: 'CLASSIC_CAMERA' });

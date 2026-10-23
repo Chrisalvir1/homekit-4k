@@ -3,7 +3,7 @@ import test from 'node:test';
 import { adminSchema } from '../src/camera-ui/adminSchema.ts';
 import { cameraSettingsSchema } from '../src/camera-ui/cameraSettingsSchema.ts';
 
-test('global plugin settings stay minimal while HomeKit controls live on each camera', () => {
+test('global plugin settings expose diagnostics while HomeKit controls live on each camera', () => {
   const storage = { values: { adminLanguage: 'ES' }, setValue: async () => undefined };
   const schemas = adminSchema({} as never, { error: () => undefined } as never, storage as never);
   const hiddenKeys = ['videoCameraId', 'videoFixturePath', 'captureVideoMediaSample', 'captureAudioLab',
@@ -17,7 +17,9 @@ test('global plugin settings stay minimal while HomeKit controls live on each ca
     'homeKitMqttHost', 'homeKitMqttPassword', 'saveHomeKitMqtt']) {
     assert.equal(schemas.some(schema => schema.key === key), false, `${key} should not appear in global plugin settings`);
   }
-  assert.deepEqual(schemas.map(schema => schema.key), ['adminLanguage', 'ptzCameraId', 'homeKitPtzUiBlocker',
+  assert.deepEqual(schemas.map(schema => schema.key), ['adminLanguage', 'homekit4kGlobalDiagnosticMode',
+    'homekit4kGlobalLogPreview', 'homekit4kRefreshGlobalLog', 'homekit4kDownloadGlobalLog',
+    'homekit4kGlobalLogDownloadUrl', 'ptzCameraId', 'homeKitPtzUiBlocker',
     'homeKitPtzState', 'homeKitPtzPatrolEnabled', 'homeKitPtzEnabled', 'homeKitPtzAutotrackingNote']);
 });
 
