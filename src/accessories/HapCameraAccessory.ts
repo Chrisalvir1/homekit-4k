@@ -2,7 +2,7 @@ import { createSocket, type RemoteInfo } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import type { Accessory, CameraController, CameraRecordingDelegate, CameraStreamingDelegate, CameraStreamingOptions, PrepareStreamRequest,
-  PrepareStreamResponse, SecureVideoController, SecureVideoControllerOptions, StreamingRequest, SRTPCryptoSuites } from '@homebridge/hap-nodejs';
+  PrepareStreamResponse, SecureVideoController, SecureVideoControllerOptions, Service, StreamingRequest, SRTPCryptoSuites } from '@homebridge/hap-nodejs';
 import type { HapRuntimeModule } from '../hap/HapAdapter.ts';
 import { SrtpContext } from '../hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
@@ -276,7 +276,7 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   }
 }
 
-export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean,
+export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean | Service,
   recordingDelegate: CameraRecordingDelegate, recordingResolutions?: Array<[number, number, number]>): CameraController {
   const streamingOptions = delegate.options();
   return new hap.CameraController({ cameraStreamCount: 10, delegate, streamingOptions, sensors: { motion: hasMotion },

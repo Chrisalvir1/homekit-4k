@@ -2,7 +2,6 @@ import type { CameraDeviceSource, Fmp4SessionOptions } from '@camera.ui/sdk';
 import type { CameraRecordingConfiguration } from '@homebridge/hap-nodejs';
 import type { RecordingFmp4Session } from '../recording/AudioOnlyFmp4Session.ts';
 import { Fmp4Inspector } from '../media/Fmp4Inspector.ts';
-import { AudioRecordingInspector } from '../audio/AudioRecordingInspector.ts';
 import { safeError } from './AudioRuntime.ts';
 import type { H264VideoPlan } from './VideoProcessing.ts';
 
@@ -27,18 +26,14 @@ export class H264NativeRecordingSession implements RecordingFmp4Session {
     try {
       const [width, height, fps] = this.configuration.videoCodec.resolution;
       await deadline(native.startStream({ ...options, supportedVideoCodecs: ['h264'], supportedAudioCodecs: ['aac'],
+        boxMode: true,
+        fragDuration: (this.configuration.mediaContainerConfiguration?.fragmentLength ?? 4000) * 1000,
         ...(this.plan?.mode === 'transcode-1080p' ? { video: { width, height, fps,
           bitrate: this.configuration.videoCodec.parameters.bitRate * 1000 } } : {}),
         audio: { encoderOptions: { b: this.configuration.audioCodec.bitrate * 1000 } } }), this.stallMs);
       const init = await deadline(native.initSegment, this.stallMs);
       const video = Fmp4Inspector.inspectInit(init);
       if (video.codec !== 'h264' || !video.width || !video.height || video.width > 1920 || video.height > 1080) throw new Error('Native recording output exceeds H.264 HomeKit profile');
-      if (this.audio) {
-        const audio = AudioRecordingInspector.inspectInit(init);
-        if (audio.config.profile !== 'AAC_LC' || audio.config.channels !== 1) {
-          throw new Error('Native audio must be AAC-LC mono');
-        }
-      }
       if (this.stopped) throw new Error('H264 native recording stopped during startup');
       this.report('h264-native-recording-ready', { width: video.width, height: video.height });
       this.resolveInit(init);

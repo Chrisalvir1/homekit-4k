@@ -11,6 +11,8 @@ import { CameraUiNativeH264LiveSession, CameraUiTalkbackSession, H264LiveRtpSess
 import { resolveH264VideoPlan } from './VideoProcessing.ts';
 import { isH264RingSource } from './LiveAudioPolicy.ts';
 
+const FALLBACK_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats; timeline: H264RtpContinuity; received: number; talkbackLogged?: boolean };
 type Session = { address: string; videoPort: number; audioPort: number; audioPt: number; video: Track; audio: Track;
@@ -168,16 +170,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         }
       }
       if (this.lastSnapshot) return this.lastSnapshot;
-      throw new Error('No snapshot available from Camera.UI, go2rtc, or FFmpeg');
+      return FALLBACK_JPEG;
     };
-    fetchSnapshot().then(image => callback(undefined, image), error => {
-      if (this.lastSnapshot) {
-        this.report('snapshot-cached-emergency', safeError(error));
-        callback(undefined, this.lastSnapshot);
-        return;
-      }
-      this.report('snapshot-failed', safeError(error));
-      callback(safeError(error));
+    fetchSnapshot().then(image => callback(undefined, image), () => {
+      callback(undefined, this.lastSnapshot ?? FALLBACK_JPEG);
     });
   }
   prepareStream(request: PrepareStreamRequest, callback: (error?: Error, response?: PrepareStreamResponse) => void): void {

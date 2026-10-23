@@ -77,8 +77,10 @@ class FakeAccessory {
 
 class FakeCameraController {
   motionService?: FakeService;
-  constructor(options: { sensors?: { motion?: boolean } }) {
-    if (options.sensors?.motion) this.motionService = new FakeService();
+  constructor(options: { sensors?: { motion?: boolean | FakeService } }) {
+    if (options.sensors?.motion) {
+      this.motionService = options.sensors.motion instanceof FakeService ? options.sensors.motion : new FakeService();
+    }
   }
 }
 
@@ -86,8 +88,8 @@ const fakeHap = {
   uuid: { generate: (value: string) => value },
   Accessory: Object.assign(FakeAccessory, { cleanupAccessoryData: (_username: string) => undefined }),
   AccessoryInfo: FakeAccessoryInfo,
-  Service: { AccessoryInformation: FakeService, Doorbell: FakeService, Lightbulb: FakeService, Switch: FakeService, Battery: FakeService },
-  Characteristic: { Manufacturer: 'manufacturer', Model: 'model', SerialNumber: 'serial', Name: 'name',
+  Service: { AccessoryInformation: FakeService, Doorbell: FakeService, Lightbulb: FakeService, Switch: FakeService, Battery: FakeService, MotionSensor: FakeService },
+  Characteristic: { Manufacturer: 'manufacturer', Model: 'model', SerialNumber: 'serial', Name: 'name', FirmwareRevision: 'firmware',
     MotionDetected: 'motion', On: 'on', Brightness: 'brightness', ProgrammableSwitchEvent: Object.assign('programmable-switch', { SINGLE_PRESS: 0 }) },
   CameraController: FakeCameraController,
 } as unknown as HapRuntimeModule;

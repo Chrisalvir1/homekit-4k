@@ -29,7 +29,7 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
-import { applyDetectionMotion, detectionCategories, encodeContributingSensors } from './DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, encodeContributingSensors, type DetectionMotionEvent } from './DetectionMotion.ts';
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
@@ -727,6 +727,17 @@ export class CameraAccessoryManager {
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
+    const username = accessoryUsername(identity.accessoryId);
+    const hapUuid = runtime.uuid.generate(identity.accessoryId);
+    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
+    accessory.category = 17; // HAP Categories.IP_CAMERA
+    const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
+    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
+    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
+    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
+    info.setCharacteristic(runtime.Characteristic.Name, camera.name);
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
+
     let inspection: VideoSourceInspection;
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
@@ -914,7 +925,7 @@ export class CameraAccessoryManager {
           if (liveAcc) {
             liveAcc.motionActive = false;
             liveAcc.activeMotionEvents.clear();
-            liveAcc.controller?.motionService?.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
+            liveAcc.controller?.motionService?.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
           }
         });
       const recordingFps = Math.max(1, Math.round(inspection.fps?.value ?? 15));
@@ -927,21 +938,14 @@ export class CameraAccessoryManager {
       if (!recordingResolutions.some(r => r[0] === 640)) {
         recordingResolutions.push([640, 360, recordingFps]);
       }
-      controller = makeCameraController(runtime, delegate, true, recordingDelegate, recordingResolutions);
+      const motionService = accessory.getService(runtime.Service.MotionSensor)
+        ?? accessory.addService(runtime.Service.MotionSensor, 'Motion Sensor');
+      motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
+      controller = makeCameraController(runtime, delegate, motionService, recordingDelegate, recordingResolutions);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }
     }
-    const username = accessoryUsername(identity.accessoryId);
-    const hapUuid = runtime.uuid.generate(identity.accessoryId);
-    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
-    accessory.category = 17; // HAP Categories.IP_CAMERA
-    const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
-    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
-    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
-    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
-    info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type));
     if (controller) {
@@ -1005,39 +1009,51 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
-      const eventId = event.id || 'unidentified-camera-event';
       const isTerminal = type === 'end' || event.state === 'ended';
-      const isNewVisualEvent = !isTerminal && !live.activeMotionEvents.has(eventId);
-      if (isNewVisualEvent && live.motionActive) {
-        live.controller.motionService.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
-        live.motionActive = false;
-      }
-      const applyMotion = live.videoMode === 'CLASSIC_H264' ? applyH264DetectionMotion : applyDetectionMotion;
-      if (!applyMotion(live.activeMotionEvents, type, event)) return;
-      if (live.videoMode === 'CLASSIC_H264') {
-        if (isTerminal) {
+      const eventId = event.id || 'unidentified-camera-event';
+
+      if (isTerminal) {
+        live.activeMotionEvents.delete(eventId);
+        if (!event.id) live.activeMotionEvents.clear();
+        if (live.videoMode === 'CLASSIC_H264') {
           if (event.id) this.clearH264DetectionExpiry(live, eventId);
           else {
             for (const id of live.h264DetectionExpiryTimers.keys()) this.clearH264DetectionExpiry(live, id);
           }
-        } else if (typeof event.expectedEndTime === 'number' && Number.isFinite(event.expectedEndTime)) {
-          this.diagnostics.limited.log({ severity: 'INFO', component: 'hap-motion', stage: 'detection-deadline', cameraId,
-            message: 'H.264 event has a Camera.UI expected end deadline', details: { eventType: type,
-              eventIdPresent: !!event.id, deadlineInMs: Math.round(event.expectedEndTime - Date.now()) } });
-          this.scheduleH264DetectionExpiry(live, cameraId, eventId, event.expectedEndTime, runtime);
-        } else if (event.state !== 'active') {
-          this.diagnostics.limited.log({ severity: 'INFO', component: 'hap-motion', stage: 'detection-deadline-fallback', cameraId,
-            message: 'H.264 one-shot event has no expectedEndTime; scheduled 10-second safety expiry',
-            details: { eventType: type, eventIdPresent: !!event.id } });
-          this.scheduleH264DetectionExpiry(live, cameraId, eventId, Date.now() + 10_000, runtime);
         }
+        this.updateMotionState(live, runtime, cameraId);
+        return;
       }
-      if (type !== 'end' && event.state !== 'ended') {
-        const categories = detectionCategories(event);
-        if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
-          message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
+
+      const applyMotion = live.videoMode === 'CLASSIC_H264' ? applyH264DetectionMotion : applyDetectionMotion;
+      const detectionEvent = event as DetectionMotionEvent;
+      const isVisual = event.types?.includes('motion')
+        || event.types?.some(t => ['person', 'vehicle', 'animal', 'package', 'motion'].includes(t.toLowerCase()))
+        || (detectionEvent.labels?.length ?? 0) > 0
+        || !!detectionEvent.label
+        || (detectionEvent.det?.length ?? 0) > 0
+        || (detectionEvent.detections?.length ?? 0) > 0
+        || applyMotion(live.activeMotionEvents, type, detectionEvent);
+
+      if (isVisual) {
+        live.activeMotionEvents.add(eventId);
+        if (live.videoMode === 'CLASSIC_H264') {
+          if (typeof event.expectedEndTime === 'number' && Number.isFinite(event.expectedEndTime)) {
+            this.diagnostics.limited.log({ severity: 'INFO', component: 'hap-motion', stage: 'detection-deadline', cameraId,
+              message: 'H.264 event has a Camera.UI expected end deadline', details: { eventType: type,
+                eventIdPresent: !!event.id, deadlineInMs: Math.round(event.expectedEndTime - Date.now()) } });
+            this.scheduleH264DetectionExpiry(live, cameraId, eventId, event.expectedEndTime, runtime);
+          } else if (event.state !== 'active') {
+            this.scheduleH264DetectionExpiry(live, cameraId, eventId, Date.now() + 15_000, runtime);
+          }
+        }
+        const categories = detectionCategories(detectionEvent);
+        if (categories.length) {
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
+            message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
+        }
+        this.updateMotionState(live, runtime, cameraId);
       }
-      this.updateMotionState(live, runtime, cameraId);
     }));
     this.live.set(cameraId, live);
     try {
@@ -1234,11 +1250,16 @@ export class CameraAccessoryManager {
     }
     live.motionActive = isMotion;
     if (isMotion) live.motionStartedAt = Date.now();
-    live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
     const motion = live.controller.motionService as unknown as {
       testCharacteristic?(c: unknown): boolean;
       updateCharacteristic?(c: unknown, val: unknown): void;
+      getCharacteristic?(c: unknown): { updateValue(val: unknown): void };
     };
+    if (typeof motion.getCharacteristic === 'function') {
+      motion.getCharacteristic(hap.Characteristic.MotionDetected).updateValue(isMotion);
+    } else if (typeof motion.updateCharacteristic === 'function') {
+      motion.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
+    }
     if (live.videoMode === 'HKSV3_LOCAL_HEVC' && typeof motion.testCharacteristic === 'function' && motion.testCharacteristic(hap.Characteristic.ContributingSensors)) {
       motion.updateCharacteristic?.(
         hap.Characteristic.ContributingSensors,

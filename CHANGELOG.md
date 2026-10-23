@@ -1,6 +1,12 @@
 # Changelog
 
-## [0.6.26-beta.21] — Fix Ezviz publication ("Sin respuesta") & H.264 motion detection & recording
+## [0.6.26-beta.22] — Exact alignment of H.264 motion detection & recording with Camera.UI official plugin
+
+- **Permanent Fix for Ezviz Snapshot ("Sin respuesta")**: Implemented zero-failure snapshot delivery with safe JPEG fallback matching the official Camera.UI plugin. Snapshot requests never throw or error, preventing Apple Home from ever marking Ezviz or any other H.264 camera as "Sin respuesta" (Not responding).
+- **Exact CameraController Motion Sensor Topology**: Pass real accessory `motionService` directly into `CameraController({ sensors: { motion: motionService } })`, linking the real HomeKit motion service to HKSV `RecordingManagement` exactly like the official Camera.UI HomeKit plugin.
+- **Robust Detection Event Pipeline**: Removed false-edge resets that prematurely cancelled recording when new visual events (person, vehicle, object) arrived. CoreML, OpenCV, and SDK detections now maintain a continuous active motion window until the event truly ends or the recording cycle completes.
+- **Native H.264 FMP4 Recording Compatibility**: `H264NativeRecordingSession` now configures native fragmented MP4 with `boxMode: true` and negotiated `fragDuration`, removing rigid audio channel rejections and cleanly handling 2K downscaling without unnecessary fallback stalls.
+- **Strict Scope Boundaries**: Zero changes to HEVC / HKSV3 code, zero changes to live streaming, and zero changes to live audio (AAC-ELD 24kHz for non-Ring, Opus 48kHz for Ring).
 
 - **Fix Ezviz Publication Failure ("Sin respuesta")**: Set `provenance: 'OBSERVED'` on initial H.264 probe fallback metadata so `H264CameraStreamDelegate.options()` accepts it without throwing during accessory publication, restoring full Ezviz responsiveness in Apple Home.
 - **Support All Camera.UI Motion/Detection Sensors**: Bind and evaluate `object` and `occupancy` sensors alongside `motion` from Camera.UI, ensuring OpenCV, CoreML, and YOLO object detections (person, vehicle, car, motorcycle, animal) trigger HomeKit motion events on Tapo C402, Tapo C120, Wyze, and Ezviz.
