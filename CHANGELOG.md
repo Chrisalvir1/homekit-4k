@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.30] — H.264 live stream route address
+
+- Advertise the local IP selected for the controller's RTP route so HomeKit
+  sends live-stream return traffic to the interface bound by the H.264 sockets.
+- Keep H.264 video passthrough and HEVC/HKSV3 behavior unchanged.
+
 ## [0.6.29] — Safari log downloads
 
 - Serve per-camera and global `.log.txt` exports as downloadable binary

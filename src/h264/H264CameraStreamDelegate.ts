@@ -194,21 +194,15 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const targetAddress = cleanTarget;
     let localAddress: string | undefined;
     let addressOverride: string | undefined;
-    if (request.sourceAddress) {
-      const cleanSource = request.sourceAddress.startsWith('::ffff:')
-        ? request.sourceAddress.slice(7)
-        : request.sourceAddress.split('%')[0]!;
-      const sourceIsIpv4 = !cleanSource.includes(':');
-      if (request.addressVersion === 'ipv4' && sourceIsIpv4) {
-        addressOverride = cleanSource;
-      } else if (request.addressVersion === 'ipv6' && !sourceIsIpv4 && cleanSource !== '::') {
-        addressOverride = cleanSource;
-      }
-    }
     try {
       for (let i = 0; i < 2; i++) {
         const endpoint = await h264RouteEndpoint(cleanTarget, i === 0 ? request.video.port : request.audio.port);
-        const socket = endpoint.socket; localAddress = addressOverride ?? endpoint.address;
+        const socket = endpoint.socket;
+        localAddress = endpoint.address;
+        // The HAP connection can arrive on a different local interface from
+        // the route to the controller. Advertise the address the RTP socket
+        // is actually bound to so HomeKit sends its return traffic there.
+        addressOverride = endpoint.address;
         const address = socket.address();
         if (typeof address === 'string') throw new Error('Invalid H264 UDP endpoint');
         const key = randomBytes(16), salt = randomBytes(14);
