@@ -464,7 +464,9 @@ export class AdminController {
     if (!lines.length) throw new Error('Todavía no hay eventos registrados para descargar.');
     const scope = cameraId ? `camera-${cameraId}` : 'all-cameras';
     const { filePath, filename } = await this.exporter.exportLog(`${lines.join('\n')}\n`, `homekit4k-${scope}.log.txt`);
-    const url = await this.host.download(filePath, filename, 'text/plain; charset=utf-8');
+    // Serve diagnostic text as a binary attachment so Safari does not render
+    // the log inline in a tab instead of saving the requested .log.txt file.
+    const url = await this.host.download(filePath, filename, 'application/octet-stream');
     this.logDownloadUrls.set(cameraId ?? '*', url);
     return url;
   }

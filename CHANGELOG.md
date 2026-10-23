@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.29] — Safari log downloads
+
+- Serve per-camera and global `.log.txt` exports as downloadable binary
+  attachments so Safari saves the file instead of displaying it inline.
+- Keep log contents scoped to the selected camera and preserve the existing
+  ten-minute download link lifetime.
+- Keep HEVC/HKSV3 media and settings behavior unchanged.
+
 ## [0.6.28] — Per-camera diagnostics, downloadable logs & smaller update package
 
 - Add independent per-camera and plugin-wide diagnostic histories, each retaining
