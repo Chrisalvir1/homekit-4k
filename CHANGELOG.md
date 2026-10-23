@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.26-beta.19] — Restore HEVC/HKSV3 topology & fix H.264 motion detection & recording
+
+- **Restore Pristine Accessory Order**: Restore `Accessory` initialization to its original position after the videoMode branch. Completely eliminates the service collision that caused HEVC/HKSV3 cameras and Ezviz to show "Sin respuesta" (Not Responding) in Apple Home.
+- **Restore Clean HAP CameraController Motion Sensor**: `makeCameraController` uses native boolean `hasMotion: true` and preserves original recording configuration parameters (`mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 }` and `samplerate: [5]`), maintaining 100% configuration hash consistency with Apple Home without invalidating HKSV subscriptions.
+- **Fix H.264 Motion Detection Latching**: Prevent background OpenCV/CoreML virtual sensors from pinning H.264 motion state to `true` permanently. Remove `ContributingSensors` and `MotionEnabled` from H.264 motion sensor so Apple HomeKit accepts direct motion notifications immediately.
+- **Fix H.264 Recording Ingest**: Accept native AAC-LC mono audio at any sample rate in `H264NativeRecordingSession` without rejecting non-48kHz streams or failing over to broken RTSP processes.
+- **Strict Scope Boundaries**: Live streaming, AAC-ELD 24kHz audio, Ring Opus 48kHz audio, and all HEVC/HKSV3 routes are 100% untouched.
+
 ## [0.6.26-beta.18] — Align H.264 motion detection & recording with Camera.UI official plugin
 
 - **Isolate Motion Sensor Topology**: Pre-instantiate named `Motion Sensor` service and remove `ContributingSensors`/`MotionEnabled` from `CLASSIC_H264` (exclusive to HKSV3/HEVC). Prevent background OpenCV/CoreML sensors from pinning the camera's motion sensor at `true`.

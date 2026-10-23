@@ -731,21 +731,6 @@ export class CameraAccessoryManager {
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
-    const username = accessoryUsername(identity.accessoryId);
-    const hapUuid = runtime.uuid.generate(identity.accessoryId);
-    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
-    accessory.category = 17; // HAP Categories.IP_CAMERA
-    const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
-    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
-    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
-    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
-    info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
-
-    const motionService = accessory.getService(runtime.Service.MotionSensor)
-      ?? accessory.addService(runtime.Service.MotionSensor, 'Motion Sensor');
-    motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
-
     let inspection: VideoSourceInspection;
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
@@ -927,11 +912,11 @@ export class CameraAccessoryManager {
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
           message: `H264 HKSV ${stage}`, details }), h264RecordingRtspUrl, h264VideoPlan,
         () => {
-          motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
           const liveAcc = this.live.get(cameraId);
           if (liveAcc) {
             liveAcc.motionActive = false;
             liveAcc.activeMotionEvents.clear();
+            liveAcc.controller?.motionService?.updateCharacteristic(runtime.Characteristic.MotionDetected, false);
           }
         });
       const recordingFps = Math.max(1, Math.round(inspection.fps?.value ?? 15));
@@ -944,11 +929,21 @@ export class CameraAccessoryManager {
       if (!recordingResolutions.some(r => r[0] === 640)) {
         recordingResolutions.push([640, 360, recordingFps]);
       }
-      controller = makeCameraController(runtime, delegate, motionService, recordingDelegate, recordingResolutions);
+      controller = makeCameraController(runtime, delegate, true, recordingDelegate, recordingResolutions);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }
     }
+    const username = accessoryUsername(identity.accessoryId);
+    const hapUuid = runtime.uuid.generate(identity.accessoryId);
+    const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
+    accessory.category = 17; // HAP Categories.IP_CAMERA
+    const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
+    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
+    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
+    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
+    info.setCharacteristic(runtime.Characteristic.Name, camera.name);
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) {
