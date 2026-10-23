@@ -76,7 +76,8 @@ jobs:
           package_name="$(node -p 'require("./package.json").name')"
           package_version="$(node -p 'require("./package.json").version')"
           if npm view "${package_name}@${package_version}" version --registry=https://registry.npmjs.org/ > /dev/null 2>&1; then
-            echo "${package_name}@${package_version} is already published; immutable version retained."
+            echo "${package_name}@${package_version} is already published; updating dist-tag."
+            npm dist-tag add "${package_name}@${package_version}" beta || true
             exit 0
           fi
           npm publish --access public --tag beta

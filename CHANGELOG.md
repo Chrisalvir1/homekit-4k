@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.6.26-beta.17] — Align H.264 motion detection & recording with Camera.UI official plugin
+## [0.6.26-beta.18] — Align H.264 motion detection & recording with Camera.UI official plugin
 
 - **Isolate Motion Sensor Topology**: Pre-instantiate named `Motion Sensor` service and remove `ContributingSensors`/`MotionEnabled` from `CLASSIC_H264` (exclusive to HKSV3/HEVC). Prevent background OpenCV/CoreML sensors from pinning the camera's motion sensor at `true`.
 - **Align H.264 Recording Ingest with Official Plugin**: Accept native AAC-LC mono at any sample rate in `H264NativeRecordingSession` rather than rejecting non-48kHz audio. Camera.UI native fMP4 handles downscaling of 2K/3MP (Tapo C402/C120) without external FFmpeg stalls.
