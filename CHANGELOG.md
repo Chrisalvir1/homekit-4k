@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.26-beta.25] — Permanent fix for Ezviz "Sin respuesta", instant snapshot fallback & clean H.264 motion detection
+
+- **Fix Ezviz "Sin respuesta" (Accessory Graph Corruption)**: Removed post-pairing mutation of `management.service.subtype` (`applyH264AudioServiceIdentity`) from `CameraAccessoryManager.ts`. In HAP-NodeJS, mutating the service subtype of existing stream managements corrupts the paired accessory database on Apple HomeKit hubs, causing Apple Home to mark Ezviz as "Sin respuesta" (Not responding).
+- **Zero-Latency Snapshot Response**: Stripped timeout-inducing multi-step go2rtc / FFmpeg fallback forks in `H264CameraStreamDelegate.handleSnapshotRequest`. Replaced with a fast host snapshot bounded by a 1.5-second deadline and safe fallback (`lastSnapshot ?? FALLBACK_JPEG`), guaranteeing that Apple HomeKit never receives an error or hangs waiting for a snapshot.
+- **Unlatch Motion Detection on Tapo C402, C120, and Wyze**: Strictly isolated `hostSensorsDetected` to `HKSV3_LOCAL_HEVC` and eliminated the 15-second fallback expiry that interrupted active detection streams. Detection events in `CLASSIC_H264` are driven cleanly by Camera.UI's event stream (matching official plugin `hM.handleDetectionEvent`), ensuring rising edges (`0 -> 1`) reliably trigger Apple Home notifications and HKSV recordings.
+- **Strict Audio & HEVC Scope**: Audio streaming remains AAC-ELD 24kHz for non-Ring H.264 and Opus 48kHz for Ring. HEVC / HKSV3 pipeline remains 100% untouched.
+
 ## [0.6.26-beta.24] — Restore H.264 live stream audio & unlatch motion detection for Tapo and Wyze
 
 - **Fix H.264 Live Stream Audio (Ezviz, Tapo, Wyze)**: Removed the video-only RTSP URL override (`h264RecordingRtspUrl` with `audio: false`) from `HapCameraStreamDelegate`. Live streaming now uses Camera.UI's verified source RTSP URL with `audio: true`, restoring full live stream audio (AAC-ELD 24kHz / Opus for Ring) in Apple Home.

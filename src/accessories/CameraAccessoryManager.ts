@@ -15,7 +15,7 @@ import type { InspectableHapAdapter, HapRuntimeModule } from '../hap/HapAdapter.
 import { AccessoryConfigStore, RECORDING_AUDIO_POLICY_VERSION, type HomeKitVideoMode } from './AccessoryConfigStore.ts';
 import { makeCameraController, makeSecureVideoController, type SelectedCameraStream } from './HapCameraAccessory.ts';
 import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
-import { applyH264AudioServiceIdentity, h264LiveAudioCodec, isH264RingSource } from '../h264/LiveAudioPolicy.ts';
+import { h264LiveAudioCodec, isH264RingSource } from '../h264/LiveAudioPolicy.ts';
 import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
 import { inspectH264AudioRuntime, type H264AudioRuntime } from '../h264/AudioRuntime.ts';
 import { resolveH264VideoPlan } from '../h264/VideoProcessing.ts';
@@ -947,11 +947,6 @@ export class CameraAccessoryManager {
     const motionSensors = cameraSensors.filter(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type));
     if (controller) {
       accessory.configureController(controller);
-      if (videoMode === 'CLASSIC_H264') {
-        if (delegate instanceof HapCameraStreamDelegate) {
-          applyH264AudioServiceIdentity(controller as CameraController, delegate.selected.liveAudioCodec ?? 'AAC_ELD');
-        }
-      }
     }
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
@@ -1042,8 +1037,6 @@ export class CameraAccessoryManager {
               message: 'H.264 event has a Camera.UI expected end deadline', details: { eventType: type,
                 eventIdPresent: !!event.id, deadlineInMs: Math.round(event.expectedEndTime - Date.now()) } });
             this.scheduleH264DetectionExpiry(live, cameraId, eventId, event.expectedEndTime, runtime);
-          } else if (event.state !== 'active') {
-            this.scheduleH264DetectionExpiry(live, cameraId, eventId, Date.now() + 15_000, runtime);
           }
         }
         const categories = detectionCategories(detectionEvent);
