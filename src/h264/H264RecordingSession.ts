@@ -23,6 +23,10 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
     '-flush_packets', '1', '-f', 'mp4', 'pipe:1'];
 }
+/** Ask Camera.UI's H.264 relay for a keyframe with its parameter sets on the recorder fallback path. */
+export function h264RecordingSourceOptions(audio: boolean) {
+  return { video: true, audio, backchannel: false, gop: true } as const;
+}
 /** H264-only fMP4 producer. Missing audio fails explicitly; synthetic silence is never substituted. */
 export class H264RecordingSession implements RecordingFmp4Session {
   readonly initSegment: Promise<Buffer>;
@@ -45,11 +49,14 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const bitrate = this.configuration.audioCodec.bitrate;
       if (!Number.isFinite(bitrate) || bitrate <= 0 || bitrate > 512) throw new Error('Invalid negotiated HKSV audio bitrate');
       const runtime = await inspectH264AudioRuntime(this.binaryPath);
-      const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: false });
+      const input = this.inputOverride ?? this.source.generateRTSPUrl(h264RecordingSourceOptions(this.audioEnabled));
       if (this.audioEnabled) {
-        void probeH264Audio(input, runtime.binary)
-          .then(observed => this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels }))
-          .catch(probeError => this.report('h264-audio-input-fallback', { message: probeError instanceof Error ? probeError.message : String(probeError) }));
+        try {
+          const observed = await probeH264Audio(input, runtime.binary);
+          this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels });
+        } catch (probeError) {
+          this.report('h264-audio-input-fallback', { message: probeError instanceof Error ? probeError.message : String(probeError) });
+        }
       }
       if (this.stopping) throw new Error('H264 recording startup cancelled');
       const fragmentUs = options.fragDuration ?? 4_000_000;

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.26-beta.15] — Restore universal H.264 detection and HKSV recording startup
+
+- Restore the 0.6.25 Camera.UI visual-event handling for every H.264 camera, so person, animal, vehicle, object, segment and motion events can drive HomeKit motion with per-event lifecycle tracking.
+- Restore `gop=true` and the awaited audio-input probe in the H.264 FFmpeg fMP4 fallback. Beta.14's `gop=false` fallback could begin on H.264 frames that referenced missing PPS/SPS, leading to `dimensions not set` and an empty recording.
+- Keep H.264 recording audio normalized to AAC-LC 48 kHz mono. Keep H.264 live AAC-ELD and Ring Opus unchanged.
+- HEVC/HKSV3 source paths and behavior are untouched. No physical Apple Home clip validation is claimed by automated tests.
+
 ## [0.6.26-beta.14] — H.264 native recording and motion lifecycle
 
 - Prefer Camera.UI native fMP4 for H.264 recording, validating H.264/AAC-LC output before use; retain normalized FFmpeg fallback for incompatible native audio.

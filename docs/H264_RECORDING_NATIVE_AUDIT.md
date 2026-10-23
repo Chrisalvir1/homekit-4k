@@ -1,4 +1,4 @@
-# H.264 recording correction — 0.6.26-beta.14
+# H.264 recording correction — 0.6.26-beta.15
 
 Audited target: Safari Camera.UI at 192.168.110.58:3543, Camera.UI 2.4.0,
 HomeKit official 1.3.4, HomeKit 4K 0.6.26-beta.13. The desktop Camera.UI
@@ -20,7 +20,7 @@ Official 1.3.4 was read from its npm bundle. Its recording producer uses
 and monitors stalled delivery. Its motion handler asserts only for events whose
 `types` include `motion`, and clears on aggregate `end`.
 
-## Local change
+## Beta.14 implementation audited
 
 - H.264 prefers the native Camera.UI fMP4 producer. Native initialization must
   contain H.264 at or below 1080p and, when audio is enabled, negotiated AAC-LC
@@ -49,3 +49,40 @@ camera. Check that native fallback diagnostics select the normalized recorder
 when a native AAC source does not match negotiated audio.
 
 Failed startup and failed restart now schedule an H.264-only serialized retry with 3–60 second backoff. Disabling recording or closing the delegate cancels that retry.
+
+## User scope decision — H.264 detection and recordings only
+
+The next correction is to be shared by **all current and future H.264 cameras**;
+it must not depend on camera brand, name, or a one-off per-camera setting. Use
+the working Tapo C402 behavior from 0.6.25 as the comparison baseline for
+motion/detection forwarding and HKSV recording with audio. This is a scope and
+acceptance requirement, not evidence that the correction has already been
+implemented or validated.
+
+Keep the change confined to H.264 motion/detection and HKSV recording/media
+recovery. Existing H.264 live video/audio behavior remains untouched, including
+AAC-ELD for non-Ring cameras and Opus for Ring cameras. HEVC and HKSV3 are
+explicitly out of scope and must remain byte-for-byte untouched by this work;
+do not edit their selection, streaming, recording, detection, audio, or shared
+code paths. Before changing code, identify the smallest H.264-only seam and add
+regression coverage proving HEVC/HKSV3 paths are not entered or altered.
+
+## Beta.15 comparison and correction
+
+Comparison with tag `v0.6.25` confirmed two regressions in the H.264-only
+paths: beta.14 required `types: ['motion']`, discarding visual detection events
+that the 0.6.25 bridge accepted; and its FFmpeg fMP4 fallback requested
+`gop:false`, unlike the known-working 0.6.25 path. The Mac mini log contains
+repeated `non-existing PPS` / `dimensions not set` failures on one H.264 source
+after fallback startup. Beta.15 restores the 0.6.25 visual event semantics for
+all H.264 sources and requests a fresh GOP plus awaits the H.264 audio probe
+before starting the FFmpeg fallback. Recording audio remains AAC-LC 48 kHz
+mono. H.264 live transport/audio and all HEVC/HKSV3 paths are unchanged.
+
+Build, typecheck, lint, and the test suite pass (238 passed, 7 skipped); the
+Camera.UI bundle and install smoke check pass. The seven skipped tests require
+Camera.UI's native FFmpeg integration binary. Automated checks do not establish
+successful physical recording in Apple Home; after installation, confirm
+motion-triggered clips and audible recording audio on the existing H.264
+cameras. HEVC/HKSV3 regression tests pass and the source diff is limited to the
+H.264 implementation, tests, release notes, and this audit.

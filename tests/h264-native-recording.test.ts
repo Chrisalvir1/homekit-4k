@@ -45,21 +45,32 @@ test('a stalled H264 collector fails and stops its producer so the HDS lifecycle
 });
 
 import { applyH264DetectionMotion } from '../src/h264/H264DetectionMotion.ts';
-test('H264 follows official motion lifecycle without latching on persistent visual labels', () => {
+test('H264 preserves all visual event types from the working 0.6.25 motion bridge', () => {
   const active = new Set<string>();
-  assert.equal(applyH264DetectionMotion(active, 'update', { id: 'object', types: ['object'], labels: ['person'] }), false);
-  assert.equal(active.size, 0);
+  assert.equal(applyH264DetectionMotion(active, 'update', { id: 'person-1', types: ['object'], labels: ['person'] }), true);
+  assert.equal(active.has('person-1'), true);
+  assert.equal(applyH264DetectionMotion(active, 'segment-start', { id: 'vehicle-1', segments: [{ detections: [{ label: 'car' }] }] }), true);
+  assert.equal(active.has('vehicle-1'), true);
+  assert.equal(applyH264DetectionMotion(active, 'start', { id: 'dog-1', types: ['dog'] }), true);
+  assert.equal(active.has('dog-1'), true);
+  applyH264DetectionMotion(active, 'end', { id: 'person-1', state: 'ended' });
+  assert.equal(active.has('person-1'), false);
   assert.equal(applyH264DetectionMotion(active, 'start', { id: 'motion-1', types: ['motion'] }), true);
-  assert.equal(active.size, 1);
+  assert.equal(active.size, 3);
   applyH264DetectionMotion(active, 'update', { id: 'other-id', types: ['motion'] });
-  assert.equal(active.size, 1);
-  applyH264DetectionMotion(active, 'end', { id: 'aggregate-end' });
+  assert.equal(active.has('other-id'), true);
+  applyH264DetectionMotion(active, 'end', {});
   assert.equal(active.size, 0);
   applyH264DetectionMotion(active, 'start', { types: ['motion'] });
   assert.equal(active.size, 1, 'later motion must reassert after a real event end');
 });
 
-import { H264HksvRecordingDelegate } from '../src/h264/H264RecordingSession.ts';
+import { H264HksvRecordingDelegate, h264RecordingSourceOptions } from '../src/h264/H264RecordingSession.ts';
+test('H264 FFmpeg recording fallback requests a fresh GOP with parameter sets and keeps negotiated audio', () => {
+  assert.deepEqual(h264RecordingSourceOptions(true), { video: true, audio: true, backchannel: false, gop: true });
+  assert.deepEqual(h264RecordingSourceOptions(false), { video: true, audio: false, backchannel: false, gop: true });
+});
+
 test('H264 retries a failed recording restart and cancels recovery when recording is disabled', async context => {
   let attempts = 0;
   const source = { createFmp4Session() { attempts++; throw new Error('source parameters unavailable'); } } as unknown as CameraDeviceSource;

@@ -258,7 +258,7 @@ test('PTZ patrol ignores native Camera.UI preset names and reports missing defau
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
 
-test('H264 Camera.UI motion events feed HomeKit while persistent visual labels do not latch motion', async context => {
+test('H264 Camera.UI visual detections and motion events feed HomeKit with the 0.6.25 event semantics', async context => {
   const t = await temporary();
   FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
   try {
@@ -286,7 +286,12 @@ test('H264 Camera.UI motion events feed HomeKit while persistent visual labels d
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'update', event: { id: 'static-label', types: ['object'], labels: ['person'] },
     });
-    assert.notEqual(updatedValue, true, 'Visual labels alone must not latch H264 motion');
+    assert.equal(updatedValue, true, 'H264 visual object events without a motion type must still reach HomeKit');
+    (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
+      type: 'end', event: { id: 'static-label', state: 'ended' },
+    });
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false, 'The matching visual event end must release HomeKit motion');
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'start',
       event: { id: 'evt-1', state: 'active', types: ['motion', 'person', 'vehicle'] },

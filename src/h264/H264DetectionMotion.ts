@@ -1,9 +1,6 @@
-import type { DetectionMotionEvent } from '../accessories/DetectionMotion.ts';
+import { applyDetectionMotion, type DetectionMotionEvent } from '../accessories/DetectionMotion.ts';
 
-/** Match Camera.UI HomeKit 1.3.4: labels alone are not motion sensor edges. */
+/** Preserve the working 0.6.25 event semantics for every H.264 source. */
 export function applyH264DetectionMotion(active: Set<string>, type: string, event: DetectionMotionEvent): boolean {
-  if (type === 'end' || event.state === 'ended') { active.clear(); return true; }
-  if (!event.types?.includes('motion')) return false;
-  active.add('camera-ui-motion');
-  return true;
+  return applyDetectionMotion(active, type, event);
 }
