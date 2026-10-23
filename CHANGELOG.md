@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.26-beta.26] — Exact Camera.UI official event-driven motion pipeline, instant H264 recovery & HKSV audio alignment
+
+- **Direct Event-Driven Motion Pipeline (Matching Official `camera-ui-homekit`)**:
+  - Bound H.264 motion detection directly to the native HomeKit `motionService` on every camera accessory.
+  - On detection end (`type === 'end' || event.state === 'ended'`), immediately clear active event sets and reset `MotionDetected = false`, ensuring motion state never remains latched from missed event IDs.
+  - On visual detection start/update (`person`, `vehicle`, `animal`, `motion`), immediately assert `MotionDetected = true`, guaranteeing a clean `0 -> 1` rising edge for Apple Home to trigger push notifications and HKSV clip recordings.
+- **HKSV Recording Sample Rate & 2K Downscaling Alignment**:
+  - In `H264NativeRecordingSession`, pass negotiated `video: { width, height, fps, bitrate }` to `startStream` so Camera.UI automatically downscales 2K/3MP cameras (Tapo C402) to 1080p without aborting the native recording session.
+  - In `H264RecordingSession`, support all standard HomeKit AAC-LC sample rates (16kHz, 24kHz, 32kHz, 44.1kHz, 48kHz) to eliminate recording failures caused by sample rate mismatches.
+- **Ezviz Responsiveness & Stability**:
+  - Maintained zero post-pairing service mutations (`applyH264AudioServiceIdentity` remains removed), preserving the HomeKit accessory pairing graph.
+  - Added `addIdentifyingMaterial: true` to `accessory.publish` matching the official Camera.UI plugin.
+- **Strict Scope**:
+  - Stream audio: AAC-ELD (24 kHz) for non-Ring H.264, Opus (48 kHz) for Ring.
+  - Recording audio: AAC-LC mono.
+  - HEVC / HKSV3 pipeline remains 100% untouched.
+
 ## [0.6.26-beta.25] — Permanent fix for Ezviz "Sin respuesta", instant snapshot fallback & clean H.264 motion detection
 
 - **Fix Ezviz "Sin respuesta" (Accessory Graph Corruption)**: Removed post-pairing mutation of `management.service.subtype` (`applyH264AudioServiceIdentity`) from `CameraAccessoryManager.ts`. In HAP-NodeJS, mutating the service subtype of existing stream managements corrupts the paired accessory database on Apple HomeKit hubs, causing Apple Home to mark Ezviz as "Sin respuesta" (Not responding).

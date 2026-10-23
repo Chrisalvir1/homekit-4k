@@ -6,7 +6,7 @@ import { get as httpsGet } from 'node:https';
 import QRCode from 'qrcode';
 import { Disposable } from '@camera.ui/sdk';
 import type { SensorLike } from '@camera.ui/sdk';
-import type { Accessory, CameraController, SecureVideoController } from '@homebridge/hap-nodejs';
+import type { Accessory, CameraController, SecureVideoController, Service } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { IdentityStore } from '../identity/IdentityStore.ts';
 import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
@@ -38,6 +38,7 @@ interface LiveAccessory {
   username: string;
   accessory: Accessory;
   controller?: CameraController | SecureVideoController;
+  motionService?: Service;
   delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
   webRtcDelegate?: HapWebRtcDelegate;
   recordingDelegate?: CameraUiHdsRecordingDelegate;
@@ -743,6 +744,7 @@ export class CameraAccessoryManager {
     let webRtcDelegate: HapWebRtcDelegate | undefined;
     let recordingDelegate: CameraUiHdsRecordingDelegate | undefined;
     let controller: CameraController | SecureVideoController | undefined;
+    let h264MotionService: Service | undefined;
     let secureProfile: Awaited<ReturnType<CameraAccessoryManager['measuredSecureVideoTiers']>> | undefined;
     if (videoMode === 'HKSV3_LOCAL_HEVC') {
       secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
@@ -937,6 +939,7 @@ export class CameraAccessoryManager {
       }
       const motionService = accessory.getService(runtime.Service.MotionSensor)
         ?? accessory.addService(runtime.Service.MotionSensor, 'Motion Sensor');
+      h264MotionService = motionService;
       motionService.getCharacteristic(runtime.Characteristic.MotionDetected).updateValue(false);
       controller = makeCameraController(runtime, delegate, motionService, recordingDelegate, recordingResolutions);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
@@ -950,7 +953,8 @@ export class CameraAccessoryManager {
     }
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
-    const live: LiveAccessory = { cameraId, accessoryId: identity.accessoryId, username, accessory, ...(controller ? { controller } : {}), delegate,
+    const live: LiveAccessory = { cameraId, accessoryId: identity.accessoryId, username, accessory, ...(controller ? { controller } : {}),
+      ...(h264MotionService ? { motionService: h264MotionService } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection,
@@ -1002,7 +1006,7 @@ export class CameraAccessoryManager {
     }
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
-      if (!live.controller?.motionService) return;
+      if (!live.controller?.motionService && !live.motionService) return;
       const isTerminal = type === 'end' || event.state === 'ended';
       const eventId = event.id || 'unidentified-camera-event';
 
@@ -1056,7 +1060,7 @@ export class CameraAccessoryManager {
         message: hapBind ? `Publishing HomeKit on LAN interface(s): ${hapInterfaces.join(', ')}` : 'No private IPv4 interface found; using HAP-NodeJS default interface selection',
         details: { interfaces: hapInterfaces, ipv4Only: !!hapBind } });
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`,
-        category: 17, ...(hapBind ? { bind: hapBind } : {}) });
+        category: 17, addIdentifyingMaterial: true, ...(hapBind ? { bind: hapBind } : {}) });
       // Apply each codec's recording-audio default only after HAP restores its
       // per-accessory state. Independent versions leave a saved choice intact
       // when the same camera changes between H.264 and HEVC routes.
@@ -1217,7 +1221,7 @@ export class CameraAccessoryManager {
   }
 
   private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
-    if (!live.controller?.motionService) return;
+    if (!live.controller?.motionService && !live.motionService) return;
     const hostSensorsDetected = live.videoMode === 'HKSV3_LOCAL_HEVC'
       ? this.host.sensorsForCamera(cameraId).some(sensor => ['motion', 'object', 'occupancy'].includes(sensor.type) && serviceValue(sensor, 'detected') === true)
       : false;
@@ -1243,7 +1247,7 @@ export class CameraAccessoryManager {
     }
     live.motionActive = isMotion;
     if (isMotion) live.motionStartedAt = Date.now();
-    const motion = live.controller.motionService as unknown as {
+    const motion = (live.controller?.motionService ?? live.motionService) as unknown as {
       testCharacteristic?(c: unknown): boolean;
       updateCharacteristic?(c: unknown, val: unknown): void;
       getCharacteristic?(c: unknown): { updateValue(val: unknown): void };
