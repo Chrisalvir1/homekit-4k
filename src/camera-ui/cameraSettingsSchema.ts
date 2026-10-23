@@ -1,4 +1,4 @@
-import type { CameraDevice, JsonSchema } from '@camera.ui/sdk';
+import type { CameraDevice, DeviceStorage, JsonSchema } from '@camera.ui/sdk';
 import type { AdminController } from '../admin/AdminController.ts';
 
 function videoCompatibilityMessage(view: { videoMode?: string; videoCodec?: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number } | undefined): string {
@@ -22,6 +22,7 @@ export function cameraSettingsSchema(
   camera: CameraDevice,
   admin: AdminController,
   publish: (sourceId: string) => Promise<void>,
+  getStorage: () => DeviceStorage | undefined = () => undefined,
 ): JsonSchema[] {
   const sources = camera.sources.map(source => source._id);
   const selected = camera.streamSource?._id ?? sources[0] ?? '';
@@ -96,6 +97,72 @@ export function cameraSettingsSchema(
         await admin.enableHomeKitCamera(camera.id, selected);
         return { toast: { type: 'success', message: 'Accesorio publicado. Revisa el estado y el QR de HomeKit.' } };
       },
+    },
+    {
+      type: 'string',
+      key: 'homekit4kDiagnosticMode',
+      title: 'Detalle del log de esta cámara',
+      group: 'LOGS Y DIAGNÓSTICO',
+      enum: ['NORMAL', 'VERBOSE', 'TRACE'],
+      enumLabels: { NORMAL: 'Normal', VERBOSE: 'Detallado', TRACE: 'Trazado (30 min)' },
+      store: false,
+      description: 'VERBOSE añade etapas internas. TRACE registra eventos de bajo nivel durante 30 minutos y vuelve al nivel anterior automáticamente.',
+      onGet: async () => admin.diagnosticMode(camera.id),
+      onSet: async value => admin.setDiagnosticMode(value as 'NORMAL' | 'VERBOSE' | 'TRACE', camera.id),
+    },
+    {
+      type: 'string',
+      key: 'homekit4kDiagnosticLogPreview',
+      title: 'Eventos recientes en vivo',
+      group: 'LOGS Y DIAGNÓSTICO',
+      format: 'textarea',
+      readonly: true,
+      store: false,
+      description: 'Muestra los últimos eventos de esta cámara al abrir o actualizar esta vista. Para observarlos al instante, activa TRACE y consulta la consola del plugin en Camera.UI.',
+      onGet: async () => admin.diagnosticLog(camera.id, 100),
+    },
+    {
+      type: 'button',
+      key: 'homekit4kRefreshCameraLog',
+      title: 'Actualizar eventos recientes',
+      group: 'LOGS Y DIAGNÓSTICO',
+      color: 'info',
+      description: 'Actualiza la muestra visible sin cambiar el nivel de diagnóstico.',
+      onSet: async () => getStorage()?.changeSchema('homekit4kDiagnosticLogPreview', {
+        type: 'string', key: 'homekit4kDiagnosticLogPreview', title: 'Eventos recientes en vivo',
+        group: 'LOGS Y DIAGNÓSTICO', format: 'textarea', readonly: true, store: false,
+        defaultValue: admin.diagnosticLog(camera.id, 100),
+        description: 'Últimos eventos de esta cámara. Pulsa Actualizar para renovar esta muestra; TRACE también se muestra al instante en la consola del plugin.',
+        onGet: async () => admin.diagnosticLog(camera.id, 100),
+      }),
+    },
+    {
+      type: 'submit',
+      key: 'homekit4kDownloadCameraLog',
+      title: 'Descargar log de esta cámara (.log.txt)',
+      group: 'LOGS Y DIAGNÓSTICO',
+      description: 'Genera un archivo con hasta los últimos 10.000 eventos atribuidos a esta cámara.',
+      onClick: async () => {
+        const url = await admin.downloadDiagnosticLog(camera.id);
+        await getStorage()?.changeSchema('homekit4kCameraLogDownloadUrl', {
+          type: 'string', key: 'homekit4kCameraLogDownloadUrl', title: 'URL de la última descarga',
+          group: 'LOGS Y DIAGNÓSTICO', format: 'textarea', readonly: true, store: false,
+          defaultValue: url, description: 'URL temporal para abrir o copiar la descarga; vence en 10 minutos.',
+          onGet: async () => admin.diagnosticLogDownloadUrl(camera.id),
+        });
+        return { toast: { type: 'success', message: `Descarga lista. Abre esta URL: ${url}` } };
+      },
+    },
+    {
+      type: 'string',
+      key: 'homekit4kCameraLogDownloadUrl',
+      title: 'URL de la última descarga',
+      group: 'LOGS Y DIAGNÓSTICO',
+      format: 'textarea',
+      readonly: true,
+      store: false,
+      description: 'URL temporal para abrir o copiar la descarga; vence en 10 minutos.',
+      onGet: async () => admin.diagnosticLogDownloadUrl(camera.id),
     },
     {
       type: 'submit',

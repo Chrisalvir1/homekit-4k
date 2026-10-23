@@ -295,7 +295,7 @@ export class CameraAccessoryManager {
         try { await this.setPtzPatrolEnabled(camera.id, true); }
         catch (error) {
           await this.config.update(camera.id, current => ({ ...current, patrolEnabled: false }));
-          this.diagnostics.error(error);
+          this.diagnostics.error(error, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start' });
         }
       }
     }
@@ -341,7 +341,7 @@ export class CameraAccessoryManager {
       try {
         await activeJob?.inFlight?.catch(() => undefined);
         await this.pendingPositionMoves.get(cameraId)?.catch(() => undefined);
-        try { await this.stopPtzMovement(cameraId); } catch (error) { this.diagnostics.error(error); }
+        try { await this.stopPtzMovement(cameraId); } catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-stop' }); }
       } finally {
         await this.config.update(cameraId, current => ({ ...current, ptzEnabled: false, patrolEnabled: false }));
         this.stoppingPtz.delete(cameraId);
@@ -371,7 +371,7 @@ export class CameraAccessoryManager {
           if (sensor.type === 'motion') this.bindMotion(live, sensor, runtime, cameraId);
           this.bindCameraEntities(live, [sensor], runtime);
         }
-      } catch (error) { this.diagnostics.error(error); }
+      } catch (error) { this.diagnostics.error(error, { cameraId, component: 'hap', stage: 'sensor-reconcile' }); }
       this.refreshStatus(cameraId);
     }
   }
@@ -429,7 +429,7 @@ export class CameraAccessoryManager {
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
         this.setPublicationError(cameraId, sourceId, error);
         this.schedulePublicationRetry(cameraId, sourceId);
-        this.diagnostics.error(error);
+        this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publish' });
         throw error;
       }
     });
@@ -712,7 +712,7 @@ export class CameraAccessoryManager {
     await Promise.allSettled([...this.serial.values()]);
     for (const cameraId of [...this.patrolJobs.keys()]) {
       try { await this.setPtzPatrolEnabled(cameraId, false); }
-      catch (error) { this.diagnostics.error(error); this.clearPatrol(cameraId); }
+      catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'close-patrol' }); this.clearPatrol(cameraId); }
     }
     const ids = [...this.live.keys()];
     await Promise.allSettled(ids.map(id => this.queue(id, () => this.unpublish(id))));
@@ -1326,13 +1326,13 @@ export class CameraAccessoryManager {
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
-    for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error); } }
-    try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error); }
-    await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error));
-    await live.webRtcDelegate?.close().catch(error => this.diagnostics.error(error));
+    for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
+    try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
+    await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error, { cameraId: live.cameraId, component: 'recording', stage: 'close' }));
+    await live.webRtcDelegate?.close().catch(error => this.diagnostics.error(error, { cameraId: live.cameraId, component: 'webrtc', stage: 'close' }));
     await live.delegate.close();
     try { await live.accessory.unpublish(); }
-    catch (error) { this.diagnostics.error(error); }
+    catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage: 'unpublish' }); }
   }
 
   private refreshStatus(cameraId: string): void {
@@ -1364,7 +1364,7 @@ export class CameraAccessoryManager {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.sourceReconcileTimers.delete(cameraId);
-      void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error));
+      void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'source-reconcile' }));
     }, delayMs);
     this.sourceReconcileTimers.set(cameraId, timer);
   }
@@ -1394,8 +1394,8 @@ export class CameraAccessoryManager {
         const config = await this.config.get(cameraId);
         if (this.closed || config.exportStoppedByUser || this.live.has(cameraId) || !this.host.cameraDevice(cameraId)) return;
         try { await this.enable(cameraId, sourceId, undefined, true); }
-        catch (error) { this.diagnostics.error(error); }
-      })().catch(error => this.diagnostics.error(error));
+        catch (error) { this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' }); }
+      })().catch(error => this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' }));
     }, Math.min(60_000, 10_000 * 2 ** Math.min(attempt, 3)));
     timer.unref?.();
     this.publicationRetryTimers.set(cameraId, timer);
@@ -1522,15 +1522,15 @@ export class CameraAccessoryManager {
     try {
       const config = await this.config.get(cameraId);
       await this.pendingPositionMoves.get(cameraId)?.catch(() => undefined);
-      await this.stopPtzMovement(cameraId).catch(error => this.diagnostics.error(error));
+      await this.stopPtzMovement(cameraId).catch(error => this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'patrol-stop' }));
       if (config.defaultPreset !== undefined && config.presets[config.defaultPreset]) {
-        await this.moveToSavedPosition(cameraId, config.defaultPreset).catch(error => this.diagnostics.error(error));
+        await this.moveToSavedPosition(cameraId, config.defaultPreset).catch(error => this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'patrol-return' }));
       } else this.diagnostics.logger.log({ severity: 'WARN', component: 'ptz', stage: 'patrol-return', cameraId,
         message: 'No saved default position is configured; PTZ patrol stopped without inventing a return target',
         errorCode: 'PTZ_DEFAULT_POSITION_MISSING' });
       await this.config.update(cameraId, current => ({ ...current, patrolEnabled: false }));
     } catch (error) {
-      this.diagnostics.error(error);
+      this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'patrol-failure' });
     } finally {
       this.stoppingPtz.delete(cameraId);
       for (const listener of this.ptzStateListeners) listener(cameraId, false);

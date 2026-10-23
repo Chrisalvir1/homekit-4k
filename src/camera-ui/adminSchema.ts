@@ -11,6 +11,48 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, st
         ? 'Choose the language for HOMEKIT 4K settings. Save and reopen the panel to apply it.'
         : 'Elige el idioma de los ajustes de HOMEKIT 4K. Guarda y vuelve a abrir el panel para aplicarlo.',
       enum: ['ES', 'EN'], enumLabels: { ES: 'Español', EN: 'English' }, defaultValue: 'ES', store: true },
+    { type: 'string', key: 'homekit4kGlobalDiagnosticMode', title: language === 'EN' ? 'Global diagnostic detail' : 'Detalle del log global',
+      group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', store: false,
+      description: language === 'EN'
+        ? 'Controls console detail for all cameras. TRACE lasts 30 minutes and then returns to the previous mode.'
+        : 'Controla el detalle de consola para todas las cámaras. TRACE dura 30 minutos y luego vuelve al nivel anterior.',
+      enum: ['NORMAL', 'VERBOSE', 'TRACE'], enumLabels: { NORMAL: 'Normal', VERBOSE: 'Detallado', TRACE: 'Trazado (30 min)' },
+      onGet: async () => diagnostics.modes.get(),
+      onSet: async value => admin.setDiagnosticMode(value as 'NORMAL' | 'VERBOSE' | 'TRACE') },
+    { type: 'string', key: 'homekit4kGlobalLogPreview', title: language === 'EN' ? 'Recent events — all cameras' : 'Eventos recientes — todas las cámaras',
+      group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', format: 'textarea', readonly: true, store: false,
+      description: language === 'EN' ? 'Latest events across the plugin, in time order. Reopen or refresh this settings view to update the preview; the plugin console receives events as they occur.'
+        : 'Últimos eventos del plugin en orden temporal. Vuelve a abrir o actualizar esta vista para renovar la muestra; la consola del plugin recibe los eventos al ocurrir.',
+      onGet: async () => admin.diagnosticLog(undefined, 100) },
+    { type: 'button', key: 'homekit4kRefreshGlobalLog', title: language === 'EN' ? 'Refresh recent events' : 'Actualizar eventos recientes',
+      group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', color: 'info',
+      description: language === 'EN' ? 'Refreshes the preview without changing the logging mode.' : 'Renueva la vista previa sin cambiar el nivel de registro.',
+      onSet: async () => storage.changeSchema('homekit4kGlobalLogPreview', {
+        type: 'string', key: 'homekit4kGlobalLogPreview', title: language === 'EN' ? 'Recent events — all cameras' : 'Eventos recientes — todas las cámaras',
+        group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', format: 'textarea', readonly: true, store: false,
+        defaultValue: admin.diagnosticLog(undefined, 100),
+        description: language === 'EN' ? 'Latest events across the plugin, in time order. Press Refresh to update this snapshot.'
+          : 'Últimos eventos del plugin en orden temporal. Pulsa Actualizar para renovar esta muestra.',
+        onGet: async () => admin.diagnosticLog(undefined, 100),
+      }) },
+    { type: 'submit', key: 'homekit4kDownloadGlobalLog', title: language === 'EN' ? 'Prepare global .log.txt download' : 'Preparar descarga del log global .log.txt',
+      group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL',
+      description: language === 'EN' ? 'Exports up to the latest 10,000 events from all cameras and plugin-wide events.'
+        : 'Exporta hasta los últimos 10.000 eventos de todas las cámaras y del plugin.',
+      onClick: async () => {
+        const url = await admin.downloadDiagnosticLog();
+        await storage.changeSchema('homekit4kGlobalLogDownloadUrl', {
+          type: 'string', key: 'homekit4kGlobalLogDownloadUrl', title: language === 'EN' ? 'Latest download URL' : 'URL de la última descarga',
+          group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', format: 'textarea', readonly: true, store: false,
+          defaultValue: url, description: language === 'EN' ? 'Temporary download URL, valid for 10 minutes.' : 'URL temporal de descarga, válida por 10 minutos.',
+          onGet: async () => admin.diagnosticLogDownloadUrl(),
+        });
+        return { toast: { type: 'success', message: `${language === 'EN' ? 'Download ready. Open this URL:' : 'Descarga lista. Abre esta URL:'} ${url}` } };
+      } },
+    { type: 'string', key: 'homekit4kGlobalLogDownloadUrl', title: language === 'EN' ? 'Latest download URL' : 'URL de la última descarga',
+      group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', format: 'textarea', readonly: true, store: false,
+      description: language === 'EN' ? 'Temporary download URL, valid for 10 minutes.' : 'URL temporal de descarga, válida por 10 minutos.',
+      onGet: async () => admin.diagnosticLogDownloadUrl() },
   ];
   fields.push(
     { type: 'string', key: 'ptzCameraId', title: language === 'EN' ? 'Camera.UI camera ID for PTZ' : 'ID de cámara Camera.UI para PTZ',

@@ -73,7 +73,7 @@ export default class HomeKit4K extends BasePlugin {
     // the HAP runtime before it is ready.
     await this.start();
     if (this.stopping) return;
-    camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
+    const cameraSettingsStorage: ReturnType<CameraDevice['createStorage']> | undefined = camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
       let source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
       const declaredSource = camera.sources.find(s => s._id === sourceId);
       let mode = modeForCameraMedia({ probedCodec: source?.codec?.value,
@@ -86,16 +86,16 @@ export default class HomeKit4K extends BasePlugin {
       }
       if (!mode) throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
       await this.accessories.enable(camera.id, sourceId, mode);
-    }));
-    try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error); }
-    try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error); }
+    }, () => cameraSettingsStorage));
+    try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'identity', stage: 'camera-create' }); }
+    try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'camera-available' }); }
     await this.accessories.provisionIfNeeded(camera.id);
     await this.mqtt.refresh();
   }
   async onCameraReleased(cameraId: string): Promise<void> {
     const results = await this.sessions.closeCamera(cameraId);
-    for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason);
-    try { await this.accessories.cameraUnavailable(cameraId); } catch (error) { this.diagnostics.error(error); }
+    for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason, { cameraId, component: 'session', stage: 'close-camera' });
+    try { await this.accessories.cameraUnavailable(cameraId); } catch (error) { this.diagnostics.error(error, { cameraId, component: 'hap', stage: 'camera-unavailable' }); }
     this.host.release(cameraId);
     await this.mqtt.refresh();
     // Persisted identity intentionally retained across unassignment/reassignment.

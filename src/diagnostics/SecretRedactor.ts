@@ -31,7 +31,7 @@ export class SecretRedactor {
       if (seen.has(item)) return '[CIRCULAR]';
       seen.add(item);
       if (item instanceof Error) {
-        return walk({ name: item.name, message: item.message, cause: item.cause,
+        return walk({ name: item.name, message: item.message, stack: item.stack, cause: item.cause,
           errors: item instanceof AggregateError ? item.errors : undefined,
           context: 'context' in item ? item.context : undefined }, depth + 1);
       }

@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.28] — Per-camera diagnostics, downloadable logs & smaller update package
+
+- Add independent per-camera and plugin-wide diagnostic histories, each retaining
+  up to 10,000 recent JSONL events within bounded memory.
+- Add NORMAL, VERBOSE, and temporary TRACE modes in camera settings and global
+  plugin settings. TRACE automatically returns to the previous mode after 30 minutes.
+- Add per-camera and global `.log.txt` exports, plus refreshable recent-event
+  previews. Logs carry camera/source/session context and retain redacted error
+  causes and stack traces for troubleshooting.
+- Attribute additional camera lifecycle, HomeKit, PTZ, media-probe, and session
+  errors to the affected camera.
+- Reduce the plugin icon from 3.3 MB to 382 KB while keeping PNG format, lowering
+  the next update package payload by roughly 2.9 MB.
+- Verify npm publication by waiting for the versioned tarball and confirming its
+  SHA-512 integrity before the GitHub Action reports success.
+- Keep HEVC/HKSV3 media and settings behavior unchanged.
+
 ## [0.6.27] — H.264 codec recovery, HomeKit re-publish & fresh pairing QR
 
 - Normalize codec names reported by Camera.UI (including MIME-style H.264

@@ -76,6 +76,7 @@ export class CameraUiAdapter {
   private readonly sensorChangeListeners = new Set<() => void>();
   constructor(private readonly api: PluginAPI, private readonly logger: LoggerService) {}
   setObserver(observer: (event: LogInput) => void): void { this.emit = observer; }
+  reportDiagnostic(event: LogInput): void { this.emit(event); }
   onSensorsChanged(listener: () => void): () => void {
     this.sensorChangeListeners.add(listener);
     return () => { this.sensorChangeListeners.delete(listener); };
@@ -576,12 +577,13 @@ export class CameraUiAdapter {
     const text = JSON.stringify(record);
     if (record.severity === 'ERROR') this.logger.error(text);
     else if (record.severity === 'WARN') this.logger.warn(text);
-    else if (record.severity === 'TRACE') this.logger.trace(text);
-    else if (record.severity === 'DEBUG') this.logger.debug(text);
+    // Detailed diagnostics are explicitly opt-in and must remain visible even
+    // when Camera.UI's terminal filters TRACE/DEBUG host logger levels.
+    else if (record.severity === 'TRACE' || record.severity === 'DEBUG') this.logger.log(text);
     else this.logger.log(text);
   }
-  async download(filePath: string, filename: string): Promise<string> {
-    const result = await this.api.downloadManager.createDownload({ filePath, filename, mimeType: 'application/zip',
+  async download(filePath: string, filename: string, mimeType = 'application/zip'): Promise<string> {
+    const result = await this.api.downloadManager.createDownload({ filePath, filename, mimeType,
       ttlMs: 10 * 60_000, cleanup: 'on-download' }); return result.url;
   }
   clear(): void {

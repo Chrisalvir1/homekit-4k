@@ -57,3 +57,7 @@ jobs:
       - name: Publish with npm trusted publishing
         working-directory: bundle
         run: npm publish --access public
+
+      - name: Verify npm tarball is available
+        working-directory: bundle
+        run: node ../scripts/verify-npm-publication.mjs

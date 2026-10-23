@@ -14,6 +14,17 @@ export class DiagnosticBundleExporter {
     this.queue = task.catch(() => undefined);
     return task;
   }
+  async exportLog(text: string, requestedFilename: string): Promise<{ filePath: string; filename: string }> {
+    if (Buffer.byteLength(text) > 4_500_000) throw new Error('Diagnostic log exceeds the 4.5 MB download limit');
+    if (!requestedFilename.endsWith('.log.txt')) throw new Error('Diagnostic log filename must end in .log.txt');
+    const stem = requestedFilename.slice(0, -'.log.txt'.length).replace(/[^a-z0-9._-]/giu, '_').slice(0, 100);
+    const filename = `${stem}.log.txt`;
+    const directory = join(this.root, 'diagnostics');
+    await mkdir(directory, { recursive: true, mode: 0o700 }); await chmod(directory, 0o700);
+    const filePath = join(directory, `${randomUUID()}-${filename}`);
+    await writeFile(filePath, text, { flag: 'wx', mode: 0o600 });
+    return { filePath, filename };
+  }
   private async write(snapshot: AdminSnapshot, counters: unknown) {
     // Redact each top-level section with its own node budget so a full
     // diagnostic ring buffer cannot exhaust the node budget and replace
