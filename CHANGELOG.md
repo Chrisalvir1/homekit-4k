@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.26-beta.20] — Ensure H.264 camera responsiveness & universal motion dispatch
+
+- **Universal Sensor Motion Dispatch**: Evaluate `hostSensorsDetected` across all cameras, ensuring Camera.UI motion sensors (ONVIF, OpenCV, CoreML, PIR) trigger HomeKit motion events on Tapo C402, Wyze, Ezviz and Tapo C120.
+- **Prevent Stale Motion Latching**: Automatically assign a 10-second fallback expiry deadline to H.264 detection events lacking Camera.UI `expectedEndTime`, preventing motion state from being permanently latched.
+- **Fresh Rising Edge for New Visual Detections**: Pulse `MotionDetected` false when a new object/person/vehicle event arrives while motion is active, ensuring Apple Home receives a fresh rising edge (`0 -> 1`) to trigger notifications and HKSV clip recordings.
+- **Prevent Publication Rejection on Slow Probe**: Fallback to source declared resolution if initial Camera.UI probe is delayed, preventing Ezviz or other cameras from failing publication and showing "Sin respuesta".
+- **Strict Scope Boundaries**: HEVC/HKSV3 routes, live streaming, and audio implementations remain 100% untouched.
+
 ## [0.6.26-beta.19] — Restore HEVC/HKSV3 topology & fix H.264 motion detection & recording
 
 - **Restore Pristine Accessory Order**: Restore `Accessory` initialization to its original position after the videoMode branch. Completely eliminates the service collision that caused HEVC/HKSV3 cameras and Ezviz to show "Sin respuesta" (Not Responding) in Apple Home.
