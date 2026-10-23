@@ -1,4 +1,4 @@
-# H.264 recording correction — 0.6.26-beta.15
+# H.264 recording and motion correction — 0.6.26-beta.16
 
 Audited target: Safari Camera.UI at 192.168.110.58:3543, Camera.UI 2.4.0,
 HomeKit official 1.3.4, HomeKit 4K 0.6.26-beta.13. The desktop Camera.UI
@@ -86,3 +86,29 @@ successful physical recording in Apple Home; after installation, confirm
 motion-triggered clips and audible recording audio on the existing H.264
 cameras. HEVC/HKSV3 regression tests pass and the source diff is limited to the
 H.264 implementation, tests, release notes, and this audit.
+
+## Beta.16 — SDK-deadline recovery for H.264 motion
+
+The supplied Antigravity notes propose a fixed 15-second reset and attribute
+missing fragments to direct-RTSP contention and audio sample-rate mismatch. The
+available evidence does not establish those as the shared cause: the beta.15
+Mac mini log includes H.264 HDS sessions that delivered fragments, visual
+updates without an aggregate end in the captured window, and an AAC recording
+fallback that continued after native-audio rejection. It does not prove that
+every H.264 camera is blocked by one RTSP or audio failure.
+
+Camera.UI SDK 1.4.1 defines optional `DetectionEvent.expectedEndTime` as the
+latest dwell expiry across active triggers, in Unix milliseconds, renewed on
+updates and segment events. Beta.16 keeps each H.264 event active until its
+aggregate `end`, while scheduling a fallback release at that SDK deadline if
+the closing callback is lost. Later updates renew the deadline. This avoids
+injecting a false edge while the detector still considers an event active and
+allows a later event to trigger a fresh HomeKit motion transition. If both the
+aggregate end and `expectedEndTime` are absent, the plugin logs the condition
+and does not invent a dwell duration.
+
+The change is limited to the H.264 detection-to-HomeKit motion bridge and its
+regression test. H.264 fMP4 recording, recording audio, live media, Ring Opus,
+and HEVC/HKSV3 implementation files are untouched. Automated checks establish
+state-machine behavior, not a saved Apple Home clip; physical confirmation is
+still required after installing this build on the Mac mini.

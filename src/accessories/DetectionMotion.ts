@@ -2,6 +2,8 @@
 export interface DetectionMotionEvent {
   id?: string;
   state?: string;
+  /** Camera.UI SDK deadline for this aggregate event, expressed as Unix milliseconds. */
+  expectedEndTime?: number;
   types?: string[];
   triggers?: Array<{ type: string }>;
   det?: Array<{ label?: string }>;

@@ -314,6 +314,26 @@ test('H264 Camera.UI visual detections and motion events feed HomeKit with the 0
     context.mock.timers.tick(1);
     assert.equal(updatedValue, false, 'The brief-event latch must release after one second');
 
+    events.emit({ type: 'start', event: { id: 'deadline-event', state: 'active', types: ['motion'], expectedEndTime: Date.now() + 5_000 } });
+    assert.equal(updatedValue, true, 'A motion event with an SDK deadline must assert HomeKit motion');
+    context.mock.timers.tick(4_000);
+    events.emit({ type: 'update', event: { id: 'deadline-event', state: 'active', types: ['motion'], expectedEndTime: Date.now() + 5_000 } });
+    context.mock.timers.tick(4_000);
+    assert.equal(updatedValue, true, 'A renewed SDK deadline must keep the same event active');
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false, 'A missing aggregate end must release at Camera.UI expectedEndTime');
+
+    events.emit({ type: 'start', event: { id: 'overlap-a', state: 'active', types: ['motion'], expectedEndTime: Date.now() + 5_000 } });
+    events.emit({ type: 'start', event: { id: 'overlap-b', state: 'active', types: ['motion'], expectedEndTime: Date.now() + 10_000 } });
+    context.mock.timers.tick(5_000);
+    assert.equal(updatedValue, true, 'Expiring one event must not clear another active event');
+    context.mock.timers.tick(5_000);
+    assert.equal(updatedValue, false, 'HomeKit motion must clear when the final SDK deadline expires');
+
+    events.emit({ type: 'start', event: { id: 'ended-before-deadline', state: 'active', types: ['motion'], expectedEndTime: Date.now() + 10_000 } });
+    events.emit({ type: 'end', event: { id: 'ended-before-deadline', state: 'ended' } });
+    context.mock.timers.tick(10_000);
+    assert.equal(updatedValue, false, 'A terminal end must cancel its pending fallback deadline');
 
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }

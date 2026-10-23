@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.26-beta.16] — Release stale H.264 motion at Camera.UI's event deadline
+
+- Keep H.264 motion active for the full Camera.UI aggregate event, then release it at the SDK-provided `expectedEndTime` if a terminal `end` callback is lost. Renew the deadline on each SDK update; do not inject fixed 15-second false pulses or split an event that remains active.
+- Preserve the one-second minimum HomeKit motion edge for short events and clear H.264 expiry timers when an accessory is removed or the plugin closes.
+- H.264 fMP4 recording/recovery, recording audio conversion, live video/audio (AAC-ELD for non-Ring and Opus for Ring), and all HEVC/HKSV3 implementation paths are unchanged.
+- Automated checks cover the event state machine; physical HomeKit motion-triggered clips still need validation on the Mac mini after installation.
+
 ## [0.6.26-beta.15] — Restore universal H.264 detection and HKSV recording startup
 
 - Restore the 0.6.25 Camera.UI visual-event handling for every H.264 camera, so person, animal, vehicle, object, segment and motion events can drive HomeKit motion with per-event lifecycle tracking.

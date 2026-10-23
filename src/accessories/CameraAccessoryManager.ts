@@ -47,6 +47,7 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
+  h264DetectionExpiryTimers: Map<string, ReturnType<typeof setTimeout>>;
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
@@ -972,7 +973,8 @@ export class CameraAccessoryManager {
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection,
-      sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
+      sensorSubscriptions: [], activeMotionEvents: new Set(), h264DetectionExpiryTimers: new Map(),
+      boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
       const recorder = recordingDelegate;
@@ -1020,6 +1022,24 @@ export class CameraAccessoryManager {
       if (!live.controller?.motionService) return;
       const applyMotion = live.videoMode === 'CLASSIC_H264' ? applyH264DetectionMotion : applyDetectionMotion;
       if (!applyMotion(live.activeMotionEvents, type, event)) return;
+      if (live.videoMode === 'CLASSIC_H264') {
+        const eventId = event.id || 'unidentified-camera-event';
+        if (type === 'end' || event.state === 'ended') {
+          if (event.id) this.clearH264DetectionExpiry(live, eventId);
+          else {
+            for (const id of live.h264DetectionExpiryTimers.keys()) this.clearH264DetectionExpiry(live, id);
+          }
+        } else if (typeof event.expectedEndTime === 'number' && Number.isFinite(event.expectedEndTime)) {
+          this.diagnostics.limited.log({ severity: 'INFO', component: 'hap-motion', stage: 'detection-deadline', cameraId,
+            message: 'H.264 event has a Camera.UI expected end deadline', details: { eventType: type,
+              eventIdPresent: !!event.id, deadlineInMs: Math.round(event.expectedEndTime - Date.now()) } });
+          this.scheduleH264DetectionExpiry(live, cameraId, eventId, event.expectedEndTime, runtime);
+        } else {
+          this.diagnostics.limited.log({ severity: 'WARN', component: 'hap-motion', stage: 'detection-deadline-missing', cameraId,
+            message: 'H.264 event has neither Camera.UI expectedEndTime nor an aggregate end yet',
+            details: { eventType: type, eventIdPresent: !!event.id } });
+        }
+      }
       if (type !== 'end' && event.state !== 'ended') {
         const categories = detectionCategories(event);
         if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
@@ -1238,6 +1258,40 @@ export class CameraAccessoryManager {
       details: { active: isMotion, hostSensorActive: hostSensorsDetected, activeEvents: live.activeMotionEvents.size } });
   }
 
+  /**
+   * A few H.264 detector sources emit aggregate updates without a terminal
+   * `end`. Release only at Camera.UI's own expected deadline, renewed by each
+   * update; do not inject periodic false edges while its event is active.
+   */
+  private scheduleH264DetectionExpiry(live: LiveAccessory, cameraId: string, eventId: string, expectedEndTime: number,
+    hap: HapRuntimeModule): void {
+    this.clearH264DetectionExpiry(live, eventId);
+    const delay = Math.max(0, expectedEndTime - Date.now());
+    const timer = setTimeout(() => {
+      if (this.closed || this.live.get(cameraId) !== live || live.h264DetectionExpiryTimers.get(eventId) !== timer) return;
+      live.h264DetectionExpiryTimers.delete(eventId);
+      // Node timers cannot represent delays longer than ~24.8 days. Re-arm
+      // against the SDK's timestamp rather than expiring the event early.
+      if (Date.now() < expectedEndTime) {
+        this.scheduleH264DetectionExpiry(live, cameraId, eventId, expectedEndTime, hap);
+        return;
+      }
+      if (live.activeMotionEvents.delete(eventId)) {
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'detection-event-expired', cameraId,
+          message: 'Released stale H.264 HomeKit motion at Camera.UI expected event end', details: { activeEvents: live.activeMotionEvents.size } });
+        this.updateMotionState(live, hap, cameraId);
+      }
+    }, Math.min(delay, 2_147_000_000));
+    timer.unref?.();
+    live.h264DetectionExpiryTimers.set(eventId, timer);
+  }
+
+  private clearH264DetectionExpiry(live: LiveAccessory, eventId: string): void {
+    const timer = live.h264DetectionExpiryTimers.get(eventId);
+    if (timer) clearTimeout(timer);
+    live.h264DetectionExpiryTimers.delete(eventId);
+  }
+
   private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule, cameraId: string): void {
     this.updateMotionState(live, hap, cameraId);
     live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
@@ -1353,6 +1407,8 @@ export class CameraAccessoryManager {
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
+    for (const timer of live.h264DetectionExpiryTimers.values()) clearTimeout(timer);
+    live.h264DetectionExpiryTimers.clear();
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error); }
     await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error));
