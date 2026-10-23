@@ -1,3 +1,4 @@
+import { applyH264DetectionMotion } from '../h264/H264DetectionMotion.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1017,7 +1018,8 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
-      if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
+      const applyMotion = live.videoMode === 'CLASSIC_H264' ? applyH264DetectionMotion : applyDetectionMotion;
+      if (!applyMotion(live.activeMotionEvents, type, event)) return;
       if (type !== 'end' && event.state !== 'ended') {
         const categories = detectionCategories(event);
         if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.26-beta.14] — H.264 native recording and motion lifecycle
+
+- Prefer Camera.UI native fMP4 for H.264 recording, validating H.264/AAC-LC output before use; retain normalized FFmpeg fallback for incompatible native audio.
+- Stop stalled H.264 producers after 25 seconds so the existing HDS lifecycle can replace them; retry failed startup/restart with 3–60 second backoff, canceled when recording is disabled.
+- Request fresh H.264 recording input with gop:false and allow parameter-set analysis in the FFmpeg fallback.
+- Match official HomeKit 1.3.4 motion event semantics for H.264: motion events assert the sensor; aggregate end clears it; visual labels alone do not latch motion indefinitely.
+- Preserve H.264 live AAC-ELD, Ring live Opus and all HEVC/HKSV3 behavior. Physical Apple Home clip validation remains pending on the Mac mini.
+
+
 ## [0.6.26-beta.13] — H.264 Live Negotiation and Source Liveness
 
 - Advertise only the measured H.264 output dimensions and frame rate that the live path can actually send. Sources above 1080p continue to use the existing explicit 1080p compatibility tier.

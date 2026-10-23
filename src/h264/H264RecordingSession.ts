@@ -6,6 +6,7 @@ import type { RecordingFmp4Session } from '../recording/AudioOnlyFmp4Session.ts'
 import { Fmp4Inspector, type Fmp4InitSummary } from '../media/Fmp4Inspector.ts';
 import { AudioRecordingInspector, type AudioTrackInfo } from '../audio/AudioRecordingInspector.ts';
 import { inputArgs, inspectH264AudioRuntime, probeH264Audio, safeError, stopChild } from './AudioRuntime.ts';
+import { H264NativeRecordingSession } from './H264NativeRecordingSession.ts';
 import { h264VideoEncoderArgs, h264VideoFilter, type H264VideoPlan } from './VideoProcessing.ts';
 
 export function h264RecordingArgs(input: string, audio: boolean, bitrate: number, fragmentUs: number, videoPlan?: H264VideoPlan,
@@ -13,7 +14,10 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
   const video = videoPlan?.mode === 'transcode-1080p'
     ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, videoBitrateKbps, fps)]
     : ['-c:v', 'copy'];
-  return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input), '-map', '0:v:0', ...video,
+  const recordingInput = /^rtsps?:/iu.test(input)
+    ? ['-probesize', '5000000', '-analyzeduration', '5000000', '-rtsp_transport', 'tcp', '-i', input]
+    : inputArgs(input);
+  return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...recordingInput, '-map', '0:v:0', ...video,
     ...(audio ? ['-map', '0:a:0?', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '1',
       '-b:a', `${bitrate}k`, '-af', 'aresample=async=1:first_pts=0'] : ['-an']),
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
@@ -41,7 +45,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const bitrate = this.configuration.audioCodec.bitrate;
       if (!Number.isFinite(bitrate) || bitrate <= 0 || bitrate > 512) throw new Error('Invalid negotiated HKSV audio bitrate');
       const runtime = await inspectH264AudioRuntime(this.binaryPath);
-      const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: true });
+      const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: false });
       if (this.audioEnabled) {
         void probeH264Audio(input, runtime.binary)
           .then(observed => this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels }))
@@ -138,17 +142,46 @@ export class H264RecordingSession implements RecordingFmp4Session {
 export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
   private readonly selectConfiguration: (configuration: CameraRecordingConfiguration | undefined) => void;
   private selectedKey?: string; private recordingActive = false;
+  private retryTimer?: ReturnType<typeof setTimeout>; private retryAttempt = 0;
   constructor(source: CameraDeviceSource, report: (stage: string, error: Error) => void,
     diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
     inputOverride?: string, videoPlan?: H264VideoPlan) {
     let selected: CameraRecordingConfiguration | undefined;
-    super(source, report, 8_000, 8, { videoCodec: 'h264', sessionFactory: audio => {
+    let recover = () => {};
+    super(source, (stage, error) => {
+      report(stage, error);
+      if (['start', 'reconfigure', 'audio-setting', 'session-restart-failed'].includes(stage)) recover();
+    }, 8_000, 8, { videoCodec: 'h264', sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
-      return new H264RecordingSession(source, audio, selected, undefined, inputOverride, diagnostic, videoPlan);
+      const configuration = selected;
+      const fallback = () => new H264RecordingSession(source, audio, configuration, undefined, inputOverride, diagnostic, videoPlan);
+      return inputOverride ? fallback() : new H264NativeRecordingSession(source, audio, configuration, videoPlan, fallback, diagnostic);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
+    recover = () => this.scheduleRecovery();
   }
-  override updateRecordingActive(active: boolean): void { this.recordingActive = active; super.updateRecordingActive(active); }
+  override updateRecordingActive(active: boolean): void {
+    this.recordingActive = active;
+    if (!active) { if (this.retryTimer) clearTimeout(this.retryTimer); this.retryTimer = undefined; this.retryAttempt = 0; }
+    super.updateRecordingActive(active);
+  }
+  private scheduleRecovery(): void {
+    if (!this.recordingActive || this.retryTimer || !this.selectedKey) return;
+    const delay = Math.min(60_000, 3_000 * 2 ** Math.min(this.retryAttempt++, 5));
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (!this.recordingActive) return;
+      super.updateRecordingActive(false);
+      super.updateRecordingActive(true);
+    }, delay);
+    this.retryTimer.unref();
+  }
+  override async close(): Promise<void> {
+    this.recordingActive = false;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+    await super.close();
+  }
   override updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void {
     const key = configuration ? JSON.stringify(configuration) : undefined;
     const restart = this.selectedKey !== undefined && key !== this.selectedKey && this.recordingActive;

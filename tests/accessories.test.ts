@@ -258,7 +258,7 @@ test('PTZ patrol ignores native Camera.UI preset names and reports missing defau
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
 
-test('Camera detection events for person, vehicle, and visual triggers update HomeKit MotionDetected', async context => {
+test('H264 Camera.UI motion events feed HomeKit while persistent visual labels do not latch motion', async context => {
   const t = await temporary();
   FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
   try {
@@ -284,8 +284,12 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
 
     context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
+      type: 'update', event: { id: 'static-label', types: ['object'], labels: ['person'] },
+    });
+    assert.notEqual(updatedValue, true, 'Visual labels alone must not latch H264 motion');
+    (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'start',
-      event: { id: 'evt-1', state: 'active', types: ['person', 'vehicle'] },
+      event: { id: 'evt-1', state: 'active', types: ['motion', 'person', 'vehicle'] },
     });
     assert.equal(updatedValue, true, 'Person/vehicle detection must assert MotionDetected: true in HomeKit');
     context.mock.timers.tick(16_000);
@@ -293,11 +297,11 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
 
     (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent.emit({
       type: 'end',
-      event: { id: 'evt-1', state: 'ended', types: ['person', 'vehicle'] },
+      event: { id: 'evt-1', state: 'ended', types: ['motion', 'person', 'vehicle'] },
     });
     assert.equal(updatedValue, false, 'Event end must restore MotionDetected: false');
     const events = (fixture.camera as unknown as { onDetectionEvent: Observable<unknown> }).onDetectionEvent;
-    events.emit({ type: 'segment-start', event: { id: 'brief-car', segments: [{ detections: [{ label: 'car' }] }] } });
+    events.emit({ type: 'segment-start', event: { id: 'brief-car', types: ['motion'], segments: [{ detections: [{ label: 'car' }] }] } });
     events.emit({ type: 'end', event: { id: 'brief-car', state: 'ended' } });
     assert.equal(updatedValue, true, 'A same-tick vehicle event must not disappear before HAP sends it');
     context.mock.timers.tick(999);
