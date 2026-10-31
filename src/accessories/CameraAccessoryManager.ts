@@ -336,18 +336,24 @@ export class CameraAccessoryManager {
     await this.queue(cameraId, async () => {
       this.stoppingPtz.add(cameraId);
       const activeJob = this.patrolJobs.get(cameraId);
-      const config = await this.config.get(cameraId);
+      let notifyStopped = !!activeJob;
       this.clearPatrol(cameraId);
       try {
+        try { notifyStopped ||= (await this.config.get(cameraId)).patrolEnabled; }
+        catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-read' }); }
         await activeJob?.inFlight?.catch(() => undefined);
         await this.pendingPositionMoves.get(cameraId)?.catch(() => undefined);
         try { await this.stopPtzMovement(cameraId); } catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-stop' }); }
+        try { await this.config.update(cameraId, current => ({ ...current, ptzEnabled: false, patrolEnabled: false })); }
+        catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-persist' }); }
       } finally {
-        await this.config.update(cameraId, current => ({ ...current, ptzEnabled: false, patrolEnabled: false }));
         this.stoppingPtz.delete(cameraId);
-        if (config.patrolEnabled || activeJob) for (const listener of this.ptzStateListeners) listener(cameraId, false);
+        if (notifyStopped) for (const listener of this.ptzStateListeners) {
+          try { listener(cameraId, false); }
+          catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-notify' }); }
+        }
+        await this.unpublish(cameraId);
       }
-      await this.unpublish(cameraId);
       const paired = await this.storedPairingState(cameraId);
       this.statuses.set(cameraId, { cameraId, name: cameraId, published: false, paired, entities: [],
         processing: 'UNKNOWN_NOT_VERIFIED', audio: 'PCMA_8KHZ_ADVERTISED_UNVERIFIED', error: 'Camera.UI unassigned this camera.' });
@@ -418,16 +424,23 @@ export class CameraAccessoryManager {
     }
     if (effectiveMode !== 'CLASSIC_H264' && effectiveMode !== 'HKSV3_LOCAL_HEVC') throw new Error('Unsupported HomeKit video mode');
     await this.queue(cameraId, async () => {
-      await this.unpublish(cameraId);
-      const config = await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode: effectiveMode,
-        exportEnabled: false, exportStoppedByUser: false }));
       try {
+        // Stage durable intent and identity before touching a working accessory.
+        // Full storage must not take its existing stream down during a switch.
+        const config = await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode: effectiveMode,
+          exportEnabled: true, exportStoppedByUser: false }));
+        await this.identities.getOrCreate(cameraId);
+        await this.unpublish(cameraId);
         await this.publish(cameraId, config.sourceId);
-        await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
         this.cancelPublicationRetry(cameraId);
       } catch (error) {
-        await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
-        this.setPublicationError(cameraId, sourceId, error);
+        const live = this.live.get(cameraId);
+        if (live) live.error = error instanceof Error ? error.message : String(error);
+        else {
+          try { await this.config.update(cameraId, current => ({ ...current, exportEnabled: false })); }
+          catch (persistError) { this.diagnostics.error(persistError, { cameraId, sourceId, component: 'hap', stage: 'publish-failure-persist' }); }
+          this.setPublicationError(cameraId, sourceId, error);
+        }
         this.schedulePublicationRetry(cameraId, sourceId);
         this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publish' });
         throw error;
@@ -1057,6 +1070,7 @@ export class CameraAccessoryManager {
           processing: 'UNKNOWN_NOT_VERIFIED' } });
     } catch (error) {
       await this.disposeLive(live);
+      if (this.live.get(cameraId) === live) this.live.delete(cameraId);
       throw error;
     }
   }
@@ -1328,11 +1342,18 @@ export class CameraAccessoryManager {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
-    await live.recordingDelegate?.close().catch(error => this.diagnostics.error(error, { cameraId: live.cameraId, component: 'recording', stage: 'close' }));
-    await live.webRtcDelegate?.close().catch(error => this.diagnostics.error(error, { cameraId: live.cameraId, component: 'webrtc', stage: 'close' }));
-    await live.delegate.close();
-    try { await live.accessory.unpublish(); }
-    catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage: 'unpublish' }); }
+    const attempt = async (stage: string, close: () => void | Promise<void>) => {
+      try { await close(); }
+      catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage }); }
+    };
+    await attempt('recording-close', () => live.recordingDelegate?.close());
+    await attempt('webrtc-close', () => live.webRtcDelegate?.close());
+    await attempt('live-close', () => live.delegate.close());
+    // A storage retry must not resurrect state after this accessory is unlinked
+    // or replaced. Older HAP adapters used by embedders may lack this hook.
+    await attempt('persistence-cancel', () =>
+      (live.accessory.controllerStorage as unknown as { cancelPendingSave?: () => void } | undefined)?.cancelPendingSave?.());
+    await attempt('unpublish', () => live.accessory.unpublish());
   }
 
   private refreshStatus(cameraId: string): void {
@@ -1392,7 +1413,7 @@ export class CameraAccessoryManager {
       this.publicationRetryTimers.delete(cameraId);
       void (async () => {
         const config = await this.config.get(cameraId);
-        if (this.closed || config.exportStoppedByUser || this.live.has(cameraId) || !this.host.cameraDevice(cameraId)) return;
+        if (this.closed || config.exportStoppedByUser || this.live.get(cameraId)?.sourceId === sourceId || !this.host.cameraDevice(cameraId)) return;
         try { await this.enable(cameraId, sourceId, undefined, true); }
         catch (error) { this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' }); }
       })().catch(error => this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' }));

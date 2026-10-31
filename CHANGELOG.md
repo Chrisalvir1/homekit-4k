@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.6.31] — Storage failure resilience
+
+- Retry HAP configuration metadata saves without losing configuration hashes or
+  version numbers after failed writes. Cancel metadata retries on unpublish and
+  preserve pending advertisement updates until they succeed.
+- Stage camera settings and identity before retiring a working accessory during
+  reconfiguration. Preserve the original error if failure-status persistence also
+  fails, and allow source-change retries while the previous source stays live.
+- Complete camera/PTZ teardown after storage, media-close or listener failures;
+  cancel persistence retries and remove failed publications from tracking.
+- Remove owned partial diagnostic exports and completed exports whose download
+  registration fails. Keep existing files safe on exclusive-open failures and
+  preserve all write/close/cleanup error causes.
+- Avoid rewriting byte-identical HAP records during restoration, checking the
+  actual disk contents so missing or changed files never count as saved.
+- Keep background HomeKit controller saves from raising uncaught filesystem
+  errors when the host volume is full or unavailable. Retry the latest state
+  with capped backoff and bounded warnings, and report recovery after saving.
+- Cancel pending saves when an accessory is disposed so a retry cannot recreate
+  unlinked controller state. Retain the previous file on failed writes and retry
+  failed deletions without discarding their pending state.
+- Avoid rewriting identical persisted identities and settings; real migrations
+  and configuration changes still require successful durable writes.
+- Leave pairing persistence failures visible and preserve existing media paths.
+  This does not change Camera.UI's training-image or host-log retention.
+
 ## [0.6.30] — H.264 live stream route address
 
 - Advertise the local IP selected for the controller's RTP route so HomeKit

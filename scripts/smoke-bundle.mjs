@@ -63,6 +63,14 @@ try {
   assert.deepEqual(getContractValidationErrors(contract), []);
   assert.equal(JSON.parse(await readFile(join(bundledHap, 'package.json'), 'utf8')).version,
     pinnedHap.version);
+  const { ControllerStorage } = require(join(bundledHap, 'dist/lib/model/ControllerStorage.js'));
+  assert.equal(typeof ControllerStorage.prototype.cancelPendingSave, 'function',
+    'the extracted runtime must include controller storage recovery and cancellation');
+  for (const file of ['Accessory.js', 'model/AccessoryInfo.js', 'model/ControllerStorage.js', 'model/HAPFileStorage.js']) {
+    assert.equal(await readFile(join(bundledHap, 'dist/lib', file), 'utf8'),
+      await readFile(new URL(`../vendor/hap-nodejs/dist/lib/${file}`, import.meta.url), 'utf8'),
+      `the archive must ship the exact verified persistence patch: ${file}`);
+  }
   const Plugin = require(join(temporary, manifest.main)).default;
   process.chdir(temporary); // Same cwd contract as the real host's NodePluginRuntime.
   const storagePath = join(temporary, 'storage');
@@ -86,6 +94,31 @@ try {
   assert.equal(plugin.hap.initialized, true, JSON.stringify(plugin.diagnostics.snapshot()));
   assert.equal(plugin.hap.available, true);
   assert.ok(['NATIVE', 'PORTABLE'].includes(plugin.hap.cryptoProvider));
+  // Exercise the actual extracted persistence backend with a simulated full
+  // disk: an existing identity can be restored, but new pairing data cannot
+  // be falsely reported as durable. No camera is published by this fixture.
+  const runtime = plugin.hap.module;
+  const testIdentity = runtime.AccessoryInfo.create('AA:BB:CC:DD:EE:FE');
+  testIdentity.save();
+  const restoredIdentity = runtime.AccessoryInfo.load(testIdentity.username);
+  const disk = require('node:fs'); const write = disk.writeFileSync;
+  let persistenceWrites = 0;
+  try {
+    disk.writeFileSync = (file, ...args) => {
+      if (typeof file === 'string' && file.startsWith(join(storagePath, 'hap') + '/')) {
+        persistenceWrites++;
+        throw Object.assign(new Error('Simulated full disk in bundle fixture'), { code: 'ENOSPC' });
+      }
+      return write(file, ...args);
+    };
+    assert.doesNotThrow(() => restoredIdentity.save());
+    assert.equal(persistenceWrites, 0);
+    restoredIdentity.addPairedClient('bundle-test-controller', Buffer.alloc(32, 7), 1);
+    assert.throws(() => restoredIdentity.save(), { code: 'ENOSPC' });
+    assert.equal(persistenceWrites, 1);
+    const saved = runtime.HAPStorage.storage().getItem(runtime.AccessoryInfo.persistKey(testIdentity.username));
+    assert.equal(saved.pairedClients['bundle-test-controller'], undefined);
+  } finally { disk.writeFileSync = write; }
   const hapVersion = plugin.hap.version; const cryptoProvider = plugin.hap.cryptoProvider;
   assert.ok(!plugin.storageSchema.some(field => field.key.startsWith('admin.')),
     'operator-only Admin and diagnostics controls must remain outside the public Camera.UI plugin settings');

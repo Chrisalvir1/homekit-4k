@@ -29,12 +29,20 @@ class ControllerStorage {
     linkedAccessories;
     queuedSaveTimeout;
     queuedSaveTime;
+    saveRetryDelay = 0;
+    saveWarningTime;
     constructor(accessory) {
         this.accessoryUUID = accessory.UUID;
     }
     enqueueSaveRequest(timeout = 0) {
         if (this.parent) {
             this.parent.enqueueSaveRequest(timeout);
+            return;
+        }
+        // A new HomeKit state change must neither bypass nor postpone an I/O
+        // backoff. The retry serializes the latest controller state, not a queue
+        // of snapshots, so memory and timer usage stay bounded.
+        if (this.saveRetryDelay && this.queuedSaveTimeout) {
             return;
         }
         const plannedTime = Date.now() + timeout;
@@ -46,9 +54,41 @@ class ControllerStorage {
         }
         this.queuedSaveTimeout = setTimeout(() => {
             this.queuedSaveTimeout = this.queuedSaveTime = undefined;
-            this.save();
+            try {
+                this.save();
+                if (this.saveRetryDelay) {
+                    this.reportPersistence("Controller state storage recovered; pending state saved");
+                }
+                this.saveRetryDelay = 0;
+                this.saveWarningTime = undefined;
+            }
+            catch (error) {
+                // Only contain expected filesystem failures at this background
+                // boundary. Direct saves and pairing writes still fail visibly.
+                if (!["ENOSPC", "EDQUOT", "EIO", "EROFS", "EACCES", "EPERM", "EMFILE", "ENFILE", "EBUSY"].includes(error?.code)) {
+                    throw error;
+                }
+                this.saveRetryDelay = Math.min(this.saveRetryDelay ? this.saveRetryDelay * 2 : 5000, 60000);
+                const now = Date.now();
+                if (this.saveWarningTime === undefined || now - this.saveWarningTime >= 300000) {
+                    this.reportPersistence(`Controller state storage unavailable (${error.code}); keeping active camera sessions running. Changes are not durable until storage recovers; retrying in ${this.saveRetryDelay / 1000}s`);
+                    this.saveWarningTime = now;
+                }
+                this.enqueueSaveRequest(this.saveRetryDelay);
+            }
         }, timeout).unref();
         this.queuedSaveTime = Date.now() + timeout;
+    }
+    reportPersistence(message) {
+        // A failed log sink must not turn a handled disk error into an exception.
+        try { console.warn(`[HomeKit ControllerStorage ${this.accessoryUUID}] ${message}`); }
+        catch { /* Retry still proceeds if the host logger is unavailable. */ }
+    }
+    cancelPendingSave() {
+        if (this.queuedSaveTimeout) clearTimeout(this.queuedSaveTimeout);
+        this.queuedSaveTimeout = this.queuedSaveTime = undefined;
+        this.saveRetryDelay = 0;
+        this.saveWarningTime = undefined;
     }
     /**
      * Links a bridged accessory to the ControllerStorage of the bridge accessory.
@@ -256,13 +296,13 @@ class ControllerStorage {
                 // since save() runs on every debounced state change.
                 hksvDebug("save write %s accs=%j ctrlsPerAcc=%j", key, Object.keys(accessoryData), Object.fromEntries(Object.entries(accessoryData).map(([acc, entries]) => [acc, entries.map(e => e.type)])));
             }
-            this.fileCreated = true;
             HAPStorage_1.HAPStorage.storage().setItemSync(key, saved);
+            this.fileCreated = true;
         }
         else if (this.fileCreated) {
             hksvDebug("save remove %s (no controller data left)", key);
-            this.fileCreated = false;
             HAPStorage_1.HAPStorage.storage().removeItemSync(key);
+            this.fileCreated = false;
         }
     }
     static persistKey(username) {
@@ -274,4 +314,3 @@ class ControllerStorage {
     }
 }
 exports.ControllerStorage = ControllerStorage;
-//# sourceMappingURL=ControllerStorage.js.map

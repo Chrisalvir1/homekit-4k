@@ -151,6 +151,7 @@ class AccessoryInfo {
      * @returns True if the current configuration number was incremented and thus a new TXT must be advertised.
      */
     checkForCurrentConfigurationNumberIncrement(configuration, checkFirmwareIncrement) {
+        const previous = { configVersion: this.configVersion, configHash: this.configHash, lastFirmwareVersion: this.lastFirmwareVersion };
         const shasum = crypto_1.default.createHash("sha1");
         shasum.update(JSON.stringify(AccessoryInfo.canonicalizeConfiguration(configuration)));
         const configHash = shasum.digest("hex");
@@ -175,7 +176,15 @@ class AccessoryInfo {
             }
         }
         if (changed) {
-            this.save();
+            try {
+                this.save();
+            }
+            catch (error) {
+                // A failed write must not make a later evaluation of the same
+                // configuration look saved. Never roll back pairing fields here.
+                Object.assign(this, previous);
+                throw error;
+            }
         }
         return changed;
     }
@@ -308,4 +317,3 @@ class AccessoryInfo {
     }
 }
 exports.AccessoryInfo = AccessoryInfo;
-//# sourceMappingURL=AccessoryInfo.js.map

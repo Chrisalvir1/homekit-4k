@@ -442,7 +442,16 @@ export class AdminController {
   }
   async exportBundle(): Promise<void> {
     const bundle = await this.exporter.export(await this.snapshot(), this.diagnostics.limited.snapshot());
-    this.downloadUrl = await this.host.download(bundle.filePath, bundle.filename);
+    this.downloadUrl = await this.downloadExport(bundle.filePath, bundle.filename);
+  }
+  private async downloadExport(filePath: string, filename: string, mimeType?: string): Promise<string> {
+    try { return await this.host.download(filePath, filename, mimeType); }
+    catch (error) {
+      // Without a registered download, the host cannot enforce its cleanup TTL.
+      try { await this.exporter.discard(filePath); }
+      catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Diagnostic download registration and cleanup failed'); }
+      throw error;
+    }
   }
   getDownloadUrl(): string { return this.downloadUrl; }
   diagnosticMode(cameraId?: string): DiagnosticMode { return this.diagnostics.modes.get(cameraId); }
@@ -466,7 +475,7 @@ export class AdminController {
     const { filePath, filename } = await this.exporter.exportLog(`${lines.join('\n')}\n`, `homekit4k-${scope}.log.txt`);
     // Serve diagnostic text as a binary attachment so Safari does not render
     // the log inline in a tab instead of saving the requested .log.txt file.
-    const url = await this.host.download(filePath, filename, 'application/octet-stream');
+    const url = await this.downloadExport(filePath, filename, 'application/octet-stream');
     this.logDownloadUrls.set(cameraId ?? '*', url);
     return url;
   }

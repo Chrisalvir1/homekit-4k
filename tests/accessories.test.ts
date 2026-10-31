@@ -57,6 +57,9 @@ class FakeAccessory {
   static instances: FakeAccessory[] = [];
   readonly services: FakeService[] = [];
   readonly handlers = new Map<string, Array<() => void>>();
+  cancelledSaves = 0;
+  unpublished = 0;
+  readonly controllerStorage = { cancelPendingSave: () => { this.cancelledSaves++; } };
   private setupUri = 'X-HM://012345678ABCD';
   _setupURI?: string;
   constructor(readonly displayName: string, readonly UUID: string) { FakeAccessory.instances.push(this); }
@@ -71,7 +74,7 @@ class FakeAccessory {
     record.pincode = info.pincode; record.save();
   }
   setupURI() { return this._setupURI ?? this.setupUri; }
-  async unpublish() {}
+  async unpublish() { this.unpublished++; }
   emit(event: string) { for (const handler of this.handlers.get(event) ?? []) handler(); }
 }
 
@@ -116,6 +119,135 @@ function hostFixture() {
     probeStatus: 'AVAILABLE', warnings: [] }] } as unknown as NativeVideoEngine;
   return { camera, ptz, host, video, writes, setPosition: (position: typeof currentPosition) => { currentPosition = position; } };
 }
+
+function storageManagerFixture(root: string) {
+  const fixture = hostFixture();
+  const diagnostics = new Diagnostics();
+  const manager = new CameraAccessoryManager(fixture.host,
+    { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+    new IdentityStore(root), fixture.video, diagnostics, root,
+    async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+  return { ...fixture, diagnostics, manager };
+}
+
+test('disk-full reconfiguration keeps the previous camera running and succeeds after storage recovery', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const original = FakeAccessory.instances.at(-1)!;
+    const replacement = { ...f.camera.sources[0], _id: 'replacement-h264' } as CameraDeviceSource;
+    f.camera.sources.push(replacement);
+    f.host.cameraSource = (id, sourceId) => id === f.camera.id ? f.camera.sources.find(source => source._id === sourceId) : undefined;
+    context.mock.method(f.manager.config, 'update', async () => { throw Object.assign(new Error('simulated disk full'), { code: 'ENOSPC' }); });
+    await assert.rejects(f.manager.enable('lab-camera', replacement._id), { code: 'ENOSPC' });
+    const working = (await f.manager.snapshot())[0]!;
+    assert.equal(working.published, true); assert.equal(working.sourceId, 'loopback-h264');
+    assert.equal(original.unpublished, 0); assert.equal(original.cancelledSaves, 0);
+    assert.equal((f.manager as unknown as { publicationRetryTimers: Map<string, unknown> }).publicationRetryTimers.size, 1);
+    context.mock.restoreAll();
+    await f.manager.enable('lab-camera', replacement._id);
+    assert.equal((await f.manager.snapshot())[0]!.sourceId, replacement._id);
+    assert.equal(original.unpublished, 1);
+    assert.equal(FakeAccessory.instances.at(-1)!.UUID, original.UUID, 'source changes preserve the HomeKit identity');
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('a failed first publication is removed from tracking and can be retried', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    context.mock.method(FakeAccessory.prototype, 'publish', async () => { throw new Error('controlled publication failure'); });
+    await assert.rejects(f.manager.enable('lab-camera', 'loopback-h264'), /controlled publication failure/);
+    assert.equal((await f.manager.snapshot())[0]!.published, false);
+    assert.equal((f.manager as unknown as { live: Map<string, unknown> }).live.size, 0);
+    assert.equal(FakeAccessory.instances.at(-1)!.unpublished, 1);
+    context.mock.restoreAll();
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    assert.equal((await f.manager.snapshot())[0]!.published, true);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('a failed failure-status write cannot mask the original error or suppress recovery scheduling', async context => {
+  const t = await temporary(); const f = storageManagerFixture(t.root);
+  try {
+    const original = Object.assign(new Error('original disk-full error'), { code: 'ENOSPC' });
+    let attempts = 0;
+    context.mock.method(f.manager.config, 'update', async () => {
+      if (++attempts === 1) throw original;
+      throw new Error('secondary status write failed');
+    });
+    await assert.rejects(f.manager.enable('lab-camera', 'loopback-h264'), error => error === original);
+    assert.equal((f.manager as unknown as { publicationRetryTimers: Map<string, unknown> }).publicationRetryTimers.size, 1);
+    assert.ok(f.diagnostics.snapshot().some(event => event.stage === 'publish-failure-persist'));
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); }
+});
+
+for (const failure of ['read', 'write'] as const) {
+  test(`camera removal completes when its PTZ configuration ${failure} fails`, async context => {
+    const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+    const f = storageManagerFixture(t.root);
+    try {
+      await f.manager.enable('lab-camera', 'loopback-h264');
+      const accessory = FakeAccessory.instances.at(-1)!;
+      await f.manager.config.update('lab-camera', current => ({ ...current, ptzEnabled: true, patrolEnabled: true }));
+      const internals = f.manager as unknown as { stoppingPtz: Set<string>; ptzStateListeners: Set<() => void>; live: Map<string, unknown> };
+      internals.ptzStateListeners.add(() => { throw new Error('controlled listener failure'); });
+      context.mock.method(f.manager.config, failure === 'read' ? 'get' : 'update', async () => {
+        throw Object.assign(new Error('storage unavailable'), { code: failure === 'read' ? 'EIO' : 'ENOSPC' });
+      });
+      await f.manager.cameraUnavailable('lab-camera');
+      assert.equal(internals.stoppingPtz.has('lab-camera'), false);
+      assert.equal(internals.live.size, 0); assert.equal(accessory.unpublished, 1); assert.equal(accessory.cancelledSaves, 1);
+    } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+  });
+}
+
+for (const failure of ['recording', 'live', 'persistence'] as const) {
+  test(`accessory teardown still unpublishes when ${failure} cleanup fails`, async context => {
+    const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+    const f = storageManagerFixture(t.root);
+    try {
+      await f.manager.enable('lab-camera', 'loopback-h264');
+      const accessory = FakeAccessory.instances.at(-1)!;
+      const internals = f.manager as unknown as { live: Map<string, {
+        recordingDelegate: { close(): Promise<void> }; delegate: { close(): Promise<void> };
+      }> };
+      const live = internals.live.get('lab-camera')!;
+      if (failure === 'persistence') context.mock.method(accessory.controllerStorage, 'cancelPendingSave', () => { throw new Error('controlled cancel failure'); });
+      else context.mock.method(failure === 'recording' ? live.recordingDelegate : live.delegate, 'close', () => {
+        if (failure === 'recording') throw new Error('controlled synchronous close failure');
+        return Promise.reject(new Error('controlled asynchronous close failure'));
+      });
+      await f.manager.disable('lab-camera');
+      assert.equal(internals.live.size, 0); assert.equal(accessory.unpublished, 1);
+      if (failure !== 'persistence') assert.equal(accessory.cancelledSaves, 1);
+      const stage = failure === 'persistence' ? 'persistence-cancel' : `${failure}-close`;
+      assert.ok(f.diagnostics.snapshot().some(event => event.stage === stage));
+    } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+  });
+}
+
+test('publication retries may replace an old source but respect explicit stops and an already satisfied source', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const calls: string[] = [];
+  let stopped = false;
+  const state = {
+    closed: false, publicationRetryTimers: new Map(), publicationAttempts: new Map(),
+    config: { get: async () => ({ exportStoppedByUser: stopped }) },
+    live: new Map([['camera', { sourceId: 'old' }]]), host: { cameraDevice: () => ({}) },
+    enable: async (_id: string, source: string) => { calls.push(source); }, diagnostics: { error() {} },
+  };
+  const retry = (CameraAccessoryManager.prototype as unknown as { schedulePublicationRetry(id: string, source: string): void }).schedulePublicationRetry;
+  retry.call(state, 'camera', 'new'); context.mock.timers.tick(10_000);
+  await new Promise<void>(resolve => setImmediate(resolve)); assert.deepEqual(calls, ['new']);
+  stopped = true;
+  retry.call(state, 'camera', 'new'); context.mock.timers.tick(20_000);
+  await new Promise<void>(resolve => setImmediate(resolve)); assert.deepEqual(calls, ['new']);
+  stopped = false; state.live.set('camera', { sourceId: 'new' });
+  retry.call(state, 'camera', 'new'); context.mock.timers.tick(40_000);
+  await new Promise<void>(resolve => setImmediate(resolve)); assert.deepEqual(calls, ['new']);
+});
 
 test('per-camera HAP accessory has a stable identity, a real setup payload, pairing state, PTZ gate/presets, and idempotent cleanup', async () => {
   const t = await temporary();
@@ -189,6 +321,7 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     await manager.setPtzEnabled('lab-camera', false);
     await assert.rejects(manager.jogPtz('lab-camera', 0.05, 0, 0), /Enable PTZ/u);
     await manager.close(); await manager.close();
+    assert.equal(accessory.cancelledSaves, 1, 'camera disposal cancels outstanding persistence retries exactly once');
     assert.equal(FakeAccessory.instances.at(-1)!.handlers.has('paired'), true);
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });

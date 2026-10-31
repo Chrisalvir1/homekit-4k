@@ -67,5 +67,5 @@ replace playback, recording, or detection confirmation in Apple Home. See the
 
 The package is public on npm under a proprietary license: users may download,
 install, and run an unmodified copy; modifying or redistributing it is not
-permitted without the author's written permission. Version 0.6.17 is the current release.
+permitted without the author's written permission. Version 0.6.31 is the current release.
 Use Camera.UI's supported plugin installer to install the latest public release.

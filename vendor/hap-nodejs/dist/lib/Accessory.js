@@ -221,6 +221,10 @@ class Accessory extends events_1.EventEmitter {
      */
     _setupURI;
     configurationChangeDebounceTimeout;
+    configurationRetryDelay = 0;
+    configurationWarningTime;
+    configurationAdvertisementPending = false;
+    configurationUpdateSuspended = false;
     /**
      * This property captures the time when we last served a /accessories request.
      * For multiple bursts of /accessories request we don't want to always contact GET handlers
@@ -819,6 +823,7 @@ class Accessory extends events_1.EventEmitter {
      * @param {boolean} allowInsecureRequest - Will allow unencrypted and unauthenticated access to the http server
      */
     async publish(info, allowInsecureRequest) {
+        this.configurationUpdateSuspended = false;
         if (this.bridged) {
             throw new Error("Can't publish in accessory which is bridged by another accessory. Bridged by " + this.bridge?.displayName);
         }
@@ -974,6 +979,8 @@ class Accessory extends events_1.EventEmitter {
         return promise;
     }
     async unpublish() {
+        this.cancelConfigurationUpdate();
+        this.controllerStorage.cancelPendingSave?.();
         if (this._server) {
             this._server.destroy();
             this._server = undefined;
@@ -984,8 +991,8 @@ class Accessory extends events_1.EventEmitter {
             this._advertiser = undefined;
         }
     }
-    enqueueConfigurationUpdate() {
-        if (this.configurationChangeDebounceTimeout) {
+    enqueueConfigurationUpdate(timeout = 1000) {
+        if (this.configurationUpdateSuspended || this.configurationChangeDebounceTimeout) {
             return; // already enqueued
         }
         this.configurationChangeDebounceTimeout = setTimeout(() => {
@@ -994,16 +1001,51 @@ class Accessory extends events_1.EventEmitter {
                 // get our accessory information in HAP format and determine if our configuration (that is, our
                 // Accessories/Services/Characteristics) has changed since the last time we were published. make
                 // sure to omit actual values since these are not part of the "configuration".
-                const config = this.internalHAPRepresentation(); // TODO ensure this stuff is ordered
-                if (this._accessoryInfo?.checkForCurrentConfigurationNumberIncrement(config)) {
-                    this._advertiser.updateAdvertisement();
+                try {
+                    const config = this.internalHAPRepresentation();
+                    if (this._accessoryInfo?.checkForCurrentConfigurationNumberIncrement(config)) {
+                        this.configurationAdvertisementPending = true;
+                    }
+                    if (this.configurationAdvertisementPending) {
+                        this._advertiser.updateAdvertisement();
+                        this.configurationAdvertisementPending = false;
+                    }
+                    if (this.configurationRetryDelay) {
+                        this.reportConfigurationPersistence("Configuration storage recovered; current configuration saved and advertised");
+                    }
+                    this.configurationRetryDelay = 0;
+                    this.configurationWarningTime = undefined;
+                }
+                catch (error) {
+                    if (!["ENOSPC", "EDQUOT", "EIO", "EROFS", "EACCES", "EPERM", "EMFILE", "ENFILE", "EBUSY"].includes(error?.code)) {
+                        throw error;
+                    }
+                    this.configurationRetryDelay = Math.min(this.configurationRetryDelay ? this.configurationRetryDelay * 2 : 5000, 60000);
+                    const now = Date.now();
+                    if (this.configurationWarningTime === undefined || now - this.configurationWarningTime >= 300000) {
+                        this.reportConfigurationPersistence(`Configuration storage unavailable (${error.code}); changes are pending, retrying in ${this.configurationRetryDelay / 1000}s`);
+                        this.configurationWarningTime = now;
+                    }
+                    this.enqueueConfigurationUpdate(this.configurationRetryDelay);
                 }
             }
-        }, 1000);
+        }, timeout);
         this.configurationChangeDebounceTimeout.unref();
         // 1s is fine, HomeKit is built that with configuration updates no iid or aid conflicts occur.
         // Thus, the only thing happening when the txt update arrives late is already removed accessories/services
         // not responding or new accessories/services not yet shown
+    }
+    reportConfigurationPersistence(message) {
+        try { console.warn(`[HomeKit Configuration ${this.UUID}] ${message}`); }
+        catch { /* The host log sink may also be unable to write. */ }
+    }
+    cancelConfigurationUpdate() {
+        this.configurationUpdateSuspended = true;
+        if (this.configurationChangeDebounceTimeout) clearTimeout(this.configurationChangeDebounceTimeout);
+        this.configurationChangeDebounceTimeout = undefined;
+        this.configurationRetryDelay = 0;
+        this.configurationWarningTime = undefined;
+        this.configurationAdvertisementPending = false;
     }
     onListening(port, hostname) {
         (0, assert_1.default)(this._advertiser, "Advertiser wasn't created at onListening!");
@@ -1759,4 +1801,3 @@ class Accessory extends events_1.EventEmitter {
     }
 }
 exports.Accessory = Accessory;
-//# sourceMappingURL=Accessory.js.map

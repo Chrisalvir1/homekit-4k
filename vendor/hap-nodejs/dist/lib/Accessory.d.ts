@@ -341,6 +341,10 @@ export declare class Accessory extends EventEmitter {
      */
     _setupURI?: string;
     private configurationChangeDebounceTimeout?;
+    private configurationRetryDelay;
+    private configurationWarningTime?;
+    private configurationAdvertisementPending;
+    private configurationUpdateSuspended;
     /**
      * This property captures the time when we last served a /accessories request.
      * For multiple bursts of /accessories request we don't want to always contact GET handlers
@@ -492,6 +496,8 @@ export declare class Accessory extends EventEmitter {
     destroy(): Promise<void>;
     unpublish(): Promise<void>;
     private enqueueConfigurationUpdate;
+    private reportConfigurationPersistence;
+    private cancelConfigurationUpdate;
     private onListening;
     private handleInitialPairSetupFinished;
     private handleAddPairing;
