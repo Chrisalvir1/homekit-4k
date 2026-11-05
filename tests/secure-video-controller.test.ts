@@ -63,10 +63,11 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
     'HAP controller restores the selected indicator state as disabled');
 
   const information = accessory.getService(hap.Service.AccessoryInformation)!;
-  const firmwareRevision = `0.6.31 / HAP ${hap.HAPLibraryVersion()}`;
+  const hapNodeVersion = hap.HAPLibraryVersion().match(/^\\d+\\.\\d+\\.\\d+/u)?.[0] ?? hap.HAPLibraryVersion();
+  const firmwareRevision = `0.6.31 HAP Node ${hapNodeVersion}`;
   information.setCharacteristic(hap.Characteristic.FirmwareRevision, firmwareRevision);
   assert.equal(information.getCharacteristic(hap.Characteristic.FirmwareRevision).value, firmwareRevision,
-    'real HAP accepts the combined plugin/HAP firmware revision exposed to Apple Home');
+    'real HAP accepts the clean plugin/HAP Node firmware revision exposed to Apple Home');
 
   accessory.removeController(controller);
 });
