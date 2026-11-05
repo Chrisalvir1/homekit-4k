@@ -115,7 +115,7 @@ async function prepare230() {
     const sourcePath = join(overlayPackageRoot, 'types', entry);
     const outputPath = join(packageRoot, 'dist', entry);
     let source = withJsExtensions(await readFile(sourcePath, 'utf8'));
-    source = source.replace(/\/\/\# sourceMappingURL=.*$/gmu, '');
+    source = source.replace(/\/\/# sourceMappingURL=.*$/gmu, '');
     await mkdir(dirname(outputPath), { recursive: true });
     await writeFile(outputPath, source);
   }
