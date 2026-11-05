@@ -63,7 +63,7 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
     'HAP controller restores the selected indicator state as disabled');
 
   const information = accessory.getService(hap.Service.AccessoryInformation)!;
-  const hapNodeVersion = hap.HAPLibraryVersion().match(/^\\d+\\.\\d+\\.\\d+/u)?.[0] ?? hap.HAPLibraryVersion();
+  const hapNodeVersion = hap.HAPLibraryVersion().match(/^\d+\.\d+\.\d+/u)?.[0] ?? hap.HAPLibraryVersion();
   const firmwareRevision = `0.6.31 HAP Node ${hapNodeVersion}`;
   information.setCharacteristic(hap.Characteristic.FirmwareRevision, firmwareRevision);
   assert.equal(information.getCharacteristic(hap.Characteristic.FirmwareRevision).value, firmwareRevision,
