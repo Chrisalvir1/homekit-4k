@@ -959,7 +959,14 @@ export class CameraAccessoryManager {
     info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
     info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, buildInfo.packageVersion);
+    // Expose both layers that actually implement the accessory. The plugin
+    // version alone hides HAP runtime upgrades (for example 2.2.3 -> 2.3.0)
+    // from Apple Home even though HAP itself bumps the configuration number.
+    // This characteristic is informational and is not part of the accessory
+    // identity/pairing material.
+    const hapVersion = runtime.HAPLibraryVersion();
+    const firmwareRevision = `${buildInfo.packageVersion} / HAP ${hapVersion}`;
+    info.setCharacteristic(runtime.Characteristic.FirmwareRevision, firmwareRevision);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);
@@ -1065,6 +1072,7 @@ export class CameraAccessoryManager {
       }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'accessory-published', cameraId, sourceId,
         message: 'Independent HomeKit IP camera accessory published', details: { sourceId, videoMode,
+          pluginVersion: buildInfo.packageVersion, hapVersion, firmwareRevision,
           videoCodec: inspection.codec?.value, width: inspection.width?.value, height: inspection.height?.value,
           audio: videoMode === 'CLASSIC_H264' ? 'H264_NORMALIZED_AUDIO_UNVERIFIED' : 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED',
           processing: 'UNKNOWN_NOT_VERIFIED' } });
