@@ -57,7 +57,7 @@ function fixture() {
   function load(name: string, overrides: Record<string, unknown>): Record<string, unknown> {
     const exports = {};
     runInNewContext(readFileSync(join(hapModelRoot, name), 'utf8'), {
-      exports, process: { pid: 12345 },
+      exports, __filename: join(hapModelRoot, name), process: { pid: 12345 },
       require: (id: string) => {
         const legacyId = id.endsWith('.js') ? id.slice(0, -3) : id;
         return Object.hasOwn(overrides, id) ? overrides[id]
