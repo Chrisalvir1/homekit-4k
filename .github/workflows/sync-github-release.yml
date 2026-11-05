@@ -146,4 +146,10 @@ jobs:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
+          package_name="$(node -p 'require("./package.json").name')"
+          package_version="$(node -p 'require("./package.json").version')"
+          if npm view "${package_name}@${package_version}" version --registry=https://registry.npmjs.org/ > /dev/null 2>&1; then
+            echo "::notice::${package_name}@${package_version} is already published; npm dispatch skipped."
+            exit 0
+          fi
           gh workflow run publish-npm.yml --ref main -f release_tag="$RELEASE_TAG"
