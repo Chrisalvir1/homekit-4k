@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
@@ -12,7 +12,11 @@ interface Info {
   checkForCurrentConfigurationNumberIncrement(configuration: unknown[], firmware?: boolean): boolean;
 }
 const hapManifest = JSON.parse(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/package.json'), 'utf8')) as { type?: string };
-const hapLibRoot = join(process.cwd(), 'vendor/hap-nodejs', hapManifest.type === 'module' ? '.compat-cjs/lib' : 'dist/lib');
+const projectRequire = createRequire(import.meta.url);
+const installedHapRoot = dirname(dirname(projectRequire.resolve('@homebridge/hap-nodejs')));
+const hapLibRoot = hapManifest.type === 'module'
+  ? join(installedHapRoot, '.compat-cjs/lib')
+  : join(process.cwd(), 'vendor/hap-nodejs/dist/lib');
 
 interface Accessory {
   _accessoryInfo: Info;
