@@ -1,4 +1,4 @@
-name: Build HAP-NodeJS 2.3.0 compatibility candidate
+name: Build HAP-NodeJS 2.3.0 release compatibility candidate
 
 on:
   push:
