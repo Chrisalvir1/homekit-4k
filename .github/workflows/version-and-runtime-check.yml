@@ -56,6 +56,8 @@ jobs:
           cache: pnpm
       - name: Reproducible dependency install
         run: pnpm install --frozen-lockfile
+      - name: Log effective toolchain versions
+        run: node --version && pnpm --version && pnpm exec tsc --version
       - name: Verify peer dependency graph
         run: pnpm peers check
       - name: Build, typecheck, lint, and unit tests
