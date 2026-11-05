@@ -23,6 +23,7 @@ function withJsExtensions(source) {
   const add = specifier => {
     if (!specifier.startsWith('.')) return specifier;
     if (extname(specifier)) return specifier;
+    if (specifier.endsWith('/datastream') || specifier.endsWith('/definitions')) return `${specifier}/index.js`;
     return `${specifier}.js`;
   };
   return source
