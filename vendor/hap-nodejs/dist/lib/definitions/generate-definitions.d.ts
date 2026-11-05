@@ -1,5 +1,5 @@
-import "./CharacteristicDefinitions";
-import { Access } from "../Characteristic";
+import { Access } from '../Characteristic.js';
+import './CharacteristicDefinitions.js';
 export interface GeneratedCharacteristic {
     id: string;
     UUID: string;

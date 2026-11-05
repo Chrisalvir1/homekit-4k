@@ -1,11 +1,12 @@
-import { EventEmitter } from "events";
-import { CharacteristicValue, Nullable, ServiceJsonObject, WithUUID } from "../types";
-import { CharacteristicWarning } from "./Accessory";
-import { Characteristic, CharacteristicChange, SerializedCharacteristic } from "./Characteristic";
-import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CameraWebRTCStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from "./definitions";
-import { IdentifierCache } from "./model/IdentifierCache";
-import { HAPConnection } from "./util/eventedhttp";
-import { HapStatusError } from "./util/hapStatusError";
+import type { CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraWebRTCStreamManagement } from "./definitions/SecureVideoServiceDefinitions.js";
+import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, ProximityControl, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from './definitions/index.js';
+import { EventEmitter } from 'node:events';
+import { CharacteristicValue, Nullable, ServiceJsonObject, WithUUID } from '../types.js';
+import { CharacteristicWarning } from './Accessory.js';
+import { Characteristic, CharacteristicChange, SerializedCharacteristic } from './Characteristic.js';
+import { IdentifierCache } from './model/IdentifierCache.js';
+import { HAPConnection } from './util/eventedhttp.js';
+import { HapStatusError } from './util/hapStatusError.js';
 /**
  * @group Service
  */
@@ -40,12 +41,12 @@ export declare const enum ServiceEventTypes {
     CHARACTERISTIC_WARNING = "characteristic-warning"
 }
 export declare interface Service {
-    on(event: "characteristic-change", listener: (change: ServiceCharacteristicChange) => void): this;
-    on(event: "service-configurationChange", listener: () => void): this;
-    on(event: "characteristic-warning", listener: (warning: CharacteristicWarning) => void): this;
-    emit(event: "characteristic-change", change: ServiceCharacteristicChange): boolean;
-    emit(event: "service-configurationChange"): boolean;
-    emit(event: "characteristic-warning", warning: CharacteristicWarning): boolean;
+    on(event: 'characteristic-change', listener: (change: ServiceCharacteristicChange) => void): this;
+    on(event: 'service-configurationChange', listener: () => void): this;
+    on(event: 'characteristic-warning', listener: (warning: CharacteristicWarning) => void): this;
+    emit(event: 'characteristic-change', change: ServiceCharacteristicChange): boolean;
+    emit(event: 'service-configurationChange'): boolean;
+    emit(event: 'characteristic-warning', warning: CharacteristicWarning): boolean;
 }
 /**
  * Service represents a set of grouped values necessary to provide a logical function. For instance, a
@@ -70,6 +71,14 @@ export declare interface Service {
  * @group Service
  */
 export declare class Service extends EventEmitter {
+    static CameraBufferManagement: typeof CameraBufferManagement;
+    static CameraCapabilities: typeof CameraCapabilities;
+    static CameraClientCertificateManagement: typeof CameraClientCertificateManagement;
+    static CameraGlobalOperatingMode: typeof CameraGlobalOperatingMode;
+    static CameraKeyManagement: typeof CameraKeyManagement;
+    static CameraMotionZones: typeof CameraMotionZones;
+    static CameraMultiTierRTPStreamManagement: typeof CameraMultiTierRTPStreamManagement;
+    static CameraWebRTCStreamManagement: typeof CameraWebRTCStreamManagement;
     /**
      * @group Service Definitions
      */
@@ -117,34 +126,6 @@ export declare class Service extends EventEmitter {
     /**
      * @group Service Definitions
      */
-    static CameraBufferManagement: typeof CameraBufferManagement;
-    /**
-     * @group Service Definitions
-     */
-    static CameraCapabilities: typeof CameraCapabilities;
-    /**
-     * @group Service Definitions
-     */
-    static CameraClientCertificateManagement: typeof CameraClientCertificateManagement;
-    /**
-     * @group Service Definitions
-     */
-    static CameraGlobalOperatingMode: typeof CameraGlobalOperatingMode;
-    /**
-     * @group Service Definitions
-     */
-    static CameraKeyManagement: typeof CameraKeyManagement;
-    /**
-     * @group Service Definitions
-     */
-    static CameraMotionZones: typeof CameraMotionZones;
-    /**
-     * @group Service Definitions
-     */
-    static CameraMultiTierRTPStreamManagement: typeof CameraMultiTierRTPStreamManagement;
-    /**
-     * @group Service Definitions
-     */
     static CameraOperatingMode: typeof CameraOperatingMode;
     /**
      * @group Service Definitions
@@ -154,10 +135,6 @@ export declare class Service extends EventEmitter {
      * @group Service Definitions
      */
     static CameraRTPStreamManagement: typeof CameraRTPStreamManagement;
-    /**
-     * @group Service Definitions
-     */
-    static CameraWebRTCStreamManagement: typeof CameraWebRTCStreamManagement;
     /**
      * @group Service Definitions
      */
@@ -287,6 +264,10 @@ export declare class Service extends EventEmitter {
      * @group Service Definitions
      */
     static ProtocolInformation: typeof ProtocolInformation;
+    /**
+     * @group Service Definitions
+     */
+    static ProximityControl: typeof ProximityControl;
     /**
      * @group Service Definitions
      */
@@ -502,8 +483,8 @@ export declare class Service extends EventEmitter {
      * @param error - The error object
      *
      * Note: Erroneous state is never **pushed** to the client side. Only, if the HomeKit client requests the current
-     *  state of the Characteristic, the corresponding {@link HapStatusError} is returned. As described above,
-     *  any {@link Characteristic.onGet} or {@link CharacteristicEventTypes.GET} handlers have preference.
+     * state of the Characteristic, the corresponding {@link HapStatusError} is returned. As described above,
+     * any {@link Characteristic.onGet} or {@link CharacteristicEventTypes.GET} handlers have preference.
      */
     setCharacteristic<T extends WithUUID<{
         new (): Characteristic;
@@ -535,8 +516,8 @@ export declare class Service extends EventEmitter {
      * guide for more information on how to present erroneous state to the user.
      *
      * Note: Erroneous state is never **pushed** to the client side. Only, if the HomeKit client requests the current
-     *  state of the Characteristic, the corresponding {@link HapStatusError} is returned. As described above,
-     *  any {@link Characteristic.onGet} or {@link CharacteristicEventTypes.GET} handlers have precedence.
+     * state of the Characteristic, the corresponding {@link HapStatusError} is returned. As described above,
+     * any {@link Characteristic.onGet} or {@link CharacteristicEventTypes.GET} handlers have precedence.
      */
     updateCharacteristic<T extends WithUUID<{
         new (): Characteristic;
@@ -552,7 +533,7 @@ export declare class Service extends EventEmitter {
      * It will not remove characteristics which are present currently but not added on the other characteristic.
      * It will not replace the characteristic if the value is falsy (except of '0' or 'false')
      * @param service
-     * @private used by homebridge
+     * @private
      */
     replaceCharacteristicsFromService(service: Service): void;
     /**
@@ -565,12 +546,12 @@ export declare class Service extends EventEmitter {
     _assignIDs(identifierCache: IdentifierCache, accessoryName: string, baseIID?: number): void;
     /**
      * Returns a JSON representation of this service suitable for delivering to HAP clients.
-     * @private used to generate response to /accessories query
+     * @private
      */
     toHAP(connection: HAPConnection, contactGetHandlers?: boolean): Promise<ServiceJsonObject>;
     /**
      * Returns a JSON representation of this service without characteristic values.
-     * @private used to generate the config hash
+     * @private
      */
     internalHAPRepresentation(): ServiceJsonObject;
     /**
@@ -594,5 +575,4 @@ export declare class Service extends EventEmitter {
      */
     static deserialize(json: SerializedService): Service;
 }
-import "./definitions/ServiceDefinitions";
 //# sourceMappingURL=Service.d.ts.map

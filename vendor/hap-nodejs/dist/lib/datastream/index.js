@@ -1,7 +1,4 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-const tslib_1 = require("tslib");
-tslib_1.__exportStar(require("./DataStreamManagement"), exports);
-tslib_1.__exportStar(require("./DataStreamServer"), exports);
-tslib_1.__exportStar(require("./DataStreamParser"), exports);
+export * from './DataStreamManagement.js';
+export * from './DataStreamParser.js';
+export * from './DataStreamServer.js';
 //# sourceMappingURL=index.js.map

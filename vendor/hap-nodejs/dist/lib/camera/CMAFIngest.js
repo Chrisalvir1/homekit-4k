@@ -1,21 +1,12 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.CMAFIngest = void 0;
-exports.deriveClipKey = deriveClipKey;
-exports.sealSegment = sealSegment;
-exports.sealSessionValue = sealSessionValue;
-exports.buildMultivariantPlaylist = buildMultivariantPlaylist;
-exports.buildMediaPlaylist = buildMediaPlaylist;
-exports.ntpToDate = ntpToDate;
-exports.mapStatus = mapStatus;
-const tslib_1 = require("tslib");
-const crypto_1 = tslib_1.__importDefault(require("crypto"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const http2_1 = tslib_1.__importDefault(require("http2"));
-const debug = (0, debug_1.default)("HAP-NodeJS:SecureVideo:Ingest");
+import crypto from "crypto";
+import createDebug from "debug";
+import http2 from "http2";
+import { BufferUploadCommandType, CMAFError } from "./SecureVideoTypes.js";
+const debug = createDebug("HAP-NodeJS:SecureVideo:Ingest");
 const TRACK_NAME = "video";
 const FIRST_SEGMENT_NUMBER = 1001;
 const SEGMENT_DURATION_SECONDS = 2;
+const PLAYLIST_CONTENT_TYPE = "application/vnd.apple.mpegurl";
 // the HomeKit HomeHub derives the clip content key from the camera key with HKDF-SHA256, empty salt, and
 // expects every segment as AES-256-GCM with a 16-byte IV in front and the tag behind
 const CONTENT_KEY_INFO = "HomeKit 1.0 CMAF Content";
@@ -54,16 +45,16 @@ function put(client, path, body, contentType) {
  *
  * @group Camera Secure Video
  */
-function deriveClipKey(keyNumber, cameraKey) {
+export function deriveClipKey(keyNumber, cameraKey) {
     const keyId = (keyNumber << 16n) | (KEY_TYPE_CMAF << 14n);
     return {
         keyIdString: keyId.toString(16).padStart(16, "0"),
-        contentKey: Buffer.from(crypto_1.default.hkdfSync("sha256", cameraKey, Buffer.alloc(0), CONTENT_KEY_INFO, CONTENT_KEY_LENGTH)),
+        contentKey: Buffer.from(crypto.hkdfSync("sha256", cameraKey, Buffer.alloc(0), CONTENT_KEY_INFO, CONTENT_KEY_LENGTH)),
     };
 }
 function seal(key, plaintext) {
-    const iv = crypto_1.default.randomBytes(IV_LENGTH);
-    const cipher = crypto_1.default.createCipheriv("aes-256-gcm", key.contentKey, iv, { authTagLength: TAG_LENGTH });
+    const iv = crypto.randomBytes(IV_LENGTH);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key.contentKey, iv, { authTagLength: TAG_LENGTH });
     const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     return { iv, ciphertext, tag: cipher.getAuthTag() };
 }
@@ -72,7 +63,7 @@ function seal(key, plaintext) {
  *
  * @group Camera Secure Video
  */
-function sealSegment(key, plaintext) {
+export function sealSegment(key, plaintext) {
     const { iv, ciphertext, tag } = seal(key, plaintext);
     return Buffer.concat([iv, ciphertext, tag]);
 }
@@ -81,7 +72,7 @@ function sealSegment(key, plaintext) {
  *
  * @group Camera Secure Video
  */
-function sealSessionValue(key, plaintext) {
+export function sealSessionValue(key, plaintext) {
     const { iv, ciphertext, tag } = seal(key, Buffer.from(plaintext, "utf8"));
     const value = {
         method: "AES-256-GCM",
@@ -97,7 +88,7 @@ function sealSessionValue(key, plaintext) {
  *
  * @group Camera Secure Video
  */
-function buildMultivariantPlaylist(key, startedAt, sensorUUID, media) {
+export function buildMultivariantPlaylist(key, startedAt, sensorUUID, media) {
     const timestamp = startedAt.toISOString().replace(/\.\d{3}Z$/, "Z");
     const { codecs, width, height, bitrate } = media;
     return [
@@ -117,7 +108,7 @@ function buildMultivariantPlaylist(key, startedAt, sensorUUID, media) {
  *
  * @group Camera Secure Video
  */
-function buildMediaPlaylist(key, durations, ended) {
+export function buildMediaPlaylist(key, durations, ended) {
     const targetDuration = Math.ceil(Math.max(SEGMENT_DURATION_SECONDS, ...durations));
     const lines = [
         "#EXTM3U",
@@ -143,7 +134,7 @@ function buildMediaPlaylist(key, durations, ended) {
  *
  * @group Camera Secure Video
  */
-function ntpToDate(ntp) {
+export function ntpToDate(ntp) {
     if (ntp === undefined || ntp < 1n << 32n) {
         return new Date();
     }
@@ -163,33 +154,32 @@ function toPem(der) {
  *
  * @group Camera Secure Video
  */
-function mapStatus(status) {
+export function mapStatus(status) {
     switch (status) {
         case 400:
-            return 15 /* CMAFError.HTTP_BAD_REQUEST */;
+            return CMAFError.HTTP_BAD_REQUEST;
         case 401:
         case 403:
-            return 16 /* CMAFError.HTTP_INVALID_TOKEN */;
+            return CMAFError.HTTP_INVALID_TOKEN;
         case 404:
-            return 19 /* CMAFError.HTTP_NOT_FOUND */;
+            return CMAFError.HTTP_NOT_FOUND;
         case 412:
-            return 20 /* CMAFError.HTTP_INIT_MISSING */;
+            return CMAFError.HTTP_INIT_MISSING;
         case 415:
-            return 21 /* CMAFError.HTTP_UNSUPPORTED_MEDIA_TYPE */;
+            return CMAFError.HTTP_UNSUPPORTED_MEDIA_TYPE;
         case 503:
-            return 25 /* CMAFError.HTTP_SERVICE_UNAVAILABLE */;
+            return CMAFError.HTTP_SERVICE_UNAVAILABLE;
         default:
-            return status >= 500 ? 24 /* CMAFError.HTTP_INTERNAL_SERVER_ERROR */ : 1 /* CMAFError.UNKNOWN */;
+            return status >= 500 ? CMAFError.HTTP_INTERNAL_SERVER_ERROR : CMAFError.UNKNOWN;
     }
 }
 /**
- * Uploads HomeKit Secure Video clips to the CMAF publishing point. The media is supplied by a {@link CMAFRecordingDelegate}
- * as raw fMP4 segments; this seals them, builds the HLS playlists and PUTs everything over HTTP/2 with the client
+ * Uploads HomeKit Secure Video clips to the CMAF publishing point. The media is supplied by a {@link CMAFRecordingDelegate}\n * as raw fMP4 segments and is uploaded unchanged over HTTP/2 Interface 1 with the client
  * certificate the controller manages.
  *
  * @group Camera Secure Video
  */
-class CMAFIngest {
+export class CMAFIngest {
     delegate;
     context;
     sessions = new Map();
@@ -199,7 +189,7 @@ class CMAFIngest {
     }
     handleUploadCommand(request) {
         const existing = this.sessions.get(request.sessionId);
-        if (request.command === 3 /* BufferUploadCommandType.STOP */) {
+        if (request.command === BufferUploadCommandType.STOP) {
             if (existing) {
                 existing.finalize = true;
                 existing.stopRequested = true;
@@ -215,10 +205,10 @@ class CMAFIngest {
             return existing.clipId;
         }
         const session = {
-            clipId: crypto_1.default.randomBytes(8).readBigUInt64LE(),
+            clipId: crypto.randomBytes(8).readBigUInt64LE(),
             startedAt: ntpToDate(request.start),
             abort: new AbortController(),
-            finalize: request.command === 2 /* BufferUploadCommandType.START_AND_STOP */,
+            finalize: request.command === BufferUploadCommandType.START_AND_STOP,
             stopRequested: false,
             finished: false,
         };
@@ -245,11 +235,12 @@ class CMAFIngest {
         const cameraKey = credentials.keys.find(entry => entry.keyNumber === credentials.currentKeyNumber) ?? credentials.keys.at(-1);
         if (!publishingPoint || !privateKey || !clientCertificate || !cameraKey) {
             debug("upload ignored, ingest is not provisioned");
-            this.context.reportError(cmafSessionId, 5 /* CMAFError.INVALID_STATE */);
+            this.context.reportError(cmafSessionId, CMAFError.INVALID_STATE);
             return;
         }
+        const clipKey = deriveClipKey(cameraKey.keyNumber, cameraKey.key);
         const url = new URL(publishingPoint.url);
-        const client = http2_1.default.connect(url.origin, {
+        const client = http2.connect(url.origin, {
             key: privateKey,
             cert: [toPem(clientCertificate), ...(ca ? [toPem(ca)] : [])].join(""),
             ca: publishingPoint.serverCACertificates.map(toPem),
@@ -268,10 +259,6 @@ class CMAFIngest {
             if (first.done || first.value.type !== "init") {
                 throw new Error("delegate did not yield an init segment first");
             }
-            // DASH-IF Interface 1 carries the CMAF boxes themselves. The
-            // publishing point is authenticated with the provisioned mTLS
-            // client certificate; prefixing IV/ciphertext/tag bytes makes
-            // this cease to be an fMP4 init segment and is rejected as 400.
             if (!(await this.putChecked(cmafSessionId, client, initPath, first.value.data, "video/mp4"))) {
                 return;
             }
@@ -296,11 +283,18 @@ class CMAFIngest {
         catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             debug("session %s failed: %s", cmafSessionId, message);
-            this.context.reportError(cmafSessionId, 11 /* CMAFError.CONNECTION_FAILED */, message);
+            this.context.reportError(cmafSessionId, CMAFError.CONNECTION_FAILED, message);
         }
         finally {
             await clip.return?.(undefined).catch(() => undefined);
             client.close();
+        }
+    }
+    async putOptional(client, path, body, contentType, notes) {
+        const result = await put(client, path, body, contentType);
+        const note = `PUT ${path.slice(path.indexOf("session_"))} -> ${result.status}${result.body ? ` ${result.body}` : ""}`;
+        if (!notes.includes(note)) {
+            notes.push(note);
         }
     }
     async putChecked(cmafSessionId, client, path, body, contentType) {
@@ -313,5 +307,4 @@ class CMAFIngest {
         return false;
     }
 }
-exports.CMAFIngest = CMAFIngest;
 //# sourceMappingURL=CMAFIngest.js.map

@@ -1,4 +1,4 @@
-import { GeneratedCharacteristic, GeneratedService } from "./generate-definitions";
+import { GeneratedCharacteristic, GeneratedService } from './generate-definitions.js';
 export declare const CharacteristicHidden: Set<string>;
 export declare const CharacteristicNameOverrides: Map<string, string>;
 export declare const CharacteristicDeprecatedNames: Map<string, string>;

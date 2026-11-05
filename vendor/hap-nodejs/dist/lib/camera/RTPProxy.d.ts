@@ -1,4 +1,5 @@
-import { Socket, SocketType } from "dgram";
+import { Buffer } from 'node:buffer';
+import { Socket, SocketType } from 'node:dgram';
 /**
  * @group Camera
  */

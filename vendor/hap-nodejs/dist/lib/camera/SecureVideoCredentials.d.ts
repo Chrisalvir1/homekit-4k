@@ -17,4 +17,3 @@ export declare function generateClientKey(): KeyObject;
  * @group Camera Secure Video
  */
 export declare function createClientCSR(privateKey: KeyObject, commonName: string, nonce: Buffer): CameraClientCSRValue;
-//# sourceMappingURL=SecureVideoCredentials.d.ts.map

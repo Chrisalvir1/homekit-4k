@@ -1,6 +1,6 @@
-import { Formats, Perms, Units } from "./lib/Characteristic";
-import { ResourceRequestReason } from "./lib/controller";
-import { HAPStatus } from "./lib/HAPServer";
+import { Formats, Perms, Units } from './lib/Characteristic.js';
+import { ResourceRequestReason } from './lib/controller/index.js';
+import { HAPStatus } from './lib/HAPServer.js';
 /**
  * @group Utils
  */
@@ -83,20 +83,20 @@ export type CharacteristicValue = PrimitiveTypes | PrimitiveTypes[] | {
  * @group HAP Accessory Server
  */
 export interface CharacteristicJsonObject {
-    type: string;
-    iid: number;
-    value?: Nullable<CharacteristicValue>;
-    perms: Perms[];
-    format: Formats | string;
-    description?: string;
-    unit?: Units | string;
-    minValue?: number;
-    maxValue?: number;
-    minStep?: number;
-    maxLen?: number;
-    maxDataLen?: number;
-    "valid-values"?: number[];
-    "valid-values-range"?: [min: number, max: number];
+    'type': string;
+    'iid': number;
+    'value'?: Nullable<CharacteristicValue>;
+    'perms': Perms[];
+    'format': Formats | string;
+    'description'?: string;
+    'unit'?: Units | string;
+    'minValue'?: number;
+    'maxValue'?: number;
+    'minStep'?: number;
+    'maxLen'?: number;
+    'maxDataLen'?: number;
+    'valid-values'?: number[];
+    'valid-values-range'?: [min: number, max: number];
 }
 /**
  * @group HAP Accessory Server
@@ -253,10 +253,10 @@ export interface CharacteristicsWriteResponse {
 /**
  * @group HAP Accessory Server
  */
-export type PrepareWriteRequest = {
+export interface PrepareWriteRequest {
     ttl: number;
     pid: number;
-};
+}
 /**
  * @group HAP Accessory Server
  */
@@ -267,10 +267,10 @@ export declare const enum ResourceRequestType {
  * @group HAP Accessory Server
  */
 export interface ResourceRequest {
-    aid?: number;
-    "image-height": number;
-    "image-width": number;
-    "reason"?: ResourceRequestReason;
-    "resource-type": ResourceRequestType;
+    'aid'?: number;
+    'image-height': number;
+    'image-width': number;
+    'reason'?: ResourceRequestReason;
+    'resource-type': ResourceRequestType;
 }
 //# sourceMappingURL=types.d.ts.map

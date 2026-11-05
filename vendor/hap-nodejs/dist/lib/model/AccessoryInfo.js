@@ -1,37 +1,36 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.AccessoryInfo = exports.PermissionTypes = void 0;
-const tslib_1 = require("tslib");
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const crypto_1 = tslib_1.__importDefault(require("crypto"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const tweetnacl_1 = tslib_1.__importDefault(require("tweetnacl"));
-const util_1 = tslib_1.__importDefault(require("util"));
-const eventedhttp_1 = require("../util/eventedhttp");
-const HAPStorage_1 = require("./HAPStorage");
-const debug = (0, debug_1.default)("HAP-NodeJS:AccessoryInfo");
+import assert from 'node:assert';
+import { Buffer } from 'node:buffer';
+import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import util from 'node:util';
+import createDebug from 'debug';
+import { Categories } from '../Accessory.js';
+import { EventedHTTPServer } from '../util/eventedhttp.js';
+import { generateEd25519KeyPair } from '../util/hapCrypto.js';
+import { HAPStorage } from './HAPStorage.js';
+const debug = createDebug('HAP-NodeJS:AccessoryInfo');
 function getVersion() {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const packageJson = require("../../../package.json");
+    const packageJson = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf-8'));
     const { version } = packageJson;
     return version;
 }
 /**
  * @group Model
  */
-var PermissionTypes;
+// eslint-disable-next-line no-restricted-syntax
+export var PermissionTypes;
 (function (PermissionTypes) {
     // noinspection JSUnusedGlobalSymbols
     PermissionTypes[PermissionTypes["USER"] = 0] = "USER";
     PermissionTypes[PermissionTypes["ADMIN"] = 1] = "ADMIN";
-})(PermissionTypes || (exports.PermissionTypes = PermissionTypes = {}));
+})(PermissionTypes || (PermissionTypes = {}));
 /**
  * AccessoryInfo is a model class containing a subset of Accessory data relevant to the internal HAP server,
  * such as encryption keys and username. It is persisted to disk.
  * @group Model
  */
-class AccessoryInfo {
-    static deviceIdPattern = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/;
+export class AccessoryInfo {
+    static deviceIdPattern = /^([0-9A-F]{2}[:-]){5}([0-9A-F]{2})$/i;
     username;
     displayName;
     model; // this property is currently not saved to disk
@@ -44,19 +43,19 @@ class AccessoryInfo {
     configVersion = 1;
     configHash;
     setupID;
-    lastFirmwareVersion = "";
+    lastFirmwareVersion = '';
     constructor(username) {
         this.username = username;
-        this.displayName = "";
-        this.model = "";
-        this.category = 1 /* Categories.OTHER */;
-        this.pincode = "";
+        this.displayName = '';
+        this.model = '';
+        this.category = Categories.OTHER;
+        this.pincode = '';
         this.signSk = Buffer.alloc(0);
         this.signPk = Buffer.alloc(0);
         this.pairedClients = {};
         this.pairedAdminClients = 0;
-        this.configHash = "";
-        this.setupID = "";
+        this.configHash = '';
+        this.setupID = '';
     }
     /**
      * Add a paired client to memory.
@@ -66,11 +65,11 @@ class AccessoryInfo {
      */
     addPairedClient(username, publicKey, permission) {
         this.pairedClients[username] = {
-            username: username,
-            publicKey: publicKey,
-            permission: permission,
+            username,
+            publicKey,
+            permission,
         };
-        if (permission === 1 /* PermissionTypes.ADMIN */) {
+        if (permission === PermissionTypes.ADMIN) {
             this.pairedAdminClients++;
         }
     }
@@ -79,10 +78,10 @@ class AccessoryInfo {
         if (pairingInformation) {
             const oldPermission = pairingInformation.permission;
             pairingInformation.permission = permission;
-            if (oldPermission === 1 /* PermissionTypes.ADMIN */ && permission !== 1 /* PermissionTypes.ADMIN */) {
+            if (oldPermission === PermissionTypes.ADMIN && permission !== PermissionTypes.ADMIN) {
                 this.pairedAdminClients--;
             }
-            else if (oldPermission !== 1 /* PermissionTypes.ADMIN */ && permission === 1 /* PermissionTypes.ADMIN */) {
+            else if (oldPermission !== PermissionTypes.ADMIN && permission === PermissionTypes.ADMIN) {
                 this.pairedAdminClients++;
             }
         }
@@ -108,11 +107,11 @@ class AccessoryInfo {
         }
     }
     _removePairedClient0(connection, username) {
-        if (this.pairedClients[username] && this.pairedClients[username].permission === 1 /* PermissionTypes.ADMIN */) {
+        if (this.pairedClients[username] && this.pairedClients[username].permission === PermissionTypes.ADMIN) {
             this.pairedAdminClients--;
         }
         delete this.pairedClients[username];
-        eventedhttp_1.EventedHTTPServer.destroyExistingConnectionsAfterUnpair(connection, username);
+        EventedHTTPServer.destroyExistingConnectionsAfterUnpair(connection, username);
     }
     /**
      * Check if username is paired
@@ -126,7 +125,7 @@ class AccessoryInfo {
             return false;
         }
         const pairingInformation = this.pairedClients[username];
-        return !!pairingInformation && pairingInformation.permission === 1 /* PermissionTypes.ADMIN */;
+        return !!pairingInformation && pairingInformation.permission === PermissionTypes.ADMIN;
     }
     // Gets the public key for a paired client as a Buffer, or falsy value if not paired.
     getClientPublicKey(username) {
@@ -151,10 +150,14 @@ class AccessoryInfo {
      * @returns True if the current configuration number was incremented and thus a new TXT must be advertised.
      */
     checkForCurrentConfigurationNumberIncrement(configuration, checkFirmwareIncrement) {
-        const previous = { configVersion: this.configVersion, configHash: this.configHash, lastFirmwareVersion: this.lastFirmwareVersion };
-        const shasum = crypto_1.default.createHash("sha1");
+        const previous = {
+            configVersion: this.configVersion,
+            configHash: this.configHash,
+            lastFirmwareVersion: this.lastFirmwareVersion,
+        };
+        const shasum = crypto.createHash('sha1');
         shasum.update(JSON.stringify(AccessoryInfo.canonicalizeConfiguration(configuration)));
-        const configHash = shasum.digest("hex");
+        const configHash = shasum.digest('hex');
         let changed = false;
         if (configHash !== this.configHash) {
             const previousHash = this.configHash;
@@ -164,7 +167,7 @@ class AccessoryInfo {
             changed = true;
             // the increment is otherwise invisible: a bridge whose configuration churns bumps c# (and re-advertises)
             // with no trace in any log, which is exactly what made homebridge/homebridge#3984 hard to diagnose
-            debug("[%s] Configuration number incremented to %d (configuration hash %s -> %s)", this.username, this.configVersion, previousHash || "<none>", configHash);
+            debug('[%s] Configuration number incremented to %d (configuration hash %s -> %s)', this.username, this.configVersion, previousHash || '<none>', configHash);
         }
         if (checkFirmwareIncrement) {
             const version = getVersion();
@@ -180,9 +183,11 @@ class AccessoryInfo {
                 this.save();
             }
             catch (error) {
-                // A failed write must not make a later evaluation of the same
-                // configuration look saved. Never roll back pairing fields here.
-                Object.assign(this, previous);
+                // Configuration metadata must describe durable state. Pairing fields
+                // are intentionally not rolled back by this metadata-only path.
+                this.configVersion = previous.configVersion;
+                this.configHash = previous.configHash;
+                this.lastFirmwareVersion = previous.lastFirmwareVersion;
                 throw error;
             }
         }
@@ -209,8 +214,8 @@ class AccessoryInfo {
                 characteristics: service.characteristics
                     .map((characteristic) => ({
                     ...characteristic,
-                    perms: [...characteristic.perms].sort(),
-                    "valid-values": characteristic["valid-values"] && [...characteristic["valid-values"]].sort((a, b) => a - b),
+                    'perms': [...characteristic.perms].sort(),
+                    'valid-values': characteristic['valid-values'] && [...characteristic['valid-values']].sort((a, b) => a - b),
                 }))
                     .sort((a, b) => a.iid - b.iid),
                 linked: service.linked && [...service.linked].sort((a, b) => a - b),
@@ -231,8 +236,8 @@ class AccessoryInfo {
             displayName: this.displayName,
             category: this.category,
             pincode: this.pincode,
-            signSk: this.signSk.toString("hex"),
-            signPk: this.signPk.toString("hex"),
+            signSk: this.signSk.toString('hex'),
+            signPk: this.signPk.toString('hex'),
             pairedClients: {},
             // moving permissions into an extra object, so there is nothing to migrate from old files.
             // if the legacy storage format should be upgraded some time, it would be reasonable to combine the storage
@@ -245,23 +250,23 @@ class AccessoryInfo {
         };
         for (const [username, pairingInformation] of Object.entries(this.pairedClients)) {
             // @ts-expect-error: missing typing, object instead of Record
-            saved.pairedClients[username] = pairingInformation.publicKey.toString("hex");
+            saved.pairedClients[username] = pairingInformation.publicKey.toString('hex');
             // @ts-expect-error: missing typing, object instead of Record
             saved.pairedClientsPermission[username] = pairingInformation.permission;
         }
         const key = AccessoryInfo.persistKey(this.username);
-        HAPStorage_1.HAPStorage.storage().setItemSync(key, saved);
+        HAPStorage.storage().setItemSync(key, saved);
     }
     // Gets a key for storing this AccessoryInfo in the filesystem, like "AccessoryInfo.CC223DE3CEF3.json"
     static persistKey(username) {
-        return util_1.default.format("AccessoryInfo.%s.json", username.replace(/:/g, "").toUpperCase());
+        return util.format('AccessoryInfo.%s.json', username.replace(/:/g, '').toUpperCase());
     }
     static create(username) {
         AccessoryInfo.assertValidUsername(username);
         const accessoryInfo = new AccessoryInfo(username);
         accessoryInfo.lastFirmwareVersion = getVersion();
         // Create a new unique key pair for this accessory.
-        const keyPair = tweetnacl_1.default.sign.keyPair();
+        const keyPair = generateEd25519KeyPair();
         accessoryInfo.signSk = Buffer.from(keyPair.secretKey);
         accessoryInfo.signPk = Buffer.from(keyPair.publicKey);
         return accessoryInfo;
@@ -269,33 +274,33 @@ class AccessoryInfo {
     static load(username) {
         AccessoryInfo.assertValidUsername(username);
         const key = AccessoryInfo.persistKey(username);
-        const saved = HAPStorage_1.HAPStorage.storage().getItem(key);
+        const saved = HAPStorage.storage().getItem(key);
         if (saved) {
             const info = new AccessoryInfo(username);
-            info.displayName = saved.displayName || "";
-            info.category = saved.category || 1 /* Categories.OTHER */;
-            info.pincode = saved.pincode || "";
-            info.signSk = Buffer.from(saved.signSk || "", "hex");
-            info.signPk = Buffer.from(saved.signPk || "", "hex");
+            info.displayName = saved.displayName || '';
+            info.category = saved.category || Categories.OTHER;
+            info.pincode = saved.pincode || '';
+            info.signSk = Buffer.from(saved.signSk || '', 'hex');
+            info.signPk = Buffer.from(saved.signPk || '', 'hex');
             info.pairedClients = {};
             for (const username of Object.keys(saved.pairedClients || {})) {
                 const publicKey = saved.pairedClients[username];
                 let permission = saved.pairedClientsPermission ? saved.pairedClientsPermission[username] : undefined;
                 if (permission === undefined) {
-                    permission = 1 /* PermissionTypes.ADMIN */;
+                    permission = PermissionTypes.ADMIN;
                 } // defaulting to admin permissions is the only suitable solution, there is no way to recover permissions
                 info.pairedClients[username] = {
-                    username: username,
-                    publicKey: Buffer.from(publicKey, "hex"),
-                    permission: permission,
+                    username,
+                    publicKey: Buffer.from(publicKey, 'hex'),
+                    permission,
                 };
-                if (permission === 1 /* PermissionTypes.ADMIN */) {
+                if (permission === PermissionTypes.ADMIN) {
                     info.pairedAdminClients++;
                 }
             }
             info.configVersion = saved.configVersion || 1;
-            info.configHash = saved.configHash || "";
-            info.setupID = saved.setupID || "";
+            info.configHash = saved.configHash || '';
+            info.setupID = saved.setupID || '';
             info.lastFirmwareVersion = saved.lastFirmwareVersion || getVersion();
             info.ensureConfigVersionBounds();
             return info;
@@ -306,14 +311,14 @@ class AccessoryInfo {
     }
     static remove(username) {
         const key = AccessoryInfo.persistKey(username);
-        HAPStorage_1.HAPStorage.storage().removeItemSync(key);
+        HAPStorage.storage().removeItemSync(key);
     }
     static assertValidUsername(username) {
-        assert_1.default.ok(AccessoryInfo.deviceIdPattern.test(username), "The supplied username (" + username + ") is not valid " +
-            "(expected a format like 'XX:XX:XX:XX:XX:XX' with XX being a valid hexadecimal string). " +
-            "Note that, if you had this accessory already paired with the invalid username, you will need to repair " +
-            "the accessory and reconfigure your services in the Home app. " +
-            "Using an invalid username will lead to unexpected behaviour.");
+        assert.ok(AccessoryInfo.deviceIdPattern.test(username), `The supplied username (${username}) is not valid `
+            + '(expected a format like \'XX:XX:XX:XX:XX:XX\' with XX being a valid hexadecimal string). '
+            + 'Note that, if you had this accessory already paired with the invalid username, you will need to repair '
+            + 'the accessory and reconfigure your services in the Home app. '
+            + 'Using an invalid username will lead to unexpected behaviour.');
     }
 }
-exports.AccessoryInfo = AccessoryInfo;
+//# sourceMappingURL=AccessoryInfo.js.map

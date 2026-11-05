@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.32] — HAP-NodeJS 2.3.0 compatibility release
+
+- Rebase the HomeKit 4K compatibility runtime onto official `@homebridge/hap-nodejs@2.3.0` while preserving the plugin's Secure Video, WebRTC, Multi-Tier RTP and CMAF extensions.
+- Preserve existing HomeKit pairing identity across upgrades, including username, accessory UUID, setup identity, Ed25519 keys, paired-controller permissions, AccessoryInfo state and Secure Video ControllerStorage.
+- Keep the established H.264/HKSV and HEVC/HKSV3 media routes compatible with the new HAP runtime without changing users' selected Camera.UI sources.
+- Expose camera-facing AccessoryInformation in Apple Home: manufacturer `HomeKit 4k Chrisalvir1`, camera manufacturer + model, camera serial number when available, and firmware `0.6.32 HAP Node 2.3.0`.
+- Keep the internal compatibility runtime identifier `2.3.0-homekit4k.1` for diagnostics only; it is not exposed as product branding.
+- Adopt HAP-NodeJS 2.3.0 controller-restore semantics, native Ed25519/X25519 crypto behavior, Camera/DataStream hardening and updated advertiser dependencies.
+- Constrain supported Node.js versions to `^22.18.0 || ^24 || ^26` and validate the build, typecheck, lint, tests and Camera.UI bundle across the supported LTS matrix.
+- Update compatible dependencies, including Camera.UI SDK/CLI, MQTT, werift, ESLint, TypeScript ESLint and pnpm tooling.
+- Validate the migration with 289 tests (281 pass, 0 fail, 8 skip), Camera.UI bundle/smoke checks, deterministic H.264/HEVC fixtures and a dependency audit reporting no known vulnerabilities.
+- Preserve the storage-failure resilience and diagnostic cleanup behavior introduced in v0.6.31.
+
 ## [0.6.31] — Storage failure resilience
 
 - Retry HAP configuration metadata saves without losing configuration hashes or

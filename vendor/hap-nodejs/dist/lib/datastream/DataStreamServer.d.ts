@@ -1,17 +1,18 @@
-import { EventEmitter } from "events";
-import { Socket } from "net";
-import { HAPConnection } from "../util/eventedhttp";
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import { Socket } from 'node:net';
+import { HAPConnection } from '../util/eventedhttp.js';
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type PreparedDataStreamSession = {
+export interface PreparedDataStreamSession {
     connection: HAPConnection;
     accessoryToControllerEncryptionKey: Buffer;
     controllerToAccessoryEncryptionKey: Buffer;
     accessoryKeySalt: Buffer;
     port?: number;
     connectTimeout?: NodeJS.Timeout;
-};
+}
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -77,7 +78,7 @@ export declare enum HDSStatus {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum HDSProtocolSpecificErrorReason {
+export declare enum HDSProtocolSpecificErrorReason {
     NORMAL = 0,
     NOT_ALLOWED = 1,
     BUSY = 2,
@@ -99,19 +100,19 @@ export declare class HDSProtocolError extends Error {
     /**
      * Initializes a new `HDSProtocolError`
      * @param reason - The {@link HDSProtocolSpecificErrorReason}.
-     *  Values MUST NOT be {@link HDSProtocolSpecificErrorReason.NORMAL}.
+     * Values MUST NOT be {@link HDSProtocolSpecificErrorReason.NORMAL}.
      */
     constructor(reason: HDSProtocolSpecificErrorReason);
 }
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type HDSFrame = {
+export interface HDSFrame {
     header: Buffer;
     cipheredPayload: Buffer;
     authTag: Buffer;
     plaintextPayload?: Buffer;
-};
+}
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -123,14 +124,14 @@ export declare const enum MessageType {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type DataStreamMessage = {
+export interface DataStreamMessage {
     type: MessageType;
     protocol: string;
     topic: string;
     id?: number;
     status?: HDSStatus;
     message: Record<any, any>;
-};
+}
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -146,10 +147,10 @@ export declare const enum DataStreamServerEvent {
     CONNECTION_CLOSED = "connection-closed"
 }
 export declare interface DataStreamServer {
-    on(event: "connection-opened", listener: (connection: DataStreamConnection) => void): this;
-    on(event: "connection-closed", listener: (connection: DataStreamConnection) => void): this;
-    emit(event: "connection-opened", connection: DataStreamConnection): boolean;
-    emit(event: "connection-closed", connection: DataStreamConnection): boolean;
+    on(event: 'connection-opened', listener: (connection: DataStreamConnection) => void): this;
+    on(event: 'connection-closed', listener: (connection: DataStreamConnection) => void): this;
+    emit(event: 'connection-opened', connection: DataStreamConnection): boolean;
+    emit(event: 'connection-closed', connection: DataStreamConnection): boolean;
 }
 /**
  * DataStreamServer which listens for incoming tcp connections and handles identification of new connections
@@ -243,12 +244,12 @@ export declare const enum DataStreamConnectionEvent {
     CLOSED = "closed"
 }
 export declare interface DataStreamConnection {
-    on(event: "identification", listener: (frame: HDSFrame, callback: IdentificationCallback) => void): this;
-    on(event: "handle-message-globally", listener: (message: DataStreamMessage) => void): this;
-    on(event: "closed", listener: () => void): this;
-    emit(event: "identification", frame: HDSFrame, callback: IdentificationCallback): boolean;
-    emit(event: "handle-message-globally", message: DataStreamMessage): boolean;
-    emit(event: "closed"): boolean;
+    on(event: 'identification', listener: (frame: HDSFrame, callback: IdentificationCallback) => void): this;
+    on(event: 'handle-message-globally', listener: (message: DataStreamMessage) => void): this;
+    on(event: 'closed', listener: () => void): this;
+    emit(event: 'identification', frame: HDSFrame, callback: IdentificationCallback): boolean;
+    emit(event: 'handle-message-globally', message: DataStreamMessage): boolean;
+    emit(event: 'closed'): boolean;
 }
 /**
  * @group HomeKit Data Streams (HDS)
@@ -273,6 +274,7 @@ export declare class HDSConnectionError extends Error {
  */
 export declare class DataStreamConnection extends EventEmitter {
     private static readonly MAX_PAYLOAD_LENGTH;
+    private static readonly SOCKET_END_TIMEOUT;
     private socket;
     private connection?;
     readonly remoteAddress: string;
@@ -289,6 +291,7 @@ export declare class DataStreamConnection extends EventEmitter {
     private responseHandlers;
     private responseTimers;
     private helloTimer?;
+    private socketEndTimer?;
     constructor(socket: Socket);
     private handleHello;
     /**
@@ -321,7 +324,7 @@ export declare class DataStreamConnection extends EventEmitter {
      * @param request - name of the request (also referred to as topic. See {@link Topics} for some known ones)
      * @param message - message dictionary which gets sent along the request
      * @param callback - handler which gets supplied with an error object if the response didn't
-     *                   arrive in time or the status and the message dictionary from the response
+     * arrive in time or the status and the message dictionary from the response
      */
     sendRequest(protocol: string | Protocols, request: string | Topics, message: Record<any, any> | undefined, callback: ResponseHandler): void;
     /**
@@ -337,7 +340,13 @@ export declare class DataStreamConnection extends EventEmitter {
     private onSocketData;
     private decodeHDSFrames;
     /**
-     * @private file-private API
+     * Answers a request which no handler took care of, so the controller doesn't wait for a response which never comes.
+     *
+     * @private
+     */
+    respondToUnhandledRequest(message: DataStreamMessage): void;
+    /**
+     * @private
      */
     decryptHDSFrame(frame: HDSFrame, keyOverwrite?: Buffer): boolean;
     private decodePayloads;

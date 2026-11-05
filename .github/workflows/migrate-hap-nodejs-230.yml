@@ -1,0 +1,101 @@
+name: Build HAP-NodeJS 2.3.0 release compatibility candidate
+
+on:
+  push:
+    branches:
+      - codex/v0631-hap-nodejs-230-migration
+    paths:
+      - 'vendor/hap-nodejs-overlay/**'
+      - 'scripts/build-vendored-hap.mjs'
+      - 'scripts/rebase-hap-nodejs-230.mjs'
+      - 'tests/hap-configuration-recovery.test.ts'
+      - 'tests/hap-storage-recovery.test.ts'
+      - 'tests/integration.test.ts'
+      - 'tests/accessories.test.ts'
+      - 'tests/secure-video-controller.test.ts'
+      - '.github/workflows/migrate-hap-nodejs-230.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  migrate-and-verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.9
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.13.0
+          cache: pnpm
+
+      - name: Install current release candidate
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch official HAP-NodeJS 2.3.0 package
+        shell: bash
+        run: |
+          rm -rf .hap230
+          mkdir -p .hap230
+          npm pack @homebridge/hap-nodejs@2.3.0 --pack-destination .hap230
+          tar -xzf .hap230/homebridge-hap-nodejs-2.3.0.tgz -C .hap230
+          node -e "const p=require('./.hap230/package/package.json'); if(p.version!=='2.3.0'||p.type!=='module') process.exit(1)"
+
+      - name: Rebase HomeKit 4K HAP runtime onto 2.3.0
+        run: node scripts/rebase-hap-nodejs-230.mjs .hap230/package
+
+      - name: Refresh lockfile for the new local HAP runtime
+        run: |
+          pnpm install --lockfile-only --no-frozen-lockfile
+          pnpm install --no-frozen-lockfile
+          pnpm peers check
+
+      - name: Build and verify HAP 2.3.0 compatibility runtime
+        run: |
+          pnpm check
+          pnpm bundle:camera-ui
+          pnpm smoke:bundle
+          pnpm test:coverage
+
+      - name: Enforce migration invariants
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import * as hap from '@homebridge/hap-nodejs';
+          import { getCryptoProviderName } from '@homebridge/hap-nodejs/dist/lib/util/hapCrypto.js';
+          const expected = '2.3.0-homekit4k.1';
+          if (hap.HAPLibraryVersion() !== expected) throw new Error('Unexpected HAP runtime: ' + hap.HAPLibraryVersion());
+          for (const name of ['Accessory','CameraController','SecureVideoController','Service','Characteristic']) {
+            if (typeof hap[name] !== 'function') throw new Error('Missing HAP export ' + name);
+          }
+          for (const name of ['CameraCapabilities','CameraMultiTierRTPStreamManagement','CameraWebRTCStreamManagement']) {
+            if (typeof hap.Service[name] !== 'function') throw new Error('Missing Secure Video service ' + name);
+          }
+          if (getCryptoProviderName() === 'UNAVAILABLE') throw new Error('No HAP ChaCha20-Poly1305 provider');
+          const rootVersion = JSON.parse(await import('node:fs/promises').then(fs => fs.readFile('package.json','utf8'))).version;
+          if (rootVersion !== '0.6.32') throw new Error('Plugin version must be 0.6.32 for release validation');
+          console.log({ node: process.version, hap: hap.HAPLibraryVersion(), crypto: getCryptoProviderName(), plugin: rootVersion });
+          NODE
+
+      - name: Commit generated compatibility runtime only after verification
+        shell: bash
+        run: |
+          rm -rf .hap230
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor/hap-nodejs/package.json vendor/hap-nodejs/LICENSE vendor/hap-nodejs/README.md vendor/hap-nodejs/dist pnpm-lock.yaml
+          if git diff --cached --quiet; then
+            echo "Generated runtime already committed."
+            exit 0
+          fi
+          git commit -m "chore(hap): generate verified 2.3.0 compatibility runtime"
+          git push origin HEAD:${GITHUB_REF_NAME}

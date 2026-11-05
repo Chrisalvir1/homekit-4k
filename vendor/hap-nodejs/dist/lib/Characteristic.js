@@ -1,24 +1,19 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.Characteristic = exports.CharacteristicEventTypes = exports.ChangeReason = exports.Access = exports.Perms = exports.Units = exports.Formats = void 0;
-exports.isValidPerms = isValidPerms;
-exports.describePerms = describePerms;
-const tslib_1 = require("tslib");
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const events_1 = require("events");
-const util_1 = require("util");
-const HAPServer_1 = require("./HAPServer");
-const clone_1 = require("./util/clone");
-const hapStatusError_1 = require("./util/hapStatusError");
-const once_1 = require("./util/once");
-const request_util_1 = require("./util/request-util");
-const uuid_1 = require("./util/uuid");
-const debug = (0, debug_1.default)("HAP-NodeJS:Characteristic");
+import assert from 'node:assert';
+import { EventEmitter } from 'node:events';
+import { inspect } from 'node:util';
+import createDebug from 'debug';
+import { HAPStatus } from './HAPServer.js';
+import { clone } from './util/clone.js';
+import { HapStatusError } from './util/hapStatusError.js';
+import { once } from './util/once.js';
+import { extractHAPStatusFromError, formatOutgoingCharacteristicValue, isIntegerNumericFormat, isNumericFormat, isUnsignedNumericFormat, numericLowerBound, numericUpperBound, } from './util/request-util.js';
+import { BASE_UUID, toShortForm } from './util/uuid.js';
+const debug = createDebug('HAP-NodeJS:Characteristic');
 /**
  * @group Characteristic
  */
-var Formats;
+// eslint-disable-next-line no-restricted-syntax
+export var Formats;
 (function (Formats) {
     Formats["BOOL"] = "bool";
     /**
@@ -57,11 +52,12 @@ var Formats;
      * Base64 encoded tlv8 string.
      */
     Formats["TLV8"] = "tlv8";
-})(Formats || (exports.Formats = Formats = {}));
+})(Formats || (Formats = {}));
 /**
  * @group Characteristic
  */
-var Units;
+// eslint-disable-next-line no-restricted-syntax
+export var Units;
 (function (Units) {
     /**
      * Celsius is the only temperature unit in the HomeKit Accessory Protocol.
@@ -73,22 +69,23 @@ var Units;
     Units["ARC_DEGREE"] = "arcdegrees";
     Units["LUX"] = "lux";
     Units["SECONDS"] = "seconds";
-})(Units || (exports.Units = Units = {}));
+})(Units || (Units = {}));
 /**
  * @group Characteristic
  */
-var Perms;
+// eslint-disable-next-line no-restricted-syntax
+export var Perms;
 (function (Perms) {
     Perms["PAIRED_READ"] = "pr";
     Perms["PAIRED_WRITE"] = "pw";
     Perms["NOTIFY"] = "ev";
-    // eslint-disable-next-line @typescript-eslint/no-duplicate-enum-values
+    // eslint-disable-next-line ts/no-duplicate-enum-values
     Perms["EVENTS"] = "ev";
     Perms["ADDITIONAL_AUTHORIZATION"] = "aa";
     Perms["TIMED_WRITE"] = "tw";
     Perms["HIDDEN"] = "hd";
     Perms["WRITE_RESPONSE"] = "wr";
-})(Perms || (exports.Perms = Perms = {}));
+})(Perms || (Perms = {}));
 /**
  * The wire values of {@link Perms}, as a runtime lookup. A const enum is erased during compilation and cannot be enumerated, so this set is the enum's
  * runtime mirror and lives beside it: a permission added to the enum above must be added here as well. The members are referenced rather than retyped,
@@ -114,14 +111,14 @@ const VALID_PERMS = new Set([
  *
  * @private
  */
-function isValidPerms(perms) {
+export function isValidPerms(perms) {
     if (!Array.isArray(perms) || perms.length === 0) {
         return false;
     }
     // for...of iteration surfaces the holes of a sparse array as undefined, which Array.prototype.every would silently skip. A hole survives JSON
     // serialization as null, the exact malformed entry this check exists to reject.
     for (const permission of perms) {
-        if (typeof permission !== "string" || !VALID_PERMS.has(permission)) {
+        if (typeof permission !== 'string' || !VALID_PERMS.has(permission)) {
             return false;
         }
     }
@@ -137,12 +134,12 @@ function isValidPerms(perms) {
  *
  * @private
  */
-function describePerms(perms) {
+export function describePerms(perms) {
     try {
         return JSON.stringify(perms) ?? String(perms);
     }
     catch {
-        return (0, util_1.inspect)(perms);
+        return inspect(perms);
     }
 }
 /**
@@ -153,16 +150,18 @@ function describePerms(perms) {
  *
  * @group Characteristic
  */
-var Access;
+// eslint-disable-next-line no-restricted-syntax
+export var Access;
 (function (Access) {
     Access[Access["READ"] = 0] = "READ";
     Access[Access["WRITE"] = 1] = "WRITE";
     Access[Access["NOTIFY"] = 2] = "NOTIFY";
-})(Access || (exports.Access = Access = {}));
+})(Access || (Access = {}));
 /**
  * @group Characteristic
  */
-var ChangeReason;
+// eslint-disable-next-line no-restricted-syntax
+export var ChangeReason;
 (function (ChangeReason) {
     /**
      * Reason used when HomeKit writes a value or the API user calls {@link Characteristic.setValue}.
@@ -180,11 +179,12 @@ var ChangeReason;
      * Used when call to {@link Characteristic.sendEventNotification} was made.
      */
     ChangeReason["EVENT"] = "event";
-})(ChangeReason || (exports.ChangeReason = ChangeReason = {}));
+})(ChangeReason || (ChangeReason = {}));
 /**
  * @group Characteristic
  */
-var CharacteristicEventTypes;
+// eslint-disable-next-line no-restricted-syntax
+export var CharacteristicEventTypes;
 (function (CharacteristicEventTypes) {
     /**
      * This event is thrown when a HomeKit controller wants to read the current value of the characteristic.
@@ -217,14 +217,19 @@ var CharacteristicEventTypes;
      * @private
      */
     CharacteristicEventTypes["CHARACTERISTIC_WARNING"] = "characteristic-warning";
-})(CharacteristicEventTypes || (exports.CharacteristicEventTypes = CharacteristicEventTypes = {}));
+    /**
+     * Emitted when {@link Characteristic.setProps} was called, so the configuration number can follow a change of the properties.
+     * @private
+     */
+    CharacteristicEventTypes["CHARACTERISTIC_CONFIGURATION_CHANGE"] = "characteristic-configurationChange";
+})(CharacteristicEventTypes || (CharacteristicEventTypes = {}));
 /**
  * @group Characteristic
  */
 class ValidValuesIterable {
     props;
     constructor(props) {
-        (0, assert_1.default)((0, request_util_1.isNumericFormat)(props.format), "Cannot instantiate valid values iterable when format is not numeric. Found " + props.format);
+        assert(isNumericFormat(props.format), `Cannot instantiate valid values iterable when format is not numeric. Found ${props.format}`);
         this.props = props;
     }
     *[Symbol.iterator]() {
@@ -248,28 +253,17 @@ class ValidValuesIterable {
                     stepValue = this.props.minStep;
                 }
             }
-            else if ((0, request_util_1.isUnsignedNumericFormat)(this.props.format)) {
-                max = (0, request_util_1.numericUpperBound)(this.props.format);
+            else if (isUnsignedNumericFormat(this.props.format)) {
+                max = numericUpperBound(this.props.format);
             }
             else {
-                throw new Error("Could not find valid iterator strategy for props: " + JSON.stringify(this.props));
+                throw new Error(`Could not find valid iterator strategy for props: ${JSON.stringify(this.props)}`);
             }
             for (let i = min; i <= max; i += stepValue) {
                 yield i;
             }
         }
     }
-}
-const numberPattern = /^-?\d+$/;
-function extractHAPStatusFromError(error) {
-    let errorValue = -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */;
-    if (numberPattern.test(error.message)) {
-        const value = parseInt(error.message, 10);
-        if ((0, HAPServer_1.IsKnownHAPStatusError)(value)) {
-            errorValue = value;
-        }
-    }
-    return errorValue;
 }
 function maxWithUndefined(a, b) {
     if (a == null) {
@@ -305,8 +299,8 @@ function minWithUndefined(a, b) {
  *
  * @group Characteristic
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-class Characteristic extends events_1.EventEmitter {
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class Characteristic extends EventEmitter {
     // Pattern below is for automatic detection of the section of defined characteristics. Used by the generator
     // -=-=-=-=-=-=-=-=-=-=-=-=-=-=-
     /**
@@ -384,59 +378,11 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
-    static BufferActivityCommand;
-    /**
-     * @group Characteristic Definitions
-     */
-    static BufferEventCommand;
-    /**
-     * @group Characteristic Definitions
-     */
-    static BufferEventSequenceNumber;
-    /**
-     * @group Characteristic Definitions
-     */
-    static BufferUploadCommand;
-    /**
-     * @group Characteristic Definitions
-     */
     static ButtonEvent;
     /**
      * @group Characteristic Definitions
      */
-    static CameraCapabilitiesConfiguration;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraClientCertificate;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraClientCertificateStatus;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraClientCSR;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraKey;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraKeyID;
-    /**
-     * @group Characteristic Definitions
-     */
     static CameraOperatingModeIndicator;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraRecordingPublishingPoint;
-    /**
-     * @group Characteristic Definitions
-     */
-    static CameraZones;
     /**
      * @group Characteristic Definitions
      */
@@ -505,10 +451,6 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static ContactSensorState;
-    /**
-     * @group Characteristic Definitions
-     */
-    static ContributingSensors;
     /**
      * @group Characteristic Definitions
      */
@@ -788,10 +730,6 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
-    static MotionEnabled;
-    /**
-     * @group Characteristic Definitions
-     */
     static MultifunctionButton;
     /**
      * @group Characteristic Definitions
@@ -924,6 +862,10 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static ProximityControlEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static ReceivedSignalStrengthIndication;
     /**
      * @group Characteristic Definitions
@@ -983,10 +925,6 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
-    static RTPStreamingControl;
-    /**
-     * @group Characteristic Definitions
-     */
     static Saturation;
     /**
      * @group Characteristic Definitions
@@ -1024,10 +962,6 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static SelectedSleepConfiguration;
-    /**
-     * @group Characteristic Definitions
-     */
-    static SensorUUID;
     /**
      * @group Characteristic Definitions
      */
@@ -1135,10 +1069,6 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
-    static StreamingEnabled;
-    /**
-     * @group Characteristic Definitions
-     */
     static StreamingStatus;
     /**
      * @group Characteristic Definitions
@@ -1156,10 +1086,6 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedAudioStreamConfiguration;
-    /**
-     * @group Characteristic Definitions
-     */
-    static SupportedAudioStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1216,10 +1142,6 @@ class Characteristic extends events_1.EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedVideoStreamConfiguration;
-    /**
-     * @group Characteristic Definitions
-     */
-    static SupportedVideoStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1393,38 +1315,6 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @group Characteristic Definitions
      */
-    static WebRTCNumberOfActiveSessions;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCProvideAnswer;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCReoffer;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCSolicitOffer;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCStreamingControl;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCSupportedAudioStreamTiers;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCSupportedVideoStreamTiers;
-    /**
-     * @group Characteristic Definitions
-     */
-    static WebRTCUpdateSession;
-    /**
-     * @group Characteristic Definitions
-     */
     static WiFiCapabilities;
     /**
      * @group Characteristic Definitions
@@ -1443,7 +1333,7 @@ class Characteristic extends events_1.EventEmitter {
     /**
      * @private
      */
-    statusCode = 0 /* HAPStatus.SUCCESS */;
+    statusCode = HAPStatus.SUCCESS;
     props;
     /**
      * The {@link Characteristic.onGet} handler
@@ -1482,8 +1372,8 @@ class Characteristic extends events_1.EventEmitter {
      * @param handler
      */
     onGet(handler) {
-        if (typeof handler !== "function") {
-            this.characteristicWarning(".onGet handler must be a function");
+        if (typeof handler !== 'function') {
+            this.characteristicWarning('.onGet handler must be a function');
             return this;
         }
         this.getHandler = handler;
@@ -1511,8 +1401,8 @@ class Characteristic extends events_1.EventEmitter {
      * @param handler
      */
     onSet(handler) {
-        if (typeof handler !== "function") {
-            this.characteristicWarning(".onSet handler must be a function");
+        if (typeof handler !== 'function') {
+            this.characteristicWarning('.onSet handler must be a function');
             return this;
         }
         this.setHandler = handler;
@@ -1533,8 +1423,7 @@ class Characteristic extends events_1.EventEmitter {
      * @param props - Partial properties object with the desired updates.
      */
     setProps(props) {
-        (0, assert_1.default)(props, "props cannot be undefined when setting props");
-        // TODO calling setProps after publish doesn't lead to a increment in the current configuration number
+        assert(props, 'props cannot be undefined when setting props');
         let formatDidChange = false;
         // for every value "null" can be used to reset props, except for required props
         if (props.format) {
@@ -1555,37 +1444,37 @@ class Characteristic extends events_1.EventEmitter {
              * out of {@link setupAdditionalAuthorization}. An empty array fails {@link isValidPerms} exactly as the declared value does, so the accessory is
              * still quarantined - it just fails closed on the way there. The warning above quotes what the plugin actually declared.
              */
-            this.props.perms = Array.isArray(props.perms) ? props.perms : [];
+            this.props.perms = Array.isArray(props.perms)
+                ? props.perms
+                : [];
         }
         if (props.unit !== undefined) {
-            this.props.unit = props.unit != null ? props.unit : undefined;
+            this.props.unit = props.unit ?? undefined;
         }
         if (props.description !== undefined) {
-            this.props.description = props.description != null ? props.description : undefined;
+            this.props.description = props.description ?? undefined;
         }
         // check minValue is valid for the format type
         if (props.minValue !== undefined) {
             if (props.minValue === null) {
                 props.minValue = undefined;
             }
-            else if (!(0, request_util_1.isNumericFormat)(this.props.format)) {
-                this.characteristicWarning("Characteristic Property 'minValue' can only be set for characteristics with numeric format, but not for " + this.props.format, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+            else if (!isNumericFormat(this.props.format)) {
+                this.characteristicWarning(`Characteristic Property 'minValue' can only be set for characteristics with numeric format, but not for ${this.props.format}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
                 props.minValue = undefined;
             }
-            else if (typeof props.minValue !== "number" || !Number.isFinite(props.minValue)) {
+            else if (typeof props.minValue !== 'number' || !Number.isFinite(props.minValue)) {
                 this.characteristicWarning(`Characteristic Property 'minValue' must be a finite number, received "${props.minValue}" (${typeof props.minValue})`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
                 props.minValue = undefined;
             }
             else {
-                if (props.minValue < (0, request_util_1.numericLowerBound)(this.props.format)) {
-                    this.characteristicWarning("Characteristic Property 'minValue' was set to " + props.minValue + ", but for numeric format " +
-                        this.props.format + " minimum possible is " + (0, request_util_1.numericLowerBound)(this.props.format), "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
-                    props.minValue = (0, request_util_1.numericLowerBound)(this.props.format);
+                if (props.minValue < numericLowerBound(this.props.format)) {
+                    this.characteristicWarning(`Characteristic Property 'minValue' was set to ${props.minValue}, but for numeric format ${this.props.format} minimum possible is ${numericLowerBound(this.props.format)}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                    props.minValue = numericLowerBound(this.props.format);
                 }
-                else if (props.minValue > (0, request_util_1.numericUpperBound)(this.props.format)) {
-                    this.characteristicWarning("Characteristic Property 'minValue' was set to " + props.minValue + ", but for numeric format " +
-                        this.props.format + " maximum possible is " + (0, request_util_1.numericUpperBound)(this.props.format), "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
-                    props.minValue = (0, request_util_1.numericLowerBound)(this.props.format);
+                else if (props.minValue > numericUpperBound(this.props.format)) {
+                    this.characteristicWarning(`Characteristic Property 'minValue' was set to ${props.minValue}, but for numeric format ${this.props.format} maximum possible is ${numericUpperBound(this.props.format)}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                    props.minValue = numericLowerBound(this.props.format);
                 }
             }
             this.props.minValue = props.minValue;
@@ -1595,24 +1484,22 @@ class Characteristic extends events_1.EventEmitter {
             if (props.maxValue === null) {
                 props.maxValue = undefined;
             }
-            else if (!(0, request_util_1.isNumericFormat)(this.props.format)) {
-                this.characteristicWarning("Characteristic Property 'maxValue' can only be set for characteristics with numeric format, but not for " + this.props.format, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+            else if (!isNumericFormat(this.props.format)) {
+                this.characteristicWarning(`Characteristic Property 'maxValue' can only be set for characteristics with numeric format, but not for ${this.props.format}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
                 props.maxValue = undefined;
             }
-            else if (typeof props.maxValue !== "number" || !Number.isFinite(props.maxValue)) {
+            else if (typeof props.maxValue !== 'number' || !Number.isFinite(props.maxValue)) {
                 this.characteristicWarning(`Characteristic Property 'maxValue' must be a finite number, received "${props.maxValue}" (${typeof props.maxValue})`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
                 props.maxValue = undefined;
             }
             else {
-                if (props.maxValue > (0, request_util_1.numericUpperBound)(this.props.format)) {
-                    this.characteristicWarning("Characteristic Property 'maxValue' was set to " + props.maxValue + ", but for numeric format " +
-                        this.props.format + " maximum possible is " + (0, request_util_1.numericUpperBound)(this.props.format), "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
-                    props.maxValue = (0, request_util_1.numericUpperBound)(this.props.format);
+                if (props.maxValue > numericUpperBound(this.props.format)) {
+                    this.characteristicWarning(`Characteristic Property 'maxValue' was set to ${props.maxValue}, but for numeric format ${this.props.format} maximum possible is ${numericUpperBound(this.props.format)}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                    props.maxValue = numericUpperBound(this.props.format);
                 }
-                else if (props.maxValue < (0, request_util_1.numericLowerBound)(this.props.format)) {
-                    this.characteristicWarning("Characteristic Property 'maxValue' was set to " + props.maxValue + ", but for numeric format " +
-                        this.props.format + " minimum possible is " + (0, request_util_1.numericLowerBound)(this.props.format), "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
-                    props.maxValue = (0, request_util_1.numericUpperBound)(this.props.format);
+                else if (props.maxValue < numericLowerBound(this.props.format)) {
+                    this.characteristicWarning(`Characteristic Property 'maxValue' was set to ${props.maxValue}, but for numeric format ${this.props.format} minimum possible is ${numericLowerBound(this.props.format)}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                    props.maxValue = numericUpperBound(this.props.format);
                 }
             }
             this.props.maxValue = props.maxValue;
@@ -1621,13 +1508,13 @@ class Characteristic extends events_1.EventEmitter {
             if (props.minStep === null) {
                 this.props.minStep = undefined;
             }
-            else if (!(0, request_util_1.isNumericFormat)(this.props.format)) {
-                this.characteristicWarning("Characteristic Property `minStep` can only be set for characteristics with numeric format, but not for " + this.props.format, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+            else if (!isNumericFormat(this.props.format)) {
+                this.characteristicWarning(`Characteristic Property \`minStep\` can only be set for characteristics with numeric format, but not for ${this.props.format}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
             }
             else {
-                if (props.minStep < 1 && (0, request_util_1.isIntegerNumericFormat)(this.props.format)) {
-                    this.characteristicWarning("Characteristic Property `minStep` was set to a value lower than 1, " +
-                        "this will have no effect on format `" + this.props.format);
+                if (props.minStep < 1 && isIntegerNumericFormat(this.props.format)) {
+                    this.characteristicWarning('Characteristic Property `minStep` was set to a value lower than 1, '
+                        + `this will have no effect on format \`${this.props.format}`);
                 }
                 this.props.minStep = props.minStep;
             }
@@ -1637,11 +1524,11 @@ class Characteristic extends events_1.EventEmitter {
                 this.props.maxLen = undefined;
             }
             else if (this.props.format !== "string" /* Formats.STRING */) {
-                this.characteristicWarning("Characteristic Property `maxLen` can only be set for characteristics with format `STRING`, but not for " + this.props.format, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                this.characteristicWarning(`Characteristic Property \`maxLen\` can only be set for characteristics with format \`STRING\`, but not for ${this.props.format}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
             }
             else {
                 if (props.maxLen > 256) {
-                    this.characteristicWarning("Characteristic Property string `maxLen` cannot be bigger than 256");
+                    this.characteristicWarning('Characteristic Property string `maxLen` cannot be bigger than 256');
                     props.maxLen = 256;
                 }
                 this.props.maxLen = props.maxLen;
@@ -1652,7 +1539,7 @@ class Characteristic extends events_1.EventEmitter {
                 this.props.maxDataLen = undefined;
             }
             else if (this.props.format !== "data" /* Formats.DATA */) {
-                this.characteristicWarning("Characteristic Property `maxDataLen` can only be set for characteristics with format `DATA`, but not for " + this.props.format, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                this.characteristicWarning(`Characteristic Property \`maxDataLen\` can only be set for characteristics with format \`DATA\`, but not for ${this.props.format}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
             }
             else {
                 this.props.maxDataLen = props.maxDataLen;
@@ -1662,11 +1549,11 @@ class Characteristic extends events_1.EventEmitter {
             if (props.validValues === null) {
                 this.props.validValues = undefined;
             }
-            else if (!(0, request_util_1.isNumericFormat)(this.props.format)) {
-                this.characteristicWarning("Characteristic Property `validValues` was supplied for non numeric format " + this.props.format);
+            else if (!isNumericFormat(this.props.format)) {
+                this.characteristicWarning(`Characteristic Property \`validValues\` was supplied for non numeric format ${this.props.format}`);
             }
             else {
-                (0, assert_1.default)(props.validValues.length, "characteristic prop validValues cannot be empty array");
+                assert(props.validValues.length, 'characteristic prop validValues cannot be empty array');
                 this.props.validValues = props.validValues;
             }
         }
@@ -1674,28 +1561,31 @@ class Characteristic extends events_1.EventEmitter {
             if (props.validValueRanges === null) {
                 this.props.validValueRanges = undefined;
             }
-            else if (!(0, request_util_1.isNumericFormat)(this.props.format)) {
-                this.characteristicWarning("Characteristic Property `validValueRanges` was supplied for non numeric format " + this.props.format);
+            else if (!isNumericFormat(this.props.format)) {
+                this.characteristicWarning(`Characteristic Property \`validValueRanges\` was supplied for non numeric format ${this.props.format}`);
             }
             else {
-                (0, assert_1.default)(props.validValueRanges.length === 2, "characteristic prop validValueRanges must have a length of 2");
+                assert(props.validValueRanges.length === 2, 'characteristic prop validValueRanges must have a length of 2');
                 this.props.validValueRanges = props.validValueRanges;
             }
         }
         if (props.adminOnlyAccess !== undefined) {
-            this.props.adminOnlyAccess = props.adminOnlyAccess != null ? props.adminOnlyAccess : undefined;
+            this.props.adminOnlyAccess = props.adminOnlyAccess ?? undefined;
         }
         if (this.props.minValue != null && this.props.maxValue != null) { // the eqeq instead of eqeqeq is important here
             if (this.props.minValue > this.props.maxValue) { // see https://github.com/homebridge/HAP-NodeJS/issues/690
                 this.props.minValue = undefined;
                 this.props.maxValue = undefined;
-                throw new Error("Error setting CharacteristicsProps for '" + this.displayName + "': 'minValue' cannot be greater or equal the 'maxValue'!");
+                throw new Error(`Error setting CharacteristicsProps for '${this.displayName}': 'minValue' cannot be greater or equal the 'maxValue'!`);
             }
         }
-        if (((0, request_util_1.isNumericFormat)(this.props.format) || this.props.format === "string" /* Formats.STRING */)
+        // the properties are part of the configuration HomeKit is served, so a published accessory must recompute its configuration number;
+        // a call that changes nothing leaves the configuration hash and therefore the number as it was
+        this.emit("characteristic-configurationChange" /* CharacteristicEventTypes.CHARACTERISTIC_CONFIGURATION_CHANGE */);
+        if ((isNumericFormat(this.props.format) || this.props.format === "string" /* Formats.STRING */)
             && this.value != null
             && !formatDidChange
-            && this.statusCode === 0 /* HAPStatus.SUCCESS */
+            && this.statusCode === HAPStatus.SUCCESS
             && this.UUID !== Characteristic.ProgrammableSwitchEvent.UUID) {
             // explaining the if statement above:
             // - We only do a check for numeric and string formats as they are the only ones affected by characteristic property restrictions.
@@ -1717,11 +1607,11 @@ class Characteristic extends events_1.EventEmitter {
      *
      * The range of valid values can be defined using three different ways via the {@link CharacteristicProps} object
      * (set via the {@link setProps} method):
-     *  * First method is to specifically list every valid value inside {@link CharacteristicProps.validValues}
-     *  * Second you can specify a range via {@link CharacteristicProps.minValue} and {@link CharacteristicProps.maxValue} (with optionally defining
+     *  First method is to specifically list every valid value inside {@link CharacteristicProps.validValues}
+     *  Second you can specify a range via {@link CharacteristicProps.minValue} and {@link CharacteristicProps.maxValue} (with optionally defining
      *    {@link CharacteristicProps.minStep})
-     *  * And lastly you can specify a range via {@link CharacteristicProps.validValueRanges}
-     *  * Implicitly a valid value range is predefined for characteristics with Format {@link Formats.UINT8}, {@link Formats.UINT16},
+     *  And lastly you can specify a range via {@link CharacteristicProps.validValueRanges}
+     *  Implicitly a valid value range is predefined for characteristics with Format {@link Formats.UINT8}, {@link Formats.UINT16},
      *    {@link Formats.UINT32} and {@link Formats.UINT64}: starting by zero to their respective maximum number
      *
      * The method will automatically detect which type of valid values definition is used and provide
@@ -1768,13 +1658,15 @@ class Characteristic extends events_1.EventEmitter {
     }
     setValue(value, callback, context) {
         if (value instanceof Error) {
-            this.statusCode = value instanceof hapStatusError_1.HapStatusError ? value.hapStatus : extractHAPStatusFromError(value);
+            this.statusCode = value instanceof HapStatusError
+                ? value.hapStatus
+                : extractHAPStatusFromError(value);
             if (callback) {
                 callback();
             }
             return this;
         }
-        if (callback && !context && typeof callback !== "function") {
+        if (callback && !context && typeof callback !== 'function') {
             context = callback;
             callback = undefined;
         }
@@ -1782,13 +1674,13 @@ class Characteristic extends events_1.EventEmitter {
             value = this.validateUserInput(value);
         }
         catch (error) {
-            this.characteristicWarning(error?.message || "Unknown error", "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
+            this.characteristicWarning(error?.message || 'Unknown error', "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
             if (callback) {
                 callback(error);
             }
             return this;
         }
-        this.handleSetRequest(value, undefined, context).then(value => {
+        this.handleSetRequest(value, undefined, context).then((value) => {
             if (callback) {
                 if (value) { // possible write response
                     callback(null, value);
@@ -1797,7 +1689,7 @@ class Characteristic extends events_1.EventEmitter {
                     callback(null);
                 }
             }
-        }, reason => {
+        }, (reason) => {
             if (callback) {
                 callback(reason);
             }
@@ -1806,13 +1698,15 @@ class Characteristic extends events_1.EventEmitter {
     }
     updateValue(value, callback, context) {
         if (value instanceof Error) {
-            this.statusCode = value instanceof hapStatusError_1.HapStatusError ? value.hapStatus : extractHAPStatusFromError(value);
+            this.statusCode = value instanceof HapStatusError
+                ? value.hapStatus
+                : extractHAPStatusFromError(value);
             if (callback) {
                 callback();
             }
             return this;
         }
-        if (callback && !context && typeof callback !== "function") {
+        if (callback && !context && typeof callback !== 'function') {
             context = callback;
             callback = undefined;
         }
@@ -1820,19 +1714,25 @@ class Characteristic extends events_1.EventEmitter {
             value = this.validateUserInput(value);
         }
         catch (error) {
-            this.characteristicWarning(error?.message || "Unknown error", "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
+            this.characteristicWarning(error?.message || 'Unknown error', "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
             if (callback) {
                 callback();
             }
             return this;
         }
-        this.statusCode = 0 /* HAPStatus.SUCCESS */;
+        this.statusCode = HAPStatus.SUCCESS;
         const oldValue = this.value;
         this.value = value;
         if (callback) {
             callback();
         }
-        this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: undefined, oldValue: oldValue, newValue: value, reason: "update" /* ChangeReason.UPDATE */, context: context });
+        this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+            originator: undefined,
+            oldValue,
+            newValue: value,
+            reason: "update" /* ChangeReason.UPDATE */,
+            context,
+        });
         return this; // for chaining
     }
     /**
@@ -1845,11 +1745,17 @@ class Characteristic extends events_1.EventEmitter {
      * @param context - Passed to the {@link CharacteristicEventTypes.CHANGE} event handler.
      */
     sendEventNotification(value, context) {
-        this.statusCode = 0 /* HAPStatus.SUCCESS */;
+        this.statusCode = HAPStatus.SUCCESS;
         value = this.validateUserInput(value);
         const oldValue = this.value;
         this.value = value;
-        this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: undefined, oldValue: oldValue, newValue: value, reason: "event" /* ChangeReason.EVENT */, context: context });
+        this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+            originator: undefined,
+            oldValue,
+            newValue: value,
+            reason: "event" /* ChangeReason.EVENT */,
+            context,
+        });
         return this; // for chaining
     }
     /**
@@ -1857,11 +1763,11 @@ class Characteristic extends events_1.EventEmitter {
      *
      * @param connection - The HAP connection from which the request originated from.
      * @param context - Deprecated parameter. There for backwards compatibility.
-     * @private Used by the Accessory to load the characteristic value
+     * @private
      */
     async handleGetRequest(connection, context) {
         if (!this.props.perms.includes("pr" /* Perms.PAIRED_READ */)) { // check if we are allowed to read from this characteristic
-            throw -70405 /* HAPStatus.WRITE_ONLY_CHARACTERISTIC */;
+            throw HAPStatus.WRITE_ONLY_CHARACTERISTIC;
         }
         if (this.UUID === Characteristic.ProgrammableSwitchEvent.UUID) {
             // special workaround for event only programmable switch event, which must always return null
@@ -1869,37 +1775,43 @@ class Characteristic extends events_1.EventEmitter {
         }
         if (this.getHandler) {
             if (this.listeners("get" /* CharacteristicEventTypes.GET */).length > 0) {
-                this.characteristicWarning("Ignoring on('get') handler as onGet handler was defined instead");
+                this.characteristicWarning('Ignoring on(\'get\') handler as onGet handler was defined instead');
             }
             try {
                 let value = await this.getHandler(context, connection);
-                this.statusCode = 0 /* HAPStatus.SUCCESS */;
+                this.statusCode = HAPStatus.SUCCESS;
                 try {
                     value = this.validateUserInput(value);
                 }
                 catch (error) {
                     this.characteristicWarning(`An illegal value was supplied by the read handler for characteristic: ${error?.message}`, "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, error?.stack);
-                    this.statusCode = -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */;
-                    return Promise.reject(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                    this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                    return Promise.reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                 }
                 const oldValue = this.value;
                 this.value = value;
                 if (oldValue !== value) { // emit a change event if necessary
-                    this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: connection, oldValue: oldValue, newValue: value, reason: "read" /* ChangeReason.READ */, context: context });
+                    this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+                        originator: connection,
+                        oldValue,
+                        newValue: value,
+                        reason: "read" /* ChangeReason.READ */,
+                        context,
+                    });
                 }
                 return value;
             }
             catch (error) {
-                if (typeof error === "number") {
-                    const hapStatusError = new hapStatusError_1.HapStatusError(error);
+                if (typeof error === 'number') {
+                    const hapStatusError = new HapStatusError(error);
                     this.statusCode = hapStatusError.hapStatus;
                 }
-                else if (error instanceof hapStatusError_1.HapStatusError) {
+                else if (error instanceof HapStatusError) {
                     this.statusCode = error.hapStatus;
                 }
                 else {
                     this.characteristicWarning(`Unhandled error thrown inside read handler for characteristic: ${error?.message}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
-                    this.statusCode = -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */;
+                    this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
                 }
                 throw this.statusCode;
             }
@@ -1913,41 +1825,56 @@ class Characteristic extends events_1.EventEmitter {
             }
             catch (error) {
                 this.characteristicWarning(`An illegal value was supplied by setting \`value\` for characteristic: ${error?.message}`, "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, error?.stack);
-                return Promise.reject(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                return Promise.reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
             }
         }
         return new Promise((resolve, reject) => {
             try {
-                this.emit("get" /* CharacteristicEventTypes.GET */, (0, once_1.once)((status, value) => {
+                this.emit("get" /* CharacteristicEventTypes.GET */, once((status, value) => {
                     if (status) {
-                        if (typeof status === "number") {
-                            const hapStatusError = new hapStatusError_1.HapStatusError(status);
+                        if (typeof status === 'number') {
+                            const hapStatusError = new HapStatusError(status);
                             this.statusCode = hapStatusError.hapStatus;
                         }
-                        else if (status instanceof hapStatusError_1.HapStatusError) {
+                        else if (status instanceof HapStatusError) {
                             this.statusCode = status.hapStatus;
                         }
                         else {
-                            debug("[%s] Received error from get handler %s", this.displayName, status.stack);
+                            debug('[%s] Received error from get handler %s', this.displayName, status.stack);
                             this.statusCode = extractHAPStatusFromError(status);
                         }
                         reject(this.statusCode);
                         return;
                     }
-                    this.statusCode = 0 /* HAPStatus.SUCCESS */;
-                    value = this.validateUserInput(value);
+                    this.statusCode = HAPStatus.SUCCESS;
+                    try {
+                        value = this.validateUserInput(value);
+                    }
+                    catch (error) {
+                        // this runs inside the plugin's callback; a throw would land in the plugin and leave the request unanswered
+                        this.characteristicWarning(`An illegal value was supplied by the read handler for characteristic: ${error?.message}`, "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, error?.stack);
+                        this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                        reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+                        return;
+                    }
                     const oldValue = this.value;
                     this.value = value;
                     resolve(value);
                     if (oldValue !== value) { // emit a change event if necessary
-                        this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: connection, oldValue: oldValue, newValue: value, reason: "read" /* ChangeReason.READ */, context: context });
+                        this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+                            originator: connection,
+                            oldValue,
+                            newValue: value,
+                            reason: "read" /* ChangeReason.READ */,
+                            context,
+                        });
                     }
                 }), context, connection);
             }
             catch (error) {
                 this.characteristicWarning(`Unhandled error thrown inside read handler for characteristic: ${error?.message}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
-                this.statusCode = -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */;
-                reject(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
             }
         });
     }
@@ -1958,12 +1885,12 @@ class Characteristic extends events_1.EventEmitter {
      * @param connection - The connection from which the request originated from
      * @param context - Deprecated parameter. There for backwards compatibility.
      * @returns Promise resolve to void in normal operation. When characteristic supports write-response, HAP
-     *  requests a write-response and the set handler returns a write-response value, the respective
-     *  write response value is resolved.
+     * requests a write-response and the set handler returns a write-response value, the respective
+     * write response value is resolved.
      * @private
      */
     async handleSetRequest(value, connection, context) {
-        this.statusCode = 0 /* HAPStatus.SUCCESS */;
+        this.statusCode = HAPStatus.SUCCESS;
         if (connection !== undefined) {
             // if connection is undefined, the set "request" comes from the setValue method.
             // for setValue a value of "null" is allowed and checked via validateUserInput.
@@ -1972,89 +1899,116 @@ class Characteristic extends events_1.EventEmitter {
             }
             catch (e) {
                 debug(`[${this.displayName}]`, e.message);
-                return Promise.reject(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
+                return Promise.reject(HAPStatus.INVALID_VALUE_IN_REQUEST);
             }
         }
         const oldValue = this.value;
         if (this.setHandler) {
             if (this.listeners("set" /* CharacteristicEventTypes.SET */).length > 0) {
-                this.characteristicWarning("Ignoring on('set') handler as onSet handler was defined instead");
+                this.characteristicWarning('Ignoring on(\'set\') handler as onSet handler was defined instead');
             }
             try {
                 const writeResponse = await this.setHandler(value, context, connection);
-                this.statusCode = 0 /* HAPStatus.SUCCESS */;
+                this.statusCode = HAPStatus.SUCCESS;
                 if (writeResponse != null && this.props.perms.includes("wr" /* Perms.WRITE_RESPONSE */)) {
                     this.value = this.validateUserInput(writeResponse);
                     return this.value;
                 }
                 else {
                     if (writeResponse != null) {
-                        this.characteristicWarning("SET handler returned write response value, though the characteristic doesn't support write response", "debug-message" /* CharacteristicWarningType.DEBUG_MESSAGE */);
+                        this.characteristicWarning('SET handler returned write response value, though the characteristic doesn\'t support write response', "debug-message" /* CharacteristicWarningType.DEBUG_MESSAGE */);
                     }
                     this.value = value;
-                    this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: connection, oldValue: oldValue, newValue: value, reason: "write" /* ChangeReason.WRITE */, context: context });
+                    this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+                        originator: connection,
+                        oldValue,
+                        newValue: value,
+                        reason: "write" /* ChangeReason.WRITE */,
+                        context,
+                    });
                     return;
                 }
             }
             catch (error) {
-                if (typeof error === "number") {
-                    const hapStatusError = new hapStatusError_1.HapStatusError(error);
+                if (typeof error === 'number') {
+                    const hapStatusError = new HapStatusError(error);
                     this.statusCode = hapStatusError.hapStatus;
                 }
-                else if (error instanceof hapStatusError_1.HapStatusError) {
+                else if (error instanceof HapStatusError) {
                     this.statusCode = error.hapStatus;
                 }
                 else {
                     this.characteristicWarning(`Unhandled error thrown inside write handler for characteristic: ${error?.message}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
-                    this.statusCode = -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */;
+                    this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
                 }
                 throw this.statusCode;
             }
         }
         if (this.listeners("set" /* CharacteristicEventTypes.SET */).length === 0) {
             this.value = value;
-            this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: connection, oldValue: oldValue, newValue: value, reason: "write" /* ChangeReason.WRITE */, context: context });
+            this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+                originator: connection,
+                oldValue,
+                newValue: value,
+                reason: "write" /* ChangeReason.WRITE */,
+                context,
+            });
             return Promise.resolve();
         }
         else {
             return new Promise((resolve, reject) => {
                 try {
-                    this.emit("set" /* CharacteristicEventTypes.SET */, value, (0, once_1.once)((status, writeResponse) => {
+                    this.emit("set" /* CharacteristicEventTypes.SET */, value, once((status, writeResponse) => {
                         if (status) {
-                            if (typeof status === "number") {
-                                const hapStatusError = new hapStatusError_1.HapStatusError(status);
+                            if (typeof status === 'number') {
+                                const hapStatusError = new HapStatusError(status);
                                 this.statusCode = hapStatusError.hapStatus;
                             }
-                            else if (status instanceof hapStatusError_1.HapStatusError) {
+                            else if (status instanceof HapStatusError) {
                                 this.statusCode = status.hapStatus;
                             }
                             else {
-                                debug("[%s] Received error from set handler %s", this.displayName, status.stack);
+                                debug('[%s] Received error from set handler %s', this.displayName, status.stack);
                                 this.statusCode = extractHAPStatusFromError(status);
                             }
                             reject(this.statusCode);
                             return;
                         }
-                        this.statusCode = 0 /* HAPStatus.SUCCESS */;
+                        this.statusCode = HAPStatus.SUCCESS;
                         if (writeResponse != null && this.props.perms.includes("wr" /* Perms.WRITE_RESPONSE */)) {
                             // support write response simply by letting the implementor pass the response as second argument to the callback
-                            this.value = this.validateUserInput(writeResponse);
+                            try {
+                                this.value = this.validateUserInput(writeResponse);
+                            }
+                            catch (error) {
+                                // this runs inside the plugin's callback; a throw would land in the plugin and leave the request unanswered
+                                this.characteristicWarning(`An illegal write response value was supplied by the write handler for characteristic: ${error?.message}`, "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, error?.stack);
+                                this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                                reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+                                return;
+                            }
                             resolve(this.value);
                         }
                         else {
                             if (writeResponse != null) {
-                                this.characteristicWarning("SET handler returned write response value, though the characteristic doesn't support write response", "debug-message" /* CharacteristicWarningType.DEBUG_MESSAGE */);
+                                this.characteristicWarning('SET handler returned write response value, though the characteristic doesn\'t support write response', "debug-message" /* CharacteristicWarningType.DEBUG_MESSAGE */);
                             }
                             this.value = value;
                             resolve();
-                            this.emit("change" /* CharacteristicEventTypes.CHANGE */, { originator: connection, oldValue: oldValue, newValue: value, reason: "write" /* ChangeReason.WRITE */, context: context });
+                            this.emit("change" /* CharacteristicEventTypes.CHANGE */, {
+                                originator: connection,
+                                oldValue,
+                                newValue: value,
+                                reason: "write" /* ChangeReason.WRITE */,
+                                context,
+                            });
                         }
                     }), context, connection);
                 }
                 catch (error) {
                     this.characteristicWarning(`Unhandled error thrown inside write handler for characteristic: ${error?.message}`, "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */, error?.stack);
-                    this.statusCode = -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */;
-                    reject(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                    this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                    reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                 }
             });
         }
@@ -2090,20 +2044,20 @@ class Characteristic extends events_1.EventEmitter {
             case "string" /* Formats.STRING */:
                 switch (this.UUID) {
                     case Characteristic.Manufacturer.UUID:
-                        return "Default-Manufacturer";
+                        return 'Default-Manufacturer';
                     case Characteristic.Model.UUID:
-                        return "Default-Model";
+                        return 'Default-Model';
                     case Characteristic.SerialNumber.UUID:
-                        return "Default-SerialNumber";
+                        return 'Default-SerialNumber';
                     case Characteristic.FirmwareRevision.UUID:
-                        return "0.0.0";
+                        return '0.0.0';
                     default:
-                        return "";
+                        return '';
                 }
             case "data" /* Formats.DATA */:
-                return ""; // who knows!
+                return ''; // who knows!
             case "tlv8" /* Formats.TLV8 */:
-                return ""; // who knows!
+                return ''; // who knows!
             case "int" /* Formats.INT */:
             case "float" /* Formats.FLOAT */:
             case "uint8" /* Formats.UINT8 */:
@@ -2114,10 +2068,10 @@ class Characteristic extends events_1.EventEmitter {
                     case Characteristic.CurrentTemperature.UUID:
                         return 0; // some existing integrations expect this to be 0 by default
                     default: {
-                        if (this.props.validValues?.length && typeof this.props.validValues[0] === "number") {
+                        if (this.props.validValues?.length && typeof this.props.validValues[0] === 'number') {
                             return this.props.validValues[0];
                         }
-                        if (typeof this.props.minValue === "number" && Number.isFinite(this.props.minValue)) {
+                        if (typeof this.props.minValue === 'number' && Number.isFinite(this.props.minValue)) {
                             return this.props.minValue;
                         }
                         return 0;
@@ -2139,10 +2093,10 @@ class Characteristic extends events_1.EventEmitter {
         }
         switch (this.props.format) {
             case "bool" /* Formats.BOOL */: {
-                if (typeof value === "boolean") {
+                if (typeof value === 'boolean') {
                     return value;
                 }
-                if (typeof value === "number" && (value === 1 || value === 0)) {
+                if (typeof value === 'number' && (value === 1 || value === 0)) {
                     return Boolean(value);
                 }
                 throw new Error(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
@@ -2153,18 +2107,18 @@ class Characteristic extends events_1.EventEmitter {
             case "uint16" /* Formats.UINT16 */:
             case "uint32" /* Formats.UINT32 */:
             case "uint64" /* Formats.UINT64 */: {
-                if (typeof value === "boolean") {
+                if (typeof value === 'boolean') {
                     value = value ? 1 : 0;
                 }
-                if (typeof value !== "number" || !Number.isFinite(value)) {
-                    throw new Error(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
+                if (typeof value !== 'number' || !Number.isFinite(value)) {
+                    throw new TypeError(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
                 }
-                const numericMin = maxWithUndefined(this.props.minValue, (0, request_util_1.numericLowerBound)(this.props.format));
-                const numericMax = minWithUndefined(this.props.maxValue, (0, request_util_1.numericUpperBound)(this.props.format));
-                if (typeof numericMin === "number" && value < numericMin) {
+                const numericMin = maxWithUndefined(this.props.minValue, numericLowerBound(this.props.format));
+                const numericMax = minWithUndefined(this.props.maxValue, numericUpperBound(this.props.format));
+                if (typeof numericMin === 'number' && value < numericMin) {
                     throw new Error(`Client supplied value of ${value} is less than the minimum allowed value of ${numericMin}`);
                 }
-                if (typeof numericMax === "number" && value > numericMax) {
+                if (typeof numericMax === 'number' && value > numericMax) {
                     throw new Error(`Client supplied value of ${value} is greater than the maximum allowed value of ${numericMax}`);
                 }
                 if (this.props.validValues && !this.props.validValues.includes(value)) {
@@ -2181,29 +2135,29 @@ class Characteristic extends events_1.EventEmitter {
                 return value;
             }
             case "string" /* Formats.STRING */: {
-                if (typeof value !== "string") {
-                    throw new Error(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
+                if (typeof value !== 'string') {
+                    throw new TypeError(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
                 }
-                const maxLength = this.props.maxLen != null ? this.props.maxLen : 64; // default is 64; max is 256 which is set in setProps
+                const maxLength = this.props.maxLen ?? 64; // default is 64; max is 256 which is set in setProps
                 if (value.length > maxLength) {
                     throw new Error(`Client supplied value length of ${value.length} exceeds maximum length allowed of ${maxLength}`);
                 }
                 return value;
             }
             case "data" /* Formats.DATA */: {
-                if (typeof value !== "string") {
-                    throw new Error(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
+                if (typeof value !== 'string') {
+                    throw new TypeError(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
                 }
                 // we don't validate base64 here
-                const maxLength = this.props.maxDataLen != null ? this.props.maxDataLen : 0x200000; // default is 0x200000
+                const maxLength = this.props.maxDataLen ?? 0x200000; // default is 0x200000
                 if (value.length > maxLength) {
                     throw new Error(`Client supplied value length of ${value.length} exceeds maximum length allowed of ${maxLength}`);
                 }
                 return value;
             }
             case "tlv8" /* Formats.TLV8 */:
-                if (typeof value !== "string") {
-                    throw new Error(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
+                if (typeof value !== 'string') {
+                    throw new TypeError(`Client supplied invalid type for ${this.props.format}: "${value}" (${typeof value})`);
                 }
                 return value;
         }
@@ -2220,7 +2174,7 @@ class Characteristic extends events_1.EventEmitter {
     validateUserInput(value, warningType = "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */) {
         if (value === null) {
             if (this.UUID === Characteristic.Model.UUID || this.UUID === Characteristic.SerialNumber.UUID) { // mirrors the statement in case: Formats.STRING
-                this.characteristicWarning("characteristic must have a non null value otherwise HomeKit will reject this accessory, ignoring new value", "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+                this.characteristicWarning('characteristic must have a non null value otherwise HomeKit will reject this accessory, ignoring new value', "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
                 return this.value; // don't change the value
             }
             if (this.props.format === "data" /* Formats.DATA */ || this.props.format === "tlv8" /* Formats.TLV8 */) {
@@ -2236,11 +2190,11 @@ class Characteristic extends events_1.EventEmitter {
              * As an intermediate step we kept the behavior but added a warning printed to the console.
              * In a future update we will do the breaking change of return null below!
              */
-            if (this.UUID.endsWith(uuid_1.BASE_UUID)) { // we have an apple defined characteristic (at least assuming nobody else uses the UUID namespace)
+            if (this.UUID.endsWith(BASE_UUID)) { // we have an apple defined characteristic (at least assuming nobody else uses the UUID namespace)
                 if (this.UUID === Characteristic.ProgrammableSwitchEvent.UUID) {
                     return value; // null is allowed as a value for ProgrammableSwitchEvent
                 }
-                this.characteristicWarning("characteristic was supplied illegal value: null! Home App will reject null for Apple defined characteristics", warningType);
+                this.characteristicWarning('characteristic was supplied illegal value: null! Home App will reject null for Apple defined characteristics', warningType);
                 // if the value has been set previously, return it now, otherwise continue with validation to have a default value set.
                 if (this.value !== null) {
                     return this.value;
@@ -2253,16 +2207,16 @@ class Characteristic extends events_1.EventEmitter {
         }
         switch (this.props.format) {
             case "bool" /* Formats.BOOL */: {
-                if (typeof value === "boolean") {
+                if (typeof value === 'boolean') {
                     return value;
                 }
-                if (typeof value === "number") {
+                if (typeof value === 'number') {
                     return value === 1;
                 }
-                if (typeof value === "string") {
-                    return value === "1" || value === "true";
+                if (typeof value === 'string') {
+                    return value === '1' || value === 'true';
                 }
-                this.characteristicWarning("characteristic value expected boolean and received " + typeof value, warningType);
+                this.characteristicWarning(`characteristic value expected boolean and received ${typeof value}`, warningType);
                 return false;
             }
             case "int" /* Formats.INT */:
@@ -2271,18 +2225,22 @@ class Characteristic extends events_1.EventEmitter {
             case "uint16" /* Formats.UINT16 */:
             case "uint32" /* Formats.UINT32 */:
             case "uint64" /* Formats.UINT64 */: {
-                if (typeof value === "boolean") {
+                if (typeof value === 'boolean') {
                     value = value ? 1 : 0;
                 }
-                if (typeof value === "string") {
-                    value = this.props.format === "float" /* Formats.FLOAT */ ? parseFloat(value) : parseInt(value, 10);
+                if (typeof value === 'string') {
+                    value = this.props.format === "float" /* Formats.FLOAT */
+                        ? Number.parseFloat(value)
+                        : parseInt(value, 10);
                 }
-                if (typeof value !== "number" || !Number.isFinite(value)) {
+                if (typeof value !== 'number' || !Number.isFinite(value)) {
                     this.characteristicWarning(`characteristic value expected valid finite number and received "${value}" (${typeof value})`, warningType);
-                    value = typeof this.value === "number" ? this.value : this.props.minValue || 0;
+                    value = typeof this.value === 'number'
+                        ? this.value
+                        : this.props.minValue || 0;
                 }
-                const numericMin = maxWithUndefined(this.props.minValue, (0, request_util_1.numericLowerBound)(this.props.format));
-                let numericMax = minWithUndefined(this.props.maxValue, (0, request_util_1.numericUpperBound)(this.props.format));
+                const numericMin = maxWithUndefined(this.props.minValue, numericLowerBound(this.props.format));
+                let numericMax = minWithUndefined(this.props.maxValue, numericUpperBound(this.props.format));
                 let stepValue;
                 if (this.props.format === "float" /* Formats.FLOAT */) {
                     stepValue = this.props.minStep;
@@ -2291,7 +2249,7 @@ class Characteristic extends events_1.EventEmitter {
                     stepValue = maxWithUndefined(this.props.minStep, 1);
                 }
                 if (stepValue != null && stepValue > 0) {
-                    const minValue = this.props.minValue != null ? this.props.minValue : 0;
+                    const minValue = this.props.minValue ?? 0;
                     if (numericMax != null) {
                         numericMax = stepValue * Math.floor((numericMax - minValue) / stepValue) + minValue;
                     }
@@ -2307,7 +2265,9 @@ class Characteristic extends events_1.EventEmitter {
                 }
                 if (this.props.validValues && !this.props.validValues.includes(value)) {
                     this.characteristicWarning(`characteristic value ${value} is not contained in valid values array`, warningType);
-                    return this.props.validValues.includes(this.value) ? this.value : (this.props.validValues[0] || 0);
+                    return this.props.validValues.includes(this.value)
+                        ? this.value
+                        : (this.props.validValues[0] || 0);
                 }
                 if (this.props.validValueRanges && this.props.validValueRanges.length === 2) {
                     if (value < this.props.validValueRanges[0]) {
@@ -2324,14 +2284,16 @@ class Characteristic extends events_1.EventEmitter {
                 return value;
             }
             case "string" /* Formats.STRING */: {
-                if (typeof value === "number") {
-                    this.characteristicWarning("characteristic was supplied illegal value: number instead of string, " +
-                        "supplying illegal values will throw errors in the future", warningType);
+                if (typeof value === 'number') {
+                    this.characteristicWarning('characteristic was supplied illegal value: number instead of string, '
+                        + 'supplying illegal values will throw errors in the future', warningType);
                     value = String(value);
                 }
-                if (typeof value !== "string") {
-                    this.characteristicWarning("characteristic value expected string and received " + (typeof value), warningType);
-                    value = typeof this.value === "string" ? this.value : value + "";
+                if (typeof value !== 'string') {
+                    this.characteristicWarning(`characteristic value expected string and received ${typeof value}`, warningType);
+                    value = typeof this.value === 'string'
+                        ? this.value
+                        : `${value}`;
                 }
                 // mirrors the case value = null at the beginning
                 if (value.length <= 1 && (this.UUID === Characteristic.Model.UUID || this.UUID === Characteristic.SerialNumber.UUID)) {
@@ -2347,30 +2309,30 @@ class Characteristic extends events_1.EventEmitter {
                 return value;
             }
             case "data" /* Formats.DATA */:
-                if (typeof value !== "string") {
-                    throw new Error("characteristic with DATA format must have string value");
+                if (typeof value !== 'string') {
+                    throw new TypeError('characteristic with DATA format must have string value');
                 }
                 if (this.props.maxDataLen != null && value.length > this.props.maxDataLen) {
                     // can't cut it as we would basically set binary rubbish afterwards
-                    throw new Error("characteristic with DATA format exceeds specified maxDataLen");
+                    throw new Error('characteristic with DATA format exceeds specified maxDataLen');
                 }
                 return value;
             case "tlv8" /* Formats.TLV8 */:
                 if (value === undefined) {
-                    this.characteristicWarning("characteristic was supplied illegal value: undefined", warningType);
+                    this.characteristicWarning('characteristic was supplied illegal value: undefined', warningType);
                     return this.value;
                 }
                 return value; // we trust that this is valid tlv8
         }
         // hopefully it shouldn't get to this point
         if (value === undefined) {
-            this.characteristicWarning("characteristic was supplied illegal value: undefined", "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
+            this.characteristicWarning('characteristic was supplied illegal value: undefined', "error-message" /* CharacteristicWarningType.ERROR_MESSAGE */);
             return this.value;
         }
         return value;
     }
     /**
-     * @private used to assign iid to characteristic
+     * @private
      */
     _assignID(identifierCache, accessoryName, serviceUUID, serviceSubtype) {
         // generate our IID based on our UUID
@@ -2386,12 +2348,14 @@ class Characteristic extends events_1.EventEmitter {
      * (see {@link validateUserInput}), and on something like {@link Characteristic.PasswordSetting} that value is the secret itself, so those keep the
      * long-standing behaviour of going nowhere until an accessory is listening.
      */
-    characteristicWarning(message, type = "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, stack = new Error().stack, reportWhenUnheard = false) {
+    characteristicWarning(message, type = "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, 
+    // eslint-disable-next-line unicorn/error-message -- only here to capture the stack
+    stack = new Error().stack, reportWhenUnheard = false) {
         const heard = this.emit("characteristic-warning" /* CharacteristicEventTypes.CHARACTERISTIC_WARNING */, type, message, stack);
         if (!heard && reportWhenUnheard) {
             // The stack the subscribers would have received goes with it: a characteristic with no service carries no accessory or service name, so it is
             // the only thing that locates the fault.
-            console.warn(`HAP-NodeJS WARNING: [${this.displayName} (${this.UUID})] ${message}\nThrown at: ${stack ?? "unknown"}`);
+            console.warn(`HAP-NodeJS WARNING: [${this.displayName} (${this.UUID})] ${message}\nThrown at: ${stack ?? 'unknown'}`);
         }
     }
     /**
@@ -2435,7 +2399,7 @@ class Characteristic extends events_1.EventEmitter {
     }
     /**
      * Returns a JSON representation of this characteristic suitable for delivering to HAP clients.
-     * @private used to generate response to /accessories query
+     * @private
      */
     async toHAP(connection, contactGetHandlers = true) {
         const object = this.internalHAPRepresentation();
@@ -2450,63 +2414,63 @@ class Characteristic extends events_1.EventEmitter {
             const value = contactGetHandlers
                 ? await this.handleGetRequest(connection).catch(() => {
                     const value = this.getDefaultValue();
-                    debug("[%s] Error getting value for characteristic on /accessories request. Returning default value instead: %s", this.displayName, `${value}`);
+                    debug('[%s] Error getting value for characteristic on /accessories request. Returning default value instead: %s', this.displayName, `${value}`);
                     return value; // use default value
                 })
                 : this.value;
-            object.value = (0, request_util_1.formatOutgoingCharacteristicValue)(value, this.props);
+            object.value = formatOutgoingCharacteristicValue(value, this.props);
         }
         return object;
     }
     /**
      * Returns a JSON representation of this characteristic without the value.
-     * @private used to generate the config hash
+     * @private
      */
     internalHAPRepresentation() {
-        (0, assert_1.default)(this.iid, "iid cannot be undefined for characteristic '" + this.displayName + "'");
+        assert(this.iid, `iid cannot be undefined for characteristic '${this.displayName}'`);
         // TODO include the value for characteristics of the AccessoryInformation service
         return {
-            type: (0, uuid_1.toShortForm)(this.UUID),
-            iid: this.iid,
-            value: null,
-            perms: this.props.perms,
-            description: this.props.description || this.displayName,
-            format: this.props.format,
-            unit: this.props.unit,
-            minValue: this.props.minValue,
-            maxValue: this.props.maxValue,
-            minStep: this.props.minStep,
-            maxLen: this.props.maxLen,
-            maxDataLen: this.props.maxDataLen,
-            "valid-values": this.props.validValues,
-            "valid-values-range": this.props.validValueRanges,
+            'type': toShortForm(this.UUID),
+            'iid': this.iid,
+            'value': null,
+            'perms': this.props.perms,
+            'description': this.props.description || this.displayName,
+            'format': this.props.format,
+            'unit': this.props.unit,
+            'minValue': this.props.minValue,
+            'maxValue': this.props.maxValue,
+            'minStep': this.props.minStep,
+            'maxLen': this.props.maxLen,
+            'maxDataLen': this.props.maxDataLen,
+            'valid-values': this.props.validValues,
+            'valid-values-range': this.props.validValueRanges,
         };
     }
     /**
      * Serialize characteristic into json string.
      *
      * @param characteristic - Characteristic object.
-     * @private used to store characteristic on disk
+     * @private
      */
     static serialize(characteristic) {
         let constructorName;
-        if (characteristic.constructor.name !== "Characteristic") {
+        if (characteristic.constructor.name !== 'Characteristic') {
             constructorName = characteristic.constructor.name;
         }
         return {
             displayName: characteristic.displayName,
             UUID: characteristic.UUID,
             eventOnlyCharacteristic: characteristic.UUID === Characteristic.ProgrammableSwitchEvent.UUID, // support downgrades for now
-            constructorName: constructorName,
+            constructorName,
             value: characteristic.value,
-            props: (0, clone_1.clone)({}, characteristic.props),
+            props: clone({}, characteristic.props),
         };
     }
     /**
      * Deserialize characteristic from json string.
      *
      * @param json - Json string representing a characteristic.
-     * @private used to recreate characteristic from disk
+     * @private
      */
     static deserialize(json) {
         let characteristic;
@@ -2524,9 +2488,4 @@ class Characteristic extends events_1.EventEmitter {
         return characteristic;
     }
 }
-exports.Characteristic = Characteristic;
-// We have a cyclic dependency problem. Within this file we have the definitions of "./definitions" as
-// type imports only (in order to define the static properties). Setting those properties is done outside
-// this file, within the definition files. Therefore, we import it at the end of this file. Seems weird, but is important.
-require("./definitions/CharacteristicDefinitions");
 //# sourceMappingURL=Characteristic.js.map

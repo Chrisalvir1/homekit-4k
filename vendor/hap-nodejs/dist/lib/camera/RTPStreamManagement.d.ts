@@ -1,6 +1,7 @@
-import { CameraStreamingDelegate, ResourceRequestReason, StateChangeDelegate } from "../controller";
-import type { CameraRTPStreamManagement } from "../definitions";
-import RTPProxy from "./RTPProxy";
+import type { CameraRTPStreamManagement } from '../definitions/index.js';
+import { Buffer } from 'node:buffer';
+import { CameraStreamingDelegate, ResourceRequestReason, StateChangeDelegate } from '../controller/index.js';
+import RTPProxy from './RTPProxy.js';
 declare const enum StreamingStatus {
     AVAILABLE = 0,
     IN_USE = 1,// Session is marked IN_USE after the first setup request
@@ -90,11 +91,11 @@ export interface CameraStreamingOptionsSupportedCryptoSuites {
 /**
  * @group Camera
  */
-export type VideoStreamingOptions = {
+export interface VideoStreamingOptions {
     codec: H264CodecParameters;
     resolutions: Resolution[];
     cvoId?: number;
-};
+}
 /**
  * @group Camera
  */
@@ -109,20 +110,20 @@ export type Resolution = [number, number, number];
 /**
  * @group Camera
  */
-export type AudioStreamingOptions = {
+export interface AudioStreamingOptions {
     codecs: AudioStreamingCodec[];
     twoWayAudio?: boolean;
     comfort_noise?: boolean;
-};
+}
 /**
  * @group Camera
  */
-export type AudioStreamingCodec = {
+export interface AudioStreamingCodec {
     type: AudioStreamingCodecType | string;
     audioChannels?: number;
     bitrate?: AudioBitrate;
     samplerate: AudioStreamingSamplerate[] | AudioStreamingSamplerate;
-};
+}
 /**
  * @group Camera
  */
@@ -150,7 +151,7 @@ export type StreamSessionIdentifier = string;
 /**
  * @group Camera
  */
-export type SnapshotRequest = {
+export interface SnapshotRequest {
     height: number;
     width: number;
     /**
@@ -160,33 +161,33 @@ export type SnapshotRequest = {
      * When `handleSnapshotRequest` is called, it is already checked if the respective reason is allowed in the current camera configuration.
      */
     reason?: ResourceRequestReason;
-};
+}
 /**
  * @group Camera
  */
-export type PrepareStreamRequest = {
+export interface PrepareStreamRequest {
     sessionID: StreamSessionIdentifier;
     sourceAddress: string;
     targetAddress: string;
-    addressVersion: "ipv4" | "ipv6";
+    addressVersion: 'ipv4' | 'ipv6';
     audio: Source;
     video: Source;
-};
+}
 /**
  * @group Camera
  */
-export type Source = {
+export interface Source {
     port: number;
     srtpCryptoSuite: SRTPCryptoSuites;
     srtp_key: Buffer;
     srtp_salt: Buffer;
     proxy_rtp?: number;
     proxy_rtcp?: number;
-};
+}
 /**
  * @group Camera
  */
-export type PrepareStreamResponse = {
+export interface PrepareStreamResponse {
     /**
      * Any value set to this optional property will overwrite the automatically determined local address,
      * which is sent as RTP endpoint to the iOS device.
@@ -194,7 +195,7 @@ export type PrepareStreamResponse = {
     addressOverride?: string;
     video: SourceResponse | ProxiedSourceResponse;
     audio?: SourceResponse | ProxiedSourceResponse;
-};
+}
 /**
  * @group Camera
  */
@@ -228,31 +229,31 @@ export type StreamingRequest = StartStreamRequest | ReconfigureStreamRequest | S
 /**
  * @group Camera
  */
-export type StartStreamRequest = {
+export interface StartStreamRequest {
     sessionID: StreamSessionIdentifier;
     type: StreamRequestTypes.START;
     video: VideoInfo;
     audio: AudioInfo;
-};
+}
 /**
  * @group Camera
  */
-export type ReconfigureStreamRequest = {
+export interface ReconfigureStreamRequest {
     sessionID: StreamSessionIdentifier;
     type: StreamRequestTypes.RECONFIGURE;
     video: ReconfiguredVideoInfo;
-};
+}
 /**
  * @group Camera
  */
-export type StopStreamRequest = {
+export interface StopStreamRequest {
     sessionID: StreamSessionIdentifier;
     type: StreamRequestTypes.STOP;
-};
+}
 /**
  * @group Camera
  */
-export type AudioInfo = {
+export interface AudioInfo {
     codec: AudioStreamingCodecType;
     channel: number;
     bit_rate: number;
@@ -264,11 +265,11 @@ export type AudioInfo = {
     rtcp_interval: number;
     comfort_pt: number;
     comfortNoiseEnabled: boolean;
-};
+}
 /**
  * @group Camera
  */
-export type VideoInfo = {
+export interface VideoInfo {
     codec: VideoCodecType;
     profile: H264Profile;
     level: H264Level;
@@ -282,17 +283,17 @@ export type VideoInfo = {
     max_bit_rate: number;
     rtcp_interval: number;
     mtu: number;
-};
+}
 /**
  * @group Camera
  */
-export type ReconfiguredVideoInfo = {
+export interface ReconfiguredVideoInfo {
     width: number;
     height: number;
     fps: number;
     max_bit_rate: number;
     rtcp_interval: number;
-};
+}
 /**
  * @group Camera
  */
@@ -319,18 +320,18 @@ export declare class RTPStreamManagement {
     private readonly activeConnectionClosedListener;
     sessionIdentifier?: StreamSessionIdentifier;
     /**
-     * @private private API
+     * @private
      */
     streamStatus: StreamingStatus;
     private ipVersion?;
     selectedConfiguration: string;
     setupEndpointsResponse: string;
     /**
-     * @private deprecated API
+     * @private
      */
     audioProxy?: RTPProxy;
     /**
-     * @private deprecated API
+     * @private
      */
     videoProxy?: RTPProxy;
     /**
@@ -354,6 +355,7 @@ export declare class RTPStreamManagement {
     private handleReconfigureStream;
     private _handleStopStream;
     private handleSetupEndpoints;
+    private parseSetupEndpointsRequest;
     private generateSetupEndpointResponse;
     private _updateStreamStatus;
     private static _supportedRTPConfiguration;

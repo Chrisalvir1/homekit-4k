@@ -1,73 +1,110 @@
 # HomeKit 4K HAP compatibility package
 
-This package uses the Apache-2.0 Camera.UI Secure Video fork of
-`@homebridge/hap-nodejs`, pinned to
-`seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00` (merge commit
-`Merge branch 'secure-video' into camera.ui`). The fork adds HAP service
-definitions, TLV codecs, `SecureVideoController`, WebRTC/Multi-Tier RTP
-delegates, Secure Video credentials, HDS snapshots and CMAF ingest. It is the
-same HAP API consumed by the official Camera.UI HomeKit plugin. This adoption
-provides protocol contracts and runtime support; it does not by itself make
-HomeKit 4K's WebRTC, SFrame, recording, or Apple interoperability complete.
+HomeKit 4K uses **official `@homebridge/hap-nodejs@2.3.0` as its runtime base**.
+The vendored package is identified as `2.3.0-homekit4k.1` so diagnostics can
+distinguish the upstream release from the HomeKit 4K compatibility layer.
 
-HomeKit 4K maintains a local patch to `src/lib/util/hapCrypto.ts`. The module
-keeps HAP's pair-setup, pair-verify, Data Stream and EventedHTTP callers, nonce
-counters, zero-left-padding for short nonces, little-endian frame-length AAD,
-0x400-byte framing and 16-byte authentication tags. It routes the existing
-seal/open calls through one provider abstraction. `NATIVE` uses `node:crypto`;
-`PORTABLE` uses the RFC 8439 ChaCha20-Poly1305 IETF primitive from
-`@noble/ciphers`; authentication failures still throw before plaintext is
-returned.
+The runtime is rebuilt deterministically by
+`scripts/rebase-hap-nodejs-230.mjs` and `scripts/build-vendored-hap.mjs`.
+The official 2.3.0 npm package supplies the complete ESM distribution and all
+upstream fixes. HomeKit 4K then applies only the compatibility extensions that
+are not present upstream.
 
-`scripts/build-vendored-hap.mjs` deterministically transpiles the maintained
-TypeScript crypto source and copies the runtime distribution into Camera.UI
-bundle assets. The package is pinned as a local dependency, avoiding mutable
-post-install edits to `node_modules`.
+## Secure Video compatibility layer
 
-HomeKit 4K patches the vendored CMAF ingest client to send DASH-IF Interface 1
-init and media boxes unchanged over the provisioned mTLS connection. The
-previous implementation wrapped each MP4 object in an external IV/ciphertext/
-tag envelope while retaining an MP4 content type; production logs showed the
-publishing point rejecting the resulting init with HTTP 400. The CMAF delegate
-supplies Opus audio and HEVC video. Apple Home acceptance remains an empirical
-gate and is not claimed by this patch or its local tests.
+The Secure Video source layer originates from the Apache-2.0 Camera.UI
+Secure Video work in
+`seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00`, but it is
+compiled **on top of the official HAP-NodeJS 2.3.0 ESM runtime** rather than
+replacing 2.3.0 with the older fork.
 
-Upstream HAP copyright and Apache-2.0 `LICENSE` are retained. The portable
-provider dependency retains its own MIT license. See `docs/security.md` for the
-provider selection and audit limitations.
+It retains the HomeKit 4K contracts required by v0.6.31:
 
-The maintained `dist/lib/model/ControllerStorage.js` also contains filesystem
-failures at the background save boundary. ENOSPC, EDQUOT and related I/O
-failures retain the last on-disk state and retry the latest controller state
-with one unref'd timer per storage (5 seconds initially, capped at 60 seconds).
-New controller events do not bypass or postpone the backoff. Warnings are
-limited to one per five minutes, with a recovery notice after a successful save.
-Unrelated exceptions and direct/pairing saves still throw; no process-wide
-exception handler or fake successful pairing write is installed. The plugin
-cancels pending saves before disposing an accessory, preventing retries from
-recreating deleted/unlinked state. File-created flags change only after I/O
-succeeds, including failed deletions. The upstream source-map link is omitted
-from this patched runtime file so traces report its actual JavaScript lines.
+- `SecureVideoController`;
+- WebRTC and Multi-Tier RTP management;
+- H.264 classic RTP compatibility alongside Secure Video;
+- HEVC/HKSV3 service definitions and TLV codecs;
+- HDS snapshots and recording transport;
+- CMAF ingest support;
+- SFrame/SRTP integration points used by the plugin;
+- stable controller serialization/deserialization and service maps;
+- the existing Camera.UI delegates and source-selection behavior.
 
-This does not control Camera.UI's host-side training images, recordings or log
-retention, and cannot guarantee system availability with a full host volume.
+The v0.6.31 compatibility wiring is preserved explicitly: WebRTC and
+Multi-Tier RTP services remain linked to the recording/data-stream and
+operating-mode services, the classic RTP service remains available when a
+streaming delegate is supplied, and streaming status changes continue to be
+propagated to all active HomeKit streaming paths.
 
-The maintained `dist/lib/Accessory.js` and `dist/lib/model/AccessoryInfo.js`
-also protect background configuration metadata updates. Failed metadata saves
-restore the previous configuration hash, version and firmware marker so the
-same configuration can be retried after recovery. Pairing fields are never
-rolled back by this metadata-only path, and direct pairing writes still throw.
-The configuration timer uses the same capped backoff and warning interval as
-controller storage, reads the latest configuration on retry, and remembers a
-pending advertisement if its update fails after a successful save. Unpublish
-cancels configuration and controller timers before server/advertiser shutdown.
-Configuration scheduling resumes on publish. Stale upstream source-map links
-are omitted from these two patched runtime files as well. Bundle smoke checks
-compare all four patched JavaScript files byte-for-byte with the extracted ZIP.
+## Pairing and persistent state
 
-`HAPFileStorage.setItemSync` also avoids writing an unchanged record when its
-serialized bytes already match the actual on-disk file. It reads the file rather
-than trusting mutable cached objects, so externally deleted/modified records
-still require a successful write. Read failures other than ENOENT remain visible;
-new pairing data never counts as saved through this optimization. Its stale
-upstream source-map link is omitted as well.
+The migration does **not** change HomeKit usernames, accessory UUIDs, setup
+codes, QR payloads, Camera.UI camera IDs or the plugin's storage locations.
+Existing pairing/controller files remain in their current format.
+
+Four persistence protections from v0.6.31 are rebased onto the 2.3.0 source
+instead of copying the old 2.2.3 files:
+
+- `HAPFileStorage` avoids rewriting byte-identical state only after checking
+  the actual file on disk. Missing, changed or unreadable files still require a
+  real successful write.
+- `ControllerStorage` retains the last durable controller state during
+  ENOSPC, EDQUOT and related recoverable I/O failures and retries the latest
+  state with bounded exponential backoff.
+- `AccessoryInfo` rolls configuration metadata back if its durable save
+  fails, without pretending that new pairing information was written.
+- `Accessory` retries background configuration persistence/advertisement and
+  cancels pending retries when the accessory is unpublished.
+
+Direct security-sensitive pairing saves still fail visibly when storage cannot
+persist them. No process-wide exception handler and no fake successful write
+are installed.
+
+## ChaCha20-Poly1305
+
+The upstream 2.3.0 `hapCrypto` implementation is retained, including its HAP
+framing behavior, and HomeKit 4K adds its provider abstraction:
+
+- `NATIVE`: Node.js `node:crypto`;
+- `PORTABLE`: RFC 8439 ChaCha20-Poly1305 from `@noble/ciphers`;
+- `UNAVAILABLE`: fail closed.
+
+`HOMEKIT4K_HAP_CRYPTO_PROVIDER` continues to support `auto`, `native`,
+`portable` and `off`. Authentication failures are returned before
+plaintext is exposed.
+
+## CMAF compatibility patch
+
+The CMAF client retains the v0.6.31 behavior of sending DASH-IF Interface 1
+init/media fMP4 boxes unchanged over the provisioned mTLS connection. It does
+not wrap MP4 objects in the older external IV/ciphertext/tag envelope that was
+rejected by the publishing point.
+
+Physical acceptance by Apple Home remains an empirical validation gate.
+
+## Build and verification
+
+HAP-NodeJS 2.3.0 is ESM. The Secure Video and HomeKit 4K patches are maintained
+as TypeScript source overlays and compiled into the same ESM runtime during the
+build. A full CommonJS mirror is generated only inside the installed test
+runtime for deterministic filesystem-fault injection; that mirror is not
+bundled or published.
+
+The migration workflow uses Node.js **26.13.0 LTS**, fetches the official
+`@homebridge/hap-nodejs@2.3.0` package, applies the compatibility layer,
+regenerates the lockfile, and requires all of the following before the generated
+vendor runtime may be committed:
+
+- `pnpm check`;
+- Camera.UI bundle build;
+- bundle smoke test;
+- test coverage;
+- runtime invariants for HAP version, Secure Video exports and crypto provider;
+- plugin version remains `0.6.31` during this migration.
+
+The verified automated run completed 286 tests with **278 passed, 0 failed and
+8 skipped**. The skipped cases are host/media-dependent and do not replace the
+final physical Camera.UI/Apple Home validation.
+
+Upstream HAP copyright and the Apache-2.0 `LICENSE` are retained. The portable
+provider dependency retains its own MIT license.

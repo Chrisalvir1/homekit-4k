@@ -1,11 +1,12 @@
-import { EventEmitter } from "events";
-import { SessionIdentifier } from "../../types";
-import { CameraRecordingConfiguration, CameraRecordingOptions, CameraStreamingOptions, EventTriggerOption, PrepareStreamRequest, PrepareStreamResponse, RecordingManagement, RecordingManagementState, RecordingPacket, RTPStreamManagement, RTPStreamManagementState, SnapshotRequest, StreamingRequest } from "../camera";
-import { HDSProtocolSpecificErrorReason } from "../datastream";
-import { CameraOperatingMode, CameraRecordingManagement, DataStreamTransportManagement, Doorbell, Microphone, MotionSensor, OccupancySensor, Speaker } from "../definitions";
-import { HAPStatus } from "../HAPServer";
-import { Service } from "../Service";
-import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from "./Controller";
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import { SessionIdentifier } from '../../types.js';
+import { CameraRecordingConfiguration, CameraRecordingOptions, CameraStreamingOptions, EventTriggerOption, PrepareStreamRequest, PrepareStreamResponse, RecordingManagement, RecordingManagementState, RecordingPacket, RTPStreamManagement, RTPStreamManagementState, SnapshotRequest, StreamingRequest } from '../camera/index.js';
+import { HDSProtocolSpecificErrorReason } from '../datastream/index.js';
+import { CameraOperatingMode, CameraRecordingManagement, DataStreamTransportManagement, Doorbell, Microphone, MotionSensor, OccupancySensor, Speaker } from '../definitions/index.js';
+import { HAPStatus } from '../HAPServer.js';
+import { Service } from '../Service.js';
+import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from './Controller.js';
 /**
  * @group Camera
  */
@@ -40,8 +41,8 @@ export interface CameraControllerOptions {
          */
         options: CameraRecordingOptions;
         /**
-          * Delegate which handles the audio/video recording data streaming on motion.
-          */
+         * Delegate which handles the audio/video recording data streaming on motion.
+         */
         delegate: CameraRecordingDelegate;
     };
     /**
@@ -191,9 +192,9 @@ export interface CameraRecordingDelegate {
      * currently running stream and only apply the updated configuration to the next stream.
      *
      * @param configuration - The {@link CameraRecordingConfiguration}. Reconfigure your recording pipeline accordingly.
-     *  The parameter might be `undefined` when the selected configuration became invalid. This typically ony happens
-     *  e.g. due to a factory reset (when all pairings are removed). Disable the recording pipeline in such a case
-     *  even if recording is still enabled for the camera.
+     * The parameter might be `undefined` when the selected configuration became invalid. This typically ony happens
+     * e.g. due to a factory reset (when all pairings are removed). Disable the recording pipeline in such a case
+     * even if recording is still enabled for the camera.
      */
     updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void;
     /**
@@ -228,7 +229,7 @@ export interface CameraRecordingDelegate {
      * Once a close of stream is signaled, the `AsyncGenerator` function must return gracefully.
      *
      * For more information about `AsyncGenerator`s you might have a look at:
-     * * https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for-await...of
+     * https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for-await...of
      *
      * NOTE: HAP-NodeJS guarantees that this method is only called with a valid selected {@link CameraRecordingConfiguration}.
      *
@@ -236,7 +237,7 @@ export interface CameraRecordingDelegate {
      *
      * @param streamId - The streamId of the currently ongoing stream.
      * @param signal - An optional {@link AbortSignal} that is aborted when the recording stream is closed. Delegates can use this to interrupt pending async
-     *   operations (e.g. pacing delays) for immediate cleanup, rather than waiting for {@link closeRecordingStream} to be called.
+     * operations (e.g. pacing delays) for immediate cleanup, rather than waiting for {@link closeRecordingStream} to be called.
      */
     handleRecordingStreamRequest(streamId: number, signal?: AbortSignal): AsyncGenerator<RecordingPacket>;
     /**
@@ -257,7 +258,7 @@ export interface CameraRecordingDelegate {
      *
      * @param streamId - The streamId for which the close event was sent.
      * @param reason - The reason with which the stream was closed.
-     *  NOTE: This method is also called in case of a closed connection. This is encoded by setting the `reason` to undefined.
+     * NOTE: This method is also called in case of a closed connection. This is encoded by setting the `reason` to undefined.
      */
     closeRecordingStream(streamId: number, reason: HDSProtocolSpecificErrorReason | undefined): void;
 }
@@ -298,10 +299,10 @@ export declare const enum CameraControllerEvents {
     SPEAKER_PROPERTIES_CHANGED = "speaker-change"
 }
 export declare interface CameraController {
-    on(event: "microphone-change", listener: (muted: boolean, volume: number) => void): this;
-    on(event: "speaker-change", listener: (muted: boolean, volume: number) => void): this;
-    emit(event: "microphone-change", muted: boolean, volume: number): boolean;
-    emit(event: "speaker-change", muted: boolean, volume: number): boolean;
+    on(event: 'microphone-change', listener: (muted: boolean, volume: number) => void): this;
+    on(event: 'speaker-change', listener: (muted: boolean, volume: number) => void): this;
+    emit(event: 'microphone-change', muted: boolean, volume: number): boolean;
+    emit(event: 'speaker-change', muted: boolean, volume: number): boolean;
 }
 /**
  * Everything needed to expose a HomeKit Camera.

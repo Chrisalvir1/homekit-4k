@@ -1,21 +1,18 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.DataStreamWriter = exports.DataStreamReader = exports.DataStreamParser = exports.DataFormatTags = exports.UUID = exports.SecondsSince2001 = exports.Float64 = exports.Float32 = exports.Int64 = exports.Int32 = exports.Int16 = exports.Int8 = exports.ValueWrapper = void 0;
-const tslib_1 = require("tslib");
-const uuid = tslib_1.__importStar(require("../util/uuid"));
-const hapCrypto = tslib_1.__importStar(require("../util/hapCrypto"));
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
+import assert from 'node:assert';
+import { Buffer } from 'node:buffer';
+import createDebug from 'debug';
+import * as hapCrypto from '../util/hapCrypto.js';
+import * as uuid from '../util/uuid.js';
 // welcome to hell :)
 // in this file lies madness and frustration. and It's not only about HDS. Also, JavaScript is hell
-const debug = (0, debug_1.default)("HAP-NodeJS:DataStream:Parser");
+const debug = createDebug('HAP-NodeJS:DataStream:Parser');
 class Magics {
-    static TERMINATOR = { type: "terminator" };
+    static TERMINATOR = { type: 'terminator' };
 }
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class ValueWrapper {
+export class ValueWrapper {
     value;
     constructor(value) {
         this.value = value;
@@ -24,63 +21,55 @@ class ValueWrapper {
         return this.constructor.name === obj.constructor.name && obj.value === this.value;
     }
 }
-exports.ValueWrapper = ValueWrapper;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class Int8 extends ValueWrapper {
+export class Int8 extends ValueWrapper {
 }
-exports.Int8 = Int8;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class Int16 extends ValueWrapper {
+export class Int16 extends ValueWrapper {
 }
-exports.Int16 = Int16;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class Int32 extends ValueWrapper {
+export class Int32 extends ValueWrapper {
 }
-exports.Int32 = Int32;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class Int64 extends ValueWrapper {
+export class Int64 extends ValueWrapper {
 }
-exports.Int64 = Int64;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class Float32 extends ValueWrapper {
+export class Float32 extends ValueWrapper {
 }
-exports.Float32 = Float32;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class Float64 extends ValueWrapper {
+export class Float64 extends ValueWrapper {
 }
-exports.Float64 = Float64;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class SecondsSince2001 extends ValueWrapper {
+export class SecondsSince2001 extends ValueWrapper {
 }
-exports.SecondsSince2001 = SecondsSince2001;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class UUID extends ValueWrapper {
+export class UUID extends ValueWrapper {
     constructor(value) {
-        (0, assert_1.default)(uuid.isValid(value), "invalid uuid format");
+        assert(uuid.isValid(value), 'invalid uuid format');
         super(value);
     }
 }
-exports.UUID = UUID;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-var DataFormatTags;
+// eslint-disable-next-line no-restricted-syntax
+export var DataFormatTags;
 (function (DataFormatTags) {
     DataFormatTags[DataFormatTags["INVALID"] = 0] = "INVALID";
     DataFormatTags[DataFormatTags["TRUE"] = 1] = "TRUE";
@@ -120,16 +109,15 @@ var DataFormatTags;
     DataFormatTags[DataFormatTags["DICTIONARY_LENGTH_START"] = 224] = "DICTIONARY_LENGTH_START";
     DataFormatTags[DataFormatTags["DICTIONARY_LENGTH_STOP"] = 238] = "DICTIONARY_LENGTH_STOP";
     DataFormatTags[DataFormatTags["DICTIONARY_TERMINATED"] = 239] = "DICTIONARY_TERMINATED";
-})(DataFormatTags || (exports.DataFormatTags = DataFormatTags = {}));
+})(DataFormatTags || (DataFormatTags = {}));
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class DataStreamParser {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+export class DataStreamParser {
     static decode(buffer) {
         const tag = buffer.readTag();
         if (tag === 0 /* DataFormatTags.INVALID */) {
-            throw new Error("HDSDecoder: zero tag detected on index " + buffer.readerIndex);
+            throw new Error(`HDSDecoder: zero tag detected on index ${buffer.readerIndex}`);
         }
         else if (tag === 1 /* DataFormatTags.TRUE */) {
             return buffer.readTrue();
@@ -175,6 +163,9 @@ class DataStreamParser {
         }
         else if (tag >= 64 /* DataFormatTags.UTF8_LENGTH_START */ && tag <= 96 /* DataFormatTags.UTF8_LENGTH_STOP */) {
             const length = tag - 64 /* DataFormatTags.UTF8_LENGTH_START */;
+            if (length === 0) {
+                return ''; // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
+            }
             return buffer.readUTF8(length);
         }
         else if (tag === 97 /* DataFormatTags.UTF8_LENGTH8 */) {
@@ -194,7 +185,10 @@ class DataStreamParser {
         }
         else if (tag >= 112 /* DataFormatTags.DATA_LENGTH_START */ && tag <= 144 /* DataFormatTags.DATA_LENGTH_STOP */) {
             const length = tag - 112 /* DataFormatTags.DATA_LENGTH_START */;
-            buffer.readData(length);
+            if (length === 0) {
+                return Buffer.alloc(0); // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
+            }
+            return buffer.readData(length);
         }
         else if (tag === 145 /* DataFormatTags.DATA_LENGTH8 */) {
             return buffer.readData_Length8();
@@ -226,6 +220,7 @@ class DataStreamParser {
         else if (tag === 223 /* DataFormatTags.ARRAY_TERMINATED */) {
             const array = [];
             let element;
+            // eslint-disable-next-line no-cond-assign
             while ((element = this.decode(buffer)) !== Magics.TERMINATOR) {
                 array.push(element);
             }
@@ -233,7 +228,6 @@ class DataStreamParser {
         }
         else if (tag >= 224 /* DataFormatTags.DICTIONARY_LENGTH_START */ && tag <= 238 /* DataFormatTags.DICTIONARY_LENGTH_STOP */) {
             const length = tag - 224 /* DataFormatTags.DICTIONARY_LENGTH_START */;
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const dictionary = {};
             for (let i = 0; i < length; i++) {
                 const key = this.decode(buffer);
@@ -242,29 +236,29 @@ class DataStreamParser {
             return dictionary;
         }
         else if (tag === 239 /* DataFormatTags.DICTIONARY_TERMINATED */) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const dictionary = {};
             let key;
+            // eslint-disable-next-line no-cond-assign
             while ((key = this.decode(buffer)) !== Magics.TERMINATOR) {
                 dictionary[key] = this.decode(buffer); // decode value
             }
             return dictionary;
         }
         else {
-            throw new Error("HDSDecoder: encountered unknown tag on index " + buffer.readerIndex + ": " + tag.toString(16));
+            throw new Error(`HDSDecoder: encountered unknown tag on index ${buffer.readerIndex}: ${tag.toString(16)}`);
         }
     }
-    // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types,@typescript-eslint/no-explicit-any
+    // eslint-disable-next-line ts/explicit-module-boundary-types
     static encode(data, buffer) {
         if (data === undefined) {
-            throw new Error("HDSEncoder: cannot encode undefined");
+            throw new Error('HDSEncoder: cannot encode undefined');
         }
         if (data === null) {
             buffer.writeTag(4 /* DataFormatTags.NULL */);
             return;
         }
         switch (typeof data) {
-            case "boolean":
+            case 'boolean':
                 if (data) {
                     buffer.writeTrue();
                 }
@@ -272,7 +266,7 @@ class DataStreamParser {
                     buffer.writeFalse();
                 }
                 break;
-            case "number":
+            case 'number':
                 if (Number.isInteger(data)) {
                     buffer.writeNumber(data);
                 }
@@ -280,10 +274,10 @@ class DataStreamParser {
                     buffer.writeFloat64LE(new Float64(data));
                 }
                 break;
-            case "string":
+            case 'string':
                 buffer.writeUTF8(data);
                 break;
-            case "object":
+            case 'object':
                 if (Array.isArray(data)) {
                     const length = data.length;
                     if (length <= 12) {
@@ -292,7 +286,7 @@ class DataStreamParser {
                     else {
                         buffer.writeTag(223 /* DataFormatTags.ARRAY_TERMINATED */);
                     }
-                    data.forEach(element => {
+                    data.forEach((element) => {
                         this.encode(element, buffer);
                     });
                     if (length > 12) {
@@ -325,7 +319,7 @@ class DataStreamParser {
                         buffer.writeUUID(data.value);
                     }
                     else {
-                        throw new Error("Unknown wrapped object 'ValueWrapper' of class " + data.constructor.name);
+                        throw new Error(`Unknown wrapped object 'ValueWrapper' of class ${data.constructor.name}`);
                     }
                 }
                 else if (data instanceof Buffer) {
@@ -340,7 +334,7 @@ class DataStreamParser {
                     else {
                         buffer.writeTag(239 /* DataFormatTags.DICTIONARY_TERMINATED */);
                     }
-                    entries.forEach(entry => {
+                    entries.forEach((entry) => {
                         this.encode(entry[0], buffer); // encode key
                         this.encode(entry[1], buffer); // encode value
                     });
@@ -350,18 +344,16 @@ class DataStreamParser {
                 }
                 break;
             default:
-                throw new Error("HDSEncoder: no idea how to encode value of type '" + (typeof data) + "': " + data);
+                throw new Error(`HDSEncoder: no idea how to encode value of type '${typeof data}': ${data}`);
         }
     }
 }
-exports.DataStreamParser = DataStreamParser;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class DataStreamReader {
+export class DataStreamReader {
     data;
     readerIndex;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     trackedCompressedData = [];
     constructor(data) {
         this.data = data;
@@ -369,18 +361,25 @@ class DataStreamReader {
     }
     finished() {
         if (this.readerIndex < this.data.length) {
-            const remainingHex = this.data.subarray(this.readerIndex, this.data.length).toString("hex");
-            debug("WARNING Finished reading HDS stream, but there are still %d bytes remaining () %s", this.data.length - this.readerIndex, remainingHex);
+            const remainingHex = this.data.subarray(this.readerIndex, this.data.length).toString('hex');
+            debug('WARNING Finished reading HDS stream, but there are still %d bytes remaining () %s', this.data.length - this.readerIndex, remainingHex);
         }
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     decompressData(index) {
         if (index >= this.trackedCompressedData.length) {
-            throw new Error("HDSDecoder: Tried decompression of data for an index out of range (index " + index +
-                " and got " + this.trackedCompressedData.length + " elements)");
+            throw new Error(`HDSDecoder: Tried decompression of data for an index out of range (index ${index} and got ${this.trackedCompressedData.length} elements)`);
         }
         return this.trackedCompressedData[index];
     }
+    /**
+     * Remembers a decoded value, so a later back-reference tag (`0xA0 + index`) can point to it.
+     *
+     * Apple doesn't document this format (it is their OPACK encoding). The rule we follow comes from the
+     * reverse-engineered implementation in pyatv (https://github.com/postlund/pyatv, `pyatv/support/opack.py`):
+     * only values whose encoding is longer than one byte are tracked. Values encoded in the tag byte alone
+     * (true, false, null, -1, the integers 0-39, the empty string and empty data) are never tracked.
+     * The {@link DataStreamWriter} follows the same rule, so both agree on the index of every value.
+     */
     trackData(data) {
         this.trackedCompressedData.push(data);
         return data;
@@ -388,24 +387,25 @@ class DataStreamReader {
     ensureLength(bytes) {
         if (this.readerIndex + bytes > this.data.length) {
             const remaining = this.data.length - this.readerIndex;
-            throw new Error("HDSDecoder: End of data stream. Tried reading " + bytes + " bytes however got only " + remaining + " remaining!");
+            throw new Error(`HDSDecoder: End of data stream. Tried reading ${bytes} bytes however got only ${remaining} remaining!`);
         }
     }
     readTag() {
         this.ensureLength(1);
         return this.data.readUInt8(this.readerIndex++);
     }
+    // the following values are encoded in the tag byte alone and are thus never tracked (see trackData)
     readTrue() {
-        return this.trackData(true); // do those tag encoded values get cached?
+        return true;
     }
     readFalse() {
-        return this.trackData(false);
+        return false;
     }
     readNegOne() {
-        return this.trackData(-1);
+        return -1;
     }
     readIntRange(tag) {
-        return this.trackData(tag - 8 /* DataFormatTags.INTEGER_RANGE_START_0 */); // integer values from 0-39
+        return tag - 8 /* DataFormatTags.INTEGER_RANGE_START_0 */; // integer values from 0-39
     }
     readInt8() {
         this.ensureLength(1);
@@ -470,7 +470,7 @@ class DataStreamReader {
     }
     readUTF8(length) {
         this.ensureLength(length);
-        const value = this.data.toString("utf8", this.readerIndex, this.readerIndex + length);
+        const value = this.data.toString('utf8', this.readerIndex, this.readerIndex + length);
         this.readerIndex += length;
         return this.trackData(value);
     }
@@ -496,7 +496,7 @@ class DataStreamReader {
         for (;;) {
             nextByte = this.data[offset];
             if (nextByte === undefined) {
-                throw new Error("HDSDecoder: Reached end of data stream while reading NUL terminated string!");
+                throw new Error('HDSDecoder: Reached end of data stream while reading NUL terminated string!');
             }
             else if (nextByte === 0) {
                 break;
@@ -505,7 +505,7 @@ class DataStreamReader {
                 offset++;
             }
         }
-        const value = this.data.toString("utf8", this.readerIndex, offset);
+        const value = this.data.toString('utf8', this.readerIndex, offset);
         this.readerIndex = offset + 1;
         return this.trackData(value);
     }
@@ -537,7 +537,7 @@ class DataStreamReader {
         for (;;) {
             nextByte = this.data[offset];
             if (nextByte === undefined) {
-                throw new Error("HDSDecoder: Reached end of data stream while reading terminated data!");
+                throw new Error('HDSDecoder: Reached end of data stream while reading terminated data!');
             }
             else if (nextByte === 3 /* DataFormatTags.TERMINATOR */) {
                 break;
@@ -561,9 +561,7 @@ class DataStreamReader {
         return this.trackData(value);
     }
 }
-exports.DataStreamReader = DataStreamReader;
 class WrittenDataList {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     writtenData = [];
     push(data) {
         this.writtenData.push(data);
@@ -586,8 +584,13 @@ class WrittenDataList {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class DataStreamWriter {
+export class DataStreamWriter {
     static chunkSize = 128; // seems to be a good default
+    /**
+     * Highest index which can be written as a single back-reference tag (`0xA0 + index`).
+     * pyatv (see DataStreamReader.trackData) only uses 0xA0-0xC0 like this; 0xC1-0xC4 are followed by a longer index.
+     */
+    static maxDirectReferenceIndex = 0x20;
     data;
     writerIndex;
     writtenData = new WrittenDataList();
@@ -607,7 +610,10 @@ class DataStreamWriter {
             const chunks = Math.ceil(neededBytes / DataStreamWriter.chunkSize);
             // don't know if it's best for performance to immediately concatenate the buffers. That way it's
             // the easiest way to handle writing though.
-            this.data = Buffer.concat([this.data, Buffer.alloc(chunks * DataStreamWriter.chunkSize)]);
+            this.data = Buffer.concat([
+                this.data,
+                Buffer.alloc(chunks * DataStreamWriter.chunkSize),
+            ]);
         }
     }
     compressDataIfPossible(data) {
@@ -617,7 +623,7 @@ class DataStreamWriter {
             this.writtenData.push(data);
             return false;
         }
-        else if (index <= 207 /* DataFormatTags.COMPRESSION_STOP */ - 160 /* DataFormatTags.COMPRESSION_START */) {
+        else if (index <= DataStreamWriter.maxDirectReferenceIndex) {
             // data was already written and the index is in the applicable range => shorten the payload
             this.writeTag(160 /* DataFormatTags.COMPRESSION_START */ + index);
             return true;
@@ -654,7 +660,7 @@ class DataStreamWriter {
             this.writeInt64LE(new Int64(number));
         }
         else {
-            throw new Error("Tried writing unrepresentable number (" + number + ")");
+            throw new Error(`Tried writing unrepresentable number (${number})`);
         }
     }
     writeInt8(int8) {
@@ -731,6 +737,11 @@ class DataStreamWriter {
         this.writerIndex += 8;
     }
     writeUTF8(utf8) {
+        if (utf8.length === 0) {
+            // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
+            this.writeTag(64 /* DataFormatTags.UTF8_LENGTH_START */);
+            return;
+        }
         if (this.compressDataIfPossible(utf8)) {
             return;
         }
@@ -759,7 +770,7 @@ class DataStreamWriter {
     _writeUTF8(utf8) {
         const byteLength = Buffer.byteLength(utf8);
         this.ensureLength(byteLength);
-        this.data.write(utf8, this.writerIndex, byteLength, "utf8");
+        this.data.write(utf8, this.writerIndex, byteLength, 'utf8');
         this.writerIndex += byteLength;
     }
     writeUTF8_Length8(utf8) {
@@ -797,6 +808,11 @@ class DataStreamWriter {
         this.data.writeUInt8(0, this.writerIndex++);
     }
     writeData(data) {
+        if (data.length === 0) {
+            // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
+            this.writeTag(112 /* DataFormatTags.DATA_LENGTH_START */);
+            return;
+        }
         if (this.compressDataIfPossible(data)) {
             return;
         }
@@ -866,7 +882,7 @@ class DataStreamWriter {
         this.writerIndex += 8;
     }
     writeUUID(uuid_string) {
-        (0, assert_1.default)(uuid.isValid(uuid_string), "supplied uuid is invalid");
+        assert(uuid.isValid(uuid_string), 'supplied uuid is invalid');
         if (this.compressDataIfPossible(new UUID(uuid_string))) {
             return;
         }
@@ -876,5 +892,4 @@ class DataStreamWriter {
         this.writerIndex += 16;
     }
 }
-exports.DataStreamWriter = DataStreamWriter;
 //# sourceMappingURL=DataStreamParser.js.map

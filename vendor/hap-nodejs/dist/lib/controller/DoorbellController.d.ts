@@ -1,7 +1,7 @@
-import { EventTriggerOption } from "../camera";
-import { Service } from "../Service";
-import { CameraController, CameraControllerOptions, CameraControllerServiceMap } from "./CameraController";
-import { ControllerServiceMap } from "./Controller";
+import { EventTriggerOption } from '../camera/index.js';
+import { Service } from '../Service.js';
+import { CameraController, CameraControllerOptions, CameraControllerServiceMap } from './CameraController.js';
+import { ControllerServiceMap } from './Controller.js';
 /**
  * Options which are additionally supplied for a {@link DoorbellController}.
  *
