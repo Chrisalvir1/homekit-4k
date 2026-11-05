@@ -9,7 +9,7 @@ Date: 2026-11-05 (America/Costa_Rica). Source of truth: `main` at v0.6.31. This 
 | @camera.ui/sdk | 1.4.1 | 1.4.6 | 1.4.6 (bundled with CLI 0.1.1) |
 | @camera.ui/cli | 0.0.116 | 0.1.1 | 0.1.1 |
 | MQTT | 5.16.0 | 5.16.1 | 5.16.1 |
-| werift | 0.23.0 | 0.26.0 | 0.26.0; media compatibility to be verified in CI |
+| werift | 0.23.0 | 0.26.0 | 0.26.0; automated build, tests, package smoke, and synthetic media fixtures verified |
 | ESLint | 10.11.0 | 10.14.0 | 10.14.0 |
 | typescript-eslint | 8.71.0 | 8.72.1 | 8.72.1 |
 | @types/node | 24.10.0 | 26.6.6; 24.19.2 in supported host major | 24.19.2; Camera.UI host runs Node 24 |
@@ -30,7 +30,8 @@ The pnpm 11 lockfile was regenerated from the public registry on 2026-11-05, res
 - `pnpm@11.28.9 install --lockfile-only --ignore-scripts`: PASS, 1 YAML lock document.
 - `pnpm@11.28.9 peers check`: PASS, no peer issues.
 - `pnpm@11.28.9 audit --audit-level low --json`: PASS, 0 reported vulnerabilities across 245 resolved packages.
-- GitHub Actions matrix Node 22/24/26: PENDING. Checks include frozen install, peer graph, build, typecheck, lint, unit tests, Camera.UI bundle smoke, plus Node24 coverage, media-fixture determinism, and complete audit.
+- GitHub Actions pull request run [42084635555](https://github.com/Chrisalvir1/homekit-4k/actions/runs/42084635555) on commit `9f161a260b74989b98e6ff756d0ea7e3967966b0`: **ALL FOUR JOBS PASS**, comprising version consistency and Node 22/24/26. All three Node jobs passed frozen install, peer graph, build, typecheck, lint, unit tests, Camera.UI distributable bundle, and installable bundle smoke.
+- Node 24 also **PASS**: automated coverage run, FFmpeg synthetic H.264 and HEVC fixture determinism (`byteDeterministic=true`, `bitstreamDeterministic=true`), and `pnpm audit --audit-level low` (`No known vulnerabilities found`). These are synthetic tests, **not** real-device stream tests.
 - Physical Camera.UI host and Apple Home devices: OUT OF SCOPE at this stage, as requested.
 
 ## Compatibility holds and risks
@@ -42,6 +43,6 @@ The pnpm 11 lockfile was regenerated from the public registry on 2026-11-05, res
 
 ## Release gate
 
-Remain at v0.6.31. **Do not merge, tag, publish npm, or create v0.6.32 until automated validation is completed and reviewed.**
+Remain at v0.6.31. **Automated CI verification passed on the candidate commit.** Keep PR #3 in draft, unmerged, for review. **Do not merge, tag, publish npm, or create v0.6.32 without an explicit subsequent go-ahead.** Physical Camera.UI/HomeKit testing was intentionally not performed.
 
 Sources: npm registry metadata, https://typescript-eslint.io/users/dependency-versions/, https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/, https://github.com/advisories/GHSA-g3hv-75wg-m249, https://github.com/pnpm/pnpm.io/blob/main/docs/lockfile.md.
