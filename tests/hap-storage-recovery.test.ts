@@ -83,16 +83,24 @@ function fixture() {
   store.dir = '/virtual-homekit';
   const ControllerStorage = load('ControllerStorage.js', { './HAPStorage': { HAPStorage: { storage: () => store } } })
     .ControllerStorage as new (accessory: { UUID: string }) => ControllerStore;
-  function camera(id = 'camera-A', username = 'AA:BB:CC:DD:EE:FF') {
+  function camera(id = 'camera-A', username = 'AA:BB:CC:DD:EE:FF', persisted?: unknown, controllerId = 'camera') {
     let onChange: (() => void) | undefined;
     let value: unknown;
     const controller: Controller = {
       setupStateChangeDelegate(handler) { onChange = handler; },
-      controllerId: () => 'camera', serialize: () => value, deserialize(data) { value = data; },
+      controllerId: () => controllerId, serialize: () => value, deserialize(data) { value = data; },
     };
+    if (persisted !== undefined) {
+      const key = `ControllerStorage.${username.replace(/:/gu, '').toUpperCase()}.json`;
+      files.set(`/virtual-homekit/${key}`, JSON.stringify(persisted));
+    }
     const state = new ControllerStorage({ UUID: id });
     state.trackController(controller); state.load(username);
-    return { state, controller, change(next: unknown) { value = next; onChange!(); } };
+    return {
+      state, controller,
+      current: () => value,
+      change(next: unknown) { value = next; onChange!(); },
+    };
   }
   return {
     camera, store, files, warnings,
@@ -222,4 +230,47 @@ test('unexpected errors and direct security-sensitive writes are not reported as
   a.change({ active: true }); assert.throws(() => a.state.save(), { code: 'ENOSPC' });
   f.fail('NOT_AN_IO_ERROR'); assert.throws(() => f.tick(100), { code: 'NOT_AN_IO_ERROR' });
   assert.equal(f.pending(), 0);
+});
+
+
+test('v0.6.31 ControllerStorage restores existing Secure Video controller data without migration rewrite', () => {
+  const f = fixture();
+  const username = 'AA:BB:CC:DD:EE:FF';
+  const accessoryUUID = 'existing-camera-uuid';
+  const persistedControllerState = {
+    homeKitCameraActive: 1,
+    operatingModeIndicator: 0,
+    globalStreamingEnabled: true,
+    webrtcStreamingEnabled: true,
+    rtpStreamingEnabled: true,
+    motionEnabled: true,
+    motionZonesActive: 1,
+    recordingManagement: { recordingActive: true },
+    keys: [],
+    eventSequenceNumber: '17',
+  };
+  const persisted = {
+    accessories: {
+      [accessoryUUID]: [{
+        type: 'secure-video',
+        controllerData: { data: persistedControllerState },
+      }],
+    },
+  };
+
+  const a = f.camera(accessoryUUID, username, persisted, 'secure-video');
+  const path = '/virtual-homekit/ControllerStorage.AABBCCDDEEFF.json';
+  assert.deepEqual(a.current(), persistedControllerState,
+    'HAP 2.3.0 must deserialize the v0.6.31 secure-video controller payload unchanged');
+  assert.equal(f.attempts(), 0, 'restoring an existing controller must not rewrite storage');
+  assert.deepEqual(JSON.parse(f.files.get(path)!), persisted,
+    'the original controller file must remain byte-semantically unchanged after restore');
+
+  const next = { ...persistedControllerState, eventSequenceNumber: '18', rtpStreamingEnabled: false };
+  a.change(next);
+  f.tick(100);
+  const saved = JSON.parse(f.files.get(path)!);
+  assert.equal(saved.accessories[accessoryUUID][0].type, 'secure-video');
+  assert.deepEqual(saved.accessories[accessoryUUID][0].controllerData.data, next,
+    'subsequent saves must keep the v0.6.31 ControllerStorage envelope and controller identifier');
 });
