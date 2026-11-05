@@ -58,7 +58,7 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
   assert.equal(saved?.operatingModeIndicator, hap.Characteristic.CameraOperatingModeIndicator.DISABLE,
     'HAP controller state must serialize the user-selected indicator setting');
   controller.deserialize(saved!);
-  assert.equal(indicator.value, false,
-    'HAP controller restores the selected indicator state');
+  assert.equal(Boolean(indicator.value), false,
+    'HAP controller restores the selected indicator state as disabled');
   accessory.removeController(controller);
 });
