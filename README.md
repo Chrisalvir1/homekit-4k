@@ -12,14 +12,9 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Working version 0.6.22** resolves the HomeKit live stream "Sin respuesta" issue by
-strictly matching IP address versions in HAP prepareStream, preserving native RFC 6184 NAL unit integrity,
-and delivering crystal-clear 48 kHz Opus audio with video passthrough for $\le$1080p and Apple Silicon 2K hardware transcoding for >1080p.
-**Release 0.6.21** non-blocking H.264 start response.
-**Release 0.6.19** restores standard H.264 resolution choices in the HomeKit offer.
-**Release 0.6.18** added initial Opus negotiation handling. **Release 0.6.17** adds LAN-aware mDNS.
-Runtime behavior was validated on the developer MacBook with Camera.UI 2.3.0;
-see the changelog for the scope of each release and its validation evidence.
+**Current version: 0.6.31** — the source version for this branch, matching [`package.json`](./package.json) and the first entry in [`CHANGELOG.md`](./CHANGELOG.md). The latest GitHub Release is a separately published record: a Git tag alone does not update GitHub’s “Latest release” label.
+
+The 0.6.31 changes focus on durable HomeKit storage and recovery after failed configuration, identity, diagnostics, or controller writes. Earlier H.264 live transport fixes and HEVC/HKSV3 paths are retained; see the changelog for the validation scope of each release.
 
 ## Current behavior
 
@@ -67,5 +62,5 @@ replace playback, recording, or detection confirmation in Apple Home. See the
 
 The package is public on npm under a proprietary license: users may download,
 install, and run an unmodified copy; modifying or redistributing it is not
-permitted without the author's written permission. Version 0.6.31 is the current release.
-Use Camera.UI's supported plugin installer to install the latest public release.
+permitted without the author's written permission. Use the version declared in `package.json` and the changelog as the source of truth for branch code. GitHub's “Latest release” is updated only when a matching GitHub Release is published; the npm registry has its own independent dist-tags.
+Use Camera.UI's supported plugin installer for the latest published npm package.
