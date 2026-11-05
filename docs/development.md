@@ -99,8 +99,8 @@ binarios y licencias finales del backend elegido. Sin publicación automática.
 
 ## Fase 2: laboratorio Camera.UI
 
-El `package.json` declara Node >=22.18.0 como mínimo. La matriz automatizada
-actual cubre Node 22, 24 y 26; la migración de HAP-NodeJS 2.3.0 se construyó y
+El `package.json` declara Node `^22.18.0 || ^24 || ^26`, evitando líneas impares/no soportadas. La matriz automatizada
+cubre Node 22, 24 y 26; la migración de HAP-NodeJS 2.3.0 se construyó y
 validó específicamente con Node 26.13.0 LTS. Camera.UI 2.3.0 puede ejecutar el
 plugin con el Node incluido por su Electron; la validación automatizada no
 sustituye la prueba física dentro del host real.
