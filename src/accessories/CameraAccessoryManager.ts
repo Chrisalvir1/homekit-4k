@@ -969,7 +969,7 @@ export class CameraAccessoryManager {
     // rebased/patched bundle and is intentionally not exposed as product
     // branding in Apple Home.
     const hapRuntimeVersion = runtime.HAPLibraryVersion();
-    const hapNodeVersion = hapRuntimeVersion.match(/^\\d+\\.\\d+\\.\\d+/u)?.[0] ?? hapRuntimeVersion;
+    const hapNodeVersion = hapRuntimeVersion.match(/^\d+\.\d+\.\d+/u)?.[0] ?? hapRuntimeVersion;
     const firmwareRevision = `${buildInfo.packageVersion} HAP Node ${hapNodeVersion}`;
     info.setCharacteristic(runtime.Characteristic.FirmwareRevision, firmwareRevision);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
