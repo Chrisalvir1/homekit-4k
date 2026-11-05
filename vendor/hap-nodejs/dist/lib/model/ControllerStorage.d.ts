@@ -1,10 +1,11 @@
-import { MacAddress } from "../../types";
-import { SerializableController } from "../controller";
-import { Accessory } from "../Accessory";
+import { MacAddress } from '../../types.js';
+import { Accessory } from '../Accessory.js';
+import { SerializableController } from '../controller/index.js';
 /**
  * @group Model
  */
 export declare class ControllerStorage {
+    cancelPendingSave(): void;
     private readonly accessoryUUID;
     private initialized;
     private username?;
@@ -18,19 +19,21 @@ export declare class ControllerStorage {
     private linkedAccessories?;
     private queuedSaveTimeout?;
     private queuedSaveTime?;
-    private saveRetryDelay;
-    private saveWarningTime?;
     constructor(accessory: Accessory);
     private enqueueSaveRequest;
-    private reportPersistence;
-    /** Cancels background persistence before an accessory is disposed/unlinked. */
-    cancelPendingSave(): void;
     /**
      * Links a bridged accessory to the ControllerStorage of the bridge accessory.
      *
      * @param accessory
      */
     linkAccessory(accessory: Accessory): void;
+    /**
+     * Unlinks a bridged accessory from the ControllerStorage of the bridge accessory, the counterpart of {@link linkAccessory}.
+     * Its controller data is no longer saved with the bridge.
+     *
+     * @param accessory
+     */
+    unlinkAccessory(accessory: Accessory): void;
     trackController(controller: SerializableController): void;
     untrackController(controller: SerializableController): void;
     purgeControllerData(controller: SerializableController): void;

@@ -1,0 +1,86 @@
+name: Verify release dependencies and Node LTS compatibility
+
+on:
+  push:
+    branches: [main, 'codex/v*']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  version-consistency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - name: Check package, README, changelog, and tag
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (pkg.engines?.node !== '^22.18.0 || ^24 || ^26') {
+            throw new Error(`Unexpected Node engine: ${pkg.engines?.node}`);
+          }
+          const readme = readFileSync('README.md', 'utf8');
+          const changelog = readFileSync('CHANGELOG.md', 'utf8');
+          if (!readme.includes(`**Versión actual:** **v${pkg.version}**`)) {
+            throw new Error(`README current version does not match package.json ${pkg.version}`);
+          }
+          const top = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
+          if (top !== pkg.version) throw new Error(`CHANGELOG version ${top} != ${pkg.version}`);
+          if (process.env.GITHUB_REF?.startsWith('refs/tags/v')) {
+            const tag = process.env.GITHUB_REF.slice('refs/tags/v'.length);
+            if (tag !== pkg.version) throw new Error(`Git tag ${tag} != ${pkg.version}`);
+          }
+          console.log(`Validated source version: ${pkg.version}`);
+          NODE
+
+  node-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24', '26']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - name: Reproducible dependency install
+        run: pnpm install --frozen-lockfile
+      - name: Log effective toolchain versions
+        run: node --version && pnpm --version && pnpm exec tsc --version
+      - name: Verify peer dependency graph
+        run: pnpm peers check
+      - name: Build, typecheck, lint, and unit tests
+        run: pnpm check
+      - name: Build distributable Camera.UI bundle
+        run: pnpm bundle:camera-ui
+      - name: Verify Camera.UI installable package
+        run: pnpm smoke:bundle
+      - name: Verify test coverage
+        if: matrix.node == '24'
+        run: pnpm test:coverage
+      - name: Install FFmpeg for synthetic H.264/HEVC fixture checks
+        if: matrix.node == '24'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -encoders | grep -E 'libx264|libx265'
+      - name: Verify reproducible media fixtures
+        if: matrix.node == '24'
+        run: pnpm test:fixture-determinism
+      - name: Audit all dependencies including dev tools
+        if: matrix.node == '24'
+        run: pnpm audit --audit-level low

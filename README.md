@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.31** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.32** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
@@ -16,10 +16,7 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Novedades de v0.6.31:** recuperación segura ante fallos de almacenamiento,
-reintentos controlados de persistencia HomeKit, preservación de identidades y
-configuraciones de cámaras, y limpieza fiable de exportaciones de diagnósticos.
-Consulta el [changelog](CHANGELOG.md) para el detalle de cada versión.
+**Novedades de v0.6.32:** migración del runtime de compatibilidad a HAP-NodeJS 2.3.0, preservación de emparejamientos y almacenamiento existentes, metadatos reales de cámara en Apple Home, actualización de dependencias compatibles y validación ampliada en Node 22/24/26. Consulta el [changelog](CHANGELOG.md) para el detalle de cada versión.
 
 
 ## Current behavior
@@ -43,7 +40,7 @@ Consulta el [changelog](CHANGELOG.md) para el detalle de cada versión.
 
 ## Requirements and installation
 
-The package declares Camera.UI >=2.3.0 and Node.js >=22.18.0. Starting with
+The package declares Camera.UI >=2.3.0 and Node.js on the supported LTS lines ^22.18.0, ^24 or ^26. Starting with
 0.6.15, npm allows installation on macOS, Windows, and Linux on x64 or ARM64.
 The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
 Intel still need real-host validation before they can be called verified.

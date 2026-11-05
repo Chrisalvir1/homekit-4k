@@ -1,36 +1,76 @@
-import { readFile, writeFile, cp, mkdir, rm, lstat, realpath } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { readFile, writeFile, cp, mkdir, rm, lstat, realpath, readdir } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const root = new URL('../vendor/hap-nodejs/', import.meta.url);
-const sourcePath = new URL('src/lib/util/hapCrypto.ts', root);
-const source = await readFile(sourcePath, 'utf8');
-const result = ts.transpileModule(source, {
-  fileName: 'hapCrypto.ts',
-  reportDiagnostics: true,
-  compilerOptions: {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.CommonJS,
-    esModuleInterop: true,
-    importHelpers: true,
-    sourceMap: true,
-    inlineSources: true,
-  },
-});
-const errors = (result.diagnostics ?? []).filter(item => item.category === ts.DiagnosticCategory.Error);
-if (errors.length) throw new Error(ts.formatDiagnostics(errors, {
-  getCurrentDirectory: () => process.cwd(), getCanonicalFileName: value => value,
-  getNewLine: () => '\n',
-}));
-const outputPath = new URL('dist/lib/util/hapCrypto.js', root);
-await writeFile(outputPath, result.outputText);
-await writeFile(new URL('dist/lib/util/hapCrypto.js.map', root), result.sourceMapText ?? '{}');
+const overlayRoot = new URL('../vendor/hap-nodejs-overlay/', import.meta.url);
+const packageRoot = fileURLToPath(root);
+const overlayPackageRoot = fileURLToPath(overlayRoot);
+const manifest = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
 
-const typesPath = new URL('dist/lib/util/hapCrypto.d.ts', root);
-const types = await readFile(typesPath, 'utf8');
-const declarations = `\nexport type HapCryptoProviderName = "NATIVE" | "PORTABLE" | "UNAVAILABLE";
+function formatDiagnostics(result) {
+  const errors = (result.diagnostics ?? []).filter(item => item.category === ts.DiagnosticCategory.Error);
+  if (errors.length) throw new Error(ts.formatDiagnostics(errors, {
+    getCurrentDirectory: () => process.cwd(),
+    getCanonicalFileName: value => value,
+    getNewLine: () => '\n',
+  }));
+}
+
+function withJsExtensions(source) {
+  const add = specifier => {
+    if (!specifier.startsWith('.')) return specifier;
+    if (extname(specifier)) return specifier;
+    if (specifier.endsWith('/datastream') || specifier.endsWith('/definitions')) return `${specifier}/index.js`;
+    return `${specifier}.js`;
+  };
+  return source
+    .replace(/(from\s+["'])(\.\.?\/[^"']+)(["'])/gu, (_m, a, s, b) => `${a}${add(s)}${b}`)
+    .replace(/(import\s+["'])(\.\.?\/[^"']+)(["'])/gu, (_m, a, s, b) => `${a}${add(s)}${b}`)
+    .replace(/(export\s+\*\s+from\s+["'])(\.\.?\/[^"']+)(["'])/gu, (_m, a, s, b) => `${a}${add(s)}${b}`);
+}
+
+async function transpile(sourcePath, outputPath, moduleKind) {
+  let source = await readFile(sourcePath, 'utf8');
+  const compatCjs = moduleKind === ts.ModuleKind.CommonJS && outputPath.includes('/.compat-cjs/');
+  if (moduleKind === ts.ModuleKind.ES2022) source = withJsExtensions(source);
+  if (compatCjs) {
+    // Test-only CJS mirrors run inside node:vm and cannot evaluate import.meta.
+    // Keep getVersion() semantically equivalent by resolving from __filename.
+    source = source.replaceAll('import.meta.url', "'file://' + __filename");
+  }
+  const result = ts.transpileModule(source, {
+    fileName: basename(sourcePath),
+    reportDiagnostics: true,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: moduleKind,
+      esModuleInterop: true,
+      importHelpers: moduleKind === ts.ModuleKind.CommonJS && !compatCjs,
+      sourceMap: true,
+      inlineSources: true,
+    },
+  });
+  formatDiagnostics(result);
+  await mkdir(dirname(outputPath), { recursive: true });
+  await writeFile(outputPath, result.outputText);
+  if (result.sourceMapText) await writeFile(`${outputPath}.map`, result.sourceMapText);
+}
+
+async function appendOnce(path, marker, addition) {
+  const source = await readFile(path, 'utf8');
+  if (!source.includes(marker)) await writeFile(path, `${source.replace(/\s*$/u, '')}\n${addition}\n`);
+}
+
+async function prepareLegacy223() {
+  const sourcePath = new URL('src/lib/util/hapCrypto.ts', root);
+  await transpile(fileURLToPath(sourcePath), fileURLToPath(new URL('dist/lib/util/hapCrypto.js', root)), ts.ModuleKind.CommonJS);
+  const typesPath = new URL('dist/lib/util/hapCrypto.d.ts', root);
+  const types = await readFile(typesPath, 'utf8');
+  const declarations = `
+export type HapCryptoProviderName = "NATIVE" | "PORTABLE" | "UNAVAILABLE";
 export interface HapCryptoProvider { readonly name: "NATIVE" | "PORTABLE"; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
 export declare class NativeChaCha20Poly1305Provider implements HapCryptoProvider { readonly name: "NATIVE"; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
 export declare class PortableChaCha20Poly1305Provider implements HapCryptoProvider { readonly name: "PORTABLE"; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
@@ -38,18 +78,185 @@ export declare function getCryptoProviderName(): HapCryptoProviderName;
 export declare function layerEncryptWithProvider(data: Buffer, encryption: HAPEncryption, provider: HapCryptoProvider): Buffer;
 export declare function layerDecryptWithProvider(packet: Buffer, encryption: HAPEncryption, provider: HapCryptoProvider): Buffer;
 `;
-if (!types.includes('getCryptoProviderName')) await writeFile(typesPath, `${types}\n${declarations}`);
-const packageRoot = fileURLToPath(root);
+  if (!types.includes('getCryptoProviderName')) await writeFile(typesPath, `${types}\n${declarations}`);
+}
+
+const secureSources = [
+  'lib/Accessory.ts',
+  'lib/model/AccessoryInfo.ts',
+  'lib/model/ControllerStorage.ts',
+  'lib/model/HAPFileStorage.ts',
+  'lib/camera/CMAFIngest.ts',
+  'lib/camera/HDSSnapshotTransport.ts',
+  'lib/camera/SecureVideoCredentials.ts',
+  'lib/camera/SecureVideoTypes.ts',
+  'lib/controller/SecureVideoController.ts',
+  'lib/definitions/SecureVideoCharacteristicDefinitions.ts',
+  'lib/definitions/SecureVideoServiceDefinitions.ts',
+  'lib/util/hapCrypto.ts',
+];
+
+const secureTypes = [
+  'lib/camera/CMAFIngest.d.ts',
+  'lib/camera/HDSSnapshotTransport.d.ts',
+  'lib/camera/SecureVideoCredentials.d.ts',
+  'lib/camera/SecureVideoTypes.d.ts',
+  'lib/controller/SecureVideoController.d.ts',
+];
+
+function declarationModule(source, kind) {
+  const names = [...source.matchAll(/export class\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
+  const base = kind === 'characteristic' ? 'Characteristic' : 'Service';
+  const importPath = kind === 'characteristic' ? '../Characteristic.js' : '../Service.js';
+  const ctor = kind === 'characteristic' ? 'constructor();' : 'constructor(displayName?: string, subtype?: string);';
+  return `import { ${base} } from "${importPath}";\n${names.map(name =>
+    `export declare class ${name} extends ${base} { static readonly UUID: string; ${ctor} }`).join('\n')}\n`;
+}
+
+
+async function addStaticDefinitionTypes(path, className, names, definitionsModule) {
+  let source = await readFile(path, 'utf8');
+  const importLine = `import type { ${names.join(', ')} } from "${definitionsModule}";\n`;
+  if (!source.includes(definitionsModule)) source = importLine + source;
+  const classMarker = `export declare class ${className} extends EventEmitter {`;
+  if (!source.includes(classMarker)) throw new Error(`Cannot locate ${className} declaration in ${path}`);
+  const staticBlock = names.map(name => `    static ${name}: typeof ${name};`).join('\n');
+  if (!source.includes(`static ${names[0]}: typeof ${names[0]};`)) {
+    source = source.replace(classMarker, `${classMarker}\n${staticBlock}`);
+  }
+  await writeFile(path, source);
+}
+
+async function emitCommonJsTestMirror(sourceRoot, destinationRoot) {
+  await rm(destinationRoot, { recursive: true, force: true });
+  await mkdir(destinationRoot, { recursive: true });
+  await writeFile(join(destinationRoot, 'package.json'), '{"type":"commonjs"}\n');
+
+  async function visit(sourceDir, destinationDir) {
+    await mkdir(destinationDir, { recursive: true });
+    for (const entry of await readdir(sourceDir, { withFileTypes: true })) {
+      const sourcePath = join(sourceDir, entry.name);
+      const destinationPath = join(destinationDir, entry.name);
+      if (entry.isDirectory()) {
+        await visit(sourcePath, destinationPath);
+        continue;
+      }
+      if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+      let source = await readFile(sourcePath, 'utf8');
+      source = source.replaceAll('import.meta.url', "'file://' + __filename");
+      const result = ts.transpileModule(source, {
+        fileName: entry.name,
+        reportDiagnostics: true,
+        compilerOptions: {
+          allowJs: true,
+          checkJs: false,
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.CommonJS,
+          esModuleInterop: true,
+          importHelpers: false,
+          sourceMap: false,
+        },
+      });
+      formatDiagnostics(result);
+      await writeFile(destinationPath, result.outputText);
+    }
+  }
+
+  await visit(sourceRoot, destinationRoot);
+}
+
+async function prepare230() {
+  if (manifest.type !== 'module') throw new Error('HAP 2.3.0 compatibility runtime must be an ES module');
+  for (const entry of secureSources) {
+    const sourcePath = join(overlayPackageRoot, 'src', entry);
+    const outputPath = join(packageRoot, 'dist', entry.replace(/\.ts$/u, '.js'));
+    await transpile(sourcePath, outputPath, ts.ModuleKind.ES2022);
+  }
+
+  // The full CommonJS test mirror is generated after pnpm's installed file:
+  // dependency has been synchronized, so its external dependencies resolve
+  // through the same virtual store as the real runtime.
+
+  for (const entry of secureTypes) {
+    const sourcePath = join(overlayPackageRoot, 'types', entry);
+    const outputPath = join(packageRoot, 'dist', entry);
+    let source = withJsExtensions(await readFile(sourcePath, 'utf8'));
+    source = source.replace(/\/\/# sourceMappingURL=.*$/gmu, '');
+    await mkdir(dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, source);
+  }
+
+  const charSource = await readFile(join(overlayPackageRoot, 'src/lib/definitions/SecureVideoCharacteristicDefinitions.ts'), 'utf8');
+  const serviceSource = await readFile(join(overlayPackageRoot, 'src/lib/definitions/SecureVideoServiceDefinitions.ts'), 'utf8');
+  const charNames = [...charSource.matchAll(/export class\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
+  const serviceNames = [...serviceSource.matchAll(/export class\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
+  await writeFile(join(packageRoot, 'dist/lib/definitions/SecureVideoCharacteristicDefinitions.d.ts'), declarationModule(charSource, 'characteristic'));
+  await writeFile(join(packageRoot, 'dist/lib/definitions/SecureVideoServiceDefinitions.d.ts'), declarationModule(serviceSource, 'service'));
+  await addStaticDefinitionTypes(
+    join(packageRoot, 'dist/lib/Characteristic.d.ts'),
+    'Characteristic',
+    charNames,
+    './definitions/SecureVideoCharacteristicDefinitions.js',
+  );
+  await addStaticDefinitionTypes(
+    join(packageRoot, 'dist/lib/Service.d.ts'),
+    'Service',
+    serviceNames,
+    './definitions/SecureVideoServiceDefinitions.js',
+  );
+
+  await appendOnce(join(packageRoot, 'dist/lib/definitions/index.js'), 'SecureVideoCharacteristicDefinitions.js',
+    "export * from './SecureVideoCharacteristicDefinitions.js'\nexport * from './SecureVideoServiceDefinitions.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/definitions/index.d.ts'), 'SecureVideoCharacteristicDefinitions.js',
+    "export * from './SecureVideoCharacteristicDefinitions.js';\nexport * from './SecureVideoServiceDefinitions.js';");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.js'), 'SecureVideoTypes.js',
+    "export * from './CMAFIngest.js'\nexport * from './HDSSnapshotTransport.js'\nexport * from './SecureVideoCredentials.js'\nexport * from './SecureVideoTypes.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.d.ts'), 'SecureVideoTypes.js',
+    "export * from './CMAFIngest.js';\nexport * from './HDSSnapshotTransport.js';\nexport * from './SecureVideoCredentials.js';\nexport * from './SecureVideoTypes.js';");
+  await appendOnce(join(packageRoot, 'dist/lib/controller/index.js'), 'SecureVideoController.js',
+    "export * from './SecureVideoController.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/controller/index.d.ts'), 'SecureVideoController.js',
+    "export * from './SecureVideoController.js';");
+
+  const controllerStorageTypesPath = join(packageRoot, 'dist/lib/model/ControllerStorage.d.ts');
+  let controllerStorageTypes = await readFile(controllerStorageTypesPath, 'utf8');
+  if (!controllerStorageTypes.includes('cancelPendingSave(): void')) {
+    const classMarker = 'export declare class ControllerStorage {';
+    if (!controllerStorageTypes.includes(classMarker)) throw new Error('Cannot locate ControllerStorage declaration');
+    controllerStorageTypes = controllerStorageTypes.replace(classMarker, `${classMarker}\n    cancelPendingSave(): void;`);
+    await writeFile(controllerStorageTypesPath, controllerStorageTypes);
+  }
+
+  const cryptoTypesPath = join(packageRoot, 'dist/lib/util/hapCrypto.d.ts');
+  const cryptoTypes = await readFile(cryptoTypesPath, 'utf8');
+  if (!cryptoTypes.includes('HapCryptoProviderName')) {
+    await writeFile(cryptoTypesPath, `${cryptoTypes.replace(/\s*$/u, '')}
+export type HapCryptoProviderName = 'NATIVE' | 'PORTABLE' | 'UNAVAILABLE';
+export interface HapCryptoProvider { readonly name: 'NATIVE' | 'PORTABLE'; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
+export declare class NativeChaCha20Poly1305Provider implements HapCryptoProvider { readonly name: 'NATIVE'; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
+export declare class PortableChaCha20Poly1305Provider implements HapCryptoProvider { readonly name: 'PORTABLE'; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
+export declare function getCryptoProviderName(): HapCryptoProviderName;
+export declare function layerEncryptWithProvider(data: Buffer, encryption: HAPEncryption, provider: HapCryptoProvider): Buffer;
+export declare function layerDecryptWithProvider(packet: Buffer, encryption: HAPEncryption, provider: HapCryptoProvider): Buffer;
+`);
+  }
+
+  const hapText = await readFile(join(packageRoot, 'dist/hap.js'), 'utf8');
+  if (!hapText.includes('./lib/definitions/index.js')) throw new Error('Unexpected HAP 2.3.0 entry layout');
+  const controllerText = await readFile(join(packageRoot, 'dist/lib/controller/index.js'), 'utf8');
+  if (!controllerText.includes('SecureVideoController.js')) throw new Error('SecureVideoController export is missing');
+}
+
+if (manifest.version.startsWith('2.3.0-homekit4k.')) await prepare230();
+else if (manifest.version.startsWith('2.2.3-homekit4k.')) await prepareLegacy223();
+else throw new Error(`Unsupported vendored HAP version ${manifest.version}`);
+
 const bundlePackageRoot = fileURLToPath(new URL('../.bundle-assets/hap-nodejs/', import.meta.url));
 await rm(bundlePackageRoot, { recursive: true, force: true });
 await mkdir(bundlePackageRoot, { recursive: true });
 for (const file of ['package.json', 'LICENSE', 'README.md']) await cp(join(packageRoot, file), join(bundlePackageRoot, file));
 await cp(join(packageRoot, 'dist'), join(bundlePackageRoot, 'dist'), { recursive: true });
-// Camera.UI executes `npm install` before it extracts bundle.zip. Ship the
-// complete, already-resolved HAP runtime dependency tree inside the ZIP so a
-// plugin install never needs the user's global npm cache. The workspace uses
-// pnpm symlinks, therefore `dereference` is essential: the ZIP must contain
-// the package files rather than symlinks to this development machine.
+
 const installedHapLink = fileURLToPath(new URL('../node_modules/@homebridge/hap-nodejs/', import.meta.url));
 const installedHapRoot = await realpath(installedHapLink);
 try {
@@ -58,11 +265,17 @@ try {
   throw new Error('Pinned HAP runtime is missing; run pnpm install before bundling.');
 }
 
-// pnpm stores packages in a virtual directory containing symlinks. A blind
-// copy preserves an incomplete tree: transitive modules such as source-map
-// remain outside the ZIP. Resolve every package from its real package root and
-// materialize the complete production dependency graph in the same layout
-// Node will use once Camera.UI extracts bundle.zip.
+// pnpm materializes file: dependencies before this build runs. For the 2.3.0
+// migration the Secure Video ESM overlay is generated after install, so keep
+// the installed package used by TypeScript/runtime checks byte-aligned with the
+// generated vendor runtime. This is build-output synchronization only; no HAP
+// storage, accessory identity or Camera.UI state is touched.
+if (manifest.version.startsWith('2.3.0-homekit4k.')) {
+  await rm(join(installedHapRoot, 'dist'), { recursive: true, force: true });
+  await cp(join(packageRoot, 'dist'), join(installedHapRoot, 'dist'), { recursive: true });
+  await emitCommonJsTestMirror(join(installedHapRoot, 'dist'), join(installedHapRoot, '.compat-cjs'));
+}
+
 const copied = new Set();
 async function copyDependencies(sourceRoot, destinationRoot) {
   const sourceManifest = JSON.parse(await readFile(join(sourceRoot, 'package.json'), 'utf8'));
@@ -79,9 +292,9 @@ async function copyDependencies(sourceRoot, destinationRoot) {
     let dependencySource = dirname(dependencyEntry);
     for (;;) {
       try {
-        const manifest = JSON.parse(await readFile(join(dependencySource, 'package.json'), 'utf8'));
-        if (manifest.name === name) break;
-      } catch { /* Continue walking to the package root. */ }
+        const dependencyManifest = JSON.parse(await readFile(join(dependencySource, 'package.json'), 'utf8'));
+        if (dependencyManifest.name === name) break;
+      } catch {}
       const parent = dirname(dependencySource);
       if (parent === dependencySource) throw new Error(`Cannot find package root for ${name}`);
       dependencySource = parent;
@@ -101,7 +314,7 @@ async function copyDependencies(sourceRoot, destinationRoot) {
   }
 }
 await copyDependencies(installedHapRoot, bundlePackageRoot);
-console.log('Prepared pinned HAP runtime crypto provider:', JSON.stringify({
-  upstream: 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
-  runtimePackage: '2.2.3-homekit4k.2',
+console.log('Prepared pinned HAP compatibility runtime:', JSON.stringify({
+  upstream: manifest.version.startsWith('2.3.0-') ? 'homebridge/HAP-NodeJS@2.3.0 + HomeKit4K Secure Video overlay' : 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
+  runtimePackage: manifest.version,
 }));

@@ -309,7 +309,7 @@ test('HAP import inspector loads library symbols while publication remains disab
   const hap = new InspectableHapAdapter();
   await Promise.all([hap.initialize(), hap.initialize()]);
   assert.equal(hap.initialized, true); assert.equal(hap.available, true);
-  assert.ok(['NATIVE', 'PORTABLE'].includes(hap.cryptoProvider)); assert.match(hap.version ?? '', /^2\.2\.3/);
+  assert.ok(['NATIVE', 'PORTABLE'].includes(hap.cryptoProvider)); assert.match(hap.version ?? '', /^(?:2\.2\.3|2\.3\.0)/);
   assert.ok(hap.capabilities.includes('CameraController'));
   assert.ok(hap.capabilities.includes('SecureVideoController'));
   assert.equal(typeof hap.module?.SecureVideoController, 'function');

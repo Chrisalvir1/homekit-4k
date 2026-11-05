@@ -1,14 +1,14 @@
 import { EventEmitter } from "events";
-import { BufferActivityCommandRequest, BufferUploadCommandRequest, CameraRecordingPublishingPointValue, CameraSensorIntent, CameraSensorType, CameraZonesValue, CMAFError, RTPSRTPParameters, SFrameKeyData, StreamTierVideoCodec, AudioStreamTier, VideoStreamTier, WebRTCICECandidate, WebRTCOfferOptions, WebRTCProvideAnswerRequest, WebRTCReofferRequest, WebRTCUpdateSessionRequest } from "../camera/SecureVideoTypes";
-import { RecordingManagement } from "../camera/RecordingManagement";
-import { CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CameraWebRTCStreamManagement, DataStreamTransportManagement, Microphone, MotionSensor, Speaker } from "../definitions";
-import { Service } from "../Service";
-import { ResourceRequestReason, type CameraStreamingDelegate, type CameraStreamingOptions } from "./CameraController";
-import { ControllerIdentifier, ControllerServiceMap, SerializableController, SnapshotController, StateChangeDelegate } from "./Controller";
-import type { CMAFMediaDescription } from "../camera/CMAFIngest";
-import type { SecureVideoSnapshotHandler } from "../camera/HDSSnapshotTransport";
-import type { CameraRecordingOptions, RecordingManagementState } from "../camera/RecordingManagement";
-import type { CameraRecordingDelegate } from "./CameraController";
+import { BufferActivityCommandRequest, BufferUploadCommandRequest, CameraRecordingPublishingPointValue, CameraSensorIntent, CameraSensorType, CameraZonesValue, CMAFError, RTPSRTPParameters, SFrameKeyData, StreamTierVideoCodec, AudioStreamTier, VideoStreamTier, WebRTCICECandidate, WebRTCOfferOptions, WebRTCProvideAnswerRequest, WebRTCReofferRequest, WebRTCUpdateSessionRequest } from "../camera/SecureVideoTypes.js";
+import { RecordingManagement } from "../camera/RecordingManagement.js";
+import { CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CameraWebRTCStreamManagement, DataStreamTransportManagement, Microphone, MotionSensor, Speaker } from "../definitions/index.js";
+import { Service } from "../Service.js";
+import { ResourceRequestReason, type CameraStreamingDelegate, type CameraStreamingOptions } from "./CameraController.js";
+import { ControllerIdentifier, ControllerServiceMap, SerializableController, SnapshotController, StateChangeDelegate } from "./Controller.js";
+import type { CMAFMediaDescription } from "../camera/CMAFIngest.js";
+import type { SecureVideoSnapshotHandler } from "../camera/HDSSnapshotTransport.js";
+import type { CameraRecordingOptions, RecordingManagementState } from "../camera/RecordingManagement.js";
+import type { CameraRecordingDelegate } from "./CameraController.js";
 /**
  * @group Camera Secure Video
  */
@@ -377,4 +377,4 @@ export declare class SecureVideoController extends EventEmitter implements Seria
     private registerRead;
     private handleTLVWrite;
 }
-//# sourceMappingURL=SecureVideoController.d.ts.map
+

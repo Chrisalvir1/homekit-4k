@@ -1,11 +1,9 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.ResourceRequestType = void 0;
 /**
  * @group HAP Accessory Server
  */
-var ResourceRequestType;
+// eslint-disable-next-line no-restricted-syntax
+export var ResourceRequestType;
 (function (ResourceRequestType) {
     ResourceRequestType["IMAGE"] = "image";
-})(ResourceRequestType || (exports.ResourceRequestType = ResourceRequestType = {}));
+})(ResourceRequestType || (ResourceRequestType = {}));
 //# sourceMappingURL=types.js.map

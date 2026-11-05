@@ -1,8 +1,8 @@
-import { CharacteristicValue, Nullable } from "../../types";
+import { CharacteristicValue, Nullable } from '../../types.js';
 /**
  * Checks that supplied field meets Apple HomeKit naming rules
  * https://developer.apple.com/design/human-interface-guidelines/homekit#Help-people-choose-useful-names
- * @private Private API
+ * @private
  */
 export declare function checkName(displayName: string, name: string, value: Nullable<CharacteristicValue>): void;
 //# sourceMappingURL=checkName.d.ts.map

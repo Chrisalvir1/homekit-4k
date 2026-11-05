@@ -1,44 +1,52 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.AdaptiveLightingController = exports.AdaptiveLightingControllerEvents = exports.AdaptiveLightingControllerMode = void 0;
-const tslib_1 = require("tslib");
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const color_utils_1 = require("../util/color-utils");
-const hapStatusError_1 = require("../util/hapStatusError");
-const time_1 = require("../util/time");
-const uuid = tslib_1.__importStar(require("../util/uuid"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const events_1 = require("events");
-const Characteristic_1 = require("../Characteristic");
-const tlv = tslib_1.__importStar(require("../util/tlv"));
-const debug = (0, debug_1.default)("HAP-NodeJS:Controller:TransitionControl");
+/* global NodeJS */
+import assert from 'node:assert';
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import createDebug from 'debug';
+import { Characteristic, } from '../Characteristic.js';
+import { HAPStatus } from '../HAPServer.js';
+import { ColorUtils } from '../util/color-utils.js';
+import { HapStatusError } from '../util/hapStatusError.js';
+import { epochMillisFromMillisSince2001_01_01Buffer } from '../util/time.js';
+import * as tlv from '../util/tlv.js';
+import * as uuid from '../util/uuid.js';
+const debug = createDebug('HAP-NodeJS:Controller:TransitionControl');
+// lower bound for the update timer, an update interval of zero sent by the controller would otherwise result in a busy loop
+const MINIMUM_UPDATE_INTERVAL = 1000;
+// eslint-disable-next-line no-restricted-syntax
 var SupportedCharacteristicValueTransitionConfigurationsTypes;
 (function (SupportedCharacteristicValueTransitionConfigurationsTypes) {
     SupportedCharacteristicValueTransitionConfigurationsTypes[SupportedCharacteristicValueTransitionConfigurationsTypes["SUPPORTED_TRANSITION_CONFIGURATION"] = 1] = "SUPPORTED_TRANSITION_CONFIGURATION";
 })(SupportedCharacteristicValueTransitionConfigurationsTypes || (SupportedCharacteristicValueTransitionConfigurationsTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var SupportedValueTransitionConfigurationTypes;
 (function (SupportedValueTransitionConfigurationTypes) {
     SupportedValueTransitionConfigurationTypes[SupportedValueTransitionConfigurationTypes["CHARACTERISTIC_IID"] = 1] = "CHARACTERISTIC_IID";
     SupportedValueTransitionConfigurationTypes[SupportedValueTransitionConfigurationTypes["TRANSITION_TYPE"] = 2] = "TRANSITION_TYPE";
 })(SupportedValueTransitionConfigurationTypes || (SupportedValueTransitionConfigurationTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransitionType;
 (function (TransitionType) {
     TransitionType[TransitionType["BRIGHTNESS"] = 1] = "BRIGHTNESS";
     TransitionType[TransitionType["COLOR_TEMPERATURE"] = 2] = "COLOR_TEMPERATURE";
 })(TransitionType || (TransitionType = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransitionControlTypes;
 (function (TransitionControlTypes) {
     TransitionControlTypes[TransitionControlTypes["READ_CURRENT_VALUE_TRANSITION_CONFIGURATION"] = 1] = "READ_CURRENT_VALUE_TRANSITION_CONFIGURATION";
     TransitionControlTypes[TransitionControlTypes["UPDATE_VALUE_TRANSITION_CONFIGURATION"] = 2] = "UPDATE_VALUE_TRANSITION_CONFIGURATION";
 })(TransitionControlTypes || (TransitionControlTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var ReadValueTransitionConfiguration;
 (function (ReadValueTransitionConfiguration) {
     ReadValueTransitionConfiguration[ReadValueTransitionConfiguration["CHARACTERISTIC_IID"] = 1] = "CHARACTERISTIC_IID";
 })(ReadValueTransitionConfiguration || (ReadValueTransitionConfiguration = {}));
+// eslint-disable-next-line no-restricted-syntax
 var UpdateValueTransitionConfigurationsTypes;
 (function (UpdateValueTransitionConfigurationsTypes) {
     UpdateValueTransitionConfigurationsTypes[UpdateValueTransitionConfigurationsTypes["VALUE_TRANSITION_CONFIGURATION"] = 1] = "VALUE_TRANSITION_CONFIGURATION";
 })(UpdateValueTransitionConfigurationsTypes || (UpdateValueTransitionConfigurationsTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var ValueTransitionConfigurationTypes;
 (function (ValueTransitionConfigurationTypes) {
     // noinspection JSUnusedGlobalSymbols
@@ -51,18 +59,21 @@ var ValueTransitionConfigurationTypes;
     ValueTransitionConfigurationTypes[ValueTransitionConfigurationTypes["UNKNOWN_7"] = 7] = "UNKNOWN_7";
     ValueTransitionConfigurationTypes[ValueTransitionConfigurationTypes["NOTIFY_INTERVAL_THRESHOLD"] = 8] = "NOTIFY_INTERVAL_THRESHOLD";
 })(ValueTransitionConfigurationTypes || (ValueTransitionConfigurationTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var ValueTransitionParametersTypes;
 (function (ValueTransitionParametersTypes) {
     ValueTransitionParametersTypes[ValueTransitionParametersTypes["TRANSITION_ID"] = 1] = "TRANSITION_ID";
     ValueTransitionParametersTypes[ValueTransitionParametersTypes["START_TIME"] = 2] = "START_TIME";
     ValueTransitionParametersTypes[ValueTransitionParametersTypes["UNKNOWN_3"] = 3] = "UNKNOWN_3";
 })(ValueTransitionParametersTypes || (ValueTransitionParametersTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransitionCurveConfigurationTypes;
 (function (TransitionCurveConfigurationTypes) {
     TransitionCurveConfigurationTypes[TransitionCurveConfigurationTypes["TRANSITION_ENTRY"] = 1] = "TRANSITION_ENTRY";
     TransitionCurveConfigurationTypes[TransitionCurveConfigurationTypes["ADJUSTMENT_CHARACTERISTIC_IID"] = 2] = "ADJUSTMENT_CHARACTERISTIC_IID";
     TransitionCurveConfigurationTypes[TransitionCurveConfigurationTypes["ADJUSTMENT_MULTIPLIER_RANGE"] = 3] = "ADJUSTMENT_MULTIPLIER_RANGE";
 })(TransitionCurveConfigurationTypes || (TransitionCurveConfigurationTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransitionEntryTypes;
 (function (TransitionEntryTypes) {
     TransitionEntryTypes[TransitionEntryTypes["ADJUSTMENT_FACTOR"] = 1] = "ADJUSTMENT_FACTOR";
@@ -70,30 +81,33 @@ var TransitionEntryTypes;
     TransitionEntryTypes[TransitionEntryTypes["TRANSITION_OFFSET"] = 3] = "TRANSITION_OFFSET";
     TransitionEntryTypes[TransitionEntryTypes["DURATION"] = 4] = "DURATION";
 })(TransitionEntryTypes || (TransitionEntryTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransitionAdjustmentMultiplierRange;
 (function (TransitionAdjustmentMultiplierRange) {
     TransitionAdjustmentMultiplierRange[TransitionAdjustmentMultiplierRange["MINIMUM_ADJUSTMENT_MULTIPLIER"] = 1] = "MINIMUM_ADJUSTMENT_MULTIPLIER";
     TransitionAdjustmentMultiplierRange[TransitionAdjustmentMultiplierRange["MAXIMUM_ADJUSTMENT_MULTIPLIER"] = 2] = "MAXIMUM_ADJUSTMENT_MULTIPLIER";
 })(TransitionAdjustmentMultiplierRange || (TransitionAdjustmentMultiplierRange = {}));
+// eslint-disable-next-line no-restricted-syntax
 var ValueTransitionConfigurationResponseTypes;
 (function (ValueTransitionConfigurationResponseTypes) {
     ValueTransitionConfigurationResponseTypes[ValueTransitionConfigurationResponseTypes["VALUE_CONFIGURATION_STATUS"] = 1] = "VALUE_CONFIGURATION_STATUS";
 })(ValueTransitionConfigurationResponseTypes || (ValueTransitionConfigurationResponseTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var ValueTransitionConfigurationStatusTypes;
 (function (ValueTransitionConfigurationStatusTypes) {
     ValueTransitionConfigurationStatusTypes[ValueTransitionConfigurationStatusTypes["CHARACTERISTIC_IID"] = 1] = "CHARACTERISTIC_IID";
     ValueTransitionConfigurationStatusTypes[ValueTransitionConfigurationStatusTypes["TRANSITION_PARAMETERS"] = 2] = "TRANSITION_PARAMETERS";
     ValueTransitionConfigurationStatusTypes[ValueTransitionConfigurationStatusTypes["TIME_SINCE_START"] = 3] = "TIME_SINCE_START";
 })(ValueTransitionConfigurationStatusTypes || (ValueTransitionConfigurationStatusTypes = {}));
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function isAdaptiveLightingContext(context) {
-    return context && "controller" in context;
+    return context && 'controller' in context;
 }
 /**
  * Defines in which mode the {@link AdaptiveLightingController} will operate in.
  * @group Adaptive Lighting
  */
-var AdaptiveLightingControllerMode;
+// eslint-disable-next-line no-restricted-syntax
+export var AdaptiveLightingControllerMode;
 (function (AdaptiveLightingControllerMode) {
     /**
      * In automatic mode pretty much everything from setup to transition scheduling is done by the controller.
@@ -104,11 +118,12 @@ var AdaptiveLightingControllerMode;
      * This is useful for lights which natively support transitions.
      */
     AdaptiveLightingControllerMode[AdaptiveLightingControllerMode["MANUAL"] = 2] = "MANUAL";
-})(AdaptiveLightingControllerMode || (exports.AdaptiveLightingControllerMode = AdaptiveLightingControllerMode = {}));
+})(AdaptiveLightingControllerMode || (AdaptiveLightingControllerMode = {}));
 /**
  * @group Adaptive Lighting
  */
-var AdaptiveLightingControllerEvents;
+// eslint-disable-next-line no-restricted-syntax
+export var AdaptiveLightingControllerEvents;
 (function (AdaptiveLightingControllerEvents) {
     /**
      * This event is called once a HomeKit controller enables Adaptive Lighting
@@ -122,7 +137,7 @@ var AdaptiveLightingControllerEvents;
      * The current transition will still be associated with the controller object when this event is called.
      */
     AdaptiveLightingControllerEvents["DISABLED"] = "disable";
-})(AdaptiveLightingControllerEvents || (exports.AdaptiveLightingControllerEvents = AdaptiveLightingControllerEvents = {}));
+})(AdaptiveLightingControllerEvents || (AdaptiveLightingControllerEvents = {}));
 /**
  * This class allows adding Adaptive Lighting support to Lightbulb services.
  * The Lightbulb service MUST have the {@link Characteristic.ColorTemperature} characteristic AND
@@ -221,8 +236,8 @@ var AdaptiveLightingControllerEvents;
  *
  *  @group Adaptive Lighting
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-class AdaptiveLightingController extends events_1.EventEmitter {
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class AdaptiveLightingController extends EventEmitter {
     stateChangeDelegate;
     lightbulb;
     mode;
@@ -256,8 +271,8 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         this.lightbulb = service;
         this.mode = options?.controllerMode ?? 1 /* AdaptiveLightingControllerMode.AUTOMATIC */;
         this.customTemperatureAdjustment = options?.customTemperatureAdjustment ?? 0;
-        (0, assert_1.default)(this.lightbulb.testCharacteristic(Characteristic_1.Characteristic.ColorTemperature), "Lightbulb must have the ColorTemperature characteristic added!");
-        (0, assert_1.default)(this.lightbulb.testCharacteristic(Characteristic_1.Characteristic.Brightness), "Lightbulb must have the Brightness characteristic added!");
+        assert(this.lightbulb.testCharacteristic(Characteristic.ColorTemperature), 'Lightbulb must have the ColorTemperature characteristic added!');
+        assert(this.lightbulb.testCharacteristic(Characteristic.Brightness), 'Lightbulb must have the Brightness characteristic added!');
         this.adjustmentFactorChangedListener = this.handleAdjustmentFactorChanged.bind(this);
         this.characteristicManualWrittenChangeListener = this.handleCharacteristicManualWritten.bind(this);
     }
@@ -265,7 +280,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      * @private
      */
     controllerId() {
-        return "characteristic-transition" /* DefaultControllerType.CHARACTERISTIC_TRANSITION */ + "-" + this.lightbulb.getServiceId();
+        return `${"characteristic-transition" /* DefaultControllerType.CHARACTERISTIC_TRANSITION */}-${this.lightbulb.getServiceId()}`;
     }
     // ----------- PUBLIC API START -----------
     /**
@@ -305,7 +320,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         this.lastNotifiedHueValue = 0;
         this.didRunFirstInitializationStep = false;
         this.activeTransitionCount?.sendEventNotification(0);
-        debug("[%s] Disabling adaptive lighting", this.lightbulb.displayName);
+        debug('[%s] Disabling adaptive lighting', this.lightbulb.displayName);
     }
     /**
      * Returns the time where the current transition curve was started in epoch time millis.
@@ -314,7 +329,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      */
     getAdaptiveLightingStartTimeOfTransition() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
         return this.activeTransition.transitionStartMillis;
     }
@@ -328,19 +343,19 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      */
     getAdaptiveLightingTimeOffset() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
         return this.activeTransition.timeMillisOffset;
     }
     getAdaptiveLightingTransitionCurve() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
         return this.activeTransition.transitionCurve;
     }
     getAdaptiveLightingBrightnessMultiplierRange() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
         return this.activeTransition.brightnessAdjustmentRange;
     }
@@ -353,7 +368,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      */
     getAdaptiveLightingUpdateInterval() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
         return this.activeTransition.updateInterval;
     }
@@ -366,7 +381,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      */
     getAdaptiveLightingNotifyIntervalThreshold() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
         return this.activeTransition.notifyIntervalThreshold;
     }
@@ -385,7 +400,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         }
         else if (this.mode === 2 /* AdaptiveLightingControllerMode.MANUAL */) {
             if (!this.activeTransition) {
-                throw new Error("There is no active transition!");
+                throw new Error('There is no active transition!');
             }
             const update = {
                 transitionStartMillis: this.activeTransition.transitionStartMillis,
@@ -398,7 +413,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
             this.emit("update" /* AdaptiveLightingControllerEvents.UPDATE */, update);
         }
         else {
-            throw new Error("Unsupported adaptive lighting controller mode: " + this.mode);
+            throw new Error(`Unsupported adaptive lighting controller mode: ${this.mode}`);
         }
         if (!calledFromDeserializer) {
             this.stateChangeDelegate?.();
@@ -406,18 +421,18 @@ class AdaptiveLightingController extends events_1.EventEmitter {
     }
     handleAdaptiveLightingEnabled() {
         if (!this.activeTransition) {
-            throw new Error("There is no active transition!");
+            throw new Error('There is no active transition!');
         }
-        this.colorTemperatureCharacteristic = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.ColorTemperature);
-        this.brightnessCharacteristic = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.Brightness);
+        this.colorTemperatureCharacteristic = this.lightbulb.getCharacteristic(Characteristic.ColorTemperature);
+        this.brightnessCharacteristic = this.lightbulb.getCharacteristic(Characteristic.Brightness);
         this.colorTemperatureCharacteristic.on("change" /* CharacteristicEventTypes.CHANGE */, this.characteristicManualWrittenChangeListener);
         this.brightnessCharacteristic.on("change" /* CharacteristicEventTypes.CHANGE */, this.adjustmentFactorChangedListener);
-        if (this.lightbulb.testCharacteristic(Characteristic_1.Characteristic.Hue)) {
-            this.hueCharacteristic = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.Hue)
+        if (this.lightbulb.testCharacteristic(Characteristic.Hue)) {
+            this.hueCharacteristic = this.lightbulb.getCharacteristic(Characteristic.Hue)
                 .on("change" /* CharacteristicEventTypes.CHANGE */, this.characteristicManualWrittenChangeListener);
         }
-        if (this.lightbulb.testCharacteristic(Characteristic_1.Characteristic.Saturation)) {
-            this.saturationCharacteristic = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.Saturation)
+        if (this.lightbulb.testCharacteristic(Characteristic.Saturation)) {
+            this.saturationCharacteristic = this.lightbulb.getCharacteristic(Characteristic.Saturation)
                 .on("change" /* CharacteristicEventTypes.CHANGE */, this.characteristicManualWrittenChangeListener);
         }
     }
@@ -466,7 +481,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
             // we ignore write request which are the result of calls made to updateValue or sendEventNotification
             // or the result of a changed value returned by a read handler
             // or the change was done by the controller itself
-            debug("[%s] Received a manual write to an characteristic (newValue: %d, oldValue: %d, reason: %s). Thus disabling adaptive lighting!", this.lightbulb.displayName, change.newValue, change.oldValue, change.reason);
+            debug('[%s] Received a manual write to an characteristic (newValue: %d, oldValue: %d, reason: %s). Thus disabling adaptive lighting!', this.lightbulb.displayName, change.newValue, change.oldValue, change.reason);
             this.disableAdaptiveLighting();
         }
     }
@@ -476,7 +491,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      */
     getCurrentAdaptiveLightingTransitionPoint() {
         if (!this.activeTransition) {
-            throw new Error("Cannot calculate current transition point if no transition is active!");
+            throw new Error('Cannot calculate current transition point if no transition is active!');
         }
         // adjustedNow is the now() date corrected to the time of the initiating controller
         const adjustedNow = Date.now() - this.activeTransition.timeMillisOffset;
@@ -484,8 +499,8 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         const offset = adjustedNow - this.activeTransition.transitionStartMillis;
         let i = this.lastTransitionPointInfo?.curveIndex ?? 0;
         let lowerBoundTimeOffset = this.lastTransitionPointInfo?.lowerBoundTimeOffset ?? 0; // time offset to the lowerBound transition entry
-        let lowerBound = undefined;
-        let upperBound = undefined;
+        let lowerBound;
+        let upperBound;
         for (; i + 1 < this.activeTransition.transitionCurve.length; i++) {
             const lowerBound0 = this.activeTransition.transitionCurve[i];
             const upperBound0 = this.activeTransition.transitionCurve[i + 1];
@@ -519,15 +534,15 @@ class AdaptiveLightingController extends events_1.EventEmitter {
             lowerBoundTimeOffset: lowerBoundTimeOffset - lowerBound.transitionTime,
         };
         return {
-            lowerBoundTimeOffset: lowerBoundTimeOffset,
+            lowerBoundTimeOffset,
             transitionOffset: offset - lowerBoundTimeOffset,
-            lowerBound: lowerBound,
-            upperBound: upperBound,
+            lowerBound,
+            upperBound,
         };
     }
     scheduleNextUpdate(dryRun = false) {
         if (!this.activeTransition) {
-            throw new Error("tried scheduling transition when no transition was active!");
+            throw new Error('tried scheduling transition when no transition was active!');
         }
         if (!dryRun) {
             this.updateTimeout = undefined;
@@ -538,7 +553,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         }
         const transitionPoint = this.getCurrentAdaptiveLightingTransitionPoint();
         if (!transitionPoint) {
-            debug("[%s] Reached end of transition curve!", this.lightbulb.displayName);
+            debug('[%s] Reached end of transition curve!', this.lightbulb.displayName);
             if (!dryRun) {
                 // the transition schedule is only for 24 hours, we reached the end?
                 this.disableAdaptiveLighting();
@@ -554,7 +569,10 @@ class AdaptiveLightingController extends events_1.EventEmitter {
             interpolatedAdjustmentFactor = lowerBound.brightnessAdjustmentFactor;
         }
         else {
-            const timePercentage = (transitionPoint.transitionOffset - (lowerBound.duration ?? 0)) / upperBound.transitionTime;
+            // a transition time of zero means the upper bound is reached immediately (and avoids dividing by zero)
+            const timePercentage = upperBound.transitionTime > 0
+                ? (transitionPoint.transitionOffset - (lowerBound.duration ?? 0)) / upperBound.transitionTime
+                : 1;
             interpolatedTemperature = lowerBound.temperature + (upperBound.temperature - lowerBound.temperature) * timePercentage;
             interpolatedAdjustmentFactor = lowerBound.brightnessAdjustmentFactor
                 + (upperBound.brightnessAdjustmentFactor - lowerBound.brightnessAdjustmentFactor) * timePercentage;
@@ -563,11 +581,19 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         let temperature = Math.round(interpolatedTemperature + interpolatedAdjustmentFactor * adjustmentMultiplier);
         // apply any manually applied temperature adjustments
         temperature += this.customTemperatureAdjustment;
+        if (Number.isNaN(temperature)) { // infinite values are fine, they get clamped below
+            // e.g. the cached brightness value isn't a number; skip this step instead of throwing inside the update timer
+            debug('[%s] Skipping adaptive lighting update as the calculated temperature is %d (for brightness %d)', this.lightbulb.displayName, temperature, adjustmentMultiplier);
+            if (!dryRun) {
+                this.updateTimeout = setTimeout(this.scheduleNextUpdate.bind(this), Math.max(MINIMUM_UPDATE_INTERVAL, this.activeTransition.updateInterval));
+            }
+            return;
+        }
         const min = this.colorTemperatureCharacteristic?.props.minValue ?? 140;
         const max = this.colorTemperatureCharacteristic?.props.maxValue ?? 500;
         temperature = Math.max(min, Math.min(max, temperature));
-        const color = color_utils_1.ColorUtils.colorTemperatureToHueAndSaturation(temperature);
-        debug("[%s] Next temperature value is %d (for brightness %d adj: %s)", this.lightbulb.displayName, temperature, adjustmentMultiplier, this.customTemperatureAdjustment);
+        const color = ColorUtils.colorTemperatureToHueAndSaturation(temperature);
+        debug('[%s] Next temperature value is %d (for brightness %d adj: %s)', this.lightbulb.displayName, temperature, adjustmentMultiplier, this.customTemperatureAdjustment);
         const context = {
             controller: this,
             omitEventUpdate: true,
@@ -593,18 +619,18 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         if (this.hueCharacteristic) {
             this.hueCharacteristic.value = color.hue;
         }
-        this.colorTemperatureCharacteristic?.handleSetRequest(temperature, undefined, context).catch(reason => {
-            debug("[%s] Failed to next adaptive lighting transition point: %d", this.lightbulb.displayName, reason);
+        this.colorTemperatureCharacteristic?.handleSetRequest(temperature, undefined, context).catch((reason) => {
+            debug('[%s] Failed to next adaptive lighting transition point: %d', this.lightbulb.displayName, reason);
         });
         if (!this.activeTransition) {
-            console.warn("[" + this.lightbulb.displayName + "] Adaptive Lighting was probably disable my mistake by some call in " +
-                "the SET handler of the ColorTemperature characteristic! " +
-                "Please check that you don't call setValue/setCharacteristic on the Hue, Saturation or ColorTemperature characteristic!");
+            console.warn(`[${this.lightbulb.displayName}] Adaptive Lighting was probably disable my mistake by some call in `
+                + 'the SET handler of the ColorTemperature characteristic! '
+                + 'Please check that you don\'t call setValue/setCharacteristic on the Hue, Saturation or ColorTemperature characteristic!');
             return;
         }
         const now = Date.now();
         if (!dryRun && now - this.lastEventNotificationSent >= this.activeTransition.notifyIntervalThreshold) {
-            debug("[%s] Sending event notifications for current transition!", this.lightbulb.displayName);
+            debug('[%s] Sending event notifications for current transition!', this.lightbulb.displayName);
             this.lastEventNotificationSent = now;
             const eventContext = {
                 controller: this,
@@ -623,7 +649,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
             }
         }
         if (!dryRun) {
-            this.updateTimeout = setTimeout(this.scheduleNextUpdate.bind(this), this.activeTransition.updateInterval);
+            this.updateTimeout = setTimeout(this.scheduleNextUpdate.bind(this), Math.max(MINIMUM_UPDATE_INTERVAL, this.activeTransition.updateInterval));
         }
     }
     /**
@@ -635,7 +661,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
     /**
      * @private
      */
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    // eslint-disable-next-line unused-imports/no-unused-vars
     initWithServices(serviceMap) {
         // do nothing
     }
@@ -643,26 +669,29 @@ class AdaptiveLightingController extends events_1.EventEmitter {
      * @private
      */
     configureServices() {
-        this.supportedTransitionConfiguration = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.SupportedCharacteristicValueTransitionConfiguration);
-        this.transitionControl = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.CharacteristicValueTransitionControl)
-            .updateValue("");
-        this.activeTransitionCount = this.lightbulb.getCharacteristic(Characteristic_1.Characteristic.CharacteristicValueActiveTransitionCount)
+        this.supportedTransitionConfiguration = this.lightbulb.getCharacteristic(Characteristic.SupportedCharacteristicValueTransitionConfiguration);
+        this.transitionControl = this.lightbulb.getCharacteristic(Characteristic.CharacteristicValueTransitionControl)
+            .updateValue('');
+        this.activeTransitionCount = this.lightbulb.getCharacteristic(Characteristic.CharacteristicValueActiveTransitionCount)
             .updateValue(0);
         this.supportedTransitionConfiguration
             .onGet(this.handleSupportedTransitionConfigurationRead.bind(this));
         this.transitionControl
             .onGet(() => {
-            return this.buildTransitionControlResponseBuffer().toString("base64");
+            return this.buildTransitionControlResponseBuffer().toString('base64');
         })
-            .onSet(value => {
+            .onSet((value) => {
             try {
                 return this.handleTransitionControlWrite(value);
             }
             catch (error) {
-                console.warn(`[%s] DEBUG: '${value}'`);
-                console.warn("[%s] Encountered error on CharacteristicValueTransitionControl characteristic: " + error.stack);
+                if (error instanceof HapStatusError) {
+                    throw error; // the request was rejected on purpose, the active transition stays untouched
+                }
+                debug('[%s] Failed CharacteristicValueTransitionControl write: \'%s\'', this.lightbulb.displayName, value);
+                console.warn(`[${this.lightbulb.displayName}] Encountered error on CharacteristicValueTransitionControl characteristic: ${error.stack}`);
                 this.disableAdaptiveLighting();
-                throw new hapStatusError_1.HapStatusError(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
             }
         });
     }
@@ -719,14 +748,14 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         this.stateChangeDelegate = delegate;
     }
     handleSupportedTransitionConfigurationRead() {
-        const brightnessIID = this.lightbulb?.getCharacteristic(Characteristic_1.Characteristic.Brightness).iid;
-        const temperatureIID = this.lightbulb?.getCharacteristic(Characteristic_1.Characteristic.ColorTemperature).iid;
-        (0, assert_1.default)(brightnessIID, "iid for brightness characteristic is undefined");
-        (0, assert_1.default)(temperatureIID, "iid for temperature characteristic is undefined");
+        const brightnessIID = this.lightbulb?.getCharacteristic(Characteristic.Brightness).iid;
+        const temperatureIID = this.lightbulb?.getCharacteristic(Characteristic.ColorTemperature).iid;
+        assert(brightnessIID, 'iid for brightness characteristic is undefined');
+        assert(temperatureIID, 'iid for temperature characteristic is undefined');
         return tlv.encode(1 /* SupportedCharacteristicValueTransitionConfigurationsTypes.SUPPORTED_TRANSITION_CONFIGURATION */, [
             tlv.encode(1 /* SupportedValueTransitionConfigurationTypes.CHARACTERISTIC_IID */, tlv.writeVariableUIntLE(brightnessIID), 2 /* SupportedValueTransitionConfigurationTypes.TRANSITION_TYPE */, 1 /* TransitionType.BRIGHTNESS */),
             tlv.encode(1 /* SupportedValueTransitionConfigurationTypes.CHARACTERISTIC_IID */, tlv.writeVariableUIntLE(temperatureIID), 2 /* SupportedValueTransitionConfigurationTypes.TRANSITION_TYPE */, 2 /* TransitionType.COLOR_TEMPERATURE */),
-        ]).toString("base64");
+        ]).toString('base64');
     }
     buildTransitionControlResponseBuffer(time) {
         if (!this.activeTransition) {
@@ -735,21 +764,21 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         const active = this.activeTransition;
         const timeSinceStart = time ?? (Date.now() - active.timeMillisOffset - active.transitionStartMillis);
         const timeSinceStartBuffer = tlv.writeVariableUIntLE(timeSinceStart);
-        let parameters = tlv.encode(1 /* ValueTransitionParametersTypes.TRANSITION_ID */, uuid.write(active.transitionId), 2 /* ValueTransitionParametersTypes.START_TIME */, Buffer.from(active.transitionStartBuffer, "hex"));
+        let parameters = tlv.encode(1 /* ValueTransitionParametersTypes.TRANSITION_ID */, uuid.write(active.transitionId), 2 /* ValueTransitionParametersTypes.START_TIME */, Buffer.from(active.transitionStartBuffer, 'hex'));
         if (active.id3) {
             parameters = Buffer.concat([
                 parameters,
-                tlv.encode(3 /* ValueTransitionParametersTypes.UNKNOWN_3 */, Buffer.from(active.id3, "hex")),
+                tlv.encode(3 /* ValueTransitionParametersTypes.UNKNOWN_3 */, Buffer.from(active.id3, 'hex')),
             ]);
         }
         const status = tlv.encode(1 /* ValueTransitionConfigurationStatusTypes.CHARACTERISTIC_IID */, tlv.writeVariableUIntLE(active.iid), 2 /* ValueTransitionConfigurationStatusTypes.TRANSITION_PARAMETERS */, parameters, 3 /* ValueTransitionConfigurationStatusTypes.TIME_SINCE_START */, timeSinceStartBuffer);
         return tlv.encode(1 /* ValueTransitionConfigurationResponseTypes.VALUE_CONFIGURATION_STATUS */, status);
     }
     handleTransitionControlWrite(value) {
-        if (typeof value !== "string") {
-            throw new hapStatusError_1.HapStatusError(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
+        if (typeof value !== 'string') {
+            throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
         }
-        const tlvData = tlv.decode(Buffer.from(value, "base64"));
+        const tlvData = tlv.decode(Buffer.from(value, 'base64'));
         const responseBuffers = [];
         const readTransition = tlvData[1 /* TransitionControlTypes.READ_CURRENT_VALUE_TRANSITION_CONFIGURATION */];
         if (readTransition) {
@@ -765,22 +794,21 @@ class AdaptiveLightingController extends events_1.EventEmitter {
                 responseBuffers.push(updateTransitionResponse);
             }
         }
-        return Buffer.concat(responseBuffers).toString("base64");
+        return Buffer.concat(responseBuffers).toString('base64');
     }
     handleTransitionControlReadTransition(buffer) {
         const readTransition = tlv.decode(buffer);
         const iid = tlv.readVariableUIntLE(readTransition[1 /* ReadValueTransitionConfiguration.CHARACTERISTIC_IID */]);
         if (this.activeTransition) {
             if (this.activeTransition.iid !== iid) {
-                console.warn("[" + this.lightbulb.displayName + "] iid of current adaptive lighting transition (" + this.activeTransition.iid
-                    + ") doesn't match the requested one " + iid);
-                throw new hapStatusError_1.HapStatusError(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
+                console.warn(`[${this.lightbulb.displayName}] iid of current adaptive lighting transition (${this.activeTransition.iid}) doesn't match the requested one ${iid}`);
+                throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
             }
-            let parameters = tlv.encode(1 /* ValueTransitionParametersTypes.TRANSITION_ID */, uuid.write(this.activeTransition.transitionId), 2 /* ValueTransitionParametersTypes.START_TIME */, Buffer.from(this.activeTransition.transitionStartBuffer, "hex"));
+            let parameters = tlv.encode(1 /* ValueTransitionParametersTypes.TRANSITION_ID */, uuid.write(this.activeTransition.transitionId), 2 /* ValueTransitionParametersTypes.START_TIME */, Buffer.from(this.activeTransition.transitionStartBuffer, 'hex'));
             if (this.activeTransition.id3) {
                 parameters = Buffer.concat([
                     parameters,
-                    tlv.encode(3 /* ValueTransitionParametersTypes.UNKNOWN_3 */, Buffer.from(this.activeTransition.id3, "hex")),
+                    tlv.encode(3 /* ValueTransitionParametersTypes.UNKNOWN_3 */, Buffer.from(this.activeTransition.id3, 'hex')),
                 ]);
             }
             return tlv.encode(1 /* TransitionControlTypes.READ_CURRENT_VALUE_TRANSITION_CONFIGURATION */, tlv.encode(1 /* ValueTransitionConfigurationTypes.CHARACTERISTIC_IID */, tlv.writeVariableUIntLE(this.activeTransition.iid), 2 /* ValueTransitionConfigurationTypes.TRANSITION_PARAMETERS */, parameters, 3 /* ValueTransitionConfigurationTypes.UNKNOWN_3 */, 1, 5 /* ValueTransitionConfigurationTypes.TRANSITION_CURVE_CONFIGURATION */, tlv.encode(1 /* TransitionCurveConfigurationTypes.TRANSITION_ENTRY */, this.activeTransition.transitionCurve.map((entry, index, array) => {
@@ -797,7 +825,7 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         const transitionConfiguration = tlv.decode(updateTransition[1 /* UpdateValueTransitionConfigurationsTypes.VALUE_TRANSITION_CONFIGURATION */]);
         const iid = tlv.readVariableUIntLE(transitionConfiguration[1 /* ValueTransitionConfigurationTypes.CHARACTERISTIC_IID */]);
         if (!this.lightbulb.getCharacteristicByIID(iid)) {
-            throw new hapStatusError_1.HapStatusError(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
+            throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
         }
         const param3 = transitionConfiguration[3 /* ValueTransitionConfigurationTypes.UNKNOWN_3 */]?.readUInt8(0); // when present it is always 1
         if (!param3) { // if HomeKit just sends the iid, we consider that as "disable adaptive lighting" (assumption)
@@ -811,17 +839,19 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         const transitionId = parametersTLV[1 /* ValueTransitionParametersTypes.TRANSITION_ID */];
         const startTime = parametersTLV[2 /* ValueTransitionParametersTypes.START_TIME */];
         const id3 = parametersTLV[3 /* ValueTransitionParametersTypes.UNKNOWN_3 */]; // this may be undefined
-        const startTimeMillis = (0, time_1.epochMillisFromMillisSince2001_01_01Buffer)(startTime);
+        const startTimeMillis = epochMillisFromMillisSince2001_01_01Buffer(startTime);
         const timeMillisOffset = Date.now() - startTimeMillis;
         const transitionCurve = [];
-        let previous = undefined;
+        let previous;
         const transitions = curveConfiguration[1 /* TransitionCurveConfigurationTypes.TRANSITION_ENTRY */];
         for (const entry of transitions) {
             const tlvEntry = tlv.decode(entry);
             const adjustmentFactor = tlvEntry[1 /* TransitionEntryTypes.ADJUSTMENT_FACTOR */].readFloatLE(0);
             const value = tlvEntry[2 /* TransitionEntryTypes.VALUE */].readFloatLE(0);
             const transitionOffset = tlv.readVariableUIntLE(tlvEntry[3 /* TransitionEntryTypes.TRANSITION_OFFSET */]);
-            const duration = tlvEntry[4 /* TransitionEntryTypes.DURATION */] ? tlv.readVariableUIntLE(tlvEntry[4 /* TransitionEntryTypes.DURATION */]) : undefined;
+            const duration = tlvEntry[4 /* TransitionEntryTypes.DURATION */]
+                ? tlv.readVariableUIntLE(tlvEntry[4 /* TransitionEntryTypes.DURATION */])
+                : undefined;
             if (previous) {
                 previous.duration = duration;
             }
@@ -837,32 +867,33 @@ class AdaptiveLightingController extends events_1.EventEmitter {
         const minAdjustmentMultiplier = adjustmentMultiplierRange[1 /* TransitionAdjustmentMultiplierRange.MINIMUM_ADJUSTMENT_MULTIPLIER */].readUInt32LE(0);
         const maxAdjustmentMultiplier = adjustmentMultiplierRange[2 /* TransitionAdjustmentMultiplierRange.MAXIMUM_ADJUSTMENT_MULTIPLIER */].readUInt32LE(0);
         this.activeTransition = {
-            iid: iid,
+            iid,
             transitionStartMillis: startTimeMillis,
-            timeMillisOffset: timeMillisOffset,
+            timeMillisOffset,
             transitionId: uuid.unparse(transitionId),
-            transitionStartBuffer: startTime.toString("hex"),
-            id3: id3?.toString("hex"),
+            transitionStartBuffer: startTime.toString('hex'),
+            id3: id3?.toString('hex'),
             brightnessCharacteristicIID: adjustmentIID,
             brightnessAdjustmentRange: {
                 minBrightnessValue: minAdjustmentMultiplier,
                 maxBrightnessValue: maxAdjustmentMultiplier,
             },
-            transitionCurve: transitionCurve,
+            transitionCurve,
             updateInterval: updateInterval ?? 60000,
-            notifyIntervalThreshold: notifyIntervalThreshold,
+            notifyIntervalThreshold,
         };
+        // the saved position belongs to the previous curve
+        this.lastTransitionPointInfo = undefined;
         if (this.updateTimeout) {
             clearTimeout(this.updateTimeout);
             this.updateTimeout = undefined;
-            debug("[%s] Adaptive lighting was renewed.", this.lightbulb.displayName);
+            debug('[%s] Adaptive lighting was renewed.', this.lightbulb.displayName);
         }
         else {
-            debug("[%s] Adaptive lighting was enabled.", this.lightbulb.displayName);
+            debug('[%s] Adaptive lighting was enabled.', this.lightbulb.displayName);
         }
         this.handleActiveTransitionUpdated();
         return tlv.encode(2 /* TransitionControlTypes.UPDATE_VALUE_TRANSITION_CONFIGURATION */, this.buildTransitionControlResponseBuffer(0));
     }
 }
-exports.AdaptiveLightingController = AdaptiveLightingController;
 //# sourceMappingURL=AdaptiveLightingController.js.map

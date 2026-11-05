@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 /**
  * @group TLV8
  */

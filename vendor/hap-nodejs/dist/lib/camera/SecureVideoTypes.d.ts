@@ -615,4 +615,3 @@ export declare function encodeCameraZones(value: CameraZonesValue): Buffer;
  * @group Camera Secure Video
  */
 export declare function decodeCameraZones(buffer: Buffer): CameraZonesValue;
-//# sourceMappingURL=SecureVideoTypes.d.ts.map

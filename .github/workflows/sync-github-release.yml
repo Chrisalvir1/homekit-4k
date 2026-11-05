@@ -49,12 +49,15 @@ jobs:
           git fetch origin --tags
           if ! git rev-parse --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1; then
             if [[ "$EVENT_REF" == refs/heads/main ]]; then
-              echo "::notice::Waiting for tag $tag; release will be published after the tag is pushed."
-              echo "publish=false" >> "$GITHUB_OUTPUT"
-              exit 0
+              echo "::notice::Creating release tag $tag from canonical main."
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "$tag" -m "HOMEKIT 4K $tag"
+              git push origin "$tag"
+            else
+              echo "::error::Missing Git tag $tag."
+              exit 1
             fi
-            echo "::error::Missing Git tag $tag."
-            exit 1
           fi
           if ! git merge-base --is-ancestor "$(git rev-parse "refs/tags/$tag^{commit}")" HEAD; then
             echo "::error::Tag $tag is not part of main history. Merge its code into main before releasing."

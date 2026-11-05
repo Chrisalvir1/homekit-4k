@@ -1,4 +1,4 @@
-import { HAPFileStorage } from "./HAPFileStorage";
+import { HAPFileStorage } from './HAPFileStorage.js';
 /**
  * @group Model
  */

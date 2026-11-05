@@ -1,20 +1,6 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.encode = encode;
-exports.decode = decode;
-exports.decodeWithLists = decodeWithLists;
-exports.decodeList = decodeList;
-exports.readUInt64LE = readUInt64LE;
-exports.writeUInt32 = writeUInt32;
-exports.readUInt32 = readUInt32;
-exports.writeFloat32LE = writeFloat32LE;
-exports.writeUInt16 = writeUInt16;
-exports.readUInt16 = readUInt16;
-exports.readVariableUIntLE = readVariableUIntLE;
-exports.writeVariableUIntLE = writeVariableUIntLE;
-const tslib_1 = require("tslib");
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const hapCrypto = tslib_1.__importStar(require("../util/hapCrypto"));
+import assert from 'node:assert';
+import { Buffer } from 'node:buffer';
+import * as hapCrypto from '../util/hapCrypto.js';
 /**
  * Type Length Value encoding/decoding, used by HAP as a wire format.
  * https://en.wikipedia.org/wiki/Type-length-value
@@ -23,14 +9,13 @@ const EMPTY_TLV_TYPE = 0x00; // and empty tlv with id 0 is usually used as delim
 /**
  * @group TLV8
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function encode(type, data, ...args) {
+export function encode(type, data, ...args) {
     const encodedTLVBuffers = [];
     // coerce data to Buffer if needed
-    if (typeof data === "number") {
+    if (typeof data === 'number') {
         data = Buffer.from([data]);
     }
-    else if (typeof data === "string") {
+    else if (typeof data === 'string') {
         data = Buffer.from(data);
     }
     if (Array.isArray(data)) {
@@ -47,19 +32,28 @@ function encode(type, data, ...args) {
         }
     }
     else if (data.length <= 255) {
-        encodedTLVBuffers.push(Buffer.concat([Buffer.from([type, data.length]), data]));
+        encodedTLVBuffers.push(Buffer.concat([
+            Buffer.from([type, data.length]),
+            data,
+        ]));
     }
     else { // otherwise it doesn't fit into one tlv entry, thus we push multiple
         let leftBytes = data.length;
         let currentIndex = 0;
         for (; leftBytes > 0;) {
             if (leftBytes >= 255) {
-                encodedTLVBuffers.push(Buffer.concat([Buffer.from([type, 0xFF]), data.subarray(currentIndex, currentIndex + 255)]));
+                encodedTLVBuffers.push(Buffer.concat([
+                    Buffer.from([type, 0xFF]),
+                    data.subarray(currentIndex, currentIndex + 255),
+                ]));
                 leftBytes -= 255;
                 currentIndex += 255;
             }
             else {
-                encodedTLVBuffers.push(Buffer.concat([Buffer.from([type, leftBytes]), data.subarray(currentIndex)]));
+                encodedTLVBuffers.push(Buffer.concat([
+                    Buffer.from([type, leftBytes]),
+                    data.subarray(currentIndex),
+                ]));
                 leftBytes -= leftBytes;
             }
         }
@@ -85,21 +79,21 @@ function encode(type, data, ...args) {
  *
  * @group TLV8
  */
-function decode(buffer) {
-    (0, assert_1.default)(buffer instanceof Buffer, "Illegal argument. tlv.decode() expects Buffer type!");
+export function decode(buffer) {
+    assert(buffer instanceof Buffer, 'Illegal argument. tlv.decode() expects Buffer type!');
     const objects = {};
     let leftLength = buffer.length;
     let currentIndex = 0;
     for (; leftLength > 0;) {
         if (leftLength < 2) {
-            throw new Error("TLV decode failure: incomplete type/length header");
+            throw new Error('TLV decode failure: incomplete type/length header');
         }
         const type = buffer[currentIndex];
         const length = buffer[currentIndex + 1];
         currentIndex += 2;
         leftLength -= 2;
         if (length > leftLength) {
-            throw new Error("TLV decode failure: declared length " + length + " exceeds remaining buffer " + leftLength);
+            throw new Error(`TLV decode failure: declared length ${length} exceeds remaining buffer ${leftLength}`);
         }
         const data = buffer.subarray(currentIndex, currentIndex + length);
         if (objects[type]) {
@@ -122,7 +116,7 @@ function decode(buffer) {
  *
  * @group TLV8
  */
-function decodeWithLists(buffer) {
+export function decodeWithLists(buffer) {
     const result = {};
     let leftBytes = buffer.length;
     let readIndex = 0;
@@ -130,9 +124,15 @@ function decodeWithLists(buffer) {
     let lastLength = -1;
     let lastItemWasDelimiter = false;
     for (; leftBytes > 0;) {
+        if (leftBytes < 2) {
+            throw new Error('TLV decode failure: incomplete type/length header');
+        }
         const type = buffer.readUInt8(readIndex++);
         const length = buffer.readUInt8(readIndex++);
         leftBytes -= 2;
+        if (length > leftBytes) {
+            throw new Error(`TLV decode failure: declared length ${length} exceeds remaining buffer ${leftBytes}`);
+        }
         const data = buffer.subarray(readIndex, readIndex + length);
         readIndex += length;
         leftBytes -= length;
@@ -188,11 +188,11 @@ function decodeWithLists(buffer) {
  *
  * @group TLV8
  */
-function decodeList(data, entryStartId) {
+export function decodeList(data, entryStartId) {
     const objectsList = [];
     let leftLength = data.length;
     let currentIndex = 0;
-    let objects = undefined;
+    let objects;
     for (; leftLength > 0;) {
         const type = data[currentIndex]; // T
         const length = data[currentIndex + 1]; // L
@@ -204,7 +204,7 @@ function decodeList(data, entryStartId) {
             objects = {};
         }
         if (objects === undefined) {
-            throw new Error("Error parsing tlv list: Encountered uninitialized storage object");
+            throw new Error('Error parsing tlv list: Encountered uninitialized storage object');
         }
         if (objects[type]) { // append to buffer if we have already data for this type
             objects[type] = Buffer.concat([objects[type], value]);
@@ -223,7 +223,7 @@ function decodeList(data, entryStartId) {
 /**
  * @group TLV8
  */
-function readUInt64LE(buffer, offset = 0) {
+export function readUInt64LE(buffer, offset = 0) {
     const low = buffer.readUInt32LE(offset);
     // javascript doesn't allow to shift by 32(?), therefore we multiply here
     return buffer.readUInt32LE(offset + 4) * 0x100000000 + low;
@@ -232,7 +232,7 @@ function readUInt64LE(buffer, offset = 0) {
  * `writeUint32LE`
  * @group TLV8
  */
-function writeUInt32(value) {
+export function writeUInt32(value) {
     const buffer = Buffer.alloc(4);
     buffer.writeUInt32LE(value, 0);
     return buffer;
@@ -241,13 +241,13 @@ function writeUInt32(value) {
  * `readUInt32LE`
  * @group TLV8
  */
-function readUInt32(buffer) {
+export function readUInt32(buffer) {
     return buffer.readUInt32LE(0);
 }
 /**
  * @group TLV8
  */
-function writeFloat32LE(value) {
+export function writeFloat32LE(value) {
     const buffer = Buffer.alloc(4);
     buffer.writeFloatLE(value, 0);
     return buffer;
@@ -256,7 +256,7 @@ function writeFloat32LE(value) {
  * `writeUInt16LE`
  * @group TLV8
  */
-function writeUInt16(value) {
+export function writeUInt16(value) {
     const buffer = Buffer.alloc(2);
     buffer.writeUInt16LE(value, 0);
     return buffer;
@@ -265,7 +265,7 @@ function writeUInt16(value) {
  * `readUInt16LE`
  * @group TLV8
  */
-function readUInt16(buffer) {
+export function readUInt16(buffer) {
     return buffer.readUInt16LE(0);
 }
 /**
@@ -273,7 +273,7 @@ function readUInt16(buffer) {
  * @param buffer - The buffer to read from. It must have exactly the size of the given integer.
  * @group TLV8
  */
-function readVariableUIntLE(buffer) {
+export function readVariableUIntLE(buffer) {
     switch (buffer.length) {
         case 1:
             return buffer.readUInt8(0);
@@ -284,7 +284,7 @@ function readVariableUIntLE(buffer) {
         case 8:
             return readUInt64LE(buffer, 0);
         default:
-            throw new Error("Can't read uint LE with length " + buffer.length);
+            throw new Error(`Can't read uint LE with length ${buffer.length}`);
     }
 }
 /**
@@ -296,8 +296,8 @@ function readVariableUIntLE(buffer) {
  * @param number
  * @group TLV8
  */
-function writeVariableUIntLE(number) {
-    (0, assert_1.default)(number >= 0, "Can't encode a negative integer as unsigned integer");
+export function writeVariableUIntLE(number) {
+    assert(number >= 0, 'Can\'t encode a negative integer as unsigned integer');
     if (number <= 255) {
         const buffer = Buffer.alloc(1);
         buffer.writeUInt8(number, 0);

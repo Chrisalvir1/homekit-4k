@@ -1,11 +1,9 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.AccessControlManagement = exports.AccessControlEvent = exports.AccessLevel = void 0;
-const tslib_1 = require("tslib");
-const events_1 = require("events");
-const Characteristic_1 = require("../Characteristic");
-const Service_1 = require("../Service");
-const tlv = tslib_1.__importStar(require("../util/tlv"));
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import { Characteristic } from '../Characteristic.js';
+import { Service } from '../Service.js';
+import * as tlv from '../util/tlv.js';
+// eslint-disable-next-line no-restricted-syntax
 var AccessControlTypes;
 (function (AccessControlTypes) {
     AccessControlTypes[AccessControlTypes["PASSWORD"] = 1] = "PASSWORD";
@@ -17,7 +15,8 @@ var AccessControlTypes;
  *
  * @group Television
  */
-var AccessLevel;
+// eslint-disable-next-line no-restricted-syntax
+export var AccessLevel;
 (function (AccessLevel) {
     // noinspection JSUnusedGlobalSymbols
     /**
@@ -35,20 +34,21 @@ var AccessLevel;
     AccessLevel[AccessLevel["HOME_MEMBERS_ONLY"] = 1] = "HOME_MEMBERS_ONLY";
     // 2 seems to be also a valid value in the range, but never encountered it.
     // so don't know what's the use of it.
-})(AccessLevel || (exports.AccessLevel = AccessLevel = {}));
+})(AccessLevel || (AccessLevel = {}));
 /**
  * @group Television
  */
-var AccessControlEvent;
+// eslint-disable-next-line no-restricted-syntax
+export var AccessControlEvent;
 (function (AccessControlEvent) {
     AccessControlEvent["ACCESS_LEVEL_UPDATED"] = "update-control-level";
     AccessControlEvent["PASSWORD_SETTING_UPDATED"] = "update-password";
-})(AccessControlEvent || (exports.AccessControlEvent = AccessControlEvent = {}));
+})(AccessControlEvent || (AccessControlEvent = {}));
 /**
  * @group Television
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-class AccessControlManagement extends events_1.EventEmitter {
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class AccessControlManagement extends EventEmitter {
     accessControlService;
     /**
      * The current access level set for the Home
@@ -58,7 +58,7 @@ class AccessControlManagement extends events_1.EventEmitter {
     password; // undefined if passwordRequired = false
     constructor(password, service) {
         super();
-        this.accessControlService = service || new Service_1.Service.AccessControl();
+        this.accessControlService = service || new Service.AccessControl();
         this.setupServiceHandlers(password);
     }
     /**
@@ -86,9 +86,9 @@ class AccessControlManagement extends events_1.EventEmitter {
      */
     destroy() {
         this.removeAllListeners();
-        this.accessControlService.getCharacteristic(Characteristic_1.Characteristic.AccessControlLevel).removeOnSet();
-        if (this.accessControlService.testCharacteristic(Characteristic_1.Characteristic.PasswordSetting)) {
-            this.accessControlService.getCharacteristic(Characteristic_1.Characteristic.PasswordSetting).removeOnSet();
+        this.accessControlService.getCharacteristic(Characteristic.AccessControlLevel).removeOnSet();
+        if (this.accessControlService.testCharacteristic(Characteristic.PasswordSetting)) {
+            this.accessControlService.getCharacteristic(Characteristic.PasswordSetting).removeOnSet();
         }
     }
     handleAccessLevelChange(value) {
@@ -98,10 +98,10 @@ class AccessControlManagement extends events_1.EventEmitter {
         }, 0).unref();
     }
     handlePasswordChange(value) {
-        const data = Buffer.from(value, "base64");
+        const data = Buffer.from(value, 'base64');
         const objects = tlv.decode(data);
         if (objects[1 /* AccessControlTypes.PASSWORD */]) {
-            this.password = objects[1 /* AccessControlTypes.PASSWORD */].toString("utf8");
+            this.password = objects[1 /* AccessControlTypes.PASSWORD */].toString('utf8');
         }
         else {
             this.password = undefined;
@@ -113,15 +113,14 @@ class AccessControlManagement extends events_1.EventEmitter {
     }
     setupServiceHandlers(enabledPasswordCharacteristics) {
         // perms: [Perms.NOTIFY, Perms.PAIRED_READ, Perms.PAIRED_WRITE],
-        this.accessControlService.getCharacteristic(Characteristic_1.Characteristic.AccessControlLevel)
+        this.accessControlService.getCharacteristic(Characteristic.AccessControlLevel)
             .onSet(value => this.handleAccessLevelChange(value))
             .updateValue(0);
         if (enabledPasswordCharacteristics) {
-            this.accessControlService.getCharacteristic(Characteristic_1.Characteristic.PasswordSetting)
+            this.accessControlService.getCharacteristic(Characteristic.PasswordSetting)
                 .onSet(value => this.handlePasswordChange(value))
-                .updateValue("");
+                .updateValue('');
         }
     }
 }
-exports.AccessControlManagement = AccessControlManagement;
 //# sourceMappingURL=AccessControlManagement.js.map

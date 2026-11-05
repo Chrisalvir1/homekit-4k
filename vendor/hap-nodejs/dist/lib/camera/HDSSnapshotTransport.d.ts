@@ -1,5 +1,5 @@
-import { DataStreamManagement } from "../datastream";
-import type { SnapshotRequest } from "./RTPStreamManagement";
+import { DataStreamManagement } from "../datastream/index.js";
+import type { SnapshotRequest } from "./RTPStreamManagement.js";
 /**
  * Produces a JPEG snapshot for the secure video camera. The HAP image resource request passes the requested
  * size and reason, the HDS `ipcamera.snapshot` relay carries no such information and calls without a request.
@@ -35,4 +35,3 @@ export declare class HDSSnapshotTransport {
     private armTimeout;
     private finish;
 }
-//# sourceMappingURL=HDSSnapshotTransport.d.ts.map

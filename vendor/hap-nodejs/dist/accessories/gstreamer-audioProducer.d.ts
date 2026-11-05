@@ -1,7 +1,7 @@
-import { AudioCodecConfiguration, ErrorHandler, FrameHandler, SiriAudioStreamProducer } from "..";
-export type GStreamerOptions = {
+import { AudioCodecConfiguration, ErrorHandler, FrameHandler, SiriAudioStreamProducer } from '../index.js';
+export interface GStreamerOptions {
     alsaSrc: string;
-};
+}
 /**
  * SiriAudioStreamProducer utilizing gstreamer and alsa audio devices to create opus audio frames.
  *

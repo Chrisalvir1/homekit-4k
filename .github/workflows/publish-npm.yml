@@ -42,7 +42,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 11.25.0
+          version: 11.28.9
 
       - name: Verify release tag matches package version
         shell: bash
@@ -79,4 +79,4 @@ jobs:
             echo "${package_name}@${package_version} is already published; immutable version retained."
             exit 0
           fi
-          npm publish --access public --tag beta
+          npm publish --access public --tag latest

@@ -1,9 +1,6 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.DoorbellController = void 0;
-const Characteristic_1 = require("../Characteristic");
-const Service_1 = require("../Service");
-const CameraController_1 = require("./CameraController");
+import { Characteristic } from '../Characteristic.js';
+import { Service } from '../Service.js';
+import { CameraController } from './CameraController.js';
 /**
  * The `DoorbellController` to efficiently manage doorbell implementations with HAP-NodeJS.
  *
@@ -16,7 +13,7 @@ const CameraController_1 = require("./CameraController");
  *
  * @group Doorbell
  */
-class DoorbellController extends CameraController_1.CameraController {
+export class DoorbellController extends CameraController {
     doorbellService;
     doorbellServiceExternallySupplied = false;
     /**
@@ -38,7 +35,7 @@ class DoorbellController extends CameraController_1.CameraController {
      * Call this method to signal a doorbell button press.
      */
     ringDoorbell() {
-        this.doorbellService.updateCharacteristic(Characteristic_1.Characteristic.ProgrammableSwitchEvent, Characteristic_1.Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS);
+        this.doorbellService.updateCharacteristic(Characteristic.ProgrammableSwitchEvent, Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS);
     }
     constructServices() {
         if (this.doorbellOptions?.externalDoorbellService) {
@@ -46,7 +43,7 @@ class DoorbellController extends CameraController_1.CameraController {
             this.doorbellServiceExternallySupplied = true;
         }
         else {
-            this.doorbellService = new Service_1.Service.Doorbell(this.doorbellOptions?.name ?? "", "");
+            this.doorbellService = new Service.Doorbell(this.doorbellOptions?.name ?? '', '');
         }
         this.doorbellService.setPrimaryService();
         const serviceMap = super.constructServices();
@@ -68,7 +65,7 @@ class DoorbellController extends CameraController_1.CameraController {
         else {
             this.doorbellService = result.serviceMap.doorbell;
             if (!this.doorbellService) { // see NOTICE above
-                this.doorbellService = new Service_1.Service.Doorbell(this.doorbellOptions?.name ?? "", "");
+                this.doorbellService = new Service.Doorbell(this.doorbellOptions?.name ?? '', '');
                 result.serviceMap.doorbell = this.doorbellService;
                 result.updated = true;
             }
@@ -78,7 +75,7 @@ class DoorbellController extends CameraController_1.CameraController {
             return result.serviceMap;
         }
     }
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    // eslint-disable-next-line unused-imports/no-unused-vars
     migrateFromDoorbell(serviceMap) {
         return false;
     }
@@ -93,10 +90,9 @@ class DoorbellController extends CameraController_1.CameraController {
     }
     configureServices() {
         super.configureServices();
-        this.doorbellService.getCharacteristic(Characteristic_1.Characteristic.ProgrammableSwitchEvent)
+        this.doorbellService.getCharacteristic(Characteristic.ProgrammableSwitchEvent)
             .onGet(() => null); // a value of null represent nothing is pressed
         this.doorbellOptions = undefined;
     }
 }
-exports.DoorbellController = DoorbellController;
 //# sourceMappingURL=DoorbellController.js.map

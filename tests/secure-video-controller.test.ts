@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as hap from '@homebridge/hap-nodejs';
 import type { CameraRecordingDelegate, MultiTierRTPStreamingDelegate, WebRTCStreamingDelegate } from '@homebridge/hap-nodejs';
+import { ed25519Sign, ed25519Verify } from '@homebridge/hap-nodejs/dist/lib/util/hapCrypto.js';
 import { makeSecureVideoController } from '../src/accessories/HapCameraAccessory.ts';
 
 test('real HAP accessory registers SecureVideoController with the WebRTC and RTP delegates connected', async () => {
@@ -58,7 +59,35 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
   assert.equal(saved?.operatingModeIndicator, hap.Characteristic.CameraOperatingModeIndicator.DISABLE,
     'HAP controller state must serialize the user-selected indicator setting');
   controller.deserialize(saved!);
-  assert.equal(indicator.value, false,
-    'HAP controller restores the selected indicator state');
+  assert.equal(Boolean(indicator.value), false,
+    'HAP controller restores the selected indicator state as disabled');
+
+  const information = accessory.getService(hap.Service.AccessoryInformation)!;
+  const hapNodeVersion = hap.HAPLibraryVersion().match(/^\d+\.\d+\.\d+/u)?.[0] ?? hap.HAPLibraryVersion();
+  const firmwareRevision = `0.6.31 HAP Node ${hapNodeVersion}`;
+  information.setCharacteristic(hap.Characteristic.FirmwareRevision, firmwareRevision);
+  assert.equal(information.getCharacteristic(hap.Characteristic.FirmwareRevision).value, firmwareRevision,
+    'real HAP accepts the clean plugin/HAP Node firmware revision exposed to Apple Home');
+
   accessory.removeController(controller);
+});
+
+
+test('HAP 2.3.0 native Ed25519 accepts the 64-byte TweetNaCl key layout persisted by 2.2.3', () => {
+  // RFC 8032 test vector 1. HAP 2.2.3/tweetnacl persisted secret keys as
+  // 32-byte seed + 32-byte public key; 2.3.0 must continue accepting it.
+  const seed = Buffer.from('9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60', 'hex');
+  const publicKey = Buffer.from('d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a', 'hex');
+  const legacySecretKey = Buffer.concat([seed, publicKey]);
+  const expectedSignature = Buffer.from(
+    'e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155' +
+    '5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b',
+    'hex',
+  );
+
+  const signature = ed25519Sign(Buffer.alloc(0), legacySecretKey);
+  assert.deepEqual(signature, expectedSignature,
+    'native HAP 2.3.0 signing must preserve the exact Ed25519 result for a legacy TweetNaCl secret key');
+  assert.equal(ed25519Verify(Buffer.alloc(0), signature, publicKey), true,
+    'native HAP 2.3.0 verification must accept the legacy paired public-key format');
 });

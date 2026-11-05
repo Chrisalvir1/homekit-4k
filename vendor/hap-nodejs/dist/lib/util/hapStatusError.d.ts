@@ -1,4 +1,4 @@
-import { HAPStatus } from "../HAPServer";
+import { HAPStatus } from '../HAPServer.js';
 /**
  * Throws a HAP status error that is sent back to HomeKit.
  *

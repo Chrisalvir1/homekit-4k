@@ -1,26 +1,24 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.HAPConnection = exports.HAPConnectionEvent = exports.HAPConnectionState = exports.EventedHTTPServer = exports.EventedHTTPServerEvent = exports.HAPEncryption = void 0;
-const tslib_1 = require("tslib");
-const domain_formatter_1 = require("@homebridge/ciao/lib/util/domain-formatter");
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const events_1 = require("events");
-const http_1 = tslib_1.__importDefault(require("http"));
-const net_1 = tslib_1.__importDefault(require("net"));
-const os_1 = tslib_1.__importDefault(require("os"));
-const hapCrypto = tslib_1.__importStar(require("./hapCrypto"));
-const net_utils_1 = require("./net-utils");
-const uuid = tslib_1.__importStar(require("./uuid"));
-const debug = (0, debug_1.default)("HAP-NodeJS:EventedHTTPServer");
-const debugCon = (0, debug_1.default)("HAP-NodeJS:EventedHTTPServer:Connection");
-const debugEvents = (0, debug_1.default)("HAP-NodeJS:EventEmitter");
+/* global NodeJS */
+import assert from 'node:assert';
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import { getNetAddress } from '@homebridge/ciao/lib/util/domain-formatter.js';
+import createDebug from 'debug';
+import * as hapCrypto from './hapCrypto.js';
+import { getOSLoopbackAddressIfAvailable } from './net-utils.js';
+import * as uuid from './uuid.js';
+const debug = createDebug('HAP-NodeJS:EventedHTTPServer');
+const debugCon = createDebug('HAP-NodeJS:EventedHTTPServer:Connection');
+const debugEvents = createDebug('HAP-NodeJS:EventEmitter');
 /**
  * Simple struct to hold vars needed to support HAP encryption.
  *
  * @group Cryptography
  */
-class HAPEncryption {
+export class HAPEncryption {
     clientPublicKey;
     secretKey;
     publicKey;
@@ -41,17 +39,17 @@ class HAPEncryption {
         this.controllerToAccessoryKey = Buffer.alloc(0);
     }
 }
-exports.HAPEncryption = HAPEncryption;
 /**
  * @group HAP Accessory Server
  */
-var EventedHTTPServerEvent;
+// eslint-disable-next-line no-restricted-syntax
+export var EventedHTTPServerEvent;
 (function (EventedHTTPServerEvent) {
     EventedHTTPServerEvent["LISTENING"] = "listening";
     EventedHTTPServerEvent["CONNECTION_OPENED"] = "connection-opened";
     EventedHTTPServerEvent["REQUEST"] = "request";
     EventedHTTPServerEvent["CONNECTION_CLOSED"] = "connection-closed";
-})(EventedHTTPServerEvent || (exports.EventedHTTPServerEvent = EventedHTTPServerEvent = {}));
+})(EventedHTTPServerEvent || (EventedHTTPServerEvent = {}));
 /**
  * EventedHTTPServer provides an HTTP-like server that supports HAP "extensions" for security and events.
  *
@@ -71,8 +69,8 @@ var EventedHTTPServerEvent;
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-class EventedHTTPServer extends events_1.EventEmitter {
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class EventedHTTPServer extends EventEmitter {
     static CONNECTION_TIMEOUT_LIMIT = 16; // if we have more (or equal) # connections we start the timeout
     static MAX_CONNECTION_IDLE_TIME = 60 * 60 * 1000; // 1h
     tcpServer;
@@ -89,27 +87,28 @@ class EventedHTTPServer extends events_1.EventEmitter {
     connectionLoggingInterval;
     constructor() {
         super();
-        this.tcpServer = net_1.default.createServer();
+        this.tcpServer = net.createServer();
     }
     scheduleNextConnectionIdleTimeout() {
         this.connectionIdleTimeout = undefined;
         if (!this.tcpServer.listening) {
             return;
         }
-        debug("Running idle timeout timer...");
-        const currentTime = new Date().getTime();
-        let nextTimeout = -1;
+        debug('Running idle timeout timer...');
+        const currentTime = Date.now();
+        let nextTimeout = Infinity; // the connection which reaches the idle time first
         for (const connection of this.connections) {
             const timeDelta = currentTime - connection.lastSocketOperation;
             if (timeDelta >= EventedHTTPServer.MAX_CONNECTION_IDLE_TIME) {
-                debug("[%s] Closing connection as it was inactive for " + timeDelta + "ms");
+                debug(`[%s] Closing connection as it was inactive for ${timeDelta}ms`, connection.remoteAddress);
                 connection.close();
             }
             else {
-                nextTimeout = Math.max(nextTimeout, EventedHTTPServer.MAX_CONNECTION_IDLE_TIME - timeDelta);
+                nextTimeout = Math.min(nextTimeout, EventedHTTPServer.MAX_CONNECTION_IDLE_TIME - timeDelta);
             }
         }
-        if (this.connections.size >= EventedHTTPServer.CONNECTION_TIMEOUT_LIMIT) {
+        // without a connection left to time out, the next connection which reaches the limit starts the timer again
+        if (this.connections.size >= EventedHTTPServer.CONNECTION_TIMEOUT_LIMIT && nextTimeout !== Infinity) {
             this.connectionIdleTimeout = setTimeout(this.scheduleNextConnectionIdleTimeout.bind(this), nextTimeout);
         }
     }
@@ -119,17 +118,19 @@ class EventedHTTPServer extends events_1.EventEmitter {
     listen(targetPort, hostname) {
         this.tcpServer.listen(targetPort, hostname, () => {
             const address = this.tcpServer.address(); // address() is only a string when listening to unix domain sockets
-            debug("Server listening on %s:%s", address.family === "IPv6" ? `[${address.address}]` : address.address, address.port);
+            debug('Server listening on %s:%s', address.family === 'IPv6'
+                ? `[${address.address}]`
+                : address.address, address.port);
             this.connectionLoggingInterval = setInterval(() => {
                 const connectionInformation = [...this.connections]
                     .map(connection => `${connection.remoteAddress}:${connection.remotePort}`)
-                    .join(", ");
-                debug("Currently %d hap connections open: %s", this.connections.size, connectionInformation);
+                    .join(', ');
+                debug('Currently %d hap connections open: %s', this.connections.size, connectionInformation);
             }, 60_000);
             this.connectionLoggingInterval.unref();
             this.emit("listening" /* EventedHTTPServerEvent.LISTENING */, address.port, address.address);
         });
-        this.tcpServer.on("connection", this.onConnection.bind(this));
+        this.tcpServer.on('connection', this.onConnection.bind(this));
     }
     stop() {
         if (this.connectionLoggingInterval != null) {
@@ -158,19 +159,32 @@ class EventedHTTPServer extends events_1.EventEmitter {
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
      * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
-     *   Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
+     * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     broadcastEvent(aid, iid, value, originator, immediateDelivery) {
         for (const connection of this.connections) {
             if (connection === originator) {
-                debug("[%s] Muting event '%s' notification for this connection since it originated here.", connection.remoteAddress, aid + "." + iid);
+                debug('[%s] Muting event \'%s\' notification for this connection since it originated here.', connection.remoteAddress, `${aid}.${iid}`);
                 continue;
             }
             connection.sendEvent(aid, iid, value, immediateDelivery);
         }
     }
+    /**
+     * Removes the event registrations every connection holds for the accessory with the given aid.
+     *
+     * @param aid - The accessory id of the accessory.
+     * @returns the instance ids of the removed registrations, once for every connection that held one.
+     */
+    disableEventNotificationsForAccessory(aid) {
+        const iids = [];
+        for (const connection of this.connections) {
+            iids.push(...connection.disableEventNotificationsForAccessory(aid));
+        }
+        return iids;
+    }
     onConnection(socket) {
-        // eslint-disable-next-line @typescript-eslint/no-use-before-define
+        // eslint-disable-next-line ts/no-use-before-define
         const connection = new HAPConnection(this, socket);
         connection.on("request" /* HAPConnectionEvent.REQUEST */, (request, response) => {
             this.emit("request" /* EventedHTTPServerEvent.REQUEST */, connection, request, response);
@@ -178,7 +192,7 @@ class EventedHTTPServer extends events_1.EventEmitter {
         connection.on("authenticated" /* HAPConnectionEvent.AUTHENTICATED */, this.handleConnectionAuthenticated.bind(this, connection));
         connection.on("closed" /* HAPConnectionEvent.CLOSED */, this.handleConnectionClose.bind(this, connection));
         this.connections.add(connection);
-        debug("[%s] New connection from client on interface %s (%s)", connection.remoteAddress, connection.networkInterface, connection.localAddress);
+        debug('[%s] New connection from client on interface %s (%s)', connection.remoteAddress, connection.networkInterface, connection.localAddress);
         this.emit("connection-opened" /* EventedHTTPServerEvent.CONNECTION_OPENED */, connection);
         if (this.connections.size >= EventedHTTPServer.CONNECTION_TIMEOUT_LIMIT && !this.connectionIdleTimeout) {
             this.scheduleNextConnectionIdleTimeout();
@@ -228,12 +242,12 @@ class EventedHTTPServer extends events_1.EventEmitter {
         }
     }
 }
-exports.EventedHTTPServer = EventedHTTPServer;
 /**
  * @private
  * @group HAP Accessory Server
  */
-var HAPConnectionState;
+// eslint-disable-next-line no-restricted-syntax
+export var HAPConnectionState;
 (function (HAPConnectionState) {
     HAPConnectionState[HAPConnectionState["CONNECTING"] = 0] = "CONNECTING";
     HAPConnectionState[HAPConnectionState["FULLY_SET_UP"] = 1] = "FULLY_SET_UP";
@@ -243,22 +257,23 @@ var HAPConnectionState;
     HAPConnectionState[HAPConnectionState["TO_BE_TEARED_DOWN"] = 3] = "TO_BE_TEARED_DOWN";
     HAPConnectionState[HAPConnectionState["CLOSING"] = 4] = "CLOSING";
     HAPConnectionState[HAPConnectionState["CLOSED"] = 5] = "CLOSED";
-})(HAPConnectionState || (exports.HAPConnectionState = HAPConnectionState = {}));
+})(HAPConnectionState || (HAPConnectionState = {}));
 /**
  * @group HAP Accessory Server
  */
-var HAPConnectionEvent;
+// eslint-disable-next-line no-restricted-syntax
+export var HAPConnectionEvent;
 (function (HAPConnectionEvent) {
     HAPConnectionEvent["REQUEST"] = "request";
     HAPConnectionEvent["AUTHENTICATED"] = "authenticated";
     HAPConnectionEvent["CLOSED"] = "closed";
-})(HAPConnectionEvent || (exports.HAPConnectionEvent = HAPConnectionEvent = {}));
+})(HAPConnectionEvent || (HAPConnectionEvent = {}));
 /**
  * Manages a single iOS-initiated HTTP connection during its lifetime.
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-class HAPConnection extends events_1.EventEmitter {
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class HAPConnection extends EventEmitter {
     /**
      * Delay in milliseconds before queued (non-immediate) characteristic event notifications are coalesced and flushed on
      * the connection. HAP batches regular events so a burst of value changes produces a single notification rather than one
@@ -266,7 +281,13 @@ class HAPConnection extends events_1.EventEmitter {
      */
     static EVENT_COALESCING_DELAY = 250;
     /**
-     * @private file-private API
+     * Local addresses {@link getLocalNetworkInterface} has already warned about. An address can stay unmatchable for
+     * good - Node.js leaves out interfaces that are up but have no link, like an unused docker0 bridge - and then
+     * every connection to it would repeat the same warning.
+     */
+    static unmatchedLocalAddresses = new Set();
+    /**
+     * @private
      */
     server;
     sessionID; // uuid unique to every HAP connection
@@ -280,9 +301,14 @@ class HAPConnection extends events_1.EventEmitter {
     httpSocket; // set when in state FULLY_SET_UP
     internalHttpServerPort;
     internalHttpServerAddress;
-    lastSocketOperation = new Date().getTime();
+    lastSocketOperation = Date.now();
     pendingClientSocketData = Buffer.alloc(0); // data received from client before HTTP proxy is fully setup
     handlingRequest = false; // true while we are composing an HTTP response (so events can wait)
+    /**
+     * Byte offset in the stream read by {@link httpSocket} at which the last finished HTTP response ends.
+     * The internal HTTP server hands us a response in chunks of at most 64 KiB, so the first chunk is not the whole response.
+     */
+    httpResponseEnd;
     username; // username is unique to every user in the home, basically identifies an Apple ID
     encryption; // created in handlePairVerifyStepOne
     srpServer;
@@ -300,61 +326,64 @@ class HAPConnection extends events_1.EventEmitter {
     constructor(server, clientSocket) {
         super();
         this.server = server;
-        this.sessionID = uuid.generate(clientSocket.remoteAddress + ":" + clientSocket.remotePort);
+        this.sessionID = uuid.generate(`${clientSocket.remoteAddress}:${clientSocket.remotePort}`);
         this.localAddress = clientSocket.localAddress;
         this.remoteAddress = clientSocket.remoteAddress; // cache because it becomes undefined in 'onClientSocketClose'
         this.remotePort = clientSocket.remotePort;
         this.networkInterface = HAPConnection.getLocalNetworkInterface(clientSocket);
         // clientSocket is the socket connected to the actual iOS device
         this.tcpSocket = clientSocket;
-        this.tcpSocket.on("data", this.onTCPSocketData.bind(this));
-        this.tcpSocket.on("close", this.onTCPSocketClose.bind(this));
+        this.tcpSocket.on('data', this.onTCPSocketData.bind(this));
+        this.tcpSocket.on('close', this.onTCPSocketClose.bind(this));
         // we MUST register for this event, otherwise the error will bubble up to the top and crash the node process entirely.
-        this.tcpSocket.on("error", this.onTCPSocketError.bind(this));
+        this.tcpSocket.on('error', this.onTCPSocketError.bind(this));
         this.tcpSocket.setNoDelay(true); // disable Nagle algorithm
         // "HAP accessory servers must not use keepalive messages, which periodically wake up iOS devices".
         // Thus, we don't configure any tcp keepalive
         // create our internal HTTP server for this connection that we will proxy data to and from
-        this.internalHttpServer = http_1.default.createServer();
+        this.internalHttpServer = http.createServer();
         this.internalHttpServer.timeout = 0; // clients expect to hold connections open as long as they want
         this.internalHttpServer.keepAliveTimeout = 0; // workaround for https://github.com/nodejs/node/issues/13391
-        this.internalHttpServer.on("listening", this.onHttpServerListening.bind(this));
-        this.internalHttpServer.on("request", this.handleHttpServerRequest.bind(this));
-        this.internalHttpServer.on("error", this.onHttpServerError.bind(this));
+        this.internalHttpServer.on('listening', this.onHttpServerListening.bind(this));
+        this.internalHttpServer.on('connection', this.onHttpServerConnection.bind(this));
+        this.internalHttpServer.on('request', this.handleHttpServerRequest.bind(this));
+        this.internalHttpServer.on('error', this.onHttpServerError.bind(this));
         // close event is added later on the "connect" event as possible listen retries would throw unnecessary close events
-        this.internalHttpServer.listen(0, this.internalHttpServerAddress = (0, net_utils_1.getOSLoopbackAddressIfAvailable)());
+        this.internalHttpServer.listen(0, this.internalHttpServerAddress = HAPConnection.internalHttpServerListenAddress());
     }
     debugListenerRegistration(event, registration = true, beforeCount = -1) {
-        const stackTrace = new Error().stack.split("\n")[3];
+        // eslint-disable-next-line unicorn/error-message -- only here to capture the stack
+        const stackTrace = new Error().stack.split('\n')[3];
         const eventCount = this.listeners(event).length;
-        const tabs1 = event === "authenticated" /* HAPConnectionEvent.AUTHENTICATED */ ? "\t" : "\t\t";
-        const tabs2 = !registration ? "\t" : "\t\t";
-        // eslint-disable-next-line max-len
-        debugEvents(`[${this.remoteAddress}] ${registration ? "Registered" : "Unregistered"} event '${String(event).toUpperCase()}' ${tabs1}(total: ${eventCount}${!registration ? " Before: " + beforeCount : ""}) ${tabs2}${stackTrace}`);
+        const tabs1 = event === "authenticated" /* HAPConnectionEvent.AUTHENTICATED */
+            ? '\t'
+            : '\t\t';
+        const tabs2 = !registration
+            ? '\t'
+            : '\t\t';
+        debugEvents(`[${this.remoteAddress}] ${registration ? 'Registered' : 'Unregistered'} event '${String(event).toUpperCase()}' ${tabs1}(total: ${eventCount}${!registration
+            ? ` Before: ${beforeCount}`
+            : ''}) ${tabs2}${stackTrace}`);
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     on(event, listener) {
         const result = super.on(event, listener);
         this.debugListenerRegistration(event);
         return result;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     addListener(event, listener) {
         const result = super.addListener(event, listener);
         this.debugListenerRegistration(event);
         return result;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     removeListener(event, listener) {
         const beforeCount = this.listeners(event).length;
         const result = super.removeListener(event, listener);
         this.debugListenerRegistration(event, false, beforeCount);
         return result;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     off(event, listener) {
-        const result = super.off(event, listener);
         const beforeCount = this.listeners(event).length;
+        const result = super.off(event, listener);
         this.debugListenerRegistration(event, false, beforeCount);
         return result;
     }
@@ -392,17 +421,17 @@ class HAPConnection extends events_1.EventEmitter {
         }
     }
     sendEvent(aid, iid, value, immediateDelivery) {
-        (0, assert_1.default)(aid != null, "HAPConnection.sendEvent: aid must be defined!");
-        (0, assert_1.default)(iid != null, "HAPConnection.sendEvent: iid must be defined!");
-        const eventName = aid + "." + iid;
+        assert(aid != null, 'HAPConnection.sendEvent: aid must be defined!');
+        assert(iid != null, 'HAPConnection.sendEvent: iid must be defined!');
+        const eventName = `${aid}.${iid}`;
         if (!this.registeredEvents.has(eventName)) {
             // non verified connections can't register events, so this case is covered!
             return;
         }
         const event = {
-            aid: aid,
-            iid: iid,
-            value: value,
+            aid,
+            iid,
+            value,
         };
         if (immediateDelivery) {
             // some characteristics are required to deliver notifications immediately
@@ -456,13 +485,16 @@ class HAPConnection extends events_1.EventEmitter {
             characteristics: [],
         };
         for (const queuedEvent of this.queuedEvents) {
-            if (!this.registeredEvents.has(queuedEvent.aid + "." + queuedEvent.iid)) {
+            if (!this.registeredEvents.has(`${queuedEvent.aid}.${queuedEvent.iid}`)) {
                 continue; // client unregistered that event in the meantime
             }
             eventData.characteristics.push(queuedEvent);
         }
         this.queuedEvents.splice(0, this.queuedEvents.length);
         this.eventsQueuedForImmediateDelivery = false;
+        if (eventData.characteristics.length === 0) {
+            return; // the client unregistered every queued event in the meantime
+        }
         this.writeEventNotification(eventData);
     }
     /**
@@ -473,27 +505,44 @@ class HAPConnection extends events_1.EventEmitter {
      * @param notification - The event which should be sent out
      */
     writeEventNotification(notification) {
-        debugCon("[%s] Sending HAP event notifications %o", this.remoteAddress, notification.characteristics);
-        (0, assert_1.default)(!this.handlingRequest, "Can't write event notifications while handling a request!");
+        debugCon('[%s] Sending HAP event notifications %o', this.remoteAddress, notification.characteristics);
+        assert(!this.handlingRequest, 'Can\'t write event notifications while handling a request!');
         // Apple backend processes events in reverse order, so we need to reverse the array
         // so that events are processed in chronological order.
         notification.characteristics.reverse();
-        const dataBuffer = Buffer.from(JSON.stringify(notification), "utf8");
-        const header = Buffer.from("EVENT/1.0 200 OK\r\n" +
-            "Content-Type: application/hap+json\r\n" +
-            "Content-Length: " + dataBuffer.length + "\r\n" +
-            "\r\n", "utf8");
+        const dataBuffer = Buffer.from(JSON.stringify(notification), 'utf8');
+        const header = Buffer.from('EVENT/1.0 200 OK\r\n'
+            + 'Content-Type: application/hap+json\r\n'
+            + `Content-Length: ${dataBuffer.length}\r\n`
+            + '\r\n', 'utf8');
         const buffer = Buffer.concat([header, dataBuffer]);
         this.tcpSocket.write(this.encrypt(buffer), this.handleTCPSocketWriteFulfilled.bind(this));
     }
     enableEventNotifications(aid, iid) {
-        this.registeredEvents.add(aid + "." + iid);
+        this.registeredEvents.add(`${aid}.${iid}`);
     }
     disableEventNotifications(aid, iid) {
-        this.registeredEvents.delete(aid + "." + iid);
+        this.registeredEvents.delete(`${aid}.${iid}`);
+    }
+    /**
+     * Removes all event registrations of this connection for the accessory with the given aid.
+     *
+     * @param aid - The accessory id of the accessory.
+     * @returns the instance ids of the removed registrations.
+     */
+    disableEventNotificationsForAccessory(aid) {
+        const prefix = `${aid}.`;
+        const iids = [];
+        for (const event of this.registeredEvents) {
+            if (event.startsWith(prefix)) {
+                this.registeredEvents.delete(event);
+                iids.push(parseInt(event.slice(prefix.length), 10));
+            }
+        }
+        return iids;
     }
     hasEventNotifications(aid, iid) {
-        return this.registeredEvents.has(aid + "." + iid);
+        return this.registeredEvents.has(`${aid}.${iid}`);
     }
     getRegisteredEvents() {
         return this.registeredEvents;
@@ -520,24 +569,26 @@ class HAPConnection extends events_1.EventEmitter {
     }
     onHttpServerListening() {
         const addressInfo = this.internalHttpServer.address(); // address() is only a string when listening to unix domain sockets
-        const addressString = addressInfo.family === "IPv6" ? `[${addressInfo.address}]` : addressInfo.address;
+        const addressString = addressInfo.family === 'IPv6'
+            ? `[${addressInfo.address}]`
+            : addressInfo.address;
         this.internalHttpServerPort = addressInfo.port;
-        debugCon("[%s] Internal HTTP server listening on %s:%s", this.remoteAddress, addressString, addressInfo.port);
-        this.internalHttpServer.on("close", this.onHttpServerClose.bind(this));
+        debugCon('[%s] Internal HTTP server listening on %s:%s', this.remoteAddress, addressString, addressInfo.port);
+        this.internalHttpServer.on('close', this.onHttpServerClose.bind(this));
         // now we can establish a connection to this running HTTP server for proxying data
-        this.httpSocket = net_1.default.createConnection(this.internalHttpServerPort, this.internalHttpServerAddress); // previously we used addressInfo.address
+        this.httpSocket = net.createConnection(this.internalHttpServerPort, this.internalHttpServerAddress); // previously we used addressInfo.address
         this.httpSocket.setNoDelay(true); // disable Nagle algorithm
-        this.httpSocket.on("data", this.handleHttpServerResponse.bind(this));
+        this.httpSocket.on('data', this.handleHttpServerResponse.bind(this));
         // we MUST register for this event, otherwise the error will bubble up to the top and crash the node process entirely.
-        this.httpSocket.on("error", this.onHttpSocketError.bind(this));
-        this.httpSocket.on("close", this.onHttpSocketClose.bind(this));
-        this.httpSocket.on("connect", () => {
+        this.httpSocket.on('error', this.onHttpSocketError.bind(this));
+        this.httpSocket.on('close', this.onHttpSocketClose.bind(this));
+        this.httpSocket.on('connect', () => {
             // we are now fully set up:
             //  - clientSocket is connected to the iOS device
             //  - serverSocket is connected to the httpServer
             //  - ready to proxy data!
             this.state = 1 /* HAPConnectionState.FULLY_SET_UP */;
-            debugCon("[%s] Internal HTTP socket connected. HAPConnection now fully set up!", this.remoteAddress);
+            debugCon('[%s] Internal HTTP socket connected. HAPConnection now fully set up!', this.remoteAddress);
             // start by flushing any pending buffered data received from the client while we were setting up
             if (this.pendingClientSocketData && this.pendingClientSocketData.length > 0) {
                 this.httpSocket.write(this.pendingClientSocketData);
@@ -555,14 +606,12 @@ class HAPConnection extends events_1.EventEmitter {
             return;
         }
         this.handlingRequest = true; // reverted to false once response was sent out
-        this.lastSocketOperation = new Date().getTime();
-        console.info("[HK4K-HAP-DIAG] inbound", JSON.stringify({ remote: this.remoteAddress, bytes: data.length, encrypted: !!(this.encryption && this.encryption.controllerToAccessoryKey.length > 0), authenticated: this.isAuthenticated() }));
+        this.lastSocketOperation = Date.now();
         try {
             data = this.decrypt(data);
         }
         catch (error) { // decryption and/or verification failed, disconnect the client
-            console.info("[HK4K-HAP-DIAG] decrypt-failed", JSON.stringify({ remote: this.remoteAddress, error: error instanceof Error ? error.message : String(error) }));
-            debugCon("[%s] Error occurred trying to decrypt incoming packet: %s", this.remoteAddress, error.message);
+            debugCon('[%s] Error occurred trying to decrypt incoming packet: %s', this.remoteAddress, error.message);
             this.close();
             return;
         }
@@ -574,17 +623,45 @@ class HAPConnection extends events_1.EventEmitter {
         }
     }
     /**
+     * The internal HTTP server listens on a loopback port which any local process can connect to. Only our own proxy
+     * socket may use it: a request on any other socket would run with the pairing state of this connection.
+     */
+    isProxySocket(socket) {
+        return this.httpSocket?.localPort !== undefined
+            && socket.remotePort === this.httpSocket.localPort
+            && socket.remoteAddress === this.httpSocket.localAddress;
+    }
+    onHttpServerConnection(socket) {
+        // the server can see our proxy socket before its "connect" event told us its local port, so until then
+        // a foreign socket is left to handleHttpServerRequest, which only runs once the proxy is connected
+        if (this.httpSocket?.localPort !== undefined && !this.isProxySocket(socket)) {
+            debugCon('[%s] Rejected a connection to the internal HTTP server from %s:%s', this.remoteAddress, socket.remoteAddress, socket.remotePort);
+            socket.destroy();
+        }
+    }
+    /**
      * This event handler is called when the internal http server receives a request.
      * Meaning we received data from the HomeKit controller in {@link onTCPSocketData}, which then send the
      * data unencrypted to the internal http server. And now it landed here, fully parsed as a http request.
      */
     handleHttpServerRequest(request, response) {
+        if (!this.isProxySocket(request.socket)) {
+            // a socket which connected before our proxy socket did, so onHttpServerConnection couldn't tell it apart yet
+            debugCon('[%s] Rejected a request on the internal HTTP server which did not come through the proxy socket', this.remoteAddress);
+            request.socket.destroy();
+            return;
+        }
         if (this.state > 2 /* HAPConnectionState.AUTHENTICATED */) {
             // don't accept data of a connection which is about to be closed or already closed
             return;
         }
-        debugCon("[%s] HTTP request: %s", this.remoteAddress, request.url);
+        debugCon('[%s] HTTP request: %s', this.remoteAddress, request.url);
         request.socket.setNoDelay(true);
+        response.once('finish', () => {
+            // the response was handed to the server side of the proxy socket: it ends at the bytes written so far
+            this.httpResponseEnd = request.socket.bytesWritten;
+            this.handleHttpResponseCompleteIfReceived();
+        });
         this.emit("request" /* HAPConnectionEvent.REQUEST */, request, response);
     }
     /**
@@ -595,7 +672,19 @@ class HAPConnection extends events_1.EventEmitter {
     handleHttpServerResponse(data) {
         data = this.encrypt(data);
         this.tcpSocket.write(data, this.handleTCPSocketWriteFulfilled.bind(this));
-        debugCon("[%s] HTTP Response is finished", this.remoteAddress);
+        this.handleHttpResponseCompleteIfReceived();
+    }
+    /**
+     * Called when a response finished and whenever a chunk of it was forwarded to the HomeKit controller.
+     * Event notifications may only be written once every byte of the response went out, otherwise they would land
+     * in the middle of its body.
+     */
+    handleHttpResponseCompleteIfReceived() {
+        if (this.httpResponseEnd === undefined || this.httpSocket.bytesRead < this.httpResponseEnd) {
+            return;
+        }
+        this.httpResponseEnd = undefined;
+        debugCon('[%s] HTTP Response is finished', this.remoteAddress);
         this.handlingRequest = false;
         if (this.state === 3 /* HAPConnectionState.TO_BE_TEARED_DOWN */) {
             setTimeout(() => this.close(), 10);
@@ -609,15 +698,20 @@ class HAPConnection extends events_1.EventEmitter {
         }
     }
     handleTCPSocketWriteFulfilled() {
-        this.lastSocketOperation = new Date().getTime();
+        this.lastSocketOperation = Date.now();
     }
     onTCPSocketError(err) {
-        debugCon("[%s] Client connection error: %s", this.remoteAddress, err.message);
+        debugCon('[%s] Client connection error: %s', this.remoteAddress, err.message);
         // onTCPSocketClose will be called next
     }
     onTCPSocketClose() {
         this.state = 5 /* HAPConnectionState.CLOSED */;
-        debugCon("[%s] Client connection closed", this.remoteAddress);
+        debugCon('[%s] Client connection closed', this.remoteAddress);
+        if (this.timedWriteTimeout) {
+            clearTimeout(this.timedWriteTimeout);
+            this.timedWriteTimeout = undefined;
+            this.timedWritePid = undefined;
+        }
         if (this.httpSocket) {
             this.httpSocket.destroy();
         }
@@ -626,43 +720,43 @@ class HAPConnection extends events_1.EventEmitter {
         this.removeAllListeners(); // cleanup listeners, we are officially dead now
     }
     onHttpServerError(err) {
-        debugCon("[%s] HTTP server error: %s", this.remoteAddress, err.message);
-        if (err.code === "EADDRINUSE") {
+        debugCon('[%s] HTTP server error: %s', this.remoteAddress, err.message);
+        if (err.code === 'EADDRINUSE') {
             this.internalHttpServerPort = undefined;
             this.internalHttpServer.close();
-            this.internalHttpServer.listen(0, this.internalHttpServerAddress = (0, net_utils_1.getOSLoopbackAddressIfAvailable)());
+            this.internalHttpServer.listen(0, this.internalHttpServerAddress = HAPConnection.internalHttpServerListenAddress());
         }
     }
     onHttpServerClose() {
-        debugCon("[%s] HTTP server was closed", this.remoteAddress);
+        debugCon('[%s] HTTP server was closed', this.remoteAddress);
         // make sure the iOS side is closed as well
         this.close();
     }
     onHttpSocketError(err) {
-        debugCon("[%s] HTTP connection error: ", this.remoteAddress, err.message);
+        debugCon('[%s] HTTP connection error: ', this.remoteAddress, err.message);
         // onHttpSocketClose will be called next
     }
     onHttpSocketClose() {
-        debugCon("[%s] HTTP connection was closed", this.remoteAddress);
+        debugCon('[%s] HTTP connection was closed', this.remoteAddress);
         // we only support a single long-lived connection to our internal HTTP server. Since it's closed,
         // we'll need to shut it down entirely.
         this.internalHttpServer.close();
     }
     getLocalAddress(ipVersion) {
-        const interfaceDetails = os_1.default.networkInterfaces()[this.networkInterface];
+        const interfaceDetails = os.networkInterfaces()[this.networkInterface];
         if (!interfaceDetails) {
-            throw new Error("Could not find " + ipVersion + " address for interface " + this.networkInterface);
+            throw new Error(`Could not find ${ipVersion} address for interface ${this.networkInterface}`);
         }
         // Find our first local IPv4 address.
-        if (ipVersion === "ipv4") {
-            const ipv4Info = interfaceDetails.find(info => info.family === "IPv4");
+        if (ipVersion === 'ipv4') {
+            const ipv4Info = interfaceDetails.find(info => info.family === 'IPv4');
             if (ipv4Info) {
                 return ipv4Info.address;
             }
-            throw new Error("Could not find " + ipVersion + " address for interface " + this.networkInterface + ".");
+            throw new Error(`Could not find ${ipVersion} address for interface ${this.networkInterface}.`);
         }
         let localUniqueAddress;
-        for (const v6entry of interfaceDetails.filter(entry => entry.family === "IPv6")) {
+        for (const v6entry of interfaceDetails.filter(entry => entry.family === 'IPv6')) {
             if (!v6entry.scopeid) {
                 return v6entry.address;
             }
@@ -671,26 +765,33 @@ class HAPConnection extends events_1.EventEmitter {
         if (localUniqueAddress) {
             return localUniqueAddress;
         }
-        throw new Error("Could not find " + ipVersion + " address for interface " + this.networkInterface);
+        throw new Error(`Could not find ${ipVersion} address for interface ${this.networkInterface}`);
+    }
+    /**
+     * The internal HTTP server must only ever be reachable locally. If no loopback interface could be detected,
+     * we still bind to the IPv4 loopback address instead of letting Node.js listen on every interface.
+     */
+    static internalHttpServerListenAddress() {
+        return getOSLoopbackAddressIfAvailable() ?? '127.0.0.1';
     }
     static getLocalNetworkInterface(socket) {
         let localAddress = socket.localAddress;
         // Grab the list of network interfaces.
-        const interfaces = os_1.default.networkInterfaces();
+        const interfaces = os.networkInterfaces();
         // Default to the first non-loopback interface we see.
-        const defaultInterface = () => Object.entries(interfaces).find(([, addresses]) => addresses?.some(address => !address.internal))?.[0] ?? "unknown";
+        const defaultInterface = () => Object.entries(interfaces).find(([, addresses]) => addresses?.some(address => !address.internal))?.[0] ?? 'unknown';
         // No local address return our default.
         if (!localAddress) {
             return defaultInterface();
         }
         // Handle IPv4-mapped IPv6 addresses.
-        localAddress = localAddress.replace(/^::ffff:/i, "");
+        localAddress = localAddress.replace(/^::ffff:/i, '');
         // Handle edge cases where we have an IPv4-mapped IPv6 address without the requisite prefix.
         if (/^::(?:\d{1,3}\.){3}\d{1,3}$/.test(localAddress)) {
-            localAddress = localAddress.replace(/^::/, "");
+            localAddress = localAddress.replace(/^::/, '');
         }
         // Handle link-local IPv6 addresses.
-        localAddress = localAddress.split("%")[0];
+        localAddress = localAddress.split('%')[0];
         // Let's find an exact match using the IP.
         for (const [name, addresses] of Object.entries(interfaces)) {
             if (addresses?.some(({ address }) => address === localAddress)) {
@@ -698,17 +799,24 @@ class HAPConnection extends events_1.EventEmitter {
             }
         }
         // We couldn't find an interface to match the address from above, so we attempt to match subnets (see https://github.com/homebridge/HAP-NodeJS/issues/847).
-        const family = net_1.default.isIPv4(localAddress) ? "IPv4" : "IPv6";
+        const family = net.isIPv4(localAddress)
+            ? 'IPv4'
+            : 'IPv6';
         // Let's find a match based on the subnet.
         for (const [name, addresses] of Object.entries(interfaces)) {
-            if (addresses?.some(entry => entry.family === family && (0, domain_formatter_1.getNetAddress)(localAddress, entry.netmask) === (0, domain_formatter_1.getNetAddress)(entry.address, entry.netmask))) {
+            if (addresses?.some(entry => entry.family === family && getNetAddress(localAddress, entry.netmask) === getNetAddress(entry.address, entry.netmask))) {
                 return name;
             }
         }
-        console.log("WARNING: unable to determine which interface to use for socket coming from " + socket.remoteAddress + ":" + socket.remotePort + " to " +
-            socket.localAddress + ".");
+        const message = `unable to determine which interface to use for socket coming from ${socket.remoteAddress}:${socket.remotePort} to ${socket.localAddress}.`;
+        if (HAPConnection.unmatchedLocalAddresses.has(localAddress)) {
+            debugCon(message);
+        }
+        else {
+            HAPConnection.unmatchedLocalAddresses.add(localAddress);
+            console.log(`WARNING: ${message} Using the default interface. This is only logged once per address.`);
+        }
         return defaultInterface();
     }
 }
-exports.HAPConnection = HAPConnection;
 //# sourceMappingURL=eventedhttp.js.map

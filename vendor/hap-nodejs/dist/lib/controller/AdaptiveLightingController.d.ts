@@ -1,6 +1,6 @@
-import { EventEmitter } from "events";
-import { Lightbulb } from "../definitions";
-import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from "./Controller";
+import { EventEmitter } from 'node:events';
+import { Lightbulb } from '../definitions/index.js';
+import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from './Controller.js';
 /**
  * @group Adaptive Lighting
  */
@@ -30,7 +30,7 @@ export interface ActiveAdaptiveLightingTransition {
     transitionId: string;
     /**
      * Start of transition in milliseconds from 2001-01-01 00:00:00; unsigned 64 bit LE integer
-     * @private as it is a 64 bit integer, we just store the buffer to not have the struggle to encode/decode 64 bit int in JavaScript
+     * @private
      */
     transitionStartBuffer: string;
     /**
@@ -197,19 +197,19 @@ export declare interface AdaptiveLightingController {
      * @param event
      * @param listener
      */
-    on(event: "update", listener: (update: AdaptiveLightingControllerUpdate) => void): this;
+    on(event: 'update', listener: (update: AdaptiveLightingControllerUpdate) => void): this;
     /**
      * See {@link AdaptiveLightingControllerEvents.DISABLED}
      *
      * @param event
      * @param listener
      */
-    on(event: "disable", listener: () => void): this;
+    on(event: 'disable', listener: () => void): this;
     /**
      * See {@link AdaptiveLightingControllerUpdate}
      */
-    emit(event: "update", update: AdaptiveLightingControllerUpdate): boolean;
-    emit(event: "disable"): boolean;
+    emit(event: 'update', update: AdaptiveLightingControllerUpdate): boolean;
+    emit(event: 'disable'): boolean;
 }
 /**
  * @group Adaptive Lighting

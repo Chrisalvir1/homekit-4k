@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -107,6 +108,15 @@ export declare class DataStreamReader {
     constructor(data: Buffer);
     finished(): void;
     decompressData(index: number): any;
+    /**
+     * Remembers a decoded value, so a later back-reference tag (`0xA0 + index`) can point to it.
+     *
+     * Apple doesn't document this format (it is their OPACK encoding). The rule we follow comes from the
+     * reverse-engineered implementation in pyatv (https://github.com/postlund/pyatv, `pyatv/support/opack.py`):
+     * only values whose encoding is longer than one byte are tracked. Values encoded in the tag byte alone
+     * (true, false, null, -1, the integers 0-39, the empty string and empty data) are never tracked.
+     * The {@link DataStreamWriter} follows the same rule, so both agree on the index of every value.
+     */
     private trackData;
     private ensureLength;
     readTag(): number;
@@ -144,6 +154,11 @@ export declare class DataStreamReader {
  */
 export declare class DataStreamWriter {
     private static readonly chunkSize;
+    /**
+     * Highest index which can be written as a single back-reference tag (`0xA0 + index`).
+     * pyatv (see DataStreamReader.trackData) only uses 0xA0-0xC0 like this; 0xC1-0xC4 are followed by a longer index.
+     */
+    private static readonly maxDirectReferenceIndex;
     private data;
     private writerIndex;
     private writtenData;

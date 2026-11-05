@@ -1,12 +1,10 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.HAPStorage = void 0;
-const node_fs_1 = require("node:fs");
-const HAPFileStorage_1 = require("./HAPFileStorage");
+/* global NodeJS */
+import { accessSync, constants } from 'node:fs';
+import { HAPFileStorage } from './HAPFileStorage.js';
 /**
  * @group Model
  */
-class HAPStorage {
+export class HAPStorage {
     static INSTANCE = new HAPStorage();
     localStore;
     customStoragePath;
@@ -18,7 +16,7 @@ class HAPStorage {
     }
     storage() {
         if (!this.localStore) {
-            this.localStore = new HAPFileStorage_1.HAPFileStorage();
+            this.localStore = new HAPFileStorage();
             if (this.customStoragePath) {
                 this.localStore.initSync({
                     dir: this.customStoragePath,
@@ -52,28 +50,27 @@ class HAPStorage {
             return;
         }
         try {
-            (0, node_fs_1.accessSync)(dir, node_fs_1.constants.W_OK);
+            accessSync(dir, constants.W_OK);
         }
         catch (error) {
             const code = error.code;
             // Only a permission problem is worth warning about. A missing directory
             // is not: HAPFileStorage creates it during init, so ENOENT here means we
             // are looking at a path it never used rather than a broken install.
-            if (code !== "EACCES" && code !== "EPERM") {
+            if (code !== 'EACCES' && code !== 'EPERM') {
                 return;
             }
             console.warn(`HAP-NodeJS WARNING: The persist directory '${dir}' is not writable (${code}). `
-                + "Accessories will fail to publish or will lose their pairing state. This usually means the files are "
-                + "owned by a different user than the one running HAP-NodeJS — check the ownership and permissions of "
-                + "that directory and its contents.");
+                + 'Accessories will fail to publish or will lose their pairing state. This usually means the files are '
+                + 'owned by a different user than the one running HAP-NodeJS — check the ownership and permissions of '
+                + 'that directory and its contents.');
         }
     }
     setCustomStoragePath(path) {
         if (this.localStore) {
-            throw new Error("Cannot change storage path after it has already been initialized!");
+            throw new Error('Cannot change storage path after it has already been initialized!');
         }
         this.customStoragePath = path;
     }
 }
-exports.HAPStorage = HAPStorage;
 //# sourceMappingURL=HAPStorage.js.map

@@ -1,8 +1,9 @@
-import { EventEmitter } from "events";
-import { SrpServer } from "fast-srp-hap";
-import { IncomingMessage, ServerResponse } from "http";
-import { AddressInfo, Socket } from "net";
-import { CharacteristicValue, Nullable, SessionIdentifier } from "../../types";
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { AddressInfo, Socket } from 'node:net';
+import { SrpServer } from 'fast-srp-hap';
+import { CharacteristicValue, Nullable, SessionIdentifier } from '../../types.js';
 /**
  * @group HAP Accessory Server
  */
@@ -39,14 +40,14 @@ export declare const enum EventedHTTPServerEvent {
     CONNECTION_CLOSED = "connection-closed"
 }
 export declare interface EventedHTTPServer {
-    on(event: "listening", listener: (port: number, address: string) => void): this;
-    on(event: "connection-opened", listener: (connection: HAPConnection) => void): this;
-    on(event: "request", listener: (connection: HAPConnection, request: IncomingMessage, response: ServerResponse) => void): this;
-    on(event: "connection-closed", listener: (connection: HAPConnection) => void): this;
-    emit(event: "listening", port: number, address: string): boolean;
-    emit(event: "connection-opened", connection: HAPConnection): boolean;
-    emit(event: "request", connection: HAPConnection, request: IncomingMessage, response: ServerResponse): boolean;
-    emit(event: "connection-closed", connection: HAPConnection): boolean;
+    on(event: 'listening', listener: (port: number, address: string) => void): this;
+    on(event: 'connection-opened', listener: (connection: HAPConnection) => void): this;
+    on(event: 'request', listener: (connection: HAPConnection, request: IncomingMessage, response: ServerResponse) => void): this;
+    on(event: 'connection-closed', listener: (connection: HAPConnection) => void): this;
+    emit(event: 'listening', port: number, address: string): boolean;
+    emit(event: 'connection-opened', connection: HAPConnection): boolean;
+    emit(event: 'request', connection: HAPConnection, request: IncomingMessage, response: ServerResponse): boolean;
+    emit(event: 'connection-closed', connection: HAPConnection): boolean;
 }
 /**
  * EventedHTTPServer provides an HTTP-like server that supports HAP "extensions" for security and events.
@@ -97,9 +98,16 @@ export declare class EventedHTTPServer extends EventEmitter {
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
      * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
-     *   Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
+     * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     broadcastEvent(aid: number, iid: number, value: Nullable<CharacteristicValue>, originator?: HAPConnection, immediateDelivery?: boolean): void;
+    /**
+     * Removes the event registrations every connection holds for the accessory with the given aid.
+     *
+     * @param aid - The accessory id of the accessory.
+     * @returns the instance ids of the removed registrations, once for every connection that held one.
+     */
+    disableEventNotificationsForAccessory(aid: number): number[];
     private onConnection;
     private handleConnectionAuthenticated;
     private handleConnectionClose;
@@ -136,12 +144,12 @@ export declare const enum HAPConnectionEvent {
     CLOSED = "closed"
 }
 export declare interface HAPConnection {
-    on(event: "request", listener: (request: IncomingMessage, response: ServerResponse) => void): this;
-    on(event: "authenticated", listener: (username: HAPUsername) => void): this;
-    on(event: "closed", listener: () => void): this;
-    emit(event: "request", request: IncomingMessage, response: ServerResponse): boolean;
-    emit(event: "authenticated", username: HAPUsername): boolean;
-    emit(event: "closed"): boolean;
+    on(event: 'request', listener: (request: IncomingMessage, response: ServerResponse) => void): this;
+    on(event: 'authenticated', listener: (username: HAPUsername) => void): this;
+    on(event: 'closed', listener: () => void): this;
+    emit(event: 'request', request: IncomingMessage, response: ServerResponse): boolean;
+    emit(event: 'authenticated', username: HAPUsername): boolean;
+    emit(event: 'closed'): boolean;
 }
 /**
  * Manages a single iOS-initiated HTTP connection during its lifetime.
@@ -155,7 +163,13 @@ export declare class HAPConnection extends EventEmitter {
      */
     static readonly EVENT_COALESCING_DELAY = 250;
     /**
-     * @private file-private API
+     * Local addresses {@link getLocalNetworkInterface} has already warned about. An address can stay unmatchable for
+     * good - Node.js leaves out interfaces that are up but have no link, like an unused docker0 bridge - and then
+     * every connection to it would repeat the same warning.
+     */
+    private static readonly unmatchedLocalAddresses;
+    /**
+     * @private
      */
     readonly server: EventedHTTPServer;
     readonly sessionID: SessionIdentifier;
@@ -172,6 +186,11 @@ export declare class HAPConnection extends EventEmitter {
     lastSocketOperation: number;
     private pendingClientSocketData?;
     private handlingRequest;
+    /**
+     * Byte offset in the stream read by {@link httpSocket} at which the last finished HTTP response ends.
+     * The internal HTTP server hands us a response in chunks of at most 64 KiB, so the first chunk is not the whole response.
+     */
+    private httpResponseEnd?;
     username?: HAPUsername;
     encryption?: HAPEncryption;
     srpServer?: SrpServer;
@@ -215,6 +234,13 @@ export declare class HAPConnection extends EventEmitter {
     private writeEventNotification;
     enableEventNotifications(aid: number, iid: number): void;
     disableEventNotifications(aid: number, iid: number): void;
+    /**
+     * Removes all event registrations of this connection for the accessory with the given aid.
+     *
+     * @param aid - The accessory id of the accessory.
+     * @returns the instance ids of the removed registrations.
+     */
+    disableEventNotificationsForAccessory(aid: number): number[];
     hasEventNotifications(aid: number, iid: number): boolean;
     getRegisteredEvents(): Set<EventName>;
     clearRegisteredEvents(): void;
@@ -227,6 +253,12 @@ export declare class HAPConnection extends EventEmitter {
      */
     private onTCPSocketData;
     /**
+     * The internal HTTP server listens on a loopback port which any local process can connect to. Only our own proxy
+     * socket may use it: a request on any other socket would run with the pairing state of this connection.
+     */
+    private isProxySocket;
+    private onHttpServerConnection;
+    /**
      * This event handler is called when the internal http server receives a request.
      * Meaning we received data from the HomeKit controller in {@link onTCPSocketData}, which then send the
      * data unencrypted to the internal http server. And now it landed here, fully parsed as a http request.
@@ -238,6 +270,12 @@ export declare class HAPConnection extends EventEmitter {
      * In this method we have to encrypt and forward the message back to the HomeKit controller.
      */
     private handleHttpServerResponse;
+    /**
+     * Called when a response finished and whenever a chunk of it was forwarded to the HomeKit controller.
+     * Event notifications may only be written once every byte of the response went out, otherwise they would land
+     * in the middle of its body.
+     */
+    private handleHttpResponseCompleteIfReceived;
     private handleTCPSocketWriteFulfilled;
     private onTCPSocketError;
     private onTCPSocketClose;
@@ -245,7 +283,12 @@ export declare class HAPConnection extends EventEmitter {
     private onHttpServerClose;
     private onHttpSocketError;
     private onHttpSocketClose;
-    getLocalAddress(ipVersion: "ipv4" | "ipv6"): string;
+    getLocalAddress(ipVersion: 'ipv4' | 'ipv6'): string;
+    /**
+     * The internal HTTP server must only ever be reachable locally. If no loopback interface could be detected,
+     * we still bind to the IPv4 loopback address instead of letting Node.js listen on every interface.
+     */
+    private static internalHttpServerListenAddress;
     private static getLocalNetworkInterface;
 }
 //# sourceMappingURL=eventedhttp.d.ts.map
