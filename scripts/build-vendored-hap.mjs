@@ -135,8 +135,8 @@ async function prepare230() {
 
   const charSource = await readFile(join(overlayPackageRoot, 'src/lib/definitions/SecureVideoCharacteristicDefinitions.ts'), 'utf8');
   const serviceSource = await readFile(join(overlayPackageRoot, 'src/lib/definitions/SecureVideoServiceDefinitions.ts'), 'utf8');
-  const charNames = [...charSource.matchAll(/export class\\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
-  const serviceNames = [...serviceSource.matchAll(/export class\\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
+  const charNames = [...charSource.matchAll(/export class\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
+  const serviceNames = [...serviceSource.matchAll(/export class\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
   await writeFile(join(packageRoot, 'dist/lib/definitions/SecureVideoCharacteristicDefinitions.d.ts'), declarationModule(charSource, 'characteristic'));
   await writeFile(join(packageRoot, 'dist/lib/definitions/SecureVideoServiceDefinitions.d.ts'), declarationModule(serviceSource, 'service'));
   await addStaticDefinitionTypes(
