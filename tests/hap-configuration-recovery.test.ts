@@ -6,6 +6,9 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 interface Info {
+  username: string; displayName: string; pincode: string; setupID: string;
+  signSk: Buffer; signPk: Buffer;
+  pairedClients: Record<string, { publicKey: Buffer; permission: number }>;
   configHash: string; configVersion: number; lastFirmwareVersion: string;
   save(): void;
   addPairedClient(id: string, key: Buffer, permission: number): void;
@@ -62,9 +65,16 @@ function fixture() {
     return exports;
   }
   const infoModule = load('model/AccessoryInfo.js', { './HAPStorage': { HAPStorage: { storage: () => ({
+    getItem(key: string) {
+      const value = files.get(key);
+      return value === undefined ? undefined : JSON.parse(value);
+    },
     setItemSync(key: string, value: unknown) { writes++; if (failure) throw failure; files.set(key, JSON.stringify(value)); },
   }) } } });
-  const InfoClass = infoModule.AccessoryInfo as new (username: string) => Info;
+  const InfoClass = infoModule.AccessoryInfo as {
+    new (username: string): Info;
+    load(username: string): Info | null;
+  };
   const AccessoryClass = load('Accessory.js', { './model/AccessoryInfo': infoModule }).Accessory as new (name: string, uuid: string) => Accessory;
   function camera(username = 'AA:BB:CC:DD:EE:FF') {
     const info = new InfoClass(username);
@@ -80,7 +90,9 @@ function fixture() {
       advertisements: () => advertisements, cancelled: () => cancelled, destroyed: () => destroyed };
   }
   return {
-    camera, files, warnings, writes: () => writes, pending: () => timers.size,
+    camera, files, warnings,
+    loadInfo(username: string) { return InfoClass.load(username); },
+    writes: () => writes, pending: () => timers.size,
     nextDelay: () => Math.min(...[...timers].map(timer => timer.at - now)),
     fail(code: string) { failure = Object.assign(new Error('simulated storage failure'), { code }); },
     recover() { failure = undefined; }, failLogger() { logThrows = true; },
@@ -169,4 +181,55 @@ test('an advertisement failure after a successful save is retried without losing
   const writes = f.writes();
   a.accessory._advertiser!.updateAdvertisement = update; f.tick(5000);
   assert.equal(a.advertisements(), 1); assert.equal(f.writes(), writes); assert.equal(f.pending(), 0);
+});
+
+
+test('v0.6.31 AccessoryInfo pairing file loads and rewrites without changing identity or pairing material', () => {
+  const f = fixture();
+  const username = 'AA:BB:CC:DD:EE:FF';
+  const key = 'AccessoryInfo.AABBCCDDEEFF.json';
+  const controllerId = 'old-home-controller';
+  const signSk = Buffer.alloc(64, 0x41);
+  const signPk = Buffer.alloc(32, 0x42);
+  const controllerKey = Buffer.alloc(32, 0x43);
+  const persisted = {
+    displayName: 'Existing HomeKit 4K camera',
+    category: 17,
+    pincode: '031-45-154',
+    signSk: signSk.toString('hex'),
+    signPk: signPk.toString('hex'),
+    pairedClients: { [controllerId]: controllerKey.toString('hex') },
+    pairedClientsPermission: { [controllerId]: 1 },
+    configVersion: 23,
+    configHash: 'v0631-existing-config-hash',
+    setupID: 'A1B2',
+    lastFirmwareVersion: '2.2.3-homekit4k.2',
+  };
+  f.files.set(key, JSON.stringify(persisted));
+
+  const info = f.loadInfo(username);
+  assert.ok(info, 'the HAP 2.3.0 runtime must load the existing v0.6.31 pairing file');
+  assert.equal(f.writes(), 0, 'loading an existing pairing must not rewrite it');
+  assert.equal(info.username, username);
+  assert.equal(info.displayName, persisted.displayName);
+  assert.equal(info.pincode, persisted.pincode);
+  assert.equal(info.setupID, persisted.setupID);
+  assert.equal(info.configVersion, persisted.configVersion);
+  assert.equal(info.configHash, persisted.configHash);
+  assert.equal(info.lastFirmwareVersion, persisted.lastFirmwareVersion);
+  assert.equal(info.signSk.toString('hex'), persisted.signSk);
+  assert.equal(info.signPk.toString('hex'), persisted.signPk);
+  assert.equal(info.pairedClients[controllerId]?.publicKey.toString('hex'), persisted.pairedClients[controllerId]);
+  assert.equal(info.pairedClients[controllerId]?.permission, 1);
+
+  info.save();
+  const rewritten = JSON.parse(f.files.get(key)!);
+  assert.equal(rewritten.signSk, persisted.signSk);
+  assert.equal(rewritten.signPk, persisted.signPk);
+  assert.deepEqual(rewritten.pairedClients, persisted.pairedClients);
+  assert.deepEqual(rewritten.pairedClientsPermission, persisted.pairedClientsPermission);
+  assert.equal(rewritten.pincode, persisted.pincode);
+  assert.equal(rewritten.setupID, persisted.setupID);
+  assert.equal(rewritten.configVersion, persisted.configVersion);
+  assert.equal(rewritten.configHash, persisted.configHash);
 });
