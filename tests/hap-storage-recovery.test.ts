@@ -260,12 +260,13 @@ test('v0.6.31 ControllerStorage restores existing Secure Video controller data w
     },
   };
 
+  const expectedPersisted = structuredClone(persisted);
   const a = f.camera(accessoryUUID, username, persisted, 'secure-video');
   const path = '/virtual-homekit/ControllerStorage.AABBCCDDEEFF.json';
   assert.deepEqual(a.current(), persistedControllerState,
     'HAP 2.3.0 must deserialize the v0.6.31 secure-video controller payload unchanged');
   assert.equal(f.attempts(), a.writesBeforeRestore, 'restoring an existing controller must not rewrite storage');
-  assert.deepEqual(JSON.parse(f.files.get(path)!), persisted,
+  assert.deepEqual(JSON.parse(f.files.get(path)!), expectedPersisted,
     'the original controller file must remain byte-semantically unchanged after restore');
 
   const next = { ...persistedControllerState, eventSequenceNumber: '18', rtpStreamingEnabled: false };
