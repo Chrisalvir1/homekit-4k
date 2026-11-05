@@ -28,6 +28,13 @@ interface Accessory {
 }
 
 function fixture() {
+  if (hapManifest.type === 'module') {
+    const compatRequire = createRequire(join(installedHapRoot, '.compat-cjs/index.js'));
+    // HAP 2.3.0 registers Service/Characteristic definitions through side
+    // effects. Directly loading Accessory.js for fault injection must perform
+    // the same initialization as the normal HAP entry point.
+    compatRequire(join(installedHapRoot, '.compat-cjs/lib/definitions/index.js'));
+  }
   const files = new Map<string, string>();
   const warnings: string[] = [];
   let failure: Error | undefined; let now = 0; let writes = 0; let logThrows = false;
