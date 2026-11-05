@@ -4,6 +4,7 @@ export interface ErrorContext {
   stage: string;
   sessionId?: string;
   cameraId?: string;
+  sourceId?: string;
   cause?: unknown;
 }
 export class HomeKit4KError extends Error {

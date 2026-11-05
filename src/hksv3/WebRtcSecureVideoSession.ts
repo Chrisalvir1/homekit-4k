@@ -1,9 +1,10 @@
 import { networkInterfaces } from 'node:os';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
-import { MediaStreamTrack, RtpPacket as WeriftRtpPacket, RTCPeerConnection, RTCRtpCodecParameters } from 'werift';
+import { MediaStreamTrack, RtpHeader, RtpPacket as WeriftRtpPacket, RTCPeerConnection, RTCRtpCodecParameters } from 'werift';
 import type { OpusRtpTranscoderPort } from './OpusRtpTranscoder.ts';
-import { HomeKitSFrameSession } from './SFrame.ts';
-import { SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
+import { HomeKitSFrameCipher, HomeKitSFrameSession, HomeKitSFrameSuite, decodeSFrameHeader,
+  deriveHomeKitSFrameStreamBaseKey } from './SFrame.ts';
+import { SFrameRtpDepacketizer, SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
 
 const VIDEO_PT = 99;
 const AUDIO_PT = 111;
@@ -16,7 +17,7 @@ export interface WebRtcSessionOptions {
   iceAdditionalHostAddresses?: string[];
   iceInterfaceAddress?: string;
   tier?: { width: number; height: number; frameRate: number; peakBitrate: number };
-  /** SFrame is negotiated per offer. DTLS-SRTP remains mandatory when this is false. */
+  /** Controller preference retained for diagnostics. HKSV3 send media always carries the sender SFrame key. */
   sframeEnabled?: boolean;
   audioTranscoderFactory?: (onPacket: (packet: Buffer) => void, onError: (error: Error) => void) => OpusRtpTranscoderPort;
 }
@@ -110,27 +111,45 @@ export class WebRtcSecureVideoSession {
   private readonly videoSsrc: number;
   private readonly audioSsrc: number;
   private readonly sframeEnabled: boolean;
-  private readonly sframe?: HomeKitSFrameSession;
+  private readonly sframe: HomeKitSFrameSession;
   private readonly candidates: WebRtcIceCandidate[] = [];
   private stream: RtpSession | undefined;
   private audioTranscoder: OpusRtpTranscoderPort | undefined;
   private readonly disposers: Array<() => void> = [];
-  private videoPacketizer: SFrameRtpPacketizer | undefined;
-  private audioPacketizer: SFrameRtpPacketizer | undefined;
-  private videoCipher: ReturnType<HomeKitSFrameSession['createVideoCipher']> | undefined;
-  private audioCipher: ReturnType<HomeKitSFrameSession['createAudioCipher']> | undefined;
+  private readonly videoPacketizer: SFrameRtpPacketizer;
+  private readonly audioPacketizer: SFrameRtpPacketizer;
+  private readonly videoCipher: ReturnType<HomeKitSFrameSession['createVideoCipher']>;
+  private readonly audioCipher: ReturnType<HomeKitSFrameSession['createAudioCipher']>;
+  private readonly backchannelAvailable: boolean;
+  private readonly receiveSFrameKeys = new Map<bigint, Buffer>();
+  private readonly receiveAudioCiphers = new Map<string, HomeKitSFrameCipher>();
+  private readonly microphoneDepacketizer = new SFrameRtpDepacketizer();
   private starting = false;
   private closed = false;
+  private videoInputPackets = 0;
+  private videoOutputPackets = 0;
+  private audioInputPackets = 0;
+  private audioOutputPackets = 0;
+  private mediaStartedAt: number | undefined;
+  private firstVideoInputReported = false;
+  private firstAudioInputReported = false;
+  private readonly remoteCandidateTypes: string[] = [];
 
-  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void = () => undefined,
+  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error?: Error, details?: Record<string, unknown>) => void = () => undefined,
     private readonly options: WebRtcSessionOptions = {}) {
-    this.sframeEnabled = options.sframeEnabled ?? true;
-    this.sframe = this.sframeEnabled ? new HomeKitSFrameSession() : undefined;
+    // Camera.UI's reference HomeKit plugin always provisions sender SFrame material
+    // for HKSV3 WebRTC, including offers whose controller preference says false.
+    // Treating that preference as a bypass made this path forward raw HEVC/Opus RTP
+    // and diverged from the reference transport. This does not transcode video.
+    this.sframeEnabled = true;
+    this.backchannelAvailable = !!source.backchannelAudioCodec && !source.backchannelDisabled;
+    this.sframe = new HomeKitSFrameSession();
     const bindIpv4 = options.iceInterfaceAddress ?? resolveLanIpv4Address();
     this.pc = new RTCPeerConnection({
       codecs: {
         video: [new RTCRtpCodecParameters({ mimeType: 'video/H265', clockRate: 90_000, payloadType: VIDEO_PT,
-          parameters: 'profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST', rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }] })],
+          parameters: 'profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST',
+          rtcpFeedback: [{ type: 'nack' }, { type: 'nack', parameter: 'pli' }, { type: 'ccm', parameter: 'fir' }] })],
         audio: [new RTCRtpCodecParameters({ mimeType: 'audio/opus', clockRate: 48_000, channels: 2, payloadType: AUDIO_PT,
           parameters: 'minptime=20;useinbandfec=1;stereo=0;sprop-stereo=0' })],
       }, iceUseIpv6: false,
@@ -140,29 +159,44 @@ export class WebRtcSecureVideoSession {
     this.videoTrack = new MediaStreamTrack({ kind: 'video' });
     this.audioTrack = new MediaStreamTrack({ kind: 'audio' });
     const videoSender = this.pc.addTransceiver(this.videoTrack, { direction: 'sendonly' }).sender;
-    const audioSender = this.pc.addTransceiver(this.audioTrack, { direction: 'sendonly' }).sender;
+    const audioTransceiver = this.pc.addTransceiver(this.audioTrack, { direction: this.backchannelAvailable ? 'sendrecv' : 'sendonly' });
+    const audioSender = audioTransceiver.sender;
     this.videoSsrc = videoSender.ssrc!;
     this.audioSsrc = audioSender.ssrc!;
-    if (this.sframe) {
-      this.videoCipher = this.sframe.createVideoCipher(this.videoSsrc);
-      this.audioCipher = this.sframe.createAudioCipher(this.audioSsrc);
-      this.videoPacketizer = new SFrameRtpPacketizer({ ssrc: this.videoSsrc, payloadType: VIDEO_PT, maxPayload: 1200 });
-      this.audioPacketizer = new SFrameRtpPacketizer({ ssrc: this.audioSsrc, payloadType: AUDIO_PT, maxPayload: 1200 });
-    }
+    this.videoCipher = this.sframe.createVideoCipher(this.videoSsrc);
+    this.audioCipher = this.sframe.createAudioCipher(this.audioSsrc);
+    this.videoPacketizer = new SFrameRtpPacketizer({ ssrc: this.videoSsrc, payloadType: VIDEO_PT, maxPayload: 1200 });
+    this.audioPacketizer = new SFrameRtpPacketizer({ ssrc: this.audioSsrc, payloadType: AUDIO_PT, maxPayload: 1200 });
 
-    const dtlsDisposers = replayEarlyDtls(this.pc, count => this.report('early-dtls', new Error(`Replayed ${count} early DTLS packets`)));
+    const dtlsDisposers = replayEarlyDtls(this.pc);
     this.disposers.push(...dtlsDisposers);
 
+    const iceStateSub = this.pc.iceConnectionStateChange.subscribe(state => this.reportInfo('ice-state', { state }));
+    this.disposers.push(() => iceStateSub.unSubscribe());
+    for (const transport of this.pc.dtlsTransports) {
+      const dtlsStateSub = transport.onStateChange.subscribe(state => this.reportInfo('dtls-state', { state }));
+      this.disposers.push(() => dtlsStateSub.unSubscribe());
+    }
     const iceSub = this.pc.onIceCandidate.subscribe(candidate => {
       if (candidate?.candidate) this.candidates.push({ candidate: candidate.candidate, sdpMid: candidate.sdpMid ?? undefined,
         sdpMLineIndex: candidate.sdpMLineIndex ?? undefined });
     });
     this.disposers.push(() => iceSub.unSubscribe());
     const stateSub = this.pc.connectionStateChange.subscribe(state => {
+      this.reportInfo('connection-state', { state });
       if (state === 'connected') void this.startMedia();
       else if (state === 'failed' || state === 'closed' || state === 'disconnected') void this.close();
     });
     this.disposers.push(() => stateSub.unSubscribe());
+    if (this.backchannelAvailable) {
+      const remoteTrackSub = this.pc.onTrack.subscribe(track => {
+        if (track.kind !== 'audio') return;
+        const microphoneSub = track.onReceiveRtp.subscribe(packet => this.receiveMicrophoneRtp(packet));
+        this.disposers.push(() => microphoneSub.unSubscribe());
+        this.reportInfo('microphone-track-received', { codec: track.codec?.mimeType ?? 'unknown' });
+      });
+      this.disposers.push(() => remoteTrackSub.unSubscribe());
+    }
   }
 
   async createOffer(): Promise<WebRtcOfferResult> {
@@ -194,14 +228,23 @@ export class WebRtcSecureVideoSession {
     if (this.options.tier) {
       sdpOffer = enrichSdpOffer(sdpOffer, this.options.tier);
     }
-    return { sdpOffer, candidates: [...this.candidates], ...(this.sframe ? { sframe: this.sframe.exportKeyData() } : {}) };
+    this.reportInfo('offer-ready', { localCandidateTypes: candidateTypes(this.candidates), candidateCount: this.candidates.length, sframe: this.sframeEnabled });
+    return { sdpOffer, candidates: [...this.candidates], sframe: this.sframe.exportKeyData() };
   }
 
   async applyAnswer(sdpAnswer: string, candidates: readonly WebRtcIceCandidate[] = []): Promise<void> {
     this.assertOpen();
     if (!sdpAnswer.trim()) throw new Error('WebRTC answer SDP is empty');
     await this.pc.setRemoteDescription({ type: 'answer', sdp: sdpAnswer });
-    for (const candidate of candidates) await this.pc.addIceCandidate(candidate);
+    this.remoteCandidateTypes.push(...candidateTypes(candidates));
+    this.reportInfo('answer-applied', { remoteCandidateTypes: this.remoteCandidateTypes, candidateCount: candidates.length });
+    for (const candidate of candidates) {
+      try {
+        await this.pc.addIceCandidate(candidate);
+      } catch (error) {
+        this.report('remote-candidate-rejected', toError(error));
+      }
+    }
   }
 
   async applyReoffer(sdpOffer: string): Promise<{ sdpAnswer: string; sframe?: { kid: bigint; key: Buffer } }> {
@@ -213,13 +256,49 @@ export class WebRtcSecureVideoSession {
     this.assertOpen();
     const sdpAnswer = this.pc.localDescription?.sdp;
     if (!sdpAnswer) throw new Error('WebRTC did not produce a reoffer answer');
-    return { sdpAnswer, ...(this.sframe ? { sframe: this.sframe.exportKeyData() } : {}) };
+    return { sdpAnswer, sframe: this.sframe.exportKeyData() };
   }
 
-  /** This send-only implementation has no Home-to-camera audio receiver/key store. */
-  updateReceiveKeys(keysToAdd: readonly unknown[], kidsToRemove: readonly bigint[]): void {
+  /** Install or retire the keys used for Home-to-camera SFrame audio. */
+  updateReceiveKeys(keysToAdd: readonly { kid: bigint; key: Buffer }[], kidsToRemove: readonly bigint[]): void {
     this.assertOpen();
-    if (keysToAdd.length || kidsToRemove.length) throw new Error('SFrame receive-key updates require the unimplemented talkback path');
+    if (!this.backchannelAvailable && (keysToAdd.length || kidsToRemove.length)) {
+      throw new Error('HomeKit sent SFrame receive keys but Camera.UI declared no camera backchannel');
+    }
+    for (const kid of kidsToRemove) {
+      this.receiveSFrameKeys.get(kid)?.fill(0);
+      this.receiveSFrameKeys.delete(kid);
+      for (const [key, cipher] of this.receiveAudioCiphers) if (key.startsWith(`${kid}:`)) {
+        cipher.close(); this.receiveAudioCiphers.delete(key);
+      }
+    }
+    for (const item of keysToAdd) {
+      if (!Buffer.isBuffer(item.key) || item.key.length !== 32 || item.kid < 0n) throw new Error('Invalid HomeKit SFrame receive key');
+      this.receiveSFrameKeys.get(item.kid)?.fill(0);
+      this.receiveSFrameKeys.set(item.kid, Buffer.from(item.key));
+    }
+    if (keysToAdd.length || kidsToRemove.length) this.reportInfo('microphone-sframe-keys-updated', { added: keysToAdd.length, removed: kidsToRemove.length });
+  }
+
+  private receiveMicrophoneRtp(packet: WeriftRtpPacket): void {
+    if (this.closed || !this.stream || !this.backchannelAvailable) return;
+    try {
+      const ciphertext = this.microphoneDepacketizer.push(packet);
+      if (!ciphertext) return;
+      const { kid } = decodeSFrameHeader(ciphertext);
+      let cipher = this.receiveAudioCiphers.get(`${kid}:${packet.header.ssrc}`);
+      if (!cipher) {
+        const groupKey = this.receiveSFrameKeys.get(kid);
+        if (!groupKey) throw new Error(`No HomeKit SFrame receive key for KID ${kid}`);
+        const baseKey = deriveHomeKitSFrameStreamBaseKey(groupKey, packet.header.ssrc);
+        try { cipher = new HomeKitSFrameCipher(kid, baseKey, HomeKitSFrameSuite.AES_256_CTR_HMAC_SHA512_32); }
+        finally { baseKey.fill(0); }
+        this.receiveAudioCiphers.set(`${kid}:${packet.header.ssrc}`, cipher);
+      }
+      const payload = cipher.decrypt(ciphertext);
+      const clear = new WeriftRtpPacket(new RtpHeader({ ...packet.header, payloadType: AUDIO_PT }), payload).serialize();
+      void this.stream.sendAudioPacket(clear).catch(error => this.report('microphone-backchannel-send', toError(error)));
+    } catch (error) { this.report('microphone-sframe-decrypt', toError(error)); }
   }
 
   async addIceCandidate(candidate: WebRtcIceCandidate): Promise<void> { this.assertOpen(); await this.pc.addIceCandidate(candidate); }
@@ -227,13 +306,23 @@ export class WebRtcSecureVideoSession {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.reportInfo('session-summary', {
+      connectionState: this.pc.connectionState, iceState: this.pc.iceConnectionState,
+      durationMs: this.mediaStartedAt ? Date.now() - this.mediaStartedAt : 0,
+      videoInputPackets: this.videoInputPackets, videoOutputPackets: this.videoOutputPackets,
+      audioInputPackets: this.audioInputPackets, audioOutputPackets: this.audioOutputPackets,
+    });
     for (const dispose of this.disposers.splice(0)) { try { dispose(); } catch (error) { this.report('unsubscribe', toError(error)); } }
     if (this.stream) { const stream = this.stream; this.stream = undefined; await stream.stop().catch(error => this.report('source-cleanup', toError(error))); }
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
       await transcoder.close().catch(error => this.report('audio-transcoder-cleanup', toError(error))); }
+    for (const key of this.receiveSFrameKeys.values()) key.fill(0);
+    this.receiveSFrameKeys.clear();
+    for (const cipher of this.receiveAudioCiphers.values()) cipher.close();
+    this.receiveAudioCiphers.clear();
+    this.microphoneDepacketizer.reset();
     this.videoTrack.stop(); this.audioTrack.stop();
-    this.videoCipher = undefined; this.audioCipher = undefined; this.videoPacketizer = undefined; this.audioPacketizer = undefined;
-    this.sframe?.close();
+    this.sframe.close();
     await this.pc.close().catch(error => this.report('webrtc-cleanup', toError(error)));
     const iceResults = await Promise.allSettled(this.pc.iceTransports.map(transport => transport.stop()));
     for (const result of iceResults) if (result.status === 'rejected') this.report('ice-cleanup', toError(result.reason));
@@ -244,44 +333,45 @@ export class WebRtcSecureVideoSession {
     this.starting = true;
     const assembler = new VideoAccessUnitAssembler('HEVC');
     // Request GOP keyframe from Camera.UI; audio=true requests native RTSP audio from Camera.UI
-    const stream = this.source.createRtpSession({ video: true, audio: true, gop: true, backchannel: false });
+    const stream = this.source.createRtpSession({ video: true, audio: true, gop: true, backchannel: this.backchannelAvailable });
     this.stream = stream;
+    this.mediaStartedAt = Date.now();
+    this.reportInfo('source-opened', { video: true, audio: true, gop: true });
     const videoSub = stream.onVideoRtp.subscribe((packet: RtpPacket) => {
       if (this.closed) return;
       try {
-        if (!this.sframeEnabled) {
-          // Forward every native HEVC RTP packet; assembling an access unit here
-          // would delay/drop fragments and change the compressed video payload.
-          const output = WeriftRtpPacket.deSerialize(packet.serialize());
-          output.header.payloadType = VIDEO_PT;
-          output.header.ssrc = this.videoSsrc;
-          this.videoTrack.writeRtp(output);
-          return;
+        this.videoInputPackets++;
+        if (!this.firstVideoInputReported) {
+          this.firstVideoInputReported = true;
+          this.reportInfo('first-video-input', { payloadType: packet.header.payloadType, marker: packet.header.marker, payloadBytes: packet.payload.length });
         }
+        // Keep HEVC compressed: collect its existing access unit, protect it for
+        // the HKSV3 WebRTC session, then fragment it again for the negotiated RTP MTU.
+        // There is deliberately no video decoder or encoder in this path.
         const accessUnit = assembler.push(packet);
         if (!accessUnit) return;
-        const protectedFrame = this.videoCipher!.encrypt(accessUnit.data);
-        for (const output of this.videoPacketizer!.packetize(protectedFrame, accessUnit.timestamp)) this.videoTrack.writeRtp(output);
+        const protectedFrame = this.videoCipher.encrypt(accessUnit.data);
+        for (const output of this.videoPacketizer.packetize(protectedFrame, accessUnit.timestamp)) { this.videoTrack.writeRtp(output); this.videoOutputPackets++; }
       } catch (error) { this.report('video-sframe', toError(error)); void this.close(); }
     });
     const audioSub = stream.onAudioRtp.subscribe((packet: RtpPacket) => {
       if (this.closed || packet.payload.length === 0) return;
       try {
+        this.audioInputPackets++;
+        if (!this.firstAudioInputReported) {
+          this.firstAudioInputReported = true;
+          this.reportInfo('first-audio-input', { payloadType: packet.header.payloadType, payloadBytes: packet.payload.length });
+        }
         if (this.audioTranscoder) {
           this.audioTranscoder.pushRtp(packet.payload, 'PCMA');
           return;
         }
-        // Direct Opus RTP from Camera.UI / node-av: clean, native timestamps, zero transcoding lag
-        if (this.sframeEnabled && this.audioCipher && this.audioPacketizer) {
-          const encrypted = this.audioCipher.encrypt(packet.payload);
-          for (const output of this.audioPacketizer.packetize(encrypted, packet.header.timestamp)) {
-            this.audioTrack.writeRtp(output);
-          }
-        } else {
-          const output = WeriftRtpPacket.deSerialize(packet.serialize());
-          output.header.payloadType = AUDIO_PT;
-          output.header.ssrc = this.audioSsrc;
+        // Camera.UI supplies Opus; preserve its compressed audio payload and
+        // protect/repacketize it for the HKSV3 WebRTC session.
+        const encrypted = this.audioCipher.encrypt(packet.payload);
+        for (const output of this.audioPacketizer.packetize(encrypted, packet.header.timestamp, packet.header.marker)) {
           this.audioTrack.writeRtp(output);
+          this.audioOutputPackets++;
         }
       } catch (error) { this.report('audio-sframe', toError(error)); void this.close(); }
     });
@@ -294,13 +384,10 @@ export class WebRtcSecureVideoSession {
           if (this.closed) return;
           try {
             const rtp = WeriftRtpPacket.deSerialize(packet);
-            if (this.sframeEnabled) {
-              const encrypted = this.audioCipher!.encrypt(rtp.payload);
-              for (const output of this.audioPacketizer!.packetize(encrypted, rtp.header.timestamp)) this.audioTrack.writeRtp(output);
-            } else {
-              rtp.header.payloadType = AUDIO_PT;
-              rtp.header.ssrc = this.audioSsrc;
-              this.audioTrack.writeRtp(rtp);
+            const encrypted = this.audioCipher.encrypt(rtp.payload);
+            for (const output of this.audioPacketizer.packetize(encrypted, rtp.header.timestamp, rtp.header.marker)) {
+              this.audioTrack.writeRtp(output);
+              this.audioOutputPackets++;
             }
           } catch (error) { this.report('audio-sframe', toError(error)); void this.close(); }
         };
@@ -310,25 +397,46 @@ export class WebRtcSecureVideoSession {
         await transcoder.start(audioSsrc);
       }
       if (this.closed) return;
-      // Start media stream: video stays in native passthrough; audio transcoded directly to Opus in node-av C++
+      const audioIsTranscoded = this.audioTranscoder !== undefined;
+      this.reportInfo('source-starting', { videoPayloadType: VIDEO_PT, audioPayloadType: AUDIO_PT,
+        audioCodec: audioIsTranscoded ? 'pcma-to-opus' : 'opus' });
+      // Video stays as native HEVC. When a transcoder is installed, node-av gives
+      // us PCMA and FFmpeg creates a fresh 48 kHz Opus RTP clock. Do not pass a
+      // camera's declared/native audio payload through as Opus.
       await stream.startStream({
         video: { mtu: 1200, payloadType: VIDEO_PT, ssrc: this.videoSsrc },
         audio: {
-          codec: 'opus',
+          codec: audioIsTranscoded ? 'pcma' : 'opus',
           mtu: 1200,
-          payloadType: AUDIO_PT,
-          sampleRate: 48_000,
+          payloadType: audioIsTranscoded ? 8 : AUDIO_PT,
+          sampleRate: audioIsTranscoded ? 8_000 : 48_000,
           channels: 1,
           frameDuration: 20,
-          ssrc: this.audioSsrc,
+          ssrc: audioIsTranscoded ? 0 : this.audioSsrc,
         },
       });
+      if (this.backchannelAvailable) {
+        try {
+          if (!stream.hasBackchannel) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
+          await stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT, clockRate: 48_000, channels: 1 });
+          this.reportInfo('microphone-backchannel-ready', { cameraCodec: this.source.backchannelAudioCodec });
+        } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
+      }
       if (this.closed) return;
+      this.reportInfo('source-started', {});
     } catch (error) { this.report('camera-ui-start', toError(error)); await this.close(); }
     finally { this.starting = false; }
   }
 
+  private reportInfo(stage: string, details: Record<string, unknown>): void {
+    this.report(stage, undefined, details);
+  }
+
   private assertOpen(): void { if (this.closed) throw new Error('WebRTC secure video session is closed'); }
+}
+
+function candidateTypes(candidates: readonly WebRtcIceCandidate[]): string[] {
+  return candidates.map(candidate => / typ ([a-z]+)/u.exec(candidate.candidate)?.[1] ?? 'unknown');
 }
 
 function toError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }

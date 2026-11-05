@@ -1,66 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { adminSchema } from '../src/camera-ui/adminSchema.ts';
+import { cameraSettingsSchema } from '../src/camera-ui/cameraSettingsSchema.ts';
 
-test('Camera.UI exposes the local fixture selector, queues the capture, and clears its persisted path', async () => {
-  const cleared: Array<[string, unknown]> = [];
-  let capturedPath = '';
-  const storage = { values: { adminLanguage: 'ES' }, setValue: async (key: string, value: unknown) => { cleared.push([key, value]); } };
-  const admin = { startVideoMediaSample: (_cameraId: string, _sourceId: string, _format: string, fixturePath?: string) => {
-    capturedPath = fixturePath ?? '';
-    return 'job-123';
-  } };
-  const schemas = adminSchema(admin as never, { error: () => undefined } as never, {} as never, storage as never);
-  const fixtureSchema = schemas.find(schema => schema.key === 'videoFixturePath');
-  assert.equal(fixtureSchema && 'store' in fixtureSchema && fixtureSchema.store, true);
-
-  const captureSchema = schemas.find(schema => schema.key === 'captureVideoMediaSample');
-  assert.ok(captureSchema && captureSchema.type === 'submit');
-  const result = await captureSchema.onClick({ videoCameraId: 'lab-camera', videoSourceId: 'lab-source', videoMediaFormat: 'RTP',
-    videoFixturePath: '/local/.lab-artifacts/fixtures/h264-720p.mp4' });
-  assert.match(JSON.stringify(result), /job-123/);
-  assert.equal(capturedPath, '/local/.lab-artifacts/fixtures/h264-720p.mp4');
-  assert.deepEqual(cleared, [['videoFixturePath', '']]);
-});
-
-test('local fixture selector is cleared when a Camera.UI capture fails', async () => {
-  const cleared: Array<[string, unknown]> = [];
-  const storage = { values: { adminLanguage: 'ES' }, setValue: async (key: string, value: unknown) => { cleared.push([key, value]); } };
-  const admin = { startVideoMediaSample: () => { throw new Error('controlled local capture failure'); } };
-  const schemas = adminSchema(admin as never, { error: () => undefined } as never, {} as never, storage as never);
-  const captureSchema = schemas.find(schema => schema.key === 'captureVideoMediaSample');
-  assert.ok(captureSchema && captureSchema.type === 'submit');
-  await assert.rejects(captureSchema.onClick({ videoCameraId: 'lab-camera', videoSourceId: 'lab-source', videoMediaFormat: 'FMP4',
-    videoFixturePath: '/local/.lab-artifacts/fixtures/hevc-1080p.mp4' }), /Plugin configuration action failed/);
-  assert.deepEqual(cleared, [['videoFixturePath', '']]);
-});
-
-test('Camera.UI video Admin puts the selected-language summary and bounded comparison evidence first', async () => {
-  const sample = { sessionId: 'HK4K-MEDIA-admin', cameraId: 'lab-camera', sourceId: 'lab-source', format: 'FMP4', codec: 'hevc',
-    fixtureId: 'hevc-1080p', sourceAuCount: 150, outputAuCount: 150, matchedAuCount: 120, mismatchedAuCount: 0, mismatchCount: 0,
-    unmatchedAuCount: 30, consecutiveMatchCount: 120, matchDurationMs: 4_000, incompleteAuCount: 0, lostPacketCount: 0,
-    matchRatio: 0.8, processingTraceState: 'NOT_EXPOSED', classification: 'REMUX_REPACKETIZATION',
-    reason: 'bounded bitstream match', displaySummary: { ES: 'Fuente verificada; 120 AU coinciden.', EN: 'Source verified; 120 AUs match.' } };
-  const admin = { snapshot: async () => ({ videoDiagnostics: {
-    latestCaptureSummary: sample.displaySummary,
-    mediaLabJobs: [{ jobId: 'job-1', state: 'COMPLETE', sessionId: sample.sessionId }],
-    mediaLabSamples: [sample], sources: [], plans: [], evidence: {},
-  } }) };
+test('global plugin settings expose diagnostics while HomeKit controls live on each camera', () => {
   const storage = { values: { adminLanguage: 'ES' }, setValue: async () => undefined };
-  const schemas = adminSchema(admin as never, { error: () => undefined } as never, {} as never, storage as never);
-  const dashboard = schemas.find(schema => schema.key === 'admin.videoDiagnostics');
-  assert.ok(dashboard && dashboard.type === 'string');
-  assert.equal(typeof dashboard.onGet, 'function');
-  const json = await dashboard.onGet?.();
-  assert.ok(typeof json === 'string');
-  const result = JSON.parse(json as string) as { summary: string; mediaLabJobs: Array<{ state: string }>; mediaLabSamples: Array<Record<string, unknown>> };
-  assert.equal(result.summary, 'Fuente verificada; 120 AU coinciden.');
-  assert.equal(result.mediaLabJobs[0]?.state, 'COMPLETE');
-  assert.equal(result.mediaLabSamples[0]?.fixtureId, 'hevc-1080p');
-  assert.equal(result.mediaLabSamples[0]?.processingTraceState, 'NOT_EXPOSED');
-  assert.equal(result.mediaLabSamples[0]?.classification, 'REMUX_REPACKETIZATION');
-  assert.equal(result.mediaLabSamples[0]?.mismatchCount, 0);
-  assert.equal(result.mediaLabSamples[0]?.reason, 'bounded bitstream match');
-  assert.equal(json.includes('payload'), false);
-  assert.equal(json.includes('rtsp://'), false);
+  const schemas = adminSchema({} as never, { error: () => undefined } as never, storage as never);
+  const hiddenKeys = ['videoCameraId', 'videoFixturePath', 'captureVideoMediaSample', 'captureAudioLab',
+    'feature.audio.opusExperimental', 'feature.video.hevcExperimental', 'disableExperimentalFlags',
+    'admin.videoDiagnostics', 'admin.audioDiagnostics', 'admin.featureFlags', 'admin.diagnostics',
+    'diagnosticCameraId', 'diagnosticMinutes', 'diagnosticModeSelection', 'diagnosticMode', 'applyDiagnosticMode',
+    'exportDiagnosticBundle', 'diagnosticDownload', 'gitHubUpdateStatus', 'checkGitHubUpdate', 'applyGitHubUpdate'];
+  for (const key of hiddenKeys) assert.equal(schemas.some(schema => schema.key === key), false, `${key} should be hidden from regular Admin`);
+  for (const key of ['admin.overview', 'admin.cameras', 'admin.sessions', 'admin.accessories', 'admin.versions',
+    'homeKitCameraId', 'homeKitSourceId', 'enableHomeKitCamera', 'homeKitPairingQr', 'homeKitPairingCode',
+    'homeKitMqttHost', 'homeKitMqttPassword', 'saveHomeKitMqtt']) {
+    assert.equal(schemas.some(schema => schema.key === key), false, `${key} should not appear in global plugin settings`);
+  }
+  assert.deepEqual(schemas.map(schema => schema.key), ['adminLanguage', 'homekit4kGlobalDiagnosticMode',
+    'homekit4kGlobalLogPreview', 'homekit4kRefreshGlobalLog', 'homekit4kDownloadGlobalLog',
+    'homekit4kGlobalLogDownloadUrl', 'ptzCameraId', 'homeKitPtzUiBlocker',
+    'homeKitPtzState', 'homeKitPtzPatrolEnabled', 'homeKitPtzEnabled', 'homeKitPtzAutotrackingNote']);
+});
+
+test('per-camera Camera.UI form retains source selection, QR, unpublish, and unlink controls', async () => {
+  const camera = { id: 'cam-1', sources: [{ _id: 'main', name: 'Main' }], streamSource: { _id: 'main' } };
+  const called: string[] = [];
+  const admin = {
+    snapshot: async () => ({ accessories: [{ cameraId: 'cam-1', published: true }] }),
+    accessoryPairingQr: async () => 'qr-image',
+    accessoryPairing: async () => ({ manualCode: '111-22-333' }),
+    unlinkHomeKitCamera: async () => { called.push('unlink'); },
+    disableHomeKitCamera: async () => { called.push('stop'); },
+  };
+  const fields = cameraSettingsSchema(camera as never, admin as never, async () => undefined);
+  assert.ok(fields.some(field => field.key === 'homekit4kSource'));
+  const qr = fields.find(field => field.key === 'homekit4kQr');
+  assert.equal(qr?.type, 'string');
+  if (qr?.type === 'string') assert.equal(await qr.onGet?.(), 'qr-image');
+  for (const key of ['homekit4kState', 'homekit4kPin', 'homekit4kUnlink', 'homekit4kStop']) {
+    assert.ok(fields.some(field => field.key === key), `${key} stays with its camera`);
+  }
+  const unlink = fields.find(field => field.key === 'homekit4kUnlink');
+  const stop = fields.find(field => field.key === 'homekit4kStop');
+  if (unlink?.type === 'submit') await unlink.onClick({});
+  if (stop?.type === 'submit') await stop.onClick({});
+  assert.deepEqual(called, ['unlink', 'stop']);
 });

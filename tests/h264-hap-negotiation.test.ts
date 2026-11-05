@@ -6,7 +6,7 @@ import type { CameraDeviceSource } from '@camera.ui/sdk';
 import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
 import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
-import { deriveSrtpSessionKeys } from '../src/hap/SrtpContext.ts';
+import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { safeError } from '../src/h264/AudioRuntime.ts';
 
 function packet(ssrc: number, pt: number, timestamp: number): Buffer {
@@ -21,7 +21,7 @@ async function receiver() {
 }
 const inspection = { sourceId: 'local-test', codec: { value: 'H264', provenance: 'PROBED' },
   width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 30, provenance: 'PROBED' } } as never;
-const runtime = { binary: '/unused-test-ffmpeg', opus: true, aacLc: true, aacEld: false };
+const runtime = { binary: '/unused-test-ffmpeg', opus: true, aacLc: true, aacEld: false, h264VideoEncoder: 'h264_videotoolbox' as const };
 const start = { sessionID: 'h264-session', type: 'start', video: { width: 1920, height: 1080, mtu: 1200, pt: 99 },
   audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 32, bit_rate: 0 } } as unknown as StreamingRequest;
 
@@ -58,6 +58,31 @@ test('H264 HAP negotiates native-source audio, caps bitrate, uses PREPARE keys/S
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
+test('paired controllers with a legacy 720p request start the selected 1080p H264 plan without changing audio', async () => {
+  const video = await receiver(), audio = await receiver();
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
+  let starts = 0;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'legacy', { source,
+    inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never },
+    () => undefined, runtime, (_input, profile, sendVideo, sendAudio) => ({
+      start: async () => {
+        starts++;
+        assert.equal(profile.videoPlan?.outputWidth, 1920); assert.equal(profile.videoPlan.outputHeight, 1080);
+        assert.equal(profile.codec, 'OPUS'); assert.equal(profile.sampleRate, 24);
+        sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); sendAudio(packet(profile.audioSsrc, profile.audioPt, 4800));
+      }, close: async () => undefined,
+    }));
+  try {
+    await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({ sessionID: 'legacy',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
+      (error, result) => error ? reject(error) : resolve(result!)));
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start, sessionID: 'legacy',
+      video: { ...(start as Extract<StreamingRequest, { type: 'start' }>).video, width: 1280, height: 720 } } as StreamingRequest, error => error ? reject(error) : resolve()));
+    assert.equal(starts, 1);
+  } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
+});
+
 test('H264 rejects unsupported negotiated audio before opening media and redacts process errors', async () => {
   const video = await receiver(), audio = await receiver(); let starts = 0;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source: {} as CameraDeviceSource, inspection }, () => undefined, runtime,
@@ -83,15 +108,30 @@ test('H264 HKSV rejects AAC-ELD or non-48kHz selections without creating a silen
   await session.stop(); await session.stop();
 });
 
-test('H264 advertises standard 1080p for 1080p H.264 camera', () => {
+test('H264 retains native output and advertises classic HomeKit negotiation presets', () => {
   const sensor1080p = { sourceId: 'tapo-1080p', codec: { value: 'H264', provenance: 'PROBED' },
     width: { value: 1920, provenance: 'PROBED' }, height: { value: 1080, provenance: 'PROBED' }, fps: { value: 15, provenance: 'PROBED' } } as never;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'tapo', { source: {} as CameraDeviceSource, inspection: sensor1080p }, () => undefined, runtime);
   const options = delegate.options();
   const primary = options.video.resolutions[0]!;
   assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera must advertise standard 1080p to HomeKit');
-  assert.ok(options.video.resolutions.some(r => r[0] === 640 && r[1] === 360), 'Must include 640x360 preview rung for iOS/tvOS Home views');
+  for (const preset of [[1920, 1080, 30], [1280, 720, 30], [640, 360, 30], [320, 240, 15]]) {
+    assert.ok(options.video.resolutions.some(value => value.every((part, index) => part === preset[index])),
+      `Missing HomeKit negotiation preset ${preset.join('x')}`);
+  }
+  assert.equal(new Set(options.video.resolutions.map(value => value.join(':'))).size, options.video.resolutions.length);
   assert.equal(options.audio?.codecs[0]?.type, 'OPUS');
+  assert.deepEqual(options.video.codec.profiles, [0], 'H.264 must advertise Baseline profile only for HomeKit live streaming');
+});
+
+test('H264 refuses unmeasured sources and exposes measured high-resolution sources at 1080p', () => {
+  const unknown = new H264CameraStreamDelegate({} as CameraUiAdapter, 'unknown', { source: {} as CameraDeviceSource,
+    inspection: { ...(inspection as Record<string, unknown>), codec: { value: 'H264', provenance: 'DECLARED' } } as never }, () => undefined, runtime);
+  assert.throws(() => unknown.options(), /probed\/observed source codec and resolution/);
+  const tooLarge = new H264CameraStreamDelegate({} as CameraUiAdapter, '2k', { source: {} as CameraDeviceSource,
+    inspection: { ...(inspection as Record<string, unknown>), width: { value: 2304, provenance: 'PROBED' }, height: { value: 1296, provenance: 'PROBED' } } as never }, () => undefined, runtime);
+  assert.deepEqual(tooLarge.options().video.resolutions[0], [1920, 1080, 30]);
+  assert.ok(tooLarge.options().video.resolutions.every(([width, height]) => width <= 1920 && height <= 1080));
 });
 
 test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/tvOS without error', async () => {
@@ -109,14 +149,14 @@ test('H264 handleStreamRequest gracefully accepts reconfigure requests from iOS/
   assert.ok(reports.some(msg => msg.includes('stream-reconfigure: 1280x720 @ 15fps maxBitrate=1000kbps')));
 });
 
-test('H264 handleStreamRequest seamlessly reconfigures an active media session when client upgrades resolution', async () => {
+test('H264 reconfigure requests retain the native source and never restart video at a fabricated resolution', async () => {
   const video = await receiver(), audio = await receiver();
   const reports: string[] = [];
   const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as unknown as CameraDeviceSource;
-  const startedProfiles: Array<{ width?: number; height?: number; maxBitrateKbps?: number }> = [];
+  let startedProfiles = 0;
   let closedMediaCount = 0;
   const factory: H264LiveFactory = (_input, profile, sendVideo, sendAudio) => {
-    startedProfiles.push({ width: profile.width, height: profile.height, maxBitrateKbps: profile.maxBitrateKbps });
+    startedProfiles++;
     return {
       start: async () => { sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000)); sendAudio(packet(profile.audioSsrc, profile.audioPt, 4800)); },
       close: async () => { closedMediaCount++; },
@@ -134,16 +174,14 @@ test('H264 handleStreamRequest seamlessly reconfigures an active media session w
     const initialStart = {
       sessionID: 'h264-active-reconfig',
       type: 'start',
-      video: { width: 640, height: 360, fps: 30, mtu: 1200, pt: 99, max_bit_rate: 132 },
+      video: { width: 1920, height: 1080, fps: 30, mtu: 1200, pt: 99, max_bit_rate: 2000 },
       audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 24, bit_rate: 0 },
     } as unknown as StreamingRequest;
     await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(initialStart, err => err ? reject(err) : resolve()));
 
-    assert.equal(startedProfiles.length, 1);
-    assert.equal(startedProfiles[0]!.width, 640);
-    assert.equal(startedProfiles[0]!.height, 360);
+    assert.equal(startedProfiles, 1);
 
-    // Now client (e.g. iPhone) upgrades to 720p full screen
+    // HomeKit may request a lower rung, but passthrough must retain the source instead of scaling.
     const upgradeRequest = {
       sessionID: 'h264-active-reconfig',
       type: 'reconfigure',
@@ -151,29 +189,22 @@ test('H264 handleStreamRequest seamlessly reconfigures an active media session w
     } as unknown as StreamingRequest;
     await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(upgradeRequest, err => err ? reject(err) : resolve()));
 
-    // Wait a brief moment for async reconfigureMedia
     await new Promise(resolve => setTimeout(resolve, 50));
-    assert.equal(closedMediaCount, 1, 'Previous media session should be closed on reconfigure');
-    assert.ok(video.packets.length >= 2);
-    assert.equal(video.packets[1]!.readUInt16BE(2), (video.packets[0]!.readUInt16BE(2) + 1) & 65535, 'RTP sequence survives encoder replacement');
-    assert.ok(video.packets[1]!.readUInt32BE(4) > video.packets[0]!.readUInt32BE(4), 'RTP timeline survives encoder replacement');
-    assert.equal(startedProfiles.length, 2, 'New media session should be created on reconfigure');
-    assert.equal(startedProfiles[1]!.width, 1280);
-    assert.equal(startedProfiles[1]!.height, 720);
-    assert.equal(startedProfiles[1]!.maxBitrateKbps, 299);
-    assert.ok(reports.some(msg => msg.includes('reconfigure-started: 1280x720 @ 30fps maxBitrate=299kbps')));
+    assert.equal(closedMediaCount, 0, 'Reconfigure must not replace or stop the native passthrough session');
+    assert.equal(startedProfiles, 1, 'A lower resolution request must never start a scaling encoder');
+    assert.ok(reports.some(msg => msg.includes('reconfigure-resolution-retained')));
 
     // Now client sends a bitrate-only change (e.g. Wi-Fi congestion adjustment)
     const bitrateOnlyRequest = {
       sessionID: 'h264-active-reconfig',
       type: 'reconfigure',
-      video: { width: 1280, height: 720, fps: 30, max_bit_rate: 450 },
+      video: { width: 1920, height: 1080, fps: 30, max_bit_rate: 450 },
     } as unknown as StreamingRequest;
     await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(bitrateOnlyRequest, err => err ? reject(err) : resolve()));
     await new Promise(resolve => setTimeout(resolve, 50));
-    assert.equal(closedMediaCount, 1, 'Bitrate-only change must NOT close or restart media');
-    assert.equal(startedProfiles.length, 2, 'No new media session should be created on bitrate-only change');
-    assert.ok(reports.some(msg => msg.includes('reconfigure-bitrate-only: 450kbps')));
+    assert.equal(closedMediaCount, 0, 'Bitrate changes do not close native source media');
+    assert.equal(startedProfiles, 1, 'No new media session is created for negotiated bitrate changes');
+    assert.ok(reports.some(msg => msg.includes('mode=passthrough')));
   } finally {
     await delegate.close();
     video.socket.close();
@@ -257,7 +288,10 @@ test('H264 delegates directly to Camera.UI native RTP session without spawning F
     );
 
     assert.ok(startStreamConfig, 'startStream should have been called on native Camera.UI RTP session');
-    assert.ok(reports.some(msg => msg.includes('videoMode=CAMERA_UI_NATIVE_RTP')), 'Must report CAMERA_UI_NATIVE_RTP mode');
+    const configuredVideo = (startStreamConfig as { video: Record<string, unknown> }).video;
+    assert.deepEqual(Object.keys(configuredVideo).sort(), ['bitrate', 'codec', 'fps', 'height', 'mtu', 'payloadType', 'ssrc', 'width'],
+      'Camera.UI receives the measured native H.264 source dimensions and the selected HomeKit profile; dimensions match, so video remains passthrough');
+    assert.ok(reports.some(msg => msg.includes('videoMode=') || msg.includes('transport=CAMERA_UI_RTP_PASSTHROUGH')), 'Must report Camera.UI video passthrough mode');
     await new Promise(resolve => setTimeout(resolve, 50));
     assert.ok(video.packets.length > 0, 'Video packets must be received by controller');
     assert.ok(audio.packets.length > 0, 'Audio packets must be received by controller');
@@ -265,9 +299,60 @@ test('H264 delegates directly to Camera.UI native RTP session without spawning F
     assert.ok('ssrc' in prepared.video);
     assert.equal(video.packets[0]!.readUInt32BE(8), prepared.video.ssrc);
     assert.equal(audio.packets[0]!.readUInt32BE(8), prepared.audio.ssrc);
+    const videoDecrypt = new SrtpContext(prepared.video.srtp_key!, prepared.video.srtp_salt!);
+    assert.deepEqual(videoDecrypt.unprotect(video.packets[0]!).subarray(12), Buffer.from([1, 2, 3, 4]),
+      'H.264 RTP payload must reach HomeKit unchanged after decrypting SRTP; only RTP headers are rewritten');
+    videoDecrypt.close();
 
     await delegate.stopSession('h264-native-session');
     assert.equal(stopped, true, 'Native RTP session must be stopped');
+  } finally {
+    await delegate.close();
+    video.socket.close();
+    audio.socket.close();
+  }
+});
+
+test('H264 live stream preserves RFC 7587 48kHz Opus RTP clock regardless of negotiated 24kHz/16kHz sample rate', async () => {
+  const video = await receiver(), audio = await receiver();
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1/test' } as CameraDeviceSource;
+  const factory: H264LiveFactory = (_input, profile, sendVideo, sendAudio) => ({
+    start: async () => {
+      sendVideo(packet(profile.videoSsrc, profile.videoPt, 90_000));
+      // Simulate two 20ms Opus frames from FFmpeg (delta = 960 ticks at 48 kHz)
+      sendAudio(packet(profile.audioSsrc, profile.audioPt, 1_000_000));
+      sendAudio(packet(profile.audioSsrc, profile.audioPt, 1_000_960));
+    },
+    close: async () => undefined,
+  });
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'clock-test', { source, inspection }, () => undefined, runtime, factory);
+  try {
+    const prepared = await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream({
+      sessionID: 'opus-clock-session',
+      sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+      video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 },
+    } as PrepareStreamRequest, (error, result) => error ? reject(error) : resolve(result!)));
+
+    const opus24kRequest = {
+      sessionID: 'opus-clock-session',
+      type: 'start',
+      video: { width: 1920, height: 1080, fps: 30, mtu: 1200, pt: 99, max_bit_rate: 2000 },
+      audio: { codec: 'OPUS', channel: 1, packet_time: 20, sample_rate: 24, pt: 110, max_bit_rate: 24, bit_rate: 0 },
+    } as unknown as StreamingRequest;
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest(opus24kRequest, error => error ? reject(error) : resolve()));
+
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(prepared.audio && 'srtp_key' in prepared.audio);
+    const audioInfo = prepared.audio as { srtp_key: Buffer; srtp_salt: Buffer };
+    const audioDecrypt = new SrtpContext(audioInfo.srtp_key, audioInfo.srtp_salt);
+    const p1 = audioDecrypt.unprotect(audio.packets[0]!);
+    const p2 = audioDecrypt.unprotect(audio.packets[1]!);
+    audioDecrypt.close();
+
+    const ts1 = p1.readUInt32BE(4);
+    const ts2 = p2.readUInt32BE(4);
+    const delta = (ts2 - ts1) >>> 0;
+    assert.equal(delta, 960, 'Opus RTP delta between consecutive 20ms packets must be exactly 960 ticks (48kHz clock) for HomeKit');
   } finally {
     await delegate.close();
     video.socket.close();

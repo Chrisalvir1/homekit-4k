@@ -3,8 +3,10 @@ import { access } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
 import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
+import type { H264VideoEncoder } from './VideoProcessing.ts';
 
-export interface H264AudioRuntime { binary: string; opus: boolean; aacLc: boolean; aacEld: boolean; h264VideoToolbox?: boolean }
+export interface H264AudioRuntime { binary: string; opus: boolean; aacLc: boolean; aacEld: boolean;
+  h264VideoToolbox?: boolean; h264VideoEncoder?: H264VideoEncoder }
 export interface H264InputAudio { codec: string; sampleRate: number; channels: number }
 const runtimes = new Map<string, Promise<H264AudioRuntime>>();
 const probes = new Map<string, { expires: number; result: Promise<H264InputAudio> }>();
@@ -37,6 +39,19 @@ export async function inspectH264AudioRuntime(binary?: string): Promise<H264Audi
       const encoders = await capture(resolved, ['-hide_banner', '-encoders']);
       const opus = /\blibopus\s/u.test(encoders), aacLc = /\baac\s/u.test(encoders);
       const h264VideoToolbox = /\bh264_videotoolbox\s/u.test(encoders);
+      const candidates: H264VideoEncoder[] = [
+        ...(h264VideoToolbox ? ['h264_videotoolbox' as const] : []),
+        ...(/\blibx264\s/u.test(encoders) ? ['libx264' as const] : []),
+      ];
+      let h264VideoEncoder: H264VideoEncoder | undefined;
+      for (const encoder of candidates) {
+        try {
+          await capture(resolved, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=1',
+            '-frames:v', '1', '-vf', 'format=yuv420p', '-c:v', encoder, ...(encoder === 'libx264' ? ['-preset', 'ultrafast'] : ['-realtime', '1']),
+            '-f', 'null', '-']);
+          h264VideoEncoder = encoder; break;
+        } catch { /* A listed encoder may be unusable on this host; try the next verified option. */ }
+      }
       let aacEld = false;
       if (/\blibfdk_aac\s/u.test(encoders)) {
         // Verify actual 480-sample ELD encoding, rather than trusting the codec name.
@@ -45,7 +60,7 @@ export async function inspectH264AudioRuntime(binary?: string): Promise<H264Audi
         catch { /* Do not advertise an unusable fallback. */ }
       }
       if (!opus || !aacLc) throw new Error('H264 normalization requires FFmpeg libopus and AAC-LC encoders');
-      return { binary: resolved, opus, aacLc, aacEld, h264VideoToolbox };
+      return { binary: resolved, opus, aacLc, aacEld, h264VideoToolbox, h264VideoEncoder };
     })();
     runtimes.set(resolved, result); void result.catch(() => runtimes.delete(resolved));
   }

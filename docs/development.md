@@ -45,13 +45,15 @@ externo es proporcionado por Camera.UI; el smoke inyecta el SDK instalado en un
 directorio temporal y no simula que exista un host real.
 Esto no sustituye una carga en una instalación real de Camera.UI.
 
-El nombre npm está reservado conceptualmente; no se verificó
-propiedad/disponibilidad del scope y no se cambió por otro. La publicación
-sigue sin estar autorizada.
+El paquete público usa el scope `@chrisalvir1`, que coincide con la cuenta npm
+del propietario. La versión 0.6.14 está publicada; los cambios de plataforma de
+0.6.15 aún no se han publicado.
 
-El CLI requiere os/cpu explícitos. Se declara darwin/arm64 por el entorno pedido
-y verificado en desarrollo; otras plataformas no están anunciadas como probadas.
-El logo aprobado se incluye como `logo.png` en el paquete.
+El CLI requiere os/cpu explícitos. Desde 0.6.15 el paquete declara darwin,
+win32 y linux en x64/arm64 para que npm no bloquee la instalación en los hosts
+compatibles de Camera.UI. La ejecución real verificada sigue siendo darwin/arm64;
+las otras combinaciones requieren pruebas en sus respectivos hosts. El logo
+aprobado se incluye como `logo.png` en el paquete.
 
 ## Fase 3: motor nativo de video
 

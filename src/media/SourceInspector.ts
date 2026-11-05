@@ -3,14 +3,17 @@ import type { EvidenceValue, VideoCodec, VideoSourceInspection, VideoSourceRole 
 
 function codec(value: string | undefined): VideoCodec | undefined {
   if (!value) return undefined;
-  const normalized = value.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (['H264', 'AVC', 'AVC1'].includes(normalized)) return 'H264';
-  if (['H265', 'HEVC', 'HVC1', 'HEV1'].includes(normalized)) return 'HEVC';
-  if (normalized === 'VP8') return 'VP8';
-  if (normalized === 'VP9') return 'VP9';
-  if (normalized === 'AV1') return 'AV1';
-  if (['JPEG', 'MJPEG'].includes(normalized)) return 'JPEG';
-  if (normalized === 'RAW' || normalized === 'RAWVIDEO') return 'RAW';
+  // Camera.UI/FFmpeg can expose either a codec token or an RTP MIME label
+  // such as "video/H264". Normalize the final MIME component and tolerate
+  // profile/implementation suffixes without losing the underlying codec.
+  const normalized = value.trim().toUpperCase().split('/').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  if (/^(?:H264|AVC1?|X264)/u.test(normalized)) return 'H264';
+  if (/^(?:H265|HEVC|HVC1|HEV1|X265)/u.test(normalized)) return 'HEVC';
+  if (/^VP8/u.test(normalized)) return 'VP8';
+  if (/^VP9/u.test(normalized)) return 'VP9';
+  if (/^AV1/u.test(normalized)) return 'AV1';
+  if (/^(?:JPEG|MJPEG)/u.test(normalized)) return 'JPEG';
+  if (/^(?:RAW|RAWVIDEO)/u.test(normalized)) return 'RAW';
   return 'UNKNOWN';
 }
 function evidence<T>(value: T | undefined, provenance: EvidenceValue<T>['provenance'], observedAt: string): EvidenceValue<T> | undefined {
@@ -159,15 +162,16 @@ export class SourceInspector {
     const metadata = parseSdp(input.probe?.sdp, track?.properties.payloadType, track?.properties.fmtpInfo?.config);
     const isProbed = !!input.probe;
     const origin = isProbed ? 'PROBED' as const : 'DECLARED' as const;
-    const probedCodec = codec(track?.codec ?? track?.ffmpegCodec);
+    const directCodec = codec(track?.codec);
+    const probedCodec = directCodec && directCodec !== 'UNKNOWN' ? directCodec : codec(track?.ffmpegCodec);
     const declared = codec(input.declaredCodec);
-    const selectedCodec = probedCodec ?? declared;
+    const selectedCodec = probedCodec && probedCodec !== 'UNKNOWN' ? probedCodec : declared;
     const profile = track?.properties.profile;
     return {
       sourceId: input.sourceId,
       role: input.role,
       ...(input.roles ? { roles: [...new Set(input.roles)] } : {}),
-      ...(selectedCodec ? { codec: evidence(selectedCodec, probedCodec ? 'PROBED' : 'DECLARED', inspectedAt) } : {}),
+      ...(selectedCodec ? { codec: evidence(selectedCodec, probedCodec && probedCodec !== 'UNKNOWN' ? 'PROBED' : 'DECLARED', inspectedAt) } : {}),
       ...(evidence(metadata.width, origin, inspectedAt) ? { width: evidence(metadata.width, origin, inspectedAt) } : {}),
       ...(evidence(metadata.height, origin, inspectedAt) ? { height: evidence(metadata.height, origin, inspectedAt) } : {}),
       ...(evidence(metadata.fps, origin, inspectedAt) ? { fps: evidence(metadata.fps, origin, inspectedAt) } : {}),

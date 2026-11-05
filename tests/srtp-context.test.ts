@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { AccessoryConfigStore } from '../src/accessories/AccessoryConfigStore.ts';
 import { brandedHomeKitSetupQr, formatHomeKitPin } from '../src/accessories/CameraAccessoryManager.ts';
@@ -34,6 +36,19 @@ test('SRTP protects RTP payload, preserves header, appends tag and handles seque
   assert.throws(() => context.protect(Buffer.alloc(8)), /Invalid RTP/);
 });
 
+test('SRTP receiver authenticates and decrypts HomeKit microphone RTP while rejecting tampering', () => {
+  const sender = new SrtpContext(masterKey, masterSalt);
+  const receiver = new SrtpContext(masterKey, masterSalt);
+  const clear = Buffer.alloc(16); clear[0] = 0x80; clear[1] = 111;
+  clear.writeUInt16BE(23, 2); clear.writeUInt32BE(96_000, 4); clear.writeUInt32BE(0x10203040, 8); clear.write('opus', 12);
+  const encrypted = sender.protect(clear);
+  assert.deepEqual(receiver.unprotect(encrypted), clear);
+  assert.throws(() => receiver.unprotect(encrypted), /replayed or stale/u);
+  const tampered = Buffer.from(encrypted); tampered[12] = tampered[12]! ^ 0x01;
+  assert.throws(() => receiver.unprotect(tampered), /SRTP authentication failed/u);
+  sender.close(); receiver.close();
+});
+
 test('HomeKit manual setup codes use the expected 3-2-3 form and reject reserved values', () => {
   assert.match(formatHomeKitPin(20_817_463), /^\d{3}-\d{2}-\d{3}$/u);
   assert.throws(() => formatHomeKitPin(3145154), /not allowed/);
@@ -60,8 +75,54 @@ test('per-camera accessory config persists selected source and exactly five safe
       presets: [{ name: 'Front', position: { pan: 0.2, tilt: -0.1, zoom: 0.4 }, savedAt: '2026-10-16T00:00:00.000Z', includeInPatrol: true }, null, null, null, null], defaultPreset: 0 }));
     const reloaded = await new AccessoryConfigStore(t.root).get('camera-A');
     assert.equal(reloaded.exportEnabled, true); assert.equal(reloaded.sourceId, 'high');
+    assert.equal(reloaded.exportStoppedByUser, false);
     assert.equal(reloaded.presets.length, 5); assert.equal(reloaded.defaultPreset, 0);
     await assert.rejects(store.update('camera-B', current => ({ ...current,
       presets: [{ name: 'bad', position: { pan: 5, tilt: 0, zoom: 0 }, savedAt: '', includeInPatrol: true }, null, null, null, null] })));
+  } finally { await t.close(); }
+});
+
+test('explicitly stopped accessories stay stopped across restarts while new camera profiles remain eligible', async () => {
+  const t = await temporary();
+  try {
+    const store = new AccessoryConfigStore(t.root);
+    await store.update('stopped-camera', current => ({ ...current, sourceId: 'source-1', exportStoppedByUser: true }));
+    const reloaded = new AccessoryConfigStore(t.root);
+    assert.equal((await reloaded.get('stopped-camera')).exportStoppedByUser, true);
+    assert.equal((await reloaded.get('new-camera')).exportStoppedByUser, false);
+  } finally { await t.close(); }
+});
+
+test('new cameras wait for a usable source before automatic profile provisioning', async () => {
+  const t = await temporary();
+  try {
+    const config = await new AccessoryConfigStore(t.root).get('new-camera');
+    assert.equal(config.exportEnabled, false);
+    assert.equal(config.exportStoppedByUser, false);
+    assert.equal(config.sourceId, undefined);
+  } finally { await t.close(); }
+});
+
+test('legacy camera configs get one recording-audio initialization after HAP restore', async () => {
+  const t = await temporary();
+  try {
+    const created = await new AccessoryConfigStore(t.root).get('new-camera');
+    assert.equal(created.recordingAudioPolicyVersion, 0);
+    const directory = join(t.root, 'accessories');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'config.json'), JSON.stringify({ schemaVersion: 1, cameras: {
+      'legacy-hevc': { exportEnabled: true, sourceId: 'source-hevc', videoMode: 'HKSV3_LOCAL_HEVC', ptzEnabled: false,
+        patrolEnabled: false, patrolIntervalSeconds: 15, presets: [null, null, null, null, null],
+        tracking: { person: false, animal: false, vehicle: false } },
+      'old-default-marker': { exportEnabled: true, videoMode: 'HKSV3_LOCAL_HEVC', ptzEnabled: false,
+        recordingAudioDefaultInitialized: true, patrolEnabled: false, patrolIntervalSeconds: 15, presets: [null, null, null, null, null],
+        tracking: { person: false, animal: false, vehicle: false } },
+    } }));
+    const store = new AccessoryConfigStore(t.root);
+    assert.equal((await store.get('legacy-hevc')).recordingAudioDefaultInitialized, false);
+    assert.equal((await store.get('legacy-hevc')).recordingAudioPolicyVersion, 0);
+    assert.equal((await store.get('old-default-marker')).recordingAudioPolicyVersion, 1);
+    await store.update('legacy-hevc', current => ({ ...current, recordingAudioDefaultInitialized: true }));
+    assert.equal((await new AccessoryConfigStore(t.root).get('legacy-hevc')).recordingAudioDefaultInitialized, true);
   } finally { await t.close(); }
 });

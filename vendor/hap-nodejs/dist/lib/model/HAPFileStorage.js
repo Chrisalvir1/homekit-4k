@@ -111,15 +111,28 @@ class HAPFileStorage {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/explicit-module-boundary-types
     setItemSync(key, value) {
         HAPFileStorage.assertPlainKey(key);
+        const file = node_path_1.default.join(this.dir, key);
+        const serialized = JSON.stringify(value);
+        // Startup can save an unchanged accessory/pairing record. Verify the
+        // actual disk bytes, not the mutable cache, before avoiding a write on
+        // a full volume. Missing/changed files must still be persisted normally.
+        try {
+            if (node_fs_1.default.readFileSync(file, "utf8") === serialized) {
+                this.data.set(key, value);
+                return;
+            }
+        }
+        catch (error) {
+            if (error?.code !== "ENOENT") throw error;
+        }
         // node-persist 0.0.12 ran mkdirp.sync before every write, which recreated a storage directory removed at runtime
         node_fs_1.default.mkdirSync(this.dir, { recursive: true });
-        const file = node_path_1.default.join(this.dir, key);
         // the dot prefix keeps a temporary file left behind by a crash from being loaded as a key by initSync,
         // the pid keeps processes sharing a storage directory (like child bridges) from racing on the same temporary file.
         // it sits in the storage directory next to its target, as renaming across directories would not be atomic
         const temporaryFile = node_path_1.default.join(this.dir, `.${key}.${process.pid}.tmp`);
         try {
-            node_fs_1.default.writeFileSync(temporaryFile, JSON.stringify(value));
+            node_fs_1.default.writeFileSync(temporaryFile, serialized);
             node_fs_1.default.renameSync(temporaryFile, file);
         }
         catch (error) {
@@ -187,4 +200,3 @@ class HAPFileStorage {
     }
 }
 exports.HAPFileStorage = HAPFileStorage;
-//# sourceMappingURL=HAPFileStorage.js.map

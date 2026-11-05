@@ -2,12 +2,12 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
+import { h264VideoEncoderArgs, h264VideoFilter, type H264VideoPlan } from './VideoProcessing.ts';
 
 export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 8 | 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
-  transcodeVideo?: boolean; h264VideoToolbox?: boolean; fps?: number; maxBitrateKbps?: number;
-  width?: number; height?: number; videoProfile?: 0 | 1 | 2; videoLevel?: 0 | 1 | 2 }
-export interface H264LiveSession { start(): Promise<void>; close(): Promise<void> }
+  videoPlan?: H264VideoPlan; videoBitrateKbps?: number; videoFps?: number }
+export interface H264LiveSession { start(): Promise<void>; close(): Promise<void>; sendAudioPacket?(packet: Buffer): void }
 
 /** In-memory native Camera.UI RTP streaming session: zero extra processes, zero RTSP socket contention. */
 export class CameraUiNativeH264LiveSession implements H264LiveSession {
@@ -23,14 +23,16 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
     private readonly audio: (packet: Buffer) => void,
     private readonly failure: (error: Error) => void,
     private readonly directRtspUrl?: string,
+    private readonly audioSrtp?: { key: Buffer; salt: Buffer },
   ) {}
 
   async start(): Promise<void> {
     if (this.disposed) throw new Error('Camera.UI RTP session already closed');
     try {
+      const hasBackchannel = !!this.audioSrtp;
       const urlOrOptions = this.directRtspUrl ?? (typeof this.source.generateRTSPUrl === 'function'
-        ? this.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
-        : { video: true, audio: true, backchannel: false, gop: true });
+        ? this.source.generateRTSPUrl({ video: true, audio: true, backchannel: hasBackchannel, gop: true })
+        : { video: true, audio: true, backchannel: hasBackchannel, gop: true });
       const session = this.source.createRtpSession(urlOrOptions as unknown as string);
       if (!session || typeof session.startStream !== 'function' || !session.onVideoRtp?.subscribe) {
         throw new Error('Camera.UI source returned an invalid RTP session');
@@ -47,22 +49,10 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         }
       });
 
-      let opusBaseTimestamp: number | undefined;
-      let opusStartTimestamp: number | undefined;
-      const sampleRateScale = (this.profile.sampleRate * 1000) / 48_000;
-
       const audioSub = session.onAudioRtp.subscribe((packet: RtpPacket) => {
         if (this.disposed) return;
         try {
           const buf = typeof packet.serialize === 'function' ? packet.serialize() : Buffer.isBuffer(packet) ? packet : Buffer.from(packet as unknown as Uint8Array);
-          if (this.profile.codec === 'OPUS' && buf.length >= 12) {
-            const rawTimestamp = buf.readUInt32BE(4);
-            opusBaseTimestamp ??= rawTimestamp;
-            opusStartTimestamp ??= rawTimestamp;
-            const delta = (rawTimestamp - opusBaseTimestamp) >>> 0;
-            const scaled = (opusStartTimestamp + Math.round(delta * sampleRateScale)) >>> 0;
-            buf.writeUInt32BE(scaled, 4);
-          }
           this.audio(buf);
         } catch (error) {
           this.fail(error instanceof Error ? error : new Error(String(error)));
@@ -86,36 +76,54 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
         () => endSub?.unsubscribe?.(),
       );
 
-      const fps = Math.min(30, Math.max(1, this.profile.fps ?? 15));
-      const width = this.profile.width ?? 1920;
-      const height = this.profile.height ?? 1080;
-      const bitrate = (this.profile.maxBitrateKbps ? Math.min(this.profile.maxBitrateKbps, 2996) : 2000) * 1000;
-
       await session.startStream({
         hardware: 'auto',
         video: {
           codec: 'h264',
-          mtu: Math.max(256, this.profile.mtu - 10),
+          mtu: Math.max(256, this.profile.mtu - 16),
           ssrc: this.profile.videoSsrc,
           payloadType: this.profile.videoPt,
-          fps,
-          width,
-          height,
-          bitrate,
+          fps: this.profile.videoFps ?? 30,
+          width: this.profile.videoPlan?.outputWidth,
+          height: this.profile.videoPlan?.outputHeight,
+          bitrate: (this.profile.videoBitrateKbps ?? 2500) * 1000,
         },
         audio: {
-          codec: this.profile.codec === 'OPUS' ? 'opus' : 'aac',
+          codec: 'opus',
           mtu: 1200,
-          sampleRate: (this.profile.sampleRate ?? 24) * 1000,
+          sampleRate: this.profile.sampleRate * 1000,
           channels: 1,
           ssrc: this.profile.audioSsrc,
           payloadType: this.profile.audioPt,
           frameDuration: this.profile.packetTime ?? 20,
         },
       });
+
+      if (this.audioSrtp && typeof session.startBackchannel === 'function') {
+        await session.startBackchannel({
+          decoderCodec: this.profile.codec === 'OPUS' ? 'libopus' : 'libfdk_aac',
+          payloadType: this.profile.audioPt,
+          clockRate: this.profile.sampleRate * 1000,
+          channels: 1,
+          fmtp: this.profile.codec === 'OPUS' ? 'minptime=10;useinbandfec=1' : undefined,
+          srtp: {
+            key: this.audioSrtp.key,
+            salt: this.audioSrtp.salt,
+            suite: 'AES_CM_128_HMAC_SHA1_80',
+          },
+        }).catch(() => undefined);
+      }
     } catch (error) {
       await this.close();
       throw safeError(error);
+    }
+  }
+
+  sendAudioPacket(packet: Buffer): void {
+    try {
+      void this.rtpSession?.sendAudioPacket?.(packet);
+    } catch {
+      // Ignore backchannel errors
     }
   }
 
@@ -147,35 +155,80 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
   const pktSize = Math.min(profile.mtu - 10, 1188);
   const video = `rtp://127.0.0.1:${videoPort}?rtcpport=${videoPort}&pkt_size=${pktSize}`;
   const audio = `rtp://127.0.0.1:${audioPort}?rtcpport=${audioPort}&pkt_size=${pktSize}`;
-  const fps = Math.min(30, Math.max(1, profile.fps ?? 15));
-  const codecProfile = ['baseline', 'main', 'high'][profile.videoProfile ?? 1]!;
-  const codecLevel = ['3.1', '3.2', '4.0'][profile.videoLevel ?? 2]!;
-  const gop = fps * 2;
-  const bitrate = profile.maxBitrateKbps ? `${Math.min(profile.maxBitrateKbps, 2996)}k` : '2000k';
-  const width = profile.width ?? 1920;
-  const height = profile.height ?? 1080;
-  const videoArgs = profile.transcodeVideo
-    ? [
-        '-map', '0:v:0', '-an',
-        '-vf', `scale=${width}:${height}`, '-pix_fmt', 'yuv420p', '-bf', '0',
-        ...(profile.h264VideoToolbox
-          ? ['-c:v', 'h264_videotoolbox', '-b:v', bitrate, '-profile:v', codecProfile, '-level', codecLevel.replace('.', ''), '-realtime', '1', '-g', String(gop), '-r', String(fps)]
-          : ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-b:v', bitrate, '-profile:v', codecProfile, '-level', codecLevel, '-g', String(gop), '-r', String(fps)]),
-        '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
-        '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
-      ]
-    : [
-        '-map', '0:v:0', '-an', '-c:v', 'copy', '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
-        '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
-      ];
+  const videoPlan = profile.videoPlan;
+  const videoArgs = videoPlan?.mode === 'transcode-1080p'
+    ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, profile.videoBitrateKbps ?? 2500, profile.videoFps ?? 30)]
+    : ['-c:v', 'copy'];
   return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
-    ...videoArgs,
+    '-map', '0:v:0', '-an', ...videoArgs, '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
+    '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
     '-map', '0:a:0?', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
-    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=async=1:first_pts=0', '-flush_packets', '1', '-max_delay', '0',
+    '-b:a', `${profile.bitrateKbps}k`, '-af', 'aresample=first_pts=0', '-flush_packets', '1', '-max_delay', '0',
     '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.audioPt), '-ssrc', String(profile.audioSsrc >>> 0), '-f', 'rtp', audio];
+}
+
+/** Standalone talkback session managing the camera speaker backchannel via Camera.UI / go2rtc. */
+export class CameraUiTalkbackSession {
+  private rtpSession?: RtpSession;
+  private closed = false;
+
+  constructor(
+    private readonly source: CameraDeviceSource,
+    private readonly report: (msg: string, err?: Error) => void,
+    private readonly audioSrtp?: { key: Buffer; salt: Buffer },
+  ) {}
+
+  async start(payloadType: number, _sampleRate: number): Promise<void> {
+    if (this.closed || typeof this.source.createRtpSession !== 'function') return;
+    try {
+      const urlOrOptions = typeof this.source.generateRTSPUrl === 'function'
+        ? this.source.generateRTSPUrl({ video: false, audio: 'opus', backchannel: true, gop: false })
+        : { video: false, audio: 'opus', backchannel: true, gop: false };
+      const session = this.source.createRtpSession(urlOrOptions as unknown as string);
+      if (!session) return;
+      this.rtpSession = session;
+      await session.startStream?.({ video: undefined, audio: undefined }).catch(() => undefined);
+      if (typeof session.startBackchannel === 'function') {
+        await session.startBackchannel({
+          decoderCodec: 'libopus',
+          payloadType,
+          clockRate: _sampleRate * 1000,
+          channels: 1,
+          srtp: this.audioSrtp ? {
+            key: this.audioSrtp.key,
+            salt: this.audioSrtp.salt,
+            suite: 'AES_CM_128_HMAC_SHA1_80',
+          } : undefined,
+        });
+        this.report(`h264-talkback-backchannel-ready: pt=${payloadType} clock=${_sampleRate * 1000}`);
+      }
+    } catch (error) {
+      this.report('h264-talkback-start-failed', error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  sendAudio(packet: Buffer): void {
+    if (this.closed || !this.rtpSession) return;
+    try {
+      void this.rtpSession.sendAudioPacket?.(packet);
+    } catch {
+      // Ignore send errors
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    try {
+      await this.rtpSession?.stop();
+    } catch {
+      // Ignore stop errors
+    }
+    this.rtpSession = undefined;
+  }
 }
 /** One demuxer: native H264 packets and normalized audio share the input timeline. */
 export class H264LiveRtpSession implements H264LiveSession {
@@ -208,6 +261,9 @@ export class H264LiveRtpSession implements H264LiveSession {
       });
       await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     } catch (error) { await this.close(); throw safeError(error); }
+  }
+  sendAudioPacket(_packet: Buffer): void {
+    // Talkback is forwarded via CameraUiTalkbackSession
   }
   private fail(error: Error): void { if (this.cancelled) return; this.failure(safeError(error)); void this.close(); }
   async close(): Promise<void> {

@@ -9,10 +9,10 @@ export interface WebRtcSessionPort {
   createOffer(): Promise<{ sdpOffer: string; candidates: Array<{ candidate: string; sdpMid?: string; sdpMLineIndex?: number }>; sframe?: { kid: bigint; key: Buffer } }>;
   applyAnswer(sdp: string, candidates?: readonly { candidate: string; sdpMid?: string; sdpMLineIndex?: number }[]): Promise<void>;
   applyReoffer(sdp: string): Promise<{ sdpAnswer: string; sframe?: { kid: bigint; key: Buffer } }>;
-  updateReceiveKeys(keys: readonly unknown[], kids: readonly bigint[]): void;
+  updateReceiveKeys(keys: WebRTCUpdateSessionRequest['receiveKeysToAdd'], kids: readonly bigint[]): void;
   close(): Promise<void>;
 }
-export type WebRtcSessionFactory = (source: CameraDeviceSource, report: (stage: string, error: Error) => void,
+export type WebRtcSessionFactory = (source: CameraDeviceSource, report: (stage: string, error?: Error, details?: Record<string, unknown>) => void,
   options?: WebRtcSessionOptions) => WebRtcSessionPort;
 
 /** WebRTC signaling adapter connected by the per-camera HAP SecureVideoController. */
@@ -20,9 +20,10 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
   private readonly sessions = new Map<string, WebRtcSessionPort>();
   private closed = false;
   constructor(private readonly source: CameraDeviceSource, private readonly maxSessions = 6,
-    private readonly report: (stage: string, error: Error | undefined, sessionId: string) => void = () => undefined,
+    private readonly report: (stage: string, error: Error | undefined, sessionId: string, details?: Record<string, unknown>) => void = () => undefined,
     private readonly factory: WebRtcSessionFactory = (source, report, options) => new WebRtcSecureVideoSession(source, report, options),
-    private readonly defaultTier?: { width: number; height: number; frameRate: number; peakBitrate: number }) {
+    private readonly defaultTier?: { width: number; height: number; frameRate: number; peakBitrate: number },
+    private readonly audioTranscoderFactory?: WebRtcSessionOptions['audioTranscoderFactory']) {
     if (!Number.isSafeInteger(maxSessions) || maxSessions < 1 || maxSessions > 16) throw new RangeError('Invalid WebRTC session limit');
   }
 
@@ -33,8 +34,8 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       this.report('solicit-offer', undefined, request.sessionIdentifier);
       if (!request.sessionIdentifier || this.sessions.has(request.sessionIdentifier)) throw new Error('Duplicate WebRTC session identifier');
       if (this.sessions.size >= this.maxSessions) throw new Error('WebRTC session capacity reached');
-      const session = this.factory(this.source, (stage, error) => this.report(stage, error, request.sessionIdentifier),
-        { sframeEnabled: request.options.sframeEnabled, tier: this.defaultTier });
+      const session = this.factory(this.source, (stage, error, details) => this.report(stage, error, request.sessionIdentifier, details),
+        { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory });
       this.sessions.set(request.sessionIdentifier, session);
       created = true;
       const offer = await session.createOffer();

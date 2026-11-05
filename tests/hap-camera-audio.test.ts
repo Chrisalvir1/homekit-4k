@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } from '@homebridge/hap-nodejs';
 import { HapCameraStreamDelegate } from '../src/accessories/HapCameraAccessory.ts';
+import { SrtpContext } from '../src/hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
 import type { OpusRtpTranscoderPort } from '../src/hksv3/OpusRtpTranscoder.ts';
 import type { AacEldRtpTranscoderPort } from '../src/audio/AacEldRtpTranscoder.ts';
@@ -14,6 +15,58 @@ class Events<T> {
   emit(value: T) { for (const listener of this.listeners) listener(value); }
   get size() { return this.listeners.size; }
 }
+
+test('HAP exposes talkback only when Camera.UI explicitly reports a usable backchannel', () => {
+  const inspection = { sourceId: 'source', codec: { value: 'H264', provenance: 'PROBED' }, width: { value: 1920, provenance: 'PROBED' },
+    height: { value: 1080, provenance: 'PROBED' }, fps: { value: 30, provenance: 'PROBED' } } as never;
+  const source = { backchannelAudioCodec: 'PCMA', backchannelDisabled: false } as unknown as CameraDeviceSource;
+  const available = new HapCameraStreamDelegate({} as CameraUiAdapter, 'camera', { source, inspection });
+  assert.equal(available.options().audio?.twoWayAudio, true);
+  const disabledSource = { backchannelAudioCodec: 'PCMA', backchannelDisabled: true } as unknown as CameraDeviceSource;
+  const disabled = new HapCameraStreamDelegate({} as CameraUiAdapter, 'camera', { source: disabledSource, inspection });
+  assert.equal(disabled.options().audio?.twoWayAudio, false);
+  const unknown = new HapCameraStreamDelegate({} as CameraUiAdapter, 'camera', { source: {} as CameraDeviceSource, inspection });
+  assert.equal(unknown.options().audio?.twoWayAudio, false);
+});
+
+test('HAP microphone SRTP is authenticated and forwarded to Camera.UI only for a declared backchannel', async () => {
+  const video = await udpReceiver();
+  const rtpInput = { onVideoRtp: new Events<RtpPacket>(), onAudioRtp: new Events<RtpPacket>(), onError: new Events<Error>(), onEnded: new Events<void>(),
+    hasBackchannel: true, startStream: async () => undefined, startBackchannel: async () => undefined,
+    sendAudioPacket: async (packet: Buffer) => { forwarded = Buffer.from(packet); }, stop: async () => undefined } as unknown as RtpSession;
+  const source = { backchannelAudioCodec: 'PCMA', backchannelDisabled: false,
+    generateRTSPUrl: (options: unknown) => { urlOptions = options; return 'rtsp://127.0.0.1/talk'; }, createRtpSession: () => rtpInput } as unknown as CameraDeviceSource;
+  const inspection = { sourceId: 'source', codec: { value: 'H264', provenance: 'PROBED' }, width: { value: 1920, provenance: 'PROBED' },
+    height: { value: 1080, provenance: 'PROBED' }, fps: { value: 30, provenance: 'PROBED' } } as never;
+  const audioKey = Buffer.alloc(16, 0x33); const audioSalt = Buffer.alloc(14, 0x44);
+  let forwarded: Buffer | undefined; let urlOptions: unknown; let transcoderPacket: (packet: Buffer) => void = () => undefined;
+  const transcoder: OpusRtpTranscoderPort = { start: async () => undefined, pushRtp: () => undefined, close: async () => undefined };
+  const delegate = new HapCameraStreamDelegate({} as CameraUiAdapter, 'camera', { source, inspection }, () => undefined,
+    (_codec, onPacket) => { transcoderPacket = onPacket; return transcoder; });
+  const request = { sessionID: 'talkback', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
+    video: { port: video.port, srtpCryptoSuite: 0, srtp_key: Buffer.alloc(16), srtp_salt: Buffer.alloc(14) },
+    audio: { port: video.port, srtpCryptoSuite: 0, srtp_key: audioKey, srtp_salt: audioSalt } } as unknown as PrepareStreamRequest;
+  await new Promise<PrepareStreamResponse>((resolve, reject) => delegate.prepareStream(request, (error, result) => error ? reject(error) : resolve(result!)));
+  await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ sessionID: 'talkback', type: 'start',
+    video: { width: 1920, height: 1080, fps: 30, pt: 99, mtu: 1200 },
+    audio: { codec: 'OPUS', channel: 1, sample_rate: 24, packet_time: 20, pt: 111, ssrc: 7 } } as unknown as StreamingRequest,
+  error => error ? reject(error) : resolve()));
+  assert.deepEqual(urlOptions, { video: true, audio: 'pcma', backchannel: true, gop: true });
+  assert.equal(typeof transcoderPacket, 'function');
+  const session = delegate.running.get('talkback')!;
+  const clear = Buffer.alloc(16); clear[0] = 0x80; clear[1] = 111; clear.writeUInt16BE(1, 2); clear.writeUInt32BE(960, 4);
+  clear.writeUInt32BE(0x12345678, 8); clear.write('talk', 12);
+  const encrypted = new SrtpContext(audioKey, audioSalt).protect(clear);
+  const sender = createSocket('udp4');
+  await new Promise<void>((resolve, reject) => sender.send(encrypted, session.audio.port, '127.0.0.1', error => error ? reject(error) : resolve()));
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('HomeKit microphone packet did not reach Camera.UI')), 1_000);
+    const poll = () => forwarded ? (clearTimeout(timer), resolve()) : setTimeout(poll, 5);
+    poll();
+  });
+  assert.deepEqual(forwarded, clear);
+  await delegate.stopSession('talkback'); sender.close(); video.socket.close();
+});
 
 async function udpReceiver(): Promise<{ socket: Socket; port: number; next(): Promise<Buffer> }> {
   const socket = createSocket('udp4');

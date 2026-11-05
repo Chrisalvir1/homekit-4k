@@ -35,3 +35,39 @@ gate and is not claimed by this patch or its local tests.
 Upstream HAP copyright and Apache-2.0 `LICENSE` are retained. The portable
 provider dependency retains its own MIT license. See `docs/security.md` for the
 provider selection and audit limitations.
+
+The maintained `dist/lib/model/ControllerStorage.js` also contains filesystem
+failures at the background save boundary. ENOSPC, EDQUOT and related I/O
+failures retain the last on-disk state and retry the latest controller state
+with one unref'd timer per storage (5 seconds initially, capped at 60 seconds).
+New controller events do not bypass or postpone the backoff. Warnings are
+limited to one per five minutes, with a recovery notice after a successful save.
+Unrelated exceptions and direct/pairing saves still throw; no process-wide
+exception handler or fake successful pairing write is installed. The plugin
+cancels pending saves before disposing an accessory, preventing retries from
+recreating deleted/unlinked state. File-created flags change only after I/O
+succeeds, including failed deletions. The upstream source-map link is omitted
+from this patched runtime file so traces report its actual JavaScript lines.
+
+This does not control Camera.UI's host-side training images, recordings or log
+retention, and cannot guarantee system availability with a full host volume.
+
+The maintained `dist/lib/Accessory.js` and `dist/lib/model/AccessoryInfo.js`
+also protect background configuration metadata updates. Failed metadata saves
+restore the previous configuration hash, version and firmware marker so the
+same configuration can be retried after recovery. Pairing fields are never
+rolled back by this metadata-only path, and direct pairing writes still throw.
+The configuration timer uses the same capped backoff and warning interval as
+controller storage, reads the latest configuration on retry, and remembers a
+pending advertisement if its update fails after a successful save. Unpublish
+cancels configuration and controller timers before server/advertiser shutdown.
+Configuration scheduling resumes on publish. Stale upstream source-map links
+are omitted from these two patched runtime files as well. Bundle smoke checks
+compare all four patched JavaScript files byte-for-byte with the extracted ZIP.
+
+`HAPFileStorage.setItemSync` also avoids writing an unchanged record when its
+serialized bytes already match the actual on-disk file. It reads the file rather
+than trusting mutable cached objects, so externally deleted/modified records
+still require a successful write. Read failures other than ENOENT remain visible;
+new pairing data never counts as saved through this optimization. Its stale
+upstream source-map link is omitted as well.

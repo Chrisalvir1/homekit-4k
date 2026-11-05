@@ -1,12 +1,259 @@
 # Changelog
 
+## [0.6.31] — Storage failure resilience
+
+- Retry HAP configuration metadata saves without losing configuration hashes or
+  version numbers after failed writes. Cancel metadata retries on unpublish and
+  preserve pending advertisement updates until they succeed.
+- Stage camera settings and identity before retiring a working accessory during
+  reconfiguration. Preserve the original error if failure-status persistence also
+  fails, and allow source-change retries while the previous source stays live.
+- Complete camera/PTZ teardown after storage, media-close or listener failures;
+  cancel persistence retries and remove failed publications from tracking.
+- Remove owned partial diagnostic exports and completed exports whose download
+  registration fails. Keep existing files safe on exclusive-open failures and
+  preserve all write/close/cleanup error causes.
+- Avoid rewriting byte-identical HAP records during restoration, checking the
+  actual disk contents so missing or changed files never count as saved.
+- Keep background HomeKit controller saves from raising uncaught filesystem
+  errors when the host volume is full or unavailable. Retry the latest state
+  with capped backoff and bounded warnings, and report recovery after saving.
+- Cancel pending saves when an accessory is disposed so a retry cannot recreate
+  unlinked controller state. Retain the previous file on failed writes and retry
+  failed deletions without discarding their pending state.
+- Avoid rewriting identical persisted identities and settings; real migrations
+  and configuration changes still require successful durable writes.
+- Leave pairing persistence failures visible and preserve existing media paths.
+  This does not change Camera.UI's training-image or host-log retention.
+
+## [0.6.30] — H.264 live stream route address
+
+- Advertise the local IP selected for the controller's RTP route so HomeKit
+  sends live-stream return traffic to the interface bound by the H.264 sockets.
+- Keep H.264 video passthrough and HEVC/HKSV3 behavior unchanged.
+
+## [0.6.29] — Safari log downloads
+
+- Serve per-camera and global `.log.txt` exports as downloadable binary
+  attachments so Safari saves the file instead of displaying it inline.
+- Keep log contents scoped to the selected camera and preserve the existing
+  ten-minute download link lifetime.
+- Keep HEVC/HKSV3 media and settings behavior unchanged.
+
+## [0.6.28] — Per-camera diagnostics, downloadable logs & smaller update package
+
+- Add independent per-camera and plugin-wide diagnostic histories, each retaining
+  up to 10,000 recent JSONL events within bounded memory.
+- Add NORMAL, VERBOSE, and temporary TRACE modes in camera settings and global
+  plugin settings. TRACE automatically returns to the previous mode after 30 minutes.
+- Add per-camera and global `.log.txt` exports, plus refreshable recent-event
+  previews. Logs carry camera/source/session context and retain redacted error
+  causes and stack traces for troubleshooting.
+- Attribute additional camera lifecycle, HomeKit, PTZ, media-probe, and session
+  errors to the affected camera.
+- Reduce the plugin icon from 3.3 MB to 382 KB while keeping PNG format, lowering
+  the next update package payload by roughly 2.9 MB.
+- Verify npm publication by waiting for the versioned tarball and confirming its
+  SHA-512 integrity before the GitHub Action reports success.
+- Keep HEVC/HKSV3 media and settings behavior unchanged.
+
+## [0.6.27] — H.264 codec recovery, HomeKit re-publish & fresh pairing QR
+
+- Normalize codec names reported by Camera.UI (including MIME-style H.264
+  names), use FFmpeg codec metadata when direct codec metadata is missing, and
+  retain declared codec information when a probe returns an unknown value.
+- Retry source inspection and H.264 publication when the active codec or
+  dimensions are not confirmed. Retries stop when the camera is unavailable,
+  explicitly stopped, unlinked, or the manager closes.
+- After unlinking a camera's local HomeKit pairing, re-publish it and clear the
+  stale paired state so Camera.UI displays a new QR code. Add a per-camera
+  control to retry inspection and publication.
+- Advertise AAC-ELD only when the runtime encoder supports the exact 24 kHz
+  configuration HomeKit negotiates; retain the existing Opus options.
+- Scope media negotiation and encoder changes to H.264. HEVC/HKSV3 settings,
+  streaming, recording, and pairing paths are unchanged.
+
+## [0.6.24] — Fast HomeKit Stream Start (<100ms), 100% Video Passthrough, Talkback Direct SRTP & Smooth 48kHz Audio
+
+- **Eliminated "Sin respuesta" (No response) & Fast Stream Startup**: Removed blocking talkback initialization and removed the 1.5-second RTSP probe delay (`-probesize 1000000 -analyzeduration 1500000`) that was causing Tapo C402, Wyze, Cocina, and Ezviz to exceed HomeKit's 2-second timeout. Restored fast 0.5s probe for FFmpeg and instant native streaming.
+- **Restored Native Video Passthrough (Wyze, Tapo C120, Cocina, Ezviz)**: Cameras $\le$ 1080p use Camera.UI native `createRtpSession` with 100% video passthrough (`copy`), zero CPU, and instant stream open (<150ms). Tapo C402 (2K) uses Apple Silicon hardware acceleration (`h264_videotoolbox`).
+- **Eliminated Metallic Screeching ("ruido chillante") & Audio Stutter**: Native in-memory Opus packets are rewritten to exact 48,000 Hz RFC 7587 timestamps via `RtpContinuity.rewrite(packet, 0, now, sampleRate * 1000)`. FFmpeg resampler uses smooth `async=1` (reverting disruptive `async=1000`), completely eliminating choppy audio and screeching.
+- **Single-Session Two-Way Audio (Talkback)**: Configured `startBackchannel` directly on the camera's native session with controller SRTP credentials (`key`, `salt`, `suite`), allowing Camera.UI / go2rtc to decrypt and forward talkback audio directly to camera speakers. Controller microphone packets are forwarded without restrictive payload-type filtering. Non-native streams initialize talkback asynchronously in the background without blocking stream startup.
+- **Preserved OpenCV & CoreML Detections**: Kept comprehensive animal and vehicle detection taxonomy in `DetectionMotion.ts`.
+- **Atomic Constraints**: Absolutely zero changes to HEVC/HKSV3 or recording sessions.
+
+## [0.6.23] — OpenCV/CoreML Animal & Vehicle Detections, Two-Way Audio Talkback & Audio Continuity
+
+- **OpenCV & CoreML Visual Detections Restored**: Expanded `DetectionMotion` event evaluation to include specific animal and vehicle labels (`dog`, `cat`, `bird`, `pet`, `car`, `truck`, `bus`, `motorcycle`, `bicycle`, etc.), direct `event.detections` arrays, and detector triggers (`opencv`, `coreml`, `yolo`, `object`). Prevents dropping animal and vehicle detections from Camera.UI, properly firing HomeKit `MotionDetected` for HKSV classification.
+- **Audio Stutter and Sudden Drop Elimination**: Removed destructive `timeline.rewrite` from FFmpeg live audio packet output. Preserved native 48kHz Opus RTP timestamps without 32-bit unsigned wrapping jumps (which previously caused 4.29 billion tick jumps that muted CoreAudio after initial playback).
+- **Network Jitter Resilience for Cloud Feeds (Ring)**: Updated FFmpeg live audio resampling to `-af aresample=async=1000:first_pts=0` and added `-thread_queue_size 1024` on input, preventing packet drops and pauses on network jitter.
+- **Delayed RTSP Audio Detection (Ezviz)**: Increased probe buffer to `-probesize 1000000 -analyzeduration 1500000` to reliably detect and stream audio tracks that arrive after initial video frames.
+- **Pure Video Passthrough + Libopus Audio (Tapo C120 & Wyze)**: Standardized live H.264 streaming through `H264LiveRtpSession` with `-c:v copy` (100% video passthrough, zero re-encoding) and clean `libopus` audio transcoding, eliminating the metallic screeching ("ruido chillante") produced by `node-av`'s internal Opus encoder.
+- **Two-Way Audio (Talkback) Decryption and Forwarding**: Authenticates and decrypts controller microphone packets using the controller's SRTP key (`request.audio.srtp_key`), forwarding clear RTP audio packets directly to Camera.UI / go2rtc via `CameraUiTalkbackSession` and `startBackchannel()`.
+- **Atomic Constraints**: Absolutely zero changes to HEVC/HKSV3 or recording logic.
+
+## [0.6.22] — Robust H.264 Live Stream & Crystal-Clear Audio Passthrough
+
+- **Fixed IP Version Match in `prepareStream`**: Ensured `addressOverride` strictly matches `request.addressVersion` (IPv4 vs IPv6). When HomeKit connects via IPv6, avoiding incompatible IPv4 override prevents HAP-NodeJS from rejecting the stream with "Incoming and outgoing ip address versions must match!" which previously resulted in "Sin respuesta".
+- **Pure Native Packet Integrity**: Native `node-av` RTP video packets are passed through directly without running `timeline.rewrite`, preserving continuous RFC 6184 NAL fragmentation (FU-A) sequences, exact timestamps, and marker bits.
+- **Opus Negotiation Alignment & Two-Way Audio**: Advertised OPUS exclusively in H.264 streaming options with `twoWayAudio: true`, ensuring iOS always negotiates Opus at 48 kHz.
+- **Audio Return / Talkback Forwarding**: Handled return audio packets from HomeKit controllers and routed them directly to Camera.UI backchannel.
+- **Strict Video Passthrough & 2K Hardware Transcoding**: Cameras $\le$ 1080p (e.g. Tapo C120 configured at 1080p) run in 100% video passthrough with zero re-encoding. Cameras > 1080p (e.g. Tapo C402 in 2K) transcode to 1080p via Apple Silicon Hardware Acceleration (`h264_videotoolbox`).
+- **Atomic Constraints**: Absolutely zero changes to HEVC/HKSV3, recordings, or detection logic.
+
+## [0.6.21] — Non-blocking H.264 live stream startup & multihome IP routing
+
+- Eliminated the blocking media packet wait (`await ready`) inside `handleStreamRequest(start)`:
+  HAP now returns the HTTP 204 success callback immediately once the streaming session starts (<100ms),
+  preventing iOS from timing out and displaying "Sin respuesta" (No response).
+- Added multi-interface UDP socket resilience with 1MB send/recv buffers and automatic fallback
+  from Camera.UI native in-memory RTP to FFmpeg RTP (`-c:v copy`).
+- Used request source address in HAP stream response to ensure HomeKit connects to the exact
+  reachable IP address on multihomed hosts.
+- Preserved pristine 48 kHz RFC 7587 Opus audio timeline without timestamp downscaling,
+  eliminating the loud metallic screeching ("chirrido espantoso") present in the official plugin.
+- Strict atomic rule maintained: zero changes to HEVC/HKSV3, recordings, or detection logic.
+
+## [0.6.20] — Fix H.264 live Opus RFC 7587 48kHz clock & Baseline profile
+
+- Fixed Opus RTP timestamp clock to maintain the RFC 7587 standard 48,000 Hz
+  timeline regardless of negotiated sample rate (8, 16, or 24 kHz), preventing
+  audio buffer underruns, pacing mismatch, and silence in Apple HomeKit live streams.
+- Aligned RTCP Sender Report timestamps with the 48 kHz Opus audio clock for
+  exact A/V lip-sync with the 90 kHz video clock.
+- Restricted H.264 live streaming video profile advertisement to Baseline (`[0]`)
+  as mandated by Apple HomeKit HAP for SRTP live streams.
+- All HEVC/HKSV3 streaming, recording, detection, and pairing logic remain
+  strictly untouched (atomic rule).
+
+## [0.6.19] — Restore H.264 live negotiation presets
+
+- Restore the ten standard HomeKit H.264 resolution/frame-rate choices, limited
+  to the camera's selected output dimensions. Keep the measured native H.264
+  mode first, with the existing 1080p output policy unchanged.
+- This changes the H.264 live capability offer only. The Mac mini playback
+  result is pending; H.264 audio encoding, H.264 HKSV recording, all HEVC/HKSV3
+  paths, and pairing data are unchanged.
+
+## [0.6.18] — H.264 live Opus clock synchronization
+
+- Rescale live Opus RTP timestamp deltas from the fixed 48 kHz RTP clock to the
+  sample rate negotiated with HomeKit. Apply the same conversion to Camera.UI's
+  native RTP route and the FFmpeg fallback so audio RTP and SRTCP Sender Reports
+  use one clock. Video payloads and H.264 HKSV recording are unchanged.
+- Add regression coverage for 16 kHz and 24 kHz Opus clocks, RTP timestamp wrap,
+  and AAC-ELD timestamps.
+
+## [0.6.17] — LAN-aware HomeKit advertisement
+
+- Bind HomeKit/mDNS publication to detected private IPv4 interfaces, so
+  accessories resolve to the Camera.UI host's LAN address instead of loopback.
+  Interface names are selected dynamically to follow Wi-Fi/Ethernet address
+  changes; when no private IPv4 interface exists, HAP keeps its default
+  interface selection. This changes discovery/advertisement only; video, audio,
+  HKSV/HKSV3, detection, and pairing data are untouched.
+- Validate LAN binding with unit coverage, runtime mDNS resolution, build,
+  typecheck, lint, tests, and Camera.UI bundle smoke checks.
+
+## [0.6.16] — Shared codec profiles for newly assigned cameras
+
+- Removed the embedded loopback npm registry from plugin startup. Public installs
+  leave each user's npm configuration untouched and use Camera.UI/npm's normal
+  package update path.
+
+- Apply codec-specific shared defaults to newly assigned cameras that have a
+  usable source: H.264 selects HKSV and HEVC selects HKSV3. A camera explicitly
+  stopped by its user is not auto-published again. Recording audio is enabled
+  once per codec after HAP restores state; later Home settings are preserved.
+- Keep H.264 and HEVC media paths isolated. Codec and dimensions are re-probed
+  on reconnect; failed source detection leaves the accessory unpublished and
+  can be retried from that camera's settings. Camera.UI still owns OpenCV/CoreML
+  installation and sensor assignment; this plugin forwards assigned sensors.
+
+## [0.6.15] — Camera.UI platform install targets
+
+- Declare macOS, Windows, and Linux on x64 and ARM64 as npm install targets,
+  matching Camera.UI's supported server platforms. Runtime testing remains
+  verified on macOS ARM64 only; the other targets require host-specific checks.
+- Keep the official logo in the published bundle and assert the install target
+  matrix and package version in the bundle smoke test.
+- Publish the Camera.UI-generated `bundle/` artifact rather than the source
+  repository root. This removes source-only runtime dependencies from the npm
+  install path and ships the `cameraui` metadata, `bundle.zip`, and logo that
+  Camera.UI consumes.
+- Embed the pinned HAP runtime and its complete production dependency tree in
+  `bundle.zip`. Camera.UI therefore performs no dependency download after
+  extracting the npm package, avoiding installation failures caused by a
+  user-owned npm cache with incorrect permissions.
+
+## [0.6.14] — npm account scope correction
+
+- Rename the public package from `@chrisalvir/camera-ui-homekit-4k` to
+  `@chrisalvir1/camera-ui-homekit-4k` so its scope matches the authenticated npm
+  username. Update local bundle validation, Camera.UI's development registry,
+  and bundle smoke checks to use the same identity. No camera runtime behavior
+  changed.
+
+## [0.6.13] — public package preparation
+
+- Correct the public README to describe the 0.6.12 runtime evidence and its
+  limits instead of the obsolete 0.4.0 phase status.
+- Narrow the npm package allowlist to compiled runtime files, required HAP
+  runtime files, documentation, and the official logo. This removes stale
+  compiler copies, source maps, and nested binary shims from the release
+  tarball. No media, detection, pairing, or camera runtime behavior changed.
+- Add owner-selected proprietary use terms and public-release metadata. No media,
+  detection, pairing, or camera runtime behavior changed.
+
+## [0.6.12]
+
+- Keep very brief visual events asserted for at least one second so a same-tick SDK start/end cannot collapse into a missed HomeKit notification. Long detections still follow the SDK lifecycle; pending release is canceled on renewed motion and disposed on unpublish. Applies to both H.264 and HEVC exports.
+
+## [0.6.11]
+
+- Preserve Camera.UI motion/object events until their actual SDK end; remove the artificial 15-second motion reset that interrupted long detections for both H.264/HKSV and HEVC/HKSV3. Log HomeKit motion transitions per camera without retaining images or identities.
+- Keep HAP dependencies at the package root so Camera.UI extraction cannot remove them after dependency installation. Bundle smoke now imports the extracted HAP runtime rather than the workspace copy.
+
+## [0.6.10]
+
+- Accept valid legacy HomeKit live requests up to 1080p without rejecting an existing paired controller solely for a different requested resolution. The selected measured-source policy still determines actual video output: native passthrough up to 1080p and 1080p conversion above it. Logs distinguish requested and actual output dimensions.
+
+## [0.6.9]
+
+- H.264 live and HKSV use measured source dimensions: video up to 1920×1080 is passed through; larger sources use a verified H.264 encoder at 1920×1080. Existing negotiated audio routes are retained.
+- Shared Camera.UI detection bridge accepts visual object labels such as car, truck, dog and cat from assigned detectors, including future camera exports. Aggregate event end always releases motion even when closing metadata is empty.
+- Camera.UI sensor/plugin assignments remain host-owned. The plugin forwards events from sensors already assigned to a camera; it cannot install OpenCV/CoreML or assign their sensors on the user's behalf.
+- HEVC/HKSV3 recording audio receives its persistent one-time first-export default after HAP restores state. Later HomeKit audio choices are retained.
+- HEVC video/audio transport, its recording implementation and pairing identities are preserved. A worker reload briefly interrupts every accessory served by that worker.
+
+## [0.6.8]
+
+- **Camera.UI bundle updates:** The loopback update registry now serves the official `cui bundle` package, including its `bundle.zip`. Camera.UI extracts that bundle into the worker runtime after installation; a source-only package archive could update package metadata while leaving the old runtime code active.
+
+## [0.6.7]
+
+- **Reliable Camera.UI self-updates:** Moved the scoped package registry to a detached loopback daemon with a storage-backed package snapshot and worker lease. Camera.UI can now stop the plugin worker before fetching its replacement without taking down the package endpoint; the daemon exits after the worker has been absent for five minutes.
+- **Fail closed on invalid packages:** Removed the fake 29-byte gzip fallback. The registry refuses to advertise an update unless it can create or verify a real package archive and matching SHA-1/SHA-512 integrity values.
+
+## [0.6.6]
+
+- **Simplified Camera.UI Admin:** Removed redundant global administration, diagnostic-mode, GitHub-updater, and HomeKit-camera tabs; pairing and unlink controls remain with each camera.
+- **Camera.UI-native updates:** Removed the duplicate in-plugin GitHub update flow so plugin updates are managed by Camera.UI.
+- **Removed unused audio settings UI:** Deleted the unconnected audio settings form while retaining the existing audio engines and runtime diagnostics.
+
+## [0.6.5]
+
+- **Camera.UI Backchannel Discovery:** Explicitly probes each exported Camera.UI source for microphone/backchannel support before constructing HAP services. H.264 and HEVC/HKSV3 expose HomeKit talkback only when the selected source reports a supported codec and does not disable backchannel; accessory service updates preserve existing pairing.
+
 ## [0.6.3]
 
-- **Universal HEVC & HKSV3 Configuration Parity (IPCAM IPC Blueprint):** All Vimtag cameras (SALA, OFICINA, JARDIN, COCHERA, AREA DE CAFE, RECAMARA) and any newly added HEVC cameras automatically adopt the exact configuration established on IPCAM IPC. Automatically assigns `@chrisalvir/camera-ui-homekit-4k`, `@camera.ui/camera-ui-coreml`, and `@camera.ui/camera-ui-opencv` for full motion, object, face, person, and clip detection.
+> Correction: the automatic detector assignment and automatic export described
+> here were not implemented in 0.6.3. Version 0.6.16 adds automatic HomeKit
+> export for assigned cameras with a usable, confirmed source, but detector
+> plugins and their sensor assignments remain controlled by Camera.UI.
+
 - **Go2RTC Stream Preload & Elimination of Audio Teardown Collision:** Configured persistent Go2RTC stream preloading (`preload: audio=&video=`) and disabled RTSP backchannel handshakes (`backchannelDisabled: true`, `#backchannel=0#noBackchannel`) on Vimtag cloud relay sources, preventing WAN timeout disconnects (`i/o timeout`) and resolving Go2RTC's `error="start from CONN state"`.
 - **RTSP Direct Resolution Fallback for Multiplexed Sources:** Refined `resolveDirectCameraRtspUrl` to strictly return direct URLs only for verified private LAN IP addresses (`192.168.x.x`, `10.x.x.x`, `172.16-31.x.x`). For cloud and plugin cameras, gracefully falls back to Camera.UI multiplexed endpoints with proper query parameters (`?video&audio`), guaranteeing that FFmpeg HDS recordings generate complete `moov` initialization segments containing both video and AAC-LC audio tracks.
-- **Auto-Provisioning on Camera Addition (`CameraAutoConfig`):** Added automated configuration synchronization upon camera addition (`onCameraAdded`) and startup (`configureCameras`). Newly added HEVC cameras immediately receive HKSV3 configuration, continuous recording settings, and automatic HomeKit export without manual intervention.
-- **Permanent H.264 & Tapo Isolation:** Kept Tapo and all existing H.264 logic strictly untouched (`src/h264/*` unchanged); future H.264 cameras automatically inherit Tapo's standard H.264 configuration.
 - **FirmwareRevision Update:** Incremented firmware revision to `0.6.3`.
 
 ## [0.6.2]
@@ -20,7 +267,7 @@
 
 ## [0.6.1]
 
-- **Automatic Camera Export & Removal of Manual Button:** Cameras assigned to the HOMEKIT 4K plugin are now automatically exported to Apple Home upon activation alongside other plugins (CoreML, OpenCV), eliminating the need for manual button clicks. Removed the redundant «Exportar esta cámara» button from the UI. Pre-warmed pairing QR generation renders the branded setup QR code and manual PIN immediately when entering the pairing section.
+> Correction: this release does not automatically assign cameras to detector plugins or export every camera to Apple Home. Camera.UI owns sensor assignments, and export is done from the per-camera HomeKit settings.
 - **HEVC HKSV3 Audio Clock Synchronization (16 kHz):** Scaled Opus RTP timestamps by $16\text{k} / 48\text{k}$ (320 ticks per 20ms frame) to match HomeKit's negotiated 16 kHz audio sample rate (`sampleRate: 1`), eliminating the 3x timestamp forward surge and completely resolving the cyclic 1-second audio / mute stutter.
 - **Parasitic Microphone Whine & Artifact Elimination:** Implemented a specialized Butterworth 2-pole bandpass filter (`highpass=f=150:poles=2,lowpass=f=3500:poles=2`), FFT adaptive noise reduction (`afftdn=nf=-40`), clean gain boost, and switched Opus encoding to `-application voip -b:a 48k -vbr off`, completely eliminating the 6.28 kHz hardware whistle, background cricket buzz, and metallic CELT ringing across all HEVC live streams and recordings.
 - **Independent Audio Jitter Buffer Operation:** Omitted periodic audio RTCP Sender Reports in HKSV3 Multi-Tier RTP so HomeKit plays live audio continuously without inter-stream clock clashes against video.

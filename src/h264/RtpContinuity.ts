@@ -7,8 +7,13 @@ export class H264RtpContinuity {
   private inputBase = 0;
   private outputBase = 0;
   constructor(private readonly clock: number) {}
-  rewrite(packet: Buffer, generation: number, now = Date.now()): Buffer {
+  nextSequence(seq?: number): number {
+    this.sequence = this.sequence === undefined ? (seq ?? 0) : (this.sequence + 1) & 0xffff;
+    return this.sequence;
+  }
+  rewrite(packet: Buffer, generation: number, now = Date.now(), inputClock = this.clock): Buffer {
     if (packet.length < 12 || packet[0]! >> 6 !== 2) throw new Error('Invalid H264 RTP packet');
+    if (!Number.isFinite(inputClock) || inputClock <= 0) throw new Error('Invalid input RTP clock');
     const output = Buffer.from(packet);
     const inputTimestamp = packet.readUInt32BE(4);
     if (generation !== this.generation) {
@@ -18,7 +23,8 @@ export class H264RtpContinuity {
       this.generation = generation;
     }
     this.sequence = this.sequence === undefined ? packet.readUInt16BE(2) : (this.sequence + 1) & 0xffff;
-    this.timestamp = (this.outputBase + ((inputTimestamp - this.inputBase) >>> 0)) >>> 0;
+    const inputDelta = (inputTimestamp - this.inputBase) | 0;
+    this.timestamp = (this.outputBase + Math.round(inputDelta * this.clock / inputClock)) >>> 0;
     this.at = now;
     output.writeUInt16BE(this.sequence, 2);
     output.writeUInt32BE(this.timestamp, 4);

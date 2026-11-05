@@ -10,9 +10,9 @@ const server = resolve(serverArgument); const plugins = resolve(pluginsArgument)
 const serverPackage = JSON.parse(await readFile(join(server, 'package.json'), 'utf8'));
 if (serverPackage.name !== '@camera.ui/server' || serverPackage.version !== '2.3.0') throw new Error('Only the audited Camera.UI server 2.3.0 is supported by this deployment helper');
 const manifest = JSON.parse(await readFile(new URL('../bundle/package.json', import.meta.url), 'utf8'));
-if (manifest.name !== '@chrisalvir/camera-ui-homekit-4k' || manifest.cameraui?.protocolLevel !== 2 || !manifest.version) throw new Error('Unexpected bundle identity, protocol or version');
+if (manifest.name !== '@chrisalvir1/camera-ui-homekit-4k' || manifest.cameraui?.protocolLevel !== 2 || !manifest.version) throw new Error('Unexpected bundle identity, protocol or version');
 if (!(await lstat(plugins)).isDirectory()) throw new Error('Plugin directory must already exist');
-const scope = join(plugins, '@chrisalvir'); const target = join(scope, 'camera-ui-homekit-4k');
+const scope = join(plugins, '@chrisalvir1'); const target = join(scope, 'camera-ui-homekit-4k');
 let existing = false;
 try {
   await lstat(target); existing = true;
