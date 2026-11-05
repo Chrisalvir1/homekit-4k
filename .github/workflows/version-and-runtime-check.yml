@@ -1,4 +1,4 @@
-name: Verify v0.6.31 dependencies and Node LTS compatibility
+name: Verify release dependencies and Node LTS compatibility
 
 on:
   push:
