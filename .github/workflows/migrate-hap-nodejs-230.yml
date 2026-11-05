@@ -37,7 +37,7 @@ jobs:
           node-version: 26.13.0
           cache: pnpm
 
-      - name: Install current v0.6.31 candidate
+      - name: Install current release candidate
         run: pnpm install --frozen-lockfile
 
       - name: Fetch official HAP-NodeJS 2.3.0 package
@@ -81,7 +81,7 @@ jobs:
           }
           if (getCryptoProviderName() === 'UNAVAILABLE') throw new Error('No HAP ChaCha20-Poly1305 provider');
           const rootVersion = JSON.parse(await import('node:fs/promises').then(fs => fs.readFile('package.json','utf8'))).version;
-          if (rootVersion !== '0.6.31') throw new Error('Plugin version must remain 0.6.31 during migration');
+          if (rootVersion !== '0.6.32') throw new Error('Plugin version must be 0.6.32 for release validation');
           console.log({ node: process.version, hap: hap.HAPLibraryVersion(), crypto: getCryptoProviderName(), plugin: rootVersion });
           NODE
 
