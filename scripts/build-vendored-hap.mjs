@@ -34,7 +34,13 @@ function withJsExtensions(source) {
 
 async function transpile(sourcePath, outputPath, moduleKind) {
   let source = await readFile(sourcePath, 'utf8');
+  const compatCjs = moduleKind === ts.ModuleKind.CommonJS && outputPath.includes('/.compat-cjs/');
   if (moduleKind === ts.ModuleKind.ES2022) source = withJsExtensions(source);
+  if (compatCjs) {
+    // Test-only CJS mirrors run inside node:vm and cannot evaluate import.meta.
+    // Keep getVersion() semantically equivalent by resolving from __filename.
+    source = source.replaceAll('import.meta.url', "'file://' + __filename");
+  }
   const result = ts.transpileModule(source, {
     fileName: basename(sourcePath),
     reportDiagnostics: true,
@@ -42,7 +48,7 @@ async function transpile(sourcePath, outputPath, moduleKind) {
       target: ts.ScriptTarget.ES2022,
       module: moduleKind,
       esModuleInterop: true,
-      importHelpers: moduleKind === ts.ModuleKind.CommonJS,
+      importHelpers: moduleKind === ts.ModuleKind.CommonJS && !compatCjs,
       sourceMap: true,
       inlineSources: true,
     },
