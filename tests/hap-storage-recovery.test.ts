@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
 const hapManifest = JSON.parse(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/package.json'), 'utf8')) as { type?: string };
-const hapModelRoot = join(process.cwd(), 'vendor/hap-nodejs', hapManifest.type === 'module' ? '.compat-cjs/lib/model' : 'dist/lib/model');
+const projectRequire = createRequire(import.meta.url);
+const installedHapRoot = dirname(dirname(projectRequire.resolve('@homebridge/hap-nodejs')));
+const hapModelRoot = hapManifest.type === 'module'
+  ? join(installedHapRoot, '.compat-cjs/lib/model')
+  : join(process.cwd(), 'vendor/hap-nodejs/dist/lib/model');
 
 interface Controller {
   setupStateChangeDelegate(handler?: () => void): void;
