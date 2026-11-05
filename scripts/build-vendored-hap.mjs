@@ -129,6 +129,18 @@ async function prepare230() {
     await transpile(sourcePath, outputPath, ts.ModuleKind.ES2022);
   }
 
+  // Recovery tests inject deterministic filesystem/timer failures. Keep a
+  // test-only CommonJS mirror of the four persistence overlays so those tests
+  // can continue using vm-based dependency injection after HAP 2.3.0 moved
+  // the production runtime to ESM. This directory is not bundled or published.
+  const compatRoot = join(packageRoot, '.compat-cjs');
+  await rm(compatRoot, { recursive: true, force: true });
+  for (const entry of ['lib/Accessory.ts', 'lib/model/AccessoryInfo.ts', 'lib/model/ControllerStorage.ts', 'lib/model/HAPFileStorage.ts']) {
+    const sourcePath = join(overlayPackageRoot, 'src', entry);
+    const outputPath = join(compatRoot, entry.replace(/\.ts$/u, '.js'));
+    await transpile(sourcePath, outputPath, ts.ModuleKind.CommonJS);
+  }
+
   for (const entry of secureTypes) {
     const sourcePath = join(overlayPackageRoot, 'types', entry);
     const outputPath = join(packageRoot, 'dist', entry);
