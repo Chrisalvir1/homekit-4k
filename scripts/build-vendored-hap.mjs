@@ -1,5 +1,5 @@
 import { readFile, writeFile, cp, mkdir, rm, lstat, realpath } from 'node:fs/promises';
-import { basename, dirname, extname, join, relative } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
