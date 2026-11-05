@@ -11,6 +11,9 @@ interface Info {
   addPairedClient(id: string, key: Buffer, permission: number): void;
   checkForCurrentConfigurationNumberIncrement(configuration: unknown[], firmware?: boolean): boolean;
 }
+const hapManifest = JSON.parse(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/package.json'), 'utf8')) as { type?: string };
+const hapLibRoot = join(process.cwd(), 'vendor/hap-nodejs', hapManifest.type === 'module' ? '.compat-cjs/lib' : 'dist/lib');
+
 interface Accessory {
   _accessoryInfo: Info;
   _advertiser: { updateAdvertisement(): void; destroy(): Promise<void> } | undefined;
@@ -21,19 +24,23 @@ interface Accessory {
 }
 
 function fixture() {
-  const require = createRequire(import.meta.url);
-  const libRequire = createRequire(require.resolve('@homebridge/hap-nodejs/dist/lib/Accessory.js'));
+  const libRequire = createRequire(join(hapLibRoot, 'Accessory.js'));
   const files = new Map<string, string>();
   const warnings: string[] = [];
   let failure: Error | undefined; let now = 0; let writes = 0; let logThrows = false;
   type Timer = { at: number; callback: () => void; unref(): Timer };
   const timers = new Set<Timer>();
   function load(path: string, overrides: Record<string, unknown>): Record<string, unknown> {
-    const resolver = createRequire(libRequire.resolve(`./${path}`));
+    const resolver = createRequire(join(hapLibRoot, path));
     const exports = {};
-    runInNewContext(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/dist/lib', path), 'utf8'), {
+    runInNewContext(readFileSync(join(hapLibRoot, path), 'utf8'), {
       exports, Buffer, process,
-      require: (id: string) => Object.hasOwn(overrides, id) ? overrides[id] : resolver(id),
+      require: (id: string) => {
+        const legacyId = id.endsWith('.js') ? id.slice(0, -3) : id;
+        return Object.hasOwn(overrides, id) ? overrides[id]
+          : Object.hasOwn(overrides, legacyId) ? overrides[legacyId]
+            : resolver(id);
+      },
       console: { warn(message: string) { if (logThrows) throw new Error('log sink unavailable'); warnings.push(message); } },
       Date: { now: () => now },
       setTimeout(callback: () => void, delay: number) {
