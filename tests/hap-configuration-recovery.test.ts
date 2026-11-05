@@ -44,7 +44,7 @@ function fixture() {
     const resolver = createRequire(join(hapLibRoot, path));
     const exports = {};
     runInNewContext(readFileSync(join(hapLibRoot, path), 'utf8'), {
-      exports, Buffer, process, __filename: join(hapLibRoot, path),
+      exports, Buffer, process, URL, __filename: join(hapLibRoot, path),
       require: (id: string) => {
         const legacyId = id.endsWith('.js') ? id.slice(0, -3) : id;
         return Object.hasOwn(overrides, id) ? overrides[id]
