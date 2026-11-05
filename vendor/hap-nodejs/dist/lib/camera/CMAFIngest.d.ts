@@ -1,6 +1,6 @@
-import { CMAFError } from "./SecureVideoTypes";
-import type { BufferUploadCommandRequest } from "./SecureVideoTypes";
-import type { CMAFRecordingDelegate, SecureVideoIngestCredentials } from "../controller/SecureVideoController";
+import { CMAFError } from "./SecureVideoTypes.js";
+import type { BufferUploadCommandRequest } from "./SecureVideoTypes.js";
+import type { CMAFRecordingDelegate, SecureVideoIngestCredentials } from "../controller/SecureVideoController.js";
 /**
  * Media description the controller advertises in the HLS multivariant playlist.
  *
@@ -99,4 +99,4 @@ export declare class CMAFIngest {
     private upload;
     private putChecked;
 }
-//# sourceMappingURL=CMAFIngest.d.ts.map
+

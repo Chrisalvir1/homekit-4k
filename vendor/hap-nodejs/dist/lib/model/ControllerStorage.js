@@ -1,16 +1,13 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.ControllerStorage = void 0;
-const tslib_1 = require("tslib");
-const util_1 = tslib_1.__importDefault(require("util"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const HAPStorage_1 = require("./HAPStorage");
-const debug = (0, debug_1.default)("HAP-NodeJS:ControllerStorage");
-const hksvDebug = (0, debug_1.default)("HAP-NodeJS:HKSV");
+/* global NodeJS */
+import util from 'node:util';
+import createDebug from 'debug';
+import { HAPStorage } from './HAPStorage.js';
+const debug = createDebug('HAP-NodeJS:ControllerStorage');
+const hksvDebug = createDebug('HAP-NodeJS:HKSV');
 /**
  * @group Model
  */
-class ControllerStorage {
+export class ControllerStorage {
     accessoryUUID;
     initialized = false;
     // ----- properties only set in parent storage object ------
@@ -39,9 +36,12 @@ class ControllerStorage {
             this.parent.enqueueSaveRequest(timeout);
             return;
         }
-        // A new HomeKit state change must neither bypass nor postpone an I/O
-        // backoff. The retry serializes the latest controller state, not a queue
-        // of snapshots, so memory and timer usage stay bounded.
+        if (!this.username) {
+            // a bridged accessory removed from its bridge has nowhere to save to; a timer here would throw in save()
+            return;
+        }
+        // A state change during an I/O outage must not bypass or postpone the
+        // active retry. The retry serializes the latest controller state.
         if (this.saveRetryDelay && this.queuedSaveTimeout) {
             return;
         }
@@ -57,17 +57,15 @@ class ControllerStorage {
             try {
                 this.save();
                 if (this.saveRetryDelay) {
-                    this.reportPersistence("Controller state storage recovered; pending state saved");
+                    this.reportPersistence('Controller state storage recovered; pending state saved');
                 }
                 this.saveRetryDelay = 0;
                 this.saveWarningTime = undefined;
             }
             catch (error) {
-                // Only contain expected filesystem failures at this background
-                // boundary. Direct saves and pairing writes still fail visibly.
-                if (!["ENOSPC", "EDQUOT", "EIO", "EROFS", "EACCES", "EPERM", "EMFILE", "ENFILE", "EBUSY"].includes(error?.code)) {
+                const recoverable = ['ENOSPC', 'EDQUOT', 'EIO', 'EROFS', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'EBUSY'];
+                if (!recoverable.includes(error?.code))
                     throw error;
-                }
                 this.saveRetryDelay = Math.min(this.saveRetryDelay ? this.saveRetryDelay * 2 : 5000, 60000);
                 const now = Date.now();
                 if (this.saveWarningTime === undefined || now - this.saveWarningTime >= 300000) {
@@ -80,12 +78,20 @@ class ControllerStorage {
         this.queuedSaveTime = Date.now() + timeout;
     }
     reportPersistence(message) {
-        // A failed log sink must not turn a handled disk error into an exception.
-        try { console.warn(`[HomeKit ControllerStorage ${this.accessoryUUID}] ${message}`); }
-        catch { /* Retry still proceeds if the host logger is unavailable. */ }
+        try {
+            console.warn(`[HomeKit ControllerStorage ${this.accessoryUUID}] ${message}`);
+        }
+        catch {
+            // persistence recovery must not depend on the host logging sink
+        }
     }
     cancelPendingSave() {
-        if (this.queuedSaveTimeout) clearTimeout(this.queuedSaveTimeout);
+        if (this.parent) {
+            this.parent.cancelPendingSave();
+            return;
+        }
+        if (this.queuedSaveTimeout)
+            clearTimeout(this.queuedSaveTimeout);
         this.queuedSaveTimeout = this.queuedSaveTime = undefined;
         this.saveRetryDelay = 0;
         this.saveWarningTime = undefined;
@@ -102,14 +108,41 @@ class ControllerStorage {
         const storage = accessory.controllerStorage;
         this.linkedAccessories.push(storage);
         storage.parent = this;
+        if (storage.initialized) {
+            // the accessory was bridged before and removed again; its storage still holds the live controller data
+            this.enqueueSaveRequest(100);
+            return;
+        }
         const saved = this.restoredAccessories && this.restoredAccessories[accessory.UUID];
         if (this.initialized) {
             storage.init(saved);
         }
+        if (this.restoredAccessories) {
+            // the linked storage owns this data now; a copy left here would be saved again after the controller cleared it
+            delete this.restoredAccessories[accessory.UUID];
+        }
+    }
+    /**
+     * Unlinks a bridged accessory from the ControllerStorage of the bridge accessory, the counterpart of {@link linkAccessory}.
+     * Its controller data is no longer saved with the bridge.
+     *
+     * @param accessory
+     */
+    unlinkAccessory(accessory) {
+        const storage = accessory.controllerStorage;
+        const index = this.linkedAccessories?.indexOf(storage) ?? -1;
+        if (index === -1) {
+            return;
+        }
+        this.linkedAccessories.splice(index, 1);
+        storage.parent = undefined;
+        if (this.initialized) {
+            this.enqueueSaveRequest(100);
+        }
     }
     trackController(controller) {
         controller.setupStateChangeDelegate(this.handleStateChange.bind(this, controller)); // setup delegate
-        hksvDebug("trackController acc=%s ctrl=%s initialized=%s", this.accessoryUUID, controller.controllerId(), this.initialized);
+        hksvDebug('trackController acc=%s ctrl=%s initialized=%s', this.accessoryUUID, controller.controllerId(), this.initialized);
         if (!this.initialized) { // track controller if data isn't loaded yet
             this.trackedControllers.push(controller);
         }
@@ -137,7 +170,7 @@ class ControllerStorage {
         }
         const id = controller.controllerId();
         const serialized = controller.serialize();
-        hksvDebug("handleStateChange acc=%s ctrl=%s hasSerialized=%s initialized=%s hasParent=%s", this.accessoryUUID, id, !!serialized, this.initialized, !!this.parent);
+        hksvDebug('handleStateChange acc=%s ctrl=%s hasSerialized=%s initialized=%s hasParent=%s', this.accessoryUUID, id, !!serialized, this.initialized, !!this.parent);
         if (!serialized) { // can be undefined when controller wishes to delete data
             delete this.controllerData[id];
         }
@@ -158,15 +191,15 @@ class ControllerStorage {
             this.enqueueSaveRequest(100);
         }
         else {
-            hksvDebug("handleStateChange acc=%s: not enqueuing save — storage not yet initialized", this.accessoryUUID);
+            hksvDebug('handleStateChange acc=%s: not enqueuing save — storage not yet initialized', this.accessoryUUID);
         }
     }
     restoreController(controller) {
         if (!this.initialized) {
-            throw new Error("Illegal state. Controller data wasn't loaded yet!");
+            throw new Error('Illegal state. Controller data wasn\'t loaded yet!');
         }
         const controllerData = this.controllerData[controller.controllerId()];
-        hksvDebug("restoreController acc=%s ctrl=%s hasStoredData=%s", this.accessoryUUID, controller.controllerId(), !!controllerData);
+        hksvDebug('restoreController acc=%s ctrl=%s hasStoredData=%s', this.accessoryUUID, controller.controllerId(), !!controllerData);
         if (controllerData) {
             const wasRestoring = this.restoring;
             this.restoring = true;
@@ -175,6 +208,8 @@ class ControllerStorage {
             }
             catch (error) {
                 console.warn(`Could not initialize controller of type '${controller.controllerId()}' from data stored on disk. Resetting to default: ${error.stack}`);
+                // the reset must be saved, otherwise the unreadable data stays on disk
+                this.restoring = false;
                 controller.handleFactoryReset();
             }
             finally {
@@ -201,7 +236,7 @@ class ControllerStorage {
         const restoredControllers = [];
         this.restoring = true;
         try {
-            this.trackedControllers.forEach(controller => {
+            this.trackedControllers.forEach((controller) => {
                 this.restoreController(controller);
                 restoredControllers.push(controller.controllerId());
             });
@@ -227,21 +262,23 @@ class ControllerStorage {
     }
     load(username) {
         if (this.username) {
-            throw new Error("ControllerStorage was already loaded!");
+            throw new Error('ControllerStorage was already loaded!');
         }
         this.username = username;
         const key = ControllerStorage.persistKey(username);
-        const saved = HAPStorage_1.HAPStorage.storage().getItem(key);
+        const saved = HAPStorage.storage().getItem(key);
         let ownData;
         if (saved) {
             this.fileCreated = true;
             ownData = saved.accessories[this.accessoryUUID];
             delete saved.accessories[this.accessoryUUID];
         }
-        hksvDebug("load username=%s key=%s fileExisted=%s thisAcc=%s ownEntries=%s otherAccsInFile=%j", username, key, !!saved, this.accessoryUUID, ownData ? ownData.length : "none", saved ? Object.keys(saved.accessories) : []);
+        hksvDebug('load username=%s key=%s fileExisted=%s thisAcc=%s ownEntries=%s otherAccsInFile=%j', username, key, !!saved, this.accessoryUUID, ownData ? ownData.length : 'none', saved
+            ? Object.keys(saved.accessories)
+            : []);
         this.init(ownData);
         if (this.linkedAccessories) {
-            this.linkedAccessories.forEach(linkedStorage => {
+            this.linkedAccessories.forEach((linkedStorage) => {
                 const savedData = saved && saved.accessories[linkedStorage.accessoryUUID];
                 linkedStorage.init(savedData);
                 if (saved) {
@@ -254,7 +291,7 @@ class ControllerStorage {
                 this.restoredAccessories = saved.accessories; // save data for controllers which aren't linked yet
             }
             else {
-                debug("Purging unidentified controller data for bridge %s", username);
+                debug('Purging unidentified controller data for bridge %s', username);
             }
         }
     }
@@ -264,10 +301,10 @@ class ControllerStorage {
             return;
         }
         if (!this.initialized) {
-            throw new Error("ControllerStorage has not yet been loaded!");
+            throw new Error('ControllerStorage has not yet been loaded!');
         }
         if (!this.username) {
-            throw new Error("Cannot save controllerData for a storage without a username!");
+            throw new Error('Cannot save controllerData for a storage without a username!');
         }
         const accessories = {
             [this.accessoryUUID]: this.controllerData,
@@ -294,23 +331,26 @@ class ControllerStorage {
             if (hksvDebug.enabled) {
                 // Only build the per-accessory controller-id map when the namespace is enabled,
                 // since save() runs on every debounced state change.
-                hksvDebug("save write %s accs=%j ctrlsPerAcc=%j", key, Object.keys(accessoryData), Object.fromEntries(Object.entries(accessoryData).map(([acc, entries]) => [acc, entries.map(e => e.type)])));
+                hksvDebug('save write %s accs=%j ctrlsPerAcc=%j', key, Object.keys(accessoryData), Object.fromEntries(Object.entries(accessoryData).map(([acc, entries]) => [
+                    acc,
+                    entries.map(e => e.type),
+                ])));
             }
-            HAPStorage_1.HAPStorage.storage().setItemSync(key, saved);
+            HAPStorage.storage().setItemSync(key, saved);
             this.fileCreated = true;
         }
         else if (this.fileCreated) {
-            hksvDebug("save remove %s (no controller data left)", key);
-            HAPStorage_1.HAPStorage.storage().removeItemSync(key);
+            hksvDebug('save remove %s (no controller data left)', key);
+            HAPStorage.storage().removeItemSync(key);
             this.fileCreated = false;
         }
     }
     static persistKey(username) {
-        return util_1.default.format("ControllerStorage.%s.json", username.replace(/:/g, "").toUpperCase());
+        return util.format('ControllerStorage.%s.json', username.replace(/:/g, '').toUpperCase());
     }
     static remove(username) {
         const key = ControllerStorage.persistKey(username);
-        HAPStorage_1.HAPStorage.storage().removeItemSync(key);
+        HAPStorage.storage().removeItemSync(key);
     }
 }
-exports.ControllerStorage = ControllerStorage;
+//# sourceMappingURL=ControllerStorage.js.map

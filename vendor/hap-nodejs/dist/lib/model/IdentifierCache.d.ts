@@ -1,4 +1,4 @@
-import { MacAddress } from "../../types";
+import { MacAddress } from '../../types.js';
 /**
  * IdentifierCache is a model class that manages a system of associating HAP "Accessory IDs" and "Instance IDs"
  * with other values that don't usually change. HomeKit Clients use Accessory/Instance IDs as a primary key of

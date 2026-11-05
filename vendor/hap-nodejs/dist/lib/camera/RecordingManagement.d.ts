@@ -1,9 +1,10 @@
-import { AudioBitrate, VideoCodecType } from ".";
-import { CameraRecordingDelegate, StateChangeDelegate } from "../controller";
-import { DataStreamManagement } from "../datastream";
-import { CameraOperatingMode, CameraRecordingManagement } from "../definitions";
-import { Service } from "../Service";
-import { H264CodecParameters, H264Level, H264Profile, Resolution } from "./RTPStreamManagement";
+import { Buffer } from 'node:buffer';
+import { CameraRecordingDelegate, StateChangeDelegate } from '../controller/index.js';
+import { DataStreamManagement } from '../datastream/index.js';
+import { CameraOperatingMode, CameraRecordingManagement } from '../definitions/index.js';
+import { Service } from '../Service.js';
+import { AudioBitrate, VideoCodecType } from './index.js';
+import { H264CodecParameters, H264Level, H264Profile, Resolution } from './RTPStreamManagement.js';
 /**
  * Describes options passed to the {@link RecordingManagement}.
  *
@@ -25,8 +26,8 @@ export interface CameraRecordingOptions {
      * which derives the {@link EventTriggerOption}s from application state.
      *
      * {@link EventTriggerOption}s are derived automatically as follows:
-     * * {@link EventTriggerOption.MOTION} is enabled when a {@link Service.MotionSensor} is configured (via {@link CameraControllerOptions.sensors}).
-     * * {@link EventTriggerOption.DOORBELL} is enabled when the {@link DoorbellController} is used.
+     * {@link EventTriggerOption.MOTION} is enabled when a {@link Service.MotionSensor} is configured (via {@link CameraControllerOptions.sensors}).
+     * {@link EventTriggerOption.DOORBELL} is enabled when the {@link DoorbellController} is used.
      *
      * Note: This property is **ADDITIVE**. Meaning if the {@link CameraController} decides to add
      * a certain {@link EventTriggerOption} it will still do so. This option can only be used to
@@ -88,28 +89,28 @@ export interface VideoRecordingOptions {
     parameters: H264CodecParameters;
     /**
      * Required resolutions to be supported are:
-     * * 1920x1080
-     * * 1280x720
+     * 1920x1080
+     * 1280x720
      *
      * The following frame rates are required to be supported:
-     * * 15 fps
-     * * 24fps or 30fps
+     * 15 fps
+     * 24fps or 30fps
      */
     resolutions: Resolution[];
 }
 /**
  * @group Camera
  */
-export type AudioRecordingOptions = {
+export interface AudioRecordingOptions {
     /**
      * List (or single entry) of supported {@link AudioRecordingCodec}s.
      */
     codecs: AudioRecordingCodec | AudioRecordingCodec[];
-};
+}
 /**
  * @group Camera
  */
-export type AudioRecordingCodec = {
+export interface AudioRecordingCodec {
     type: AudioRecordingCodecType;
     /**
      * The count of audio channels. Must be at least `1`.
@@ -121,7 +122,7 @@ export type AudioRecordingCodec = {
      */
     bitrateMode?: AudioBitrate;
     samplerate: AudioRecordingSamplerate[] | AudioRecordingSamplerate;
-};
+}
 /**
  * This type describes the SelectedCameraRecordingConfiguration (written by the device to {@link Characteristic.SelectedCameraRecordingConfiguration}).
  *
@@ -233,7 +234,7 @@ export interface RecordingManagementState {
      * that they might reconsider their decision based on the updated configuration.
      */
     configurationHash: {
-        algorithm: "sha256";
+        algorithm: 'sha256';
         hash: string;
     };
     /**

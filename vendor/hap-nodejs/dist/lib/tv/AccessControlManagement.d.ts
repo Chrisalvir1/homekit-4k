@@ -1,5 +1,5 @@
-import { EventEmitter } from "events";
-import type { AccessControl } from "../definitions";
+import type { AccessControl } from '../definitions/index.js';
+import { EventEmitter } from 'node:events';
 /**
  * This defines the Access Level for TVs and Speakers. It is pretty much only used for the AirPlay 2 protocol
  * so this information is not really useful.
@@ -29,10 +29,10 @@ export declare const enum AccessControlEvent {
     PASSWORD_SETTING_UPDATED = "update-password"
 }
 export declare interface AccessControlManagement {
-    on(event: "update-control-level", listener: (accessLevel: AccessLevel) => void): this;
-    on(event: "update-password", listener: (password: string | undefined, passwordRequired: boolean) => void): this;
-    emit(event: "update-control-level", accessLevel: AccessLevel): boolean;
-    emit(event: "update-password", password: string | undefined, passwordRequired: boolean): boolean;
+    on(event: 'update-control-level', listener: (accessLevel: AccessLevel) => void): this;
+    on(event: 'update-password', listener: (password: string | undefined, passwordRequired: boolean) => void): this;
+    emit(event: 'update-control-level', accessLevel: AccessLevel): boolean;
+    emit(event: 'update-password', password: string | undefined, passwordRequired: boolean): boolean;
 }
 /**
  * @group Television

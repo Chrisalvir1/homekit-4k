@@ -1,13 +1,13 @@
-import { EventEmitter } from "events";
-import { ConstructorArgs, HAPPincode, InterfaceName, IPAddress, MacAddress, Nullable, VoidCallback, WithUUID } from "../types";
-import { Advertiser } from "./Advertiser";
-import { Characteristic } from "./Characteristic";
-import { Controller, ControllerConstructor, ControllerIdentifier, ControllerServiceMap } from "./controller";
-import { HAPServer } from "./HAPServer";
-import { AccessoryInfo } from "./model/AccessoryInfo";
-import { ControllerStorage } from "./model/ControllerStorage";
-import { IdentifierCache } from "./model/IdentifierCache";
-import { SerializedService, Service, ServiceCharacteristicChange, ServiceId } from "./Service";
+import { EventEmitter } from 'node:events';
+import { ConstructorArgs, HAPPincode, InterfaceName, IPAddress, MacAddress, Nullable, VoidCallback, WithUUID } from '../types.js';
+import { Advertiser } from './Advertiser.js';
+import { Characteristic } from './Characteristic.js';
+import { Controller, ControllerConstructor, ControllerIdentifier, ControllerServiceMap } from './controller/index.js';
+import { HAPServer } from './HAPServer.js';
+import { AccessoryInfo } from './model/AccessoryInfo.js';
+import { ControllerStorage } from './model/ControllerStorage.js';
+import { IdentifierCache } from './model/IdentifierCache.js';
+import { SerializedService, Service, ServiceCharacteristicChange, ServiceId } from './Service.js';
 /**
  * Known category values. Category is a hint to iOS clients about what "type" of Accessory this represents, for UI only.
  *
@@ -25,14 +25,14 @@ export declare const enum Categories {
     THERMOSTAT = 9,
     SENSOR = 10,
     ALARM_SYSTEM = 11,
-    SECURITY_SYSTEM = 11,//Added to conform to HAP naming
+    SECURITY_SYSTEM = 11,// Added to conform to HAP naming
     DOOR = 12,
     WINDOW = 13,
     WINDOW_COVERING = 14,
     PROGRAMMABLE_SWITCH = 15,
     RANGE_EXTENDER = 16,
     CAMERA = 17,
-    IP_CAMERA = 17,//Added to conform to HAP naming
+    IP_CAMERA = 17,// Added to conform to HAP naming
     VIDEO_DOORBELL = 18,
     AIR_PURIFIER = 19,
     AIR_HEATER = 20,
@@ -233,9 +233,8 @@ export declare const enum AccessoryEventTypes {
     /**
      * Emitted when an iOS device wishes for this Accessory to identify itself. If `paired` is false, then
      * this device is currently browsing for Accessories in the system-provided "Add Accessory" screen. If
-     * `paired` is true, then this is a device that has already paired with us. Note that if `paired` is true,
-     * listening for this event is a shortcut for the underlying mechanism of setting the `Identify` Characteristic:
-     * `getService(Service.AccessoryInformation).getCharacteristic(Characteristic.Identify).on('set', ...)`
+     * `paired` is true, then this is a device that has already paired with us, and wrote `true` to the `Identify` Characteristic
+     * of the `AccessoryInformation` service (after any handlers a plugin set up on that characteristic were called).
      * You must call the callback for identification to be successful.
      */
     IDENTIFY = "identify",
@@ -259,22 +258,22 @@ export declare const enum AccessoryEventTypes {
     CHARACTERISTIC_WARNING = "characteristic-warning"
 }
 export declare interface Accessory {
-    on(event: "identify", listener: (paired: boolean, callback: VoidCallback) => void): this;
-    on(event: "listening", listener: (port: number, address: string) => void): this;
-    on(event: "advertised", listener: () => void): this;
-    on(event: "service-configurationChange", listener: (change: ServiceConfigurationChange) => void): this;
-    on(event: "service-characteristic-change", listener: (change: AccessoryCharacteristicChange) => void): this;
-    on(event: "paired", listener: () => void): this;
-    on(event: "unpaired", listener: () => void): this;
-    on(event: "characteristic-warning", listener: (warning: CharacteristicWarning) => void): this;
-    emit(event: "identify", paired: boolean, callback: VoidCallback): boolean;
-    emit(event: "listening", port: number, address: string): boolean;
-    emit(event: "advertised"): boolean;
-    emit(event: "service-configurationChange", change: ServiceConfigurationChange): boolean;
-    emit(event: "service-characteristic-change", change: AccessoryCharacteristicChange): boolean;
-    emit(event: "paired"): boolean;
-    emit(event: "unpaired"): boolean;
-    emit(event: "characteristic-warning", warning: CharacteristicWarning): boolean;
+    on(event: 'identify', listener: (paired: boolean, callback: VoidCallback) => void): this;
+    on(event: 'listening', listener: (port: number, address: string) => void): this;
+    on(event: 'advertised', listener: () => void): this;
+    on(event: 'service-configurationChange', listener: (change: ServiceConfigurationChange) => void): this;
+    on(event: 'service-characteristic-change', listener: (change: AccessoryCharacteristicChange) => void): this;
+    on(event: 'paired', listener: () => void): this;
+    on(event: 'unpaired', listener: () => void): this;
+    on(event: 'characteristic-warning', listener: (warning: CharacteristicWarning) => void): this;
+    emit(event: 'identify', paired: boolean, callback: VoidCallback): boolean;
+    emit(event: 'listening', port: number, address: string): boolean;
+    emit(event: 'advertised'): boolean;
+    emit(event: 'service-configurationChange', change: ServiceConfigurationChange): boolean;
+    emit(event: 'service-characteristic-change', change: AccessoryCharacteristicChange): boolean;
+    emit(event: 'paired'): boolean;
+    emit(event: 'unpaired'): boolean;
+    emit(event: 'characteristic-warning', warning: CharacteristicWarning): boolean;
 }
 /**
  * Accessory is a virtual HomeKit device. It can publish an associated HAP server for iOS devices to communicate
@@ -306,45 +305,41 @@ export declare class Accessory extends EventEmitter {
     /**
      * Captures if initialization steps inside {@link publish} have been called.
      * This is important when calling {@link publish} multiple times (e.g. after calling {@link unpublish}).
-     * @private Private API
+     * @private
      */
     private initialized;
     private controllers;
     private serializedControllers?;
     private activeCameraController?;
     /**
-     * @private Private API.
+     * @private
      */
     _accessoryInfo?: Nullable<AccessoryInfo>;
     /**
-     * @private Private API.
+     * @private
      */
     _setupID: Nullable<string>;
     /**
-     * @private Private API.
+     * @private
      */
     _identifierCache?: Nullable<IdentifierCache>;
     /**
-     * @private Private API.
+     * @private
      */
     controllerStorage: ControllerStorage;
     /**
-     * @private Private API.
+     * @private
      */
     _advertiser?: Advertiser;
     /**
-     * @private Private API.
+     * @private
      */
     _server?: HAPServer;
     /**
-     * @private Private API.
+     * @private
      */
     _setupURI?: string;
     private configurationChangeDebounceTimeout?;
-    private configurationRetryDelay;
-    private configurationWarningTime?;
-    private configurationAdvertisementPending;
-    private configurationUpdateSuspended;
     /**
      * This property captures the time when we last served a /accessories request.
      * For multiple bursts of /accessories request we don't want to always contact GET handlers
@@ -358,6 +353,16 @@ export declare class Accessory extends EventEmitter {
     private permsQuarantined;
     constructor(displayName: string, UUID: string);
     private identificationRequest;
+    /**
+     * A paired device wishes for us to identify ourselves by writing `true` to the `Identify` characteristic (as opposed
+     * to an unpaired device - that case is handled by the HAPServer 'identify' event). This is handled here rather than
+     * by a `set` listener on the characteristic, so a plugin's own handlers on it don't compete with ours.
+     */
+    private isIdentifyCharacteristic;
+    /**
+     * @returns a promise resolving once the identification is done, rejecting with the {@link HAPStatus} to answer otherwise.
+     */
+    private handlePairedIdentify;
     /**
      * Add the given service instance to the Accessory.
      *
@@ -452,7 +457,7 @@ export declare class Accessory extends EventEmitter {
     /**
      * Assigns aid/iid to ourselves, any Accessories we are bridging, and all associated Services+Characteristics. Uses
      * the provided identifierCache to keep IDs stable.
-     * @private Private API
+     * @private
      */
     _assignIDs(identifierCache: IdentifierCache): void;
     disableUnusedIDPurge(): void;
@@ -496,8 +501,6 @@ export declare class Accessory extends EventEmitter {
     destroy(): Promise<void>;
     unpublish(): Promise<void>;
     private enqueueConfigurationUpdate;
-    private reportConfigurationPersistence;
-    private cancelConfigurationUpdate;
     private onListening;
     private handleInitialPairSetupFinished;
     private handleAddPairing;
@@ -505,6 +508,18 @@ export declare class Accessory extends EventEmitter {
     private handleListPairings;
     private handleAccessories;
     private handleGetCharacteristics;
+    /**
+     * Runs the handler for every characteristic of a `/characteristics` read or write request, and answers once all of them settled.
+     * A handler still running after {@link TIMEOUT_WARNING} is reported as slow. Once {@link TIMEOUT_AFTER_WARNING} more passed, the
+     * request is answered without waiting any longer: every characteristic still missing is reported as timed out and answered with
+     * {@link HAPStatus.OPERATION_TIMED_OUT}.
+     *
+     * @param ids - The requested characteristics.
+     * @param operation - Whether this is a read or a write, for the warnings and the log.
+     * @param handle - Handles a single requested characteristic.
+     * @param respond - Called exactly once, with the results in the order they settled, or with the error answering the whole request.
+     */
+    private handleCharacteristicRequests;
     private handleCharacteristicRead;
     private handleSetCharacteristics;
     private handleCharacteristicWrite;

@@ -1,5 +1,5 @@
-import type { DataStreamTransportManagement } from "../definitions";
-import { DataStreamConnection, DataStreamServerEvent, GlobalEventHandler, GlobalRequestHandler, Protocols, Topics } from "./DataStreamServer";
+import type { DataStreamTransportManagement } from '../definitions/index.js';
+import { DataStreamConnection, DataStreamServerEvent, GlobalEventHandler, GlobalRequestHandler, Protocols, Topics } from './DataStreamServer.js';
 /**
  * @group HomeKit Data Streams (HDS)
  */

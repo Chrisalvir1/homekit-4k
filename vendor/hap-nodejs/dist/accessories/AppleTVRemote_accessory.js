@@ -1,17 +1,13 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-const tslib_1 = require("tslib");
-const escape_html_1 = tslib_1.__importDefault(require("escape-html"));
-const __1 = require("..");
-const http = tslib_1.__importStar(require("http"));
-const url_1 = tslib_1.__importDefault(require("url"));
-const gstreamer_audioProducer_1 = require("./gstreamer-audioProducer");
-const remoteUUID = __1.uuid.generate("hap-nodejs:accessories:remote");
-const remote = exports.accessory = new __1.Accessory("Remote", remoteUUID);
+import * as http from 'node:http';
+import escapeHTML from 'escape-html';
+import { Accessory, ButtonState, ButtonType, RemoteController, uuid } from '../index.js';
+import { GStreamerAudioProducer } from './gstreamer-audioProducer.js';
+const remoteUUID = uuid.generate('hap-nodejs:accessories:remote');
+const remote = exports.accessory = new Accessory('Remote', remoteUUID);
 // @ts-expect-error: Core/BridgeCore API
-remote.username = "DB:AF:E0:5C:69:76";
+remote.username = 'DB:AF:E0:5C:69:76';
 // @ts-expect-error: Core/BridgeCore API
-remote.pincode = "874-23-897";
+remote.pincode = '874-23-897';
 remote.category = 32 /* Categories.TARGET_CONTROLLER */;
 // ----------------- for siri support -----------------
 // CHANGE this to enable siri support. Read docs in 'gstreamer-audioProducer.ts' for necessary package dependencies
@@ -20,8 +16,8 @@ const gstreamerOptions = { // any configuration regarding the producer can be ma
 };
 // ----------------------------------------------------
 const controller = siriSupport
-    ? new __1.RemoteController(gstreamer_audioProducer_1.GStreamerAudioProducer, gstreamerOptions)
-    : new __1.RemoteController();
+    ? new RemoteController(GStreamerAudioProducer, gstreamerOptions)
+    : new RemoteController();
 remote.configureController(controller);
 /*
     This example plugin exposes an simple http api to interact with the remote and play around.
@@ -38,86 +34,80 @@ remote.configureController(controller);
     /setActiveTarget?identifier=<id>  - set currently controlled apple tv
  */
 http.createServer((request, response) => {
-    if (request.method !== "GET") {
-        response.writeHead(405, { "Content-Type": "text/html" });
-        response.end("Method Not Allowed");
+    if (request.method !== 'GET') {
+        response.writeHead(405, { 'Content-Type': 'text/html' });
+        response.end('Method Not Allowed');
         return;
     }
-    const parsedPath = url_1.default.parse(request.url, true);
-    const pathname = parsedPath.pathname.substring(1, parsedPath.pathname.length);
-    const query = parsedPath.query;
-    if (pathname === "setActiveTarget") {
+    const parsedUrl = new URL(request.url, 'http://localhost');
+    const pathname = parsedUrl.pathname.substring(1);
+    const query = Object.fromEntries(parsedUrl.searchParams);
+    if (pathname === 'setActiveTarget') {
         if (query === undefined || query.identifier === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Must include 'identifier' in query string!");
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end('Bad request. Must include \'identifier\' in query string!');
             return;
         }
         const targetIdentifier = parseInt(query.identifier, 10);
         if (!controller.isConfigured(targetIdentifier)) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. No target found for given identifier " + targetIdentifier);
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end(`Bad request. No target found for given identifier ${targetIdentifier}`);
             return;
         }
         controller.setActiveIdentifier(targetIdentifier);
-        response.writeHead(200, { "Content-Type": "text/html" });
-        response.end("OK");
-        return;
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end('OK');
     }
-    else if (pathname === "getActiveTarget") {
-        response.writeHead(200, { "Content-Type": "text/html" });
-        response.end(controller.activeIdentifier + "");
-        return;
+    else if (pathname === 'getActiveTarget') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`${controller.activeIdentifier}`);
     }
-    else if (pathname === "getTargetId") {
+    else if (pathname === 'getTargetId') {
         if (query === undefined || query.name === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Must include 'name' in query string!");
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end('Bad request. Must include \'name\' in query string!');
             return;
         }
         const targetIdentifier = controller.getTargetIdentifierByName(query.name);
         if (targetIdentifier === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. No target found for given name " + (0, escape_html_1.default)(query.name + ""));
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end(`Bad request. No target found for given name ${escapeHTML(`${query.name}`)}`);
             return;
         }
-        response.writeHead(200, { "Content-Type": "text/html" });
-        response.end("" + targetIdentifier);
-        return;
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(`${targetIdentifier}`);
     }
-    else if (pathname === "button") {
+    else if (pathname === 'button') {
         if (query === undefined || query.state === undefined || query.button === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Must include 'state' and 'button' in query string!");
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end('Bad request. Must include \'state\' and \'button\' in query string!');
             return;
         }
         const buttonState = parseInt(query.state, 10);
         const button = parseInt(query.button, 10);
-        // @ts-expect-error: forceConsistentCasingInFileNames compiler option
-        if (__1.ButtonState[buttonState] === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Unknown button state " + (0, escape_html_1.default)(query.state + ""));
+        if (ButtonState[buttonState] === undefined) {
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end(`Bad request. Unknown button state ${escapeHTML(`${query.state}`)}`);
             return;
         }
-        // @ts-expect-error: forceConsistentCasingInFileNames compiler option
-        if (__1.ButtonType[button] === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Unknown button " + (0, escape_html_1.default)(query.button + ""));
+        if (ButtonType[button] === undefined) {
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end(`Bad request. Unknown button ${escapeHTML(`${query.button}`)}`);
             return;
         }
-        if (buttonState === 0 /* ButtonState.UP */) {
+        if (buttonState === ButtonState.UP) {
             controller.releaseButton(button);
         }
-        else if (buttonState === 1 /* ButtonState.DOWN */) {
+        else if (buttonState === ButtonState.DOWN) {
             controller.pushButton(button);
         }
-        response.writeHead(200, { "Content-Type": "text/html" });
-        response.end("OK");
-        return;
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end('OK');
     }
-    else if (pathname === "press") {
+    else if (pathname === 'press') {
         if (query === undefined || query.button === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Must include 'button' in query string!");
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end('Bad request. Must include \'button\' in query string!');
             return;
         }
         let time = 200;
@@ -128,32 +118,29 @@ http.createServer((request, response) => {
             }
         }
         const button = parseInt(query.button, 10);
-        // @ts-expect-error: forceConsistentCasingInFileNames compiler option
-        if (__1.ButtonType[button] === undefined) {
-            response.writeHead(400, { "Content-Type": "text/html" });
-            response.end("Bad request. Unknown button " + (0, escape_html_1.default)(query.button + ""));
+        if (ButtonType[button] === undefined) {
+            response.writeHead(400, { 'Content-Type': 'text/html' });
+            response.end(`Bad request. Unknown button ${escapeHTML(`${query.button}`)}`);
             return;
         }
         controller.pushAndReleaseButton(button, time);
-        response.writeHead(200, { "Content-Type": "text/html" });
-        response.end("OK");
-        return;
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end('OK');
     }
-    else if (pathname === "listTargets") {
+    else if (pathname === 'listTargets') {
         const targets = controller.targetConfigurations;
-        response.writeHead(200, { "Content-Type": "application/json" });
+        response.writeHead(200, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify(targets, undefined, 4));
-        return;
     }
-    else if (pathname === "getActive") {
-        response.writeHead(200, { "Content-Type": "text/html" });
-        response.end(controller.isActive() ? "true" : "false");
-        return;
+    else if (pathname === 'getActive') {
+        response.writeHead(200, { 'Content-Type': 'text/html' });
+        response.end(controller.isActive()
+            ? 'true'
+            : 'false');
     }
     else {
-        response.writeHead(404, { "Content-Type": "text/html" });
-        response.end("Not Found. No path found for " + (0, escape_html_1.default)(pathname));
-        return;
+        response.writeHead(404, { 'Content-Type': 'text/html' });
+        response.end(`Not Found. No path found for ${escapeHTML(pathname)}`);
     }
 }).listen(8080);
 //# sourceMappingURL=AppleTVRemote_accessory.js.map

@@ -1,7 +1,12 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-const tslib_1 = require("tslib");
-const dgram_1 = tslib_1.__importDefault(require("dgram"));
+import { Buffer } from 'node:buffer';
+import dgram from 'node:dgram';
+import createDebug from 'debug';
+const debug = createDebug('HAP-NodeJS:Camera:RTPProxy');
+// once a socket is bound, errors (e.g. a send to an unreachable controller) are only logged.
+// a dgram socket without any error listener would crash the process.
+function logSocketError(error) {
+    debug('Encountered socket error: %s', error.message);
+}
 /**
  * RTPProxy to proxy unencrypted RTP and RTCP
  *
@@ -11,7 +16,7 @@ const dgram_1 = tslib_1.__importDefault(require("dgram"));
  * with a custom HAP controller.
  * @group Camera
  */
-class RTPProxy {
+export default class RTPProxy {
     options;
     startingPort = 10000;
     type;
@@ -30,7 +35,7 @@ class RTPProxy {
     serverRTCPPort;
     constructor(options) {
         this.options = options;
-        this.type = options.isIPV6 ? "udp6" : "udp4";
+        this.type = options.isIPV6 ? 'udp6' : 'udp4';
         this.startingPort = 10000;
         this.outgoingAddress = options.outgoingAddress;
         this.outgoingPort = options.outgoingPort;
@@ -46,7 +51,8 @@ class RTPProxy {
             this.incomingRTPSocket = sockets[0];
             this.incomingRTCPSocket = sockets[1];
             return this.createSocket(this.type);
-        }).then((socket) => {
+        })
+            .then((socket) => {
             this.outgoingSocket = socket;
             this.onBound();
         });
@@ -64,24 +70,24 @@ class RTPProxy {
     }
     incomingRTPPort() {
         const address = this.incomingRTPSocket.address();
-        if (typeof address !== "string") {
+        if (typeof address !== 'string') {
             return address.port;
         }
-        throw new Error("Unsupported socket!");
+        throw new Error('Unsupported socket!');
     }
     incomingRTCPPort() {
         const address = this.incomingRTCPSocket.address();
-        if (typeof address !== "string") {
+        if (typeof address !== 'string') {
             return address.port;
         }
-        throw new Error("Unsupported socket!");
+        throw new Error('Unsupported socket!');
     }
     outgoingLocalPort() {
         const address = this.outgoingSocket.address();
-        if (typeof address !== "string") {
+        if (typeof address !== 'string') {
             return address.port;
         }
-        throw new Error("Unsupported socket!");
+        throw new Error('Unsupported socket!');
     }
     setServerAddress(address) {
         this.serverAddress = address;
@@ -116,13 +122,13 @@ class RTPProxy {
         if (this.disabled) {
             return;
         }
-        this.incomingRTPSocket.on("message", msg => {
+        this.incomingRTPSocket.on('message', (msg) => {
             this.rtpMessage(msg);
         });
-        this.incomingRTCPSocket.on("message", msg => {
+        this.incomingRTCPSocket.on('message', (msg) => {
             this.rtcpMessage(msg);
         });
-        this.outgoingSocket.on("message", msg => {
+        this.outgoingSocket.on('message', (msg) => {
             this.rtcpReply(msg);
         });
     }
@@ -194,9 +200,9 @@ class RTPProxy {
         }
     }
     createSocket(type) {
-        return new Promise(resolve => {
+        return new Promise((resolve) => {
             const retry = () => {
-                const socket = dgram_1.default.createSocket(type);
+                const socket = dgram.createSocket(type);
                 const bindErrorHandler = () => {
                     if (this.startingPort === 65535) {
                         this.startingPort = 10000;
@@ -207,8 +213,10 @@ class RTPProxy {
                     socket.close();
                     retry();
                 };
-                socket.once("error", bindErrorHandler);
-                socket.on("listening", () => {
+                socket.once('error', bindErrorHandler);
+                socket.on('listening', () => {
+                    socket.removeListener('error', bindErrorHandler);
+                    socket.on('error', logSocketError);
                     resolve(socket);
                 });
                 socket.bind(this.startingPort);
@@ -217,16 +225,21 @@ class RTPProxy {
         });
     }
     createSocketPair(type) {
-        return new Promise(resolve => {
+        return new Promise((resolve) => {
             const retry = () => {
-                const socket1 = dgram_1.default.createSocket(type);
-                const socket2 = dgram_1.default.createSocket(type);
+                const socket1 = dgram.createSocket(type);
+                const socket2 = dgram.createSocket(type);
                 const state = { socket1: 0, socket2: 0 };
                 const recheck = () => {
                     if (state.socket1 === 0 || state.socket2 === 0) {
                         return;
                     }
                     if (state.socket1 === 2 && state.socket2 === 2) {
+                        // the sockets were created right here, so the only error listeners are the bind ones below
+                        socket1.removeAllListeners('error');
+                        socket2.removeAllListeners('error');
+                        socket1.on('error', logSocketError);
+                        socket2.on('error', logSocketError);
                         resolve([socket1, socket2]);
                         return;
                     }
@@ -240,19 +253,19 @@ class RTPProxy {
                     socket2.close();
                     retry();
                 };
-                socket1.once("error", () => {
+                socket1.once('error', () => {
                     state.socket1 = 1;
                     recheck();
                 });
-                socket2.once("error", () => {
+                socket2.once('error', () => {
                     state.socket2 = 1;
                     recheck();
                 });
-                socket1.once("listening", () => {
+                socket1.once('listening', () => {
                     state.socket1 = 2;
                     recheck();
                 });
-                socket2.once("listening", () => {
+                socket2.once('listening', () => {
                     state.socket2 = 2;
                     recheck();
                 });
@@ -263,5 +276,4 @@ class RTPProxy {
         });
     }
 }
-exports.default = RTPProxy;
 //# sourceMappingURL=RTPProxy.js.map

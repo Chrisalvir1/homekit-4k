@@ -1,7 +1,7 @@
-export * from "./Controller";
-export * from "./AdaptiveLightingController";
-export * from "./RemoteController";
-export * from "./CameraController";
-export * from "./DoorbellController";
-export * from "./SecureVideoController";
+export * from './AdaptiveLightingController.js';
+export * from './CameraController.js';
+export * from './Controller.js';
+export * from './DoorbellController.js';
+export * from './RemoteController.js';
 //# sourceMappingURL=index.d.ts.map
+export * from './SecureVideoController.js';

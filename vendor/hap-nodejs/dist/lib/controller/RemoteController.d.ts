@@ -1,12 +1,13 @@
-import { EventEmitter } from "events";
-import { AudioBitrate, AudioSamplerate } from "../camera";
-import { HDSProtocolSpecificErrorReason, DataStreamConnection, DataStreamProtocolHandler, EventHandler, RequestHandler } from "../datastream";
-import type { AudioStreamManagement, DataStreamTransportManagement, Siri, TargetControl, TargetControlManagement } from "../definitions";
-import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from "./Controller";
+import type { AudioStreamManagement, DataStreamTransportManagement, Siri, TargetControl, TargetControlManagement } from '../definitions/index.js';
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import { AudioBitrate, AudioSamplerate } from '../camera/index.js';
+import { DataStreamConnection, DataStreamProtocolHandler, EventHandler, HDSProtocolSpecificErrorReason, RequestHandler } from '../datastream/index.js';
+import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from './Controller.js';
 /**
  * @group Apple TV Remote
  */
-export declare const enum ButtonType {
+export declare enum ButtonType {
     UNDEFINED = 0,
     MENU = 1,
     PLAY_PAUSE = 2,
@@ -32,43 +33,43 @@ export declare const enum TargetCategory {
 /**
  * @group Apple TV Remote
  */
-export declare const enum ButtonState {
+export declare enum ButtonState {
     UP = 0,
     DOWN = 1
 }
 /**
  * @group Apple TV Remote
  */
-export type SupportedConfiguration = {
+export interface SupportedConfiguration {
     maximumTargets: number;
     ticksPerSecond: number;
     supportedButtonConfiguration: SupportedButtonConfiguration[];
     hardwareImplemented: boolean;
-};
+}
 /**
  * @group Apple TV Remote
  */
-export type SupportedButtonConfiguration = {
+export interface SupportedButtonConfiguration {
     buttonID: number;
     buttonType: ButtonType;
-};
+}
 /**
  * @group Apple TV Remote
  */
-export type TargetConfiguration = {
+export interface TargetConfiguration {
     targetIdentifier: number;
     targetName?: string;
     targetCategory?: TargetCategory;
     buttonConfiguration: Record<number, ButtonConfiguration>;
-};
+}
 /**
  * @group Apple TV Remote
  */
-export type ButtonConfiguration = {
+export interface ButtonConfiguration {
     buttonID: number;
     buttonType: ButtonType;
     buttonName?: string;
-};
+}
 /**
  * @group Camera
  */
@@ -81,25 +82,25 @@ export declare const enum AudioCodecTypes {
     AMR = 5,
     AMR_WB = 6
 }
-type SupportedAudioStreamConfiguration = {
+interface SupportedAudioStreamConfiguration {
     audioCodecConfiguration: AudioCodecConfiguration;
-};
+}
 /**
  * @group Apple TV Remote
  */
-export type AudioCodecConfiguration = {
+export interface AudioCodecConfiguration {
     codecType: AudioCodecTypes;
     parameters: AudioCodecParameters;
-};
+}
 /**
  * @group Apple TV Remote
  */
-export type AudioCodecParameters = {
+export interface AudioCodecParameters {
     channels: number;
     bitrate: AudioBitrate;
     samplerate: AudioSamplerate;
     rtpTime?: RTPTime;
-};
+}
 /**
  * @group Apple TV Remote
  */
@@ -113,10 +114,10 @@ declare const enum SiriAudioSessionState {
 /**
  * @group Apple TV Remote
  */
-export type AudioFrame = {
+export interface AudioFrame {
     data: Buffer;
     rms: number;
-};
+}
 /**
  * @group Apple TV Remote
  */
@@ -192,18 +193,18 @@ export declare const enum RemoteControllerEvents {
     TARGETS_RESET = "targets-reset"
 }
 export declare interface RemoteController {
-    on(event: "active-change", listener: (active: boolean) => void): this;
-    on(event: "active-identifier-change", listener: (activeIdentifier: number) => void): this;
-    on(event: "target-add", listener: (targetConfiguration: TargetConfiguration) => void): this;
-    on(event: "target-update", listener: (targetConfiguration: TargetConfiguration, updates: TargetUpdates[]) => void): this;
-    on(event: "target-remove", listener: (targetIdentifier: number) => void): this;
-    on(event: "targets-reset", listener: () => void): this;
-    emit(event: "active-change", active: boolean): boolean;
-    emit(event: "active-identifier-change", activeIdentifier: number): boolean;
-    emit(event: "target-add", targetConfiguration: TargetConfiguration): boolean;
-    emit(event: "target-update", targetConfiguration: TargetConfiguration, updates: TargetUpdates[]): boolean;
-    emit(event: "target-remove", targetIdentifier: number): boolean;
-    emit(event: "targets-reset"): boolean;
+    on(event: 'active-change', listener: (active: boolean) => void): this;
+    on(event: 'active-identifier-change', listener: (activeIdentifier: number) => void): this;
+    on(event: 'target-add', listener: (targetConfiguration: TargetConfiguration) => void): this;
+    on(event: 'target-update', listener: (targetConfiguration: TargetConfiguration, updates: TargetUpdates[]) => void): this;
+    on(event: 'target-remove', listener: (targetIdentifier: number) => void): this;
+    on(event: 'targets-reset', listener: () => void): this;
+    emit(event: 'active-change', active: boolean): boolean;
+    emit(event: 'active-identifier-change', activeIdentifier: number): boolean;
+    emit(event: 'target-add', targetConfiguration: TargetConfiguration): boolean;
+    emit(event: 'target-update', targetConfiguration: TargetConfiguration, updates: TargetUpdates[]): boolean;
+    emit(event: 'target-remove', targetIdentifier: number): boolean;
+    emit(event: 'targets-reset'): boolean;
 }
 /**
  * @group Apple TV Remote
@@ -268,7 +269,7 @@ export declare class RemoteController extends EventEmitter implements Serializab
      *
      * @param audioProducerConstructor - constructor for a SiriAudioStreamProducer
      * @param producerOptions - if supplied this argument will be supplied as third argument of the SiriAudioStreamProducer
-     *                          constructor. This should be used to supply configurations to the stream producer.
+     * constructor. This should be used to supply configurations to the stream producer.
      */
     constructor(audioProducerConstructor?: SiriAudioStreamProducerConstructor, producerOptions?: any);
     /**
@@ -383,8 +384,8 @@ export declare const enum SiriAudioSessionEvents {
     CLOSE = "close"
 }
 export declare interface SiriAudioSession {
-    on(event: "close", listener: () => void): this;
-    emit(event: "close"): boolean;
+    on(event: 'close', listener: () => void): this;
+    emit(event: 'close'): boolean;
 }
 /**
  * Represents an ongoing audio transmission
@@ -397,7 +398,7 @@ export declare class SiriAudioSession extends EventEmitter {
     private producerRunning;
     private producerTimer?;
     /**
-     * @private file private API
+     * @private
      */
     state: SiriAudioSessionState;
     streamId?: number;

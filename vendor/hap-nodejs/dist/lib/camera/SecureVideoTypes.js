@@ -1,204 +1,164 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.ZoneApplicationMethod = exports.CMAFError = exports.CameraBufferEventType = exports.BufferEventCommandType = exports.BufferActivity = exports.BufferUploadStopAction = exports.BufferUploadCommandType = exports.WebRTCStreamingCommand = exports.WebRTCStreamingStatus = exports.WebRTCSolicitOfferStatus = exports.RTPStreamingStatus = exports.RTPStreamingCommand = exports.CameraSensorIntent = exports.CameraSensorType = exports.StreamTierAudioBitDepth = exports.StreamTierAudioSampleRate = exports.CameraVideoQuality = exports.StreamTierAudioCodec = exports.StreamTierVideoCodec = exports.CAMERA_CAPABILITIES_VERSION = void 0;
-exports.encodeSupportedVideoStreamTiers = encodeSupportedVideoStreamTiers;
-exports.decodeSupportedVideoStreamTiers = decodeSupportedVideoStreamTiers;
-exports.encodeSupportedAudioStreamTiers = encodeSupportedAudioStreamTiers;
-exports.decodeSupportedAudioStreamTiers = decodeSupportedAudioStreamTiers;
-exports.encodeCameraCapabilities = encodeCameraCapabilities;
-exports.decodeCameraCapabilities = decodeCameraCapabilities;
-exports.encodeContributingSensors = encodeContributingSensors;
-exports.encodeSensorUUID = encodeSensorUUID;
-exports.decodeRTPStreamingControl = decodeRTPStreamingControl;
-exports.encodeSessionStatus = encodeSessionStatus;
-exports.decodeRTPSetupEndpoints = decodeRTPSetupEndpoints;
-exports.encodeRTPSetupEndpointsResponse = encodeRTPSetupEndpointsResponse;
-exports.decodeWebRTCSolicitOffer = decodeWebRTCSolicitOffer;
-exports.encodeWebRTCSolicitOfferResponse = encodeWebRTCSolicitOfferResponse;
-exports.decodeWebRTCProvideAnswer = decodeWebRTCProvideAnswer;
-exports.decodeWebRTCStreamingControl = decodeWebRTCStreamingControl;
-exports.decodeWebRTCReoffer = decodeWebRTCReoffer;
-exports.encodeWebRTCReofferResponse = encodeWebRTCReofferResponse;
-exports.decodeWebRTCUpdateSession = decodeWebRTCUpdateSession;
-exports.decodeBufferUploadCommand = decodeBufferUploadCommand;
-exports.encodeBufferUploadCommandResponse = encodeBufferUploadCommandResponse;
-exports.decodeBufferActivityCommand = decodeBufferActivityCommand;
-exports.decodeBufferEventCommand = decodeBufferEventCommand;
-exports.encodeBufferEventCommandResponse = encodeBufferEventCommandResponse;
-exports.decodeBufferEventCommandResponse = decodeBufferEventCommandResponse;
-exports.encodeCameraRecordingPublishingPoint = encodeCameraRecordingPublishingPoint;
-exports.decodeCameraRecordingPublishingPoint = decodeCameraRecordingPublishingPoint;
-exports.decodeCameraKey = decodeCameraKey;
-exports.encodeCameraKeyID = encodeCameraKeyID;
-exports.decodeCameraClientCSRRequest = decodeCameraClientCSRRequest;
-exports.encodeCameraClientCSRResponse = encodeCameraClientCSRResponse;
-exports.encodeCameraClientCertificate = encodeCameraClientCertificate;
-exports.decodeCameraClientCertificate = decodeCameraClientCertificate;
-exports.encodeCameraClientCertificateStatus = encodeCameraClientCertificateStatus;
-exports.encodeCameraZones = encodeCameraZones;
-exports.decodeCameraZones = decodeCameraZones;
-const tslib_1 = require("tslib");
-const uuid = tslib_1.__importStar(require("../util/uuid"));
+import * as uuid from "../util/uuid.js";
 const DELIMITER = Buffer.from([0x00, 0x00]);
 /**
  * @group Camera Secure Video
  */
-exports.CAMERA_CAPABILITIES_VERSION = "17.99";
+export const CAMERA_CAPABILITIES_VERSION = "17.99";
 /**
  * @group Camera Secure Video
  */
-var StreamTierVideoCodec;
+export var StreamTierVideoCodec;
 (function (StreamTierVideoCodec) {
     StreamTierVideoCodec[StreamTierVideoCodec["H264"] = 1] = "H264";
     StreamTierVideoCodec[StreamTierVideoCodec["H265"] = 2] = "H265";
-})(StreamTierVideoCodec || (exports.StreamTierVideoCodec = StreamTierVideoCodec = {}));
+})(StreamTierVideoCodec || (StreamTierVideoCodec = {}));
 /**
  * @group Camera Secure Video
  */
-var StreamTierAudioCodec;
+export var StreamTierAudioCodec;
 (function (StreamTierAudioCodec) {
     StreamTierAudioCodec[StreamTierAudioCodec["OPUS"] = 3] = "OPUS";
-})(StreamTierAudioCodec || (exports.StreamTierAudioCodec = StreamTierAudioCodec = {}));
+})(StreamTierAudioCodec || (StreamTierAudioCodec = {}));
 /**
  * @group Camera Secure Video
  */
-var CameraVideoQuality;
+export var CameraVideoQuality;
 (function (CameraVideoQuality) {
     CameraVideoQuality[CameraVideoQuality["HIGHEST"] = 1] = "HIGHEST";
     CameraVideoQuality[CameraVideoQuality["HIGH"] = 2] = "HIGH";
     CameraVideoQuality[CameraVideoQuality["MEDIUM"] = 3] = "MEDIUM";
     CameraVideoQuality[CameraVideoQuality["LOW"] = 4] = "LOW";
-})(CameraVideoQuality || (exports.CameraVideoQuality = CameraVideoQuality = {}));
+})(CameraVideoQuality || (CameraVideoQuality = {}));
 /**
  * @group Camera Secure Video
  */
-var StreamTierAudioSampleRate;
+export var StreamTierAudioSampleRate;
 (function (StreamTierAudioSampleRate) {
     StreamTierAudioSampleRate[StreamTierAudioSampleRate["KHZ_16"] = 1] = "KHZ_16";
     StreamTierAudioSampleRate[StreamTierAudioSampleRate["KHZ_24"] = 2] = "KHZ_24";
     StreamTierAudioSampleRate[StreamTierAudioSampleRate["KHZ_32"] = 3] = "KHZ_32";
     StreamTierAudioSampleRate[StreamTierAudioSampleRate["KHZ_48"] = 4] = "KHZ_48";
-})(StreamTierAudioSampleRate || (exports.StreamTierAudioSampleRate = StreamTierAudioSampleRate = {}));
+})(StreamTierAudioSampleRate || (StreamTierAudioSampleRate = {}));
 /**
  * @group Camera Secure Video
  */
-var StreamTierAudioBitDepth;
+export var StreamTierAudioBitDepth;
 (function (StreamTierAudioBitDepth) {
     StreamTierAudioBitDepth[StreamTierAudioBitDepth["BITS_8"] = 1] = "BITS_8";
     StreamTierAudioBitDepth[StreamTierAudioBitDepth["BITS_16"] = 2] = "BITS_16";
     StreamTierAudioBitDepth[StreamTierAudioBitDepth["BITS_24"] = 3] = "BITS_24";
-})(StreamTierAudioBitDepth || (exports.StreamTierAudioBitDepth = StreamTierAudioBitDepth = {}));
+})(StreamTierAudioBitDepth || (StreamTierAudioBitDepth = {}));
 /**
  * @group Camera Secure Video
  */
-var CameraSensorType;
+export var CameraSensorType;
 (function (CameraSensorType) {
     CameraSensorType[CameraSensorType["UNKNOWN"] = 0] = "UNKNOWN";
     CameraSensorType[CameraSensorType["PRIMARY"] = 1] = "PRIMARY";
     CameraSensorType[CameraSensorType["GENERIC"] = 255] = "GENERIC";
-})(CameraSensorType || (exports.CameraSensorType = CameraSensorType = {}));
+})(CameraSensorType || (CameraSensorType = {}));
 /**
  * @group Camera Secure Video
  */
-var CameraSensorIntent;
+export var CameraSensorIntent;
 (function (CameraSensorIntent) {
     CameraSensorIntent[CameraSensorIntent["UNKNOWN"] = 0] = "UNKNOWN";
     CameraSensorIntent[CameraSensorIntent["MAIN"] = 1] = "MAIN";
     CameraSensorIntent[CameraSensorIntent["PACKAGE"] = 2] = "PACKAGE";
     CameraSensorIntent[CameraSensorIntent["GENERIC"] = 255] = "GENERIC";
-})(CameraSensorIntent || (exports.CameraSensorIntent = CameraSensorIntent = {}));
+})(CameraSensorIntent || (CameraSensorIntent = {}));
 /**
  * @group Camera Secure Video
  */
-var RTPStreamingCommand;
+export var RTPStreamingCommand;
 (function (RTPStreamingCommand) {
     RTPStreamingCommand[RTPStreamingCommand["END"] = 1] = "END";
     RTPStreamingCommand[RTPStreamingCommand["START"] = 2] = "START";
-})(RTPStreamingCommand || (exports.RTPStreamingCommand = RTPStreamingCommand = {}));
+})(RTPStreamingCommand || (RTPStreamingCommand = {}));
 /**
  * @group Camera Secure Video
  */
-var RTPStreamingStatus;
+export var RTPStreamingStatus;
 (function (RTPStreamingStatus) {
     RTPStreamingStatus[RTPStreamingStatus["SUCCESS"] = 0] = "SUCCESS";
     RTPStreamingStatus[RTPStreamingStatus["UNKNOWN_SESSION_IDENTIFIER"] = 1] = "UNKNOWN_SESSION_IDENTIFIER";
     RTPStreamingStatus[RTPStreamingStatus["NO_SUCH_STREAM"] = 2] = "NO_SUCH_STREAM";
     RTPStreamingStatus[RTPStreamingStatus["BUSY"] = 3] = "BUSY";
     RTPStreamingStatus[RTPStreamingStatus["ERROR"] = 4] = "ERROR";
-})(RTPStreamingStatus || (exports.RTPStreamingStatus = RTPStreamingStatus = {}));
+})(RTPStreamingStatus || (RTPStreamingStatus = {}));
 /**
  * @group Camera Secure Video
  */
-var WebRTCSolicitOfferStatus;
+export var WebRTCSolicitOfferStatus;
 (function (WebRTCSolicitOfferStatus) {
     WebRTCSolicitOfferStatus[WebRTCSolicitOfferStatus["SUCCESS"] = 0] = "SUCCESS";
     WebRTCSolicitOfferStatus[WebRTCSolicitOfferStatus["PRIVACY_MODE_ACTIVE"] = 1] = "PRIVACY_MODE_ACTIVE";
     WebRTCSolicitOfferStatus[WebRTCSolicitOfferStatus["ERROR"] = 2] = "ERROR";
-})(WebRTCSolicitOfferStatus || (exports.WebRTCSolicitOfferStatus = WebRTCSolicitOfferStatus = {}));
+})(WebRTCSolicitOfferStatus || (WebRTCSolicitOfferStatus = {}));
 /**
  * @group Camera Secure Video
  */
-var WebRTCStreamingStatus;
+export var WebRTCStreamingStatus;
 (function (WebRTCStreamingStatus) {
     WebRTCStreamingStatus[WebRTCStreamingStatus["SUCCESS"] = 0] = "SUCCESS";
     WebRTCStreamingStatus[WebRTCStreamingStatus["UNKNOWN_SESSION_IDENTIFIER"] = 1] = "UNKNOWN_SESSION_IDENTIFIER";
     WebRTCStreamingStatus[WebRTCStreamingStatus["BUSY"] = 2] = "BUSY";
     WebRTCStreamingStatus[WebRTCStreamingStatus["ERROR"] = 3] = "ERROR";
-})(WebRTCStreamingStatus || (exports.WebRTCStreamingStatus = WebRTCStreamingStatus = {}));
+})(WebRTCStreamingStatus || (WebRTCStreamingStatus = {}));
 /**
  * @group Camera Secure Video
  */
-var WebRTCStreamingCommand;
+export var WebRTCStreamingCommand;
 (function (WebRTCStreamingCommand) {
     WebRTCStreamingCommand[WebRTCStreamingCommand["END"] = 1] = "END";
-})(WebRTCStreamingCommand || (exports.WebRTCStreamingCommand = WebRTCStreamingCommand = {}));
+})(WebRTCStreamingCommand || (WebRTCStreamingCommand = {}));
 /**
  * @group Camera Secure Video
  */
-var BufferUploadCommandType;
+export var BufferUploadCommandType;
 (function (BufferUploadCommandType) {
     BufferUploadCommandType[BufferUploadCommandType["START"] = 1] = "START";
     BufferUploadCommandType[BufferUploadCommandType["START_AND_STOP"] = 2] = "START_AND_STOP";
     BufferUploadCommandType[BufferUploadCommandType["STOP"] = 3] = "STOP";
-})(BufferUploadCommandType || (exports.BufferUploadCommandType = BufferUploadCommandType = {}));
+})(BufferUploadCommandType || (BufferUploadCommandType = {}));
 /**
  * @group Camera Secure Video
  */
-var BufferUploadStopAction;
+export var BufferUploadStopAction;
 (function (BufferUploadStopAction) {
     BufferUploadStopAction[BufferUploadStopAction["PAUSE"] = 1] = "PAUSE";
     BufferUploadStopAction[BufferUploadStopAction["FINALIZE"] = 2] = "FINALIZE";
-})(BufferUploadStopAction || (exports.BufferUploadStopAction = BufferUploadStopAction = {}));
+})(BufferUploadStopAction || (BufferUploadStopAction = {}));
 /**
  * @group Camera Secure Video
  */
-var BufferActivity;
+export var BufferActivity;
 (function (BufferActivity) {
     BufferActivity[BufferActivity["SHOULD_RECORD"] = 1] = "SHOULD_RECORD";
     BufferActivity[BufferActivity["SHOULD_NOT_RECORD"] = 2] = "SHOULD_NOT_RECORD";
-})(BufferActivity || (exports.BufferActivity = BufferActivity = {}));
+})(BufferActivity || (BufferActivity = {}));
 /**
  * @group Camera Secure Video
  */
-var BufferEventCommandType;
+export var BufferEventCommandType;
 (function (BufferEventCommandType) {
     BufferEventCommandType[BufferEventCommandType["QUERY"] = 1] = "QUERY";
     BufferEventCommandType[BufferEventCommandType["ACKNOWLEDGE"] = 2] = "ACKNOWLEDGE";
-})(BufferEventCommandType || (exports.BufferEventCommandType = BufferEventCommandType = {}));
+})(BufferEventCommandType || (BufferEventCommandType = {}));
 /**
  * @group Camera Secure Video
  */
-var CameraBufferEventType;
+export var CameraBufferEventType;
 (function (CameraBufferEventType) {
     CameraBufferEventType[CameraBufferEventType["CMAF_SESSION_START"] = 1] = "CMAF_SESSION_START";
     CameraBufferEventType[CameraBufferEventType["CMAF_SESSION_STOP"] = 2] = "CMAF_SESSION_STOP";
     CameraBufferEventType[CameraBufferEventType["MOTION"] = 3] = "MOTION";
     CameraBufferEventType[CameraBufferEventType["CMAF_ERROR"] = 4] = "CMAF_ERROR";
-})(CameraBufferEventType || (exports.CameraBufferEventType = CameraBufferEventType = {}));
+})(CameraBufferEventType || (CameraBufferEventType = {}));
 /**
  * @group Camera Secure Video
  */
-var CMAFError;
+export var CMAFError;
 (function (CMAFError) {
     CMAFError[CMAFError["NONE"] = 0] = "NONE";
     CMAFError[CMAFError["UNKNOWN"] = 1] = "UNKNOWN";
@@ -227,15 +187,15 @@ var CMAFError;
     CMAFError[CMAFError["HTTP_INTERNAL_SERVER_ERROR"] = 24] = "HTTP_INTERNAL_SERVER_ERROR";
     CMAFError[CMAFError["HTTP_SERVICE_UNAVAILABLE"] = 25] = "HTTP_SERVICE_UNAVAILABLE";
     CMAFError[CMAFError["HTTP_CAMERA_ZONE_DOES_NOT_EXIST"] = 26] = "HTTP_CAMERA_ZONE_DOES_NOT_EXIST";
-})(CMAFError || (exports.CMAFError = CMAFError = {}));
+})(CMAFError || (CMAFError = {}));
 /**
  * @group Camera Secure Video
  */
-var ZoneApplicationMethod;
+export var ZoneApplicationMethod;
 (function (ZoneApplicationMethod) {
     ZoneApplicationMethod[ZoneApplicationMethod["NORMAL"] = 1] = "NORMAL";
     ZoneApplicationMethod[ZoneApplicationMethod["INVERTED"] = 2] = "INVERTED";
-})(ZoneApplicationMethod || (exports.ZoneApplicationMethod = ZoneApplicationMethod = {}));
+})(ZoneApplicationMethod || (ZoneApplicationMethod = {}));
 function readUIntLE(buffer) {
     let result = 0n;
     for (let i = buffer.length - 1; i >= 0; i--) {
@@ -363,7 +323,7 @@ function uuidBuffer(value) {
 /**
  * @group Camera Secure Video
  */
-function encodeSupportedVideoStreamTiers(value) {
+export function encodeSupportedVideoStreamTiers(value) {
     return Buffer.concat([
         item(1, u8(value.codec)),
         item(2, u8(value.payloadType)),
@@ -380,7 +340,7 @@ function encodeSupportedVideoStreamTiers(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeSupportedVideoStreamTiers(buffer) {
+export function decodeSupportedVideoStreamTiers(buffer) {
     const reader = new TLVReader(buffer);
     return {
         codec: reader.required(reader.number(1), "codec"),
@@ -401,7 +361,7 @@ function decodeSupportedVideoStreamTiers(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeSupportedAudioStreamTiers(value) {
+export function encodeSupportedAudioStreamTiers(value) {
     return Buffer.concat([
         item(1, u8(value.codec)),
         item(2, u8(value.payloadType)),
@@ -418,7 +378,7 @@ function encodeSupportedAudioStreamTiers(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeSupportedAudioStreamTiers(buffer) {
+export function decodeSupportedAudioStreamTiers(buffer) {
     const reader = new TLVReader(buffer);
     return {
         codec: reader.required(reader.number(1), "codec"),
@@ -439,7 +399,7 @@ function decodeSupportedAudioStreamTiers(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeCameraCapabilities(value) {
+export function encodeCameraCapabilities(value) {
     const sensors = value.sensors.map(sensor => Buffer.concat([
         item(1, Buffer.concat([item(1, u16(sensor.width)), item(2, u16(sensor.height))])),
         item(2, uuidBuffer(sensor.sensorUUID)),
@@ -463,7 +423,7 @@ function encodeCameraCapabilities(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeCameraCapabilities(buffer) {
+export function decodeCameraCapabilities(buffer) {
     const reader = new TLVReader(buffer);
     const sensors = new TLVReader(reader.buffer(2) ?? Buffer.alloc(0));
     return {
@@ -475,8 +435,8 @@ function decodeCameraCapabilities(buffer) {
                 width: dimensions.required(dimensions.number(1), "sensor width"),
                 height: dimensions.required(dimensions.number(2), "sensor height"),
                 sensorUUID: sensor.required(sensor.uuid(2), "sensor uuid"),
-                type: sensor.number(3) ?? 0 /* CameraSensorType.UNKNOWN */,
-                intent: sensor.number(4) ?? 0 /* CameraSensorIntent.UNKNOWN */,
+                type: sensor.number(3) ?? CameraSensorType.UNKNOWN,
+                intent: sensor.number(4) ?? CameraSensorIntent.UNKNOWN,
                 videoStreams: sensor.buffers(5).map(streamEntry => {
                     const stream = new TLVReader(streamEntry);
                     return {
@@ -496,19 +456,19 @@ function decodeCameraCapabilities(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeContributingSensors(sensorUUIDs) {
+export function encodeContributingSensors(sensorUUIDs) {
     return list(1, sensorUUIDs.map(sensorUUID => item(1, uuidBuffer(sensorUUID))));
 }
 /**
  * @group Camera Secure Video
  */
-function encodeSensorUUID(sensorUUID) {
+export function encodeSensorUUID(sensorUUID) {
     return uuidBuffer(sensorUUID);
 }
 /**
  * @group Camera Secure Video
  */
-function decodeRTPStreamingControl(buffer) {
+export function decodeRTPStreamingControl(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionIdentifier: reader.required(reader.uuid(1), "session identifier"),
@@ -522,7 +482,7 @@ function decodeRTPStreamingControl(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeSessionStatus(sessionIdentifier, status) {
+export function encodeSessionStatus(sessionIdentifier, status) {
     return Buffer.concat([
         sessionIdentifier ? item(1, uuidBuffer(sessionIdentifier)) : Buffer.alloc(0),
         item(2, u8(status)),
@@ -565,7 +525,7 @@ function encodeSRTPParameters(parameters) {
  *
  * @group Camera Secure Video
  */
-function decodeRTPSetupEndpoints(buffer) {
+export function decodeRTPSetupEndpoints(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionIdentifier: reader.required(reader.uuid(1), "session identifier"),
@@ -577,7 +537,7 @@ function decodeRTPSetupEndpoints(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeRTPSetupEndpointsResponse(response) {
+export function encodeRTPSetupEndpointsResponse(response) {
     return Buffer.concat([
         item(1, uuidBuffer(response.sessionIdentifier)),
         item(2, u8(response.status ?? 0)),
@@ -622,14 +582,14 @@ function decodeSFrameKey(buffer) {
 /**
  * @group Camera Secure Video
  */
-function decodeWebRTCSolicitOffer(buffer) {
+export function decodeWebRTCSolicitOffer(buffer) {
     const reader = new TLVReader(buffer);
     return decodeOfferOptions(reader.buffer(1)) ?? { sframeEnabled: false };
 }
 /**
  * @group Camera Secure Video
  */
-function encodeWebRTCSolicitOfferResponse(value) {
+export function encodeWebRTCSolicitOfferResponse(value) {
     return Buffer.concat([
         value.sessionIdentifier ? item(1, uuidBuffer(value.sessionIdentifier)) : Buffer.alloc(0),
         item(2, str(value.sdpOffer)),
@@ -641,7 +601,7 @@ function encodeWebRTCSolicitOfferResponse(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeWebRTCProvideAnswer(buffer) {
+export function decodeWebRTCProvideAnswer(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionIdentifier: reader.required(reader.uuid(1), "session identifier"),
@@ -652,7 +612,7 @@ function decodeWebRTCProvideAnswer(buffer) {
 /**
  * @group Camera Secure Video
  */
-function decodeWebRTCStreamingControl(buffer) {
+export function decodeWebRTCStreamingControl(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionIdentifier: reader.required(reader.uuid(1), "session identifier"),
@@ -662,7 +622,7 @@ function decodeWebRTCStreamingControl(buffer) {
 /**
  * @group Camera Secure Video
  */
-function decodeWebRTCReoffer(buffer) {
+export function decodeWebRTCReoffer(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionIdentifier: reader.required(reader.uuid(1), "session identifier"),
@@ -673,7 +633,7 @@ function decodeWebRTCReoffer(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeWebRTCReofferResponse(value) {
+export function encodeWebRTCReofferResponse(value) {
     return Buffer.concat([
         item(1, uuidBuffer(value.sessionIdentifier)),
         item(2, str(value.sdpAnswer)),
@@ -684,7 +644,7 @@ function encodeWebRTCReofferResponse(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeWebRTCUpdateSession(buffer) {
+export function decodeWebRTCUpdateSession(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionIdentifier: reader.required(reader.uuid(1), "session identifier"),
@@ -698,7 +658,7 @@ function decodeWebRTCUpdateSession(buffer) {
 /**
  * @group Camera Secure Video
  */
-function decodeBufferUploadCommand(buffer) {
+export function decodeBufferUploadCommand(buffer) {
     const reader = new TLVReader(buffer);
     return {
         sessionId: reader.required(reader.bigint(1), "session id"),
@@ -711,13 +671,13 @@ function decodeBufferUploadCommand(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeBufferUploadCommandResponse(clipId) {
+export function encodeBufferUploadCommandResponse(clipId) {
     return item(1, u64(clipId));
 }
 /**
  * @group Camera Secure Video
  */
-function decodeBufferActivityCommand(buffer) {
+export function decodeBufferActivityCommand(buffer) {
     const reader = new TLVReader(buffer);
     return {
         start: reader.required(reader.bigint(1), "start"),
@@ -728,7 +688,7 @@ function decodeBufferActivityCommand(buffer) {
 /**
  * @group Camera Secure Video
  */
-function decodeBufferEventCommand(buffer) {
+export function decodeBufferEventCommand(buffer) {
     const reader = new TLVReader(buffer);
     return {
         command: reader.required(reader.number(1), "command"),
@@ -739,20 +699,20 @@ function decodeBufferEventCommand(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeBufferEventCommandResponse(events) {
+export function encodeBufferEventCommandResponse(events) {
     return list(1, events.map(event => {
         let payload;
         switch (event.type) {
-            case 1 /* CameraBufferEventType.CMAF_SESSION_START */:
+            case CameraBufferEventType.CMAF_SESSION_START:
                 payload = item(3, item(1, u64(event.cmafSessionId)));
                 break;
-            case 2 /* CameraBufferEventType.CMAF_SESSION_STOP */:
+            case CameraBufferEventType.CMAF_SESSION_STOP:
                 payload = item(4, item(1, u64(event.cmafSessionId)));
                 break;
-            case 3 /* CameraBufferEventType.MOTION */:
+            case CameraBufferEventType.MOTION:
                 payload = item(5, item(1, bool(event.active)));
                 break;
-            case 4 /* CameraBufferEventType.CMAF_ERROR */:
+            case CameraBufferEventType.CMAF_ERROR:
                 payload = item(6, Buffer.concat([item(1, u64(event.cmafSessionId)), item(2, u8(event.error))]));
                 break;
         }
@@ -762,29 +722,29 @@ function encodeBufferEventCommandResponse(events) {
 /**
  * @group Camera Secure Video
  */
-function decodeBufferEventCommandResponse(buffer) {
+export function decodeBufferEventCommandResponse(buffer) {
     const reader = new TLVReader(buffer);
     return reader.buffers(1).map(entry => {
         const event = new TLVReader(entry);
         const sequenceNumber = event.required(event.bigint(1), "sequence number");
         const type = event.required(event.number(2), "event type");
         switch (type) {
-            case 1 /* CameraBufferEventType.CMAF_SESSION_START */:
-            case 2 /* CameraBufferEventType.CMAF_SESSION_STOP */: {
-                const session = new TLVReader(event.required(event.buffer(type === 1 /* CameraBufferEventType.CMAF_SESSION_START */ ? 3 : 4), "cmaf session"));
+            case CameraBufferEventType.CMAF_SESSION_START:
+            case CameraBufferEventType.CMAF_SESSION_STOP: {
+                const session = new TLVReader(event.required(event.buffer(type === CameraBufferEventType.CMAF_SESSION_START ? 3 : 4), "cmaf session"));
                 return { sequenceNumber, type, cmafSessionId: session.required(session.bigint(1), "cmaf session id") };
             }
-            case 3 /* CameraBufferEventType.MOTION */: {
+            case CameraBufferEventType.MOTION: {
                 const motion = new TLVReader(event.required(event.buffer(5), "motion"));
                 return { sequenceNumber, type, active: motion.boolean(1) ?? false };
             }
-            case 4 /* CameraBufferEventType.CMAF_ERROR */: {
+            case CameraBufferEventType.CMAF_ERROR: {
                 const error = new TLVReader(event.required(event.buffer(6), "cmaf error"));
                 return {
                     sequenceNumber,
                     type,
                     cmafSessionId: error.required(error.bigint(1), "cmaf session id"),
-                    error: error.number(2) ?? 1 /* CMAFError.UNKNOWN */,
+                    error: error.number(2) ?? CMAFError.UNKNOWN,
                 };
             }
             default:
@@ -795,7 +755,7 @@ function decodeBufferEventCommandResponse(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeCameraRecordingPublishingPoint(value) {
+export function encodeCameraRecordingPublishingPoint(value) {
     return Buffer.concat([
         item(1, str(value.url)),
         list(2, value.serverCACertificates.map(certificate => item(1, certificate))),
@@ -804,7 +764,7 @@ function encodeCameraRecordingPublishingPoint(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeCameraRecordingPublishingPoint(buffer) {
+export function decodeCameraRecordingPublishingPoint(buffer) {
     const reader = new TLVReader(buffer);
     return {
         url: reader.required(reader.string(1), "url"),
@@ -816,7 +776,7 @@ function decodeCameraRecordingPublishingPoint(buffer) {
 /**
  * @group Camera Secure Video
  */
-function decodeCameraKey(buffer) {
+export function decodeCameraKey(buffer) {
     const reader = new TLVReader(buffer);
     return {
         key: reader.required(reader.buffer(1), "key"),
@@ -826,32 +786,32 @@ function decodeCameraKey(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeCameraKeyID(keyId) {
+export function encodeCameraKeyID(keyId) {
     return item(1, u64(keyId));
 }
 /**
  * @group Camera Secure Video
  */
-function decodeCameraClientCSRRequest(buffer) {
+export function decodeCameraClientCSRRequest(buffer) {
     const reader = new TLVReader(buffer);
     return reader.required(reader.buffer(1), "nonce");
 }
 /**
  * @group Camera Secure Video
  */
-function encodeCameraClientCSRResponse(csr, nonceSignature) {
+export function encodeCameraClientCSRResponse(csr, nonceSignature) {
     return Buffer.concat([item(1, csr), item(2, nonceSignature)]);
 }
 /**
  * @group Camera Secure Video
  */
-function encodeCameraClientCertificate(value) {
+export function encodeCameraClientCertificate(value) {
     return Buffer.concat([item(1, value.clientCertificate), item(2, value.ca)]);
 }
 /**
  * @group Camera Secure Video
  */
-function decodeCameraClientCertificate(buffer) {
+export function decodeCameraClientCertificate(buffer) {
     const reader = new TLVReader(buffer);
     return {
         clientCertificate: reader.required(reader.buffer(1), "client certificate"),
@@ -861,13 +821,13 @@ function decodeCameraClientCertificate(buffer) {
 /**
  * @group Camera Secure Video
  */
-function encodeCameraClientCertificateStatus(needsUpdate) {
+export function encodeCameraClientCertificateStatus(needsUpdate) {
     return item(1, bool(needsUpdate));
 }
 /**
  * @group Camera Secure Video
  */
-function encodeCameraZones(value) {
+export function encodeCameraZones(value) {
     const zones = value.zones.map(zone => Buffer.concat([
         item(1, u8(zone.method)),
         list(3, zone.polygons.map(polygon => {
@@ -887,14 +847,14 @@ function encodeCameraZones(value) {
 /**
  * @group Camera Secure Video
  */
-function decodeCameraZones(buffer) {
+export function decodeCameraZones(buffer) {
     const reader = new TLVReader(buffer);
     return {
         version: reader.required(reader.number(1), "zone data version"),
         zones: reader.buffers(2).map(entry => {
             const zone = new TLVReader(entry);
             return {
-                method: zone.number(1) ?? 1 /* ZoneApplicationMethod.NORMAL */,
+                method: zone.number(1) ?? ZoneApplicationMethod.NORMAL,
                 polygons: zone.buffers(3).map(polygonEntry => {
                     const polygon = new TLVReader(polygonEntry);
                     const vertexData = polygon.buffer(3) ?? Buffer.alloc(0);

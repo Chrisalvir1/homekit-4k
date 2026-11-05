@@ -1,10 +1,6 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.HDSSnapshotTransport = void 0;
-const tslib_1 = require("tslib");
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const datastream_1 = require("../datastream");
-const debug = (0, debug_1.default)("HAP-NodeJS:SecureVideo:Snapshot");
+import createDebug from "debug";
+import { HDSProtocolSpecificErrorReason, HDSStatus, Protocols, Topics, } from "../datastream/index.js";
+const debug = createDebug("HAP-NodeJS:SecureVideo:Snapshot");
 const CHUNK_SIZE = 0x40000;
 const TIMEOUT_MS = 25000;
 /**
@@ -14,7 +10,7 @@ const TIMEOUT_MS = 25000;
  *
  * @group Camera Secure Video
  */
-class HDSSnapshotTransport {
+export class HDSSnapshotTransport {
     dataStreamManagement;
     snapshot;
     isActive;
@@ -24,20 +20,20 @@ class HDSSnapshotTransport {
         this.dataStreamManagement = dataStreamManagement;
         this.snapshot = snapshot;
         this.isActive = isActive;
-        dataStreamManagement.onRequestMessage("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, this.onOpen);
-        dataStreamManagement.onEventMessage("dataSend" /* Protocols.DATA_SEND */, "ack" /* Topics.ACK */, this.onAck);
-        dataStreamManagement.onEventMessage("dataSend" /* Protocols.DATA_SEND */, "close" /* Topics.CLOSE */, this.onCloseEvent);
+        dataStreamManagement.onRequestMessage(Protocols.DATA_SEND, Topics.OPEN, this.onOpen);
+        dataStreamManagement.onEventMessage(Protocols.DATA_SEND, Topics.ACK, this.onAck);
+        dataStreamManagement.onEventMessage(Protocols.DATA_SEND, Topics.CLOSE, this.onCloseEvent);
     }
     /** Removes the data stream handlers and cancels any in-flight transfers. Call when the controller is removed. */
     destroy() {
-        this.dataStreamManagement.removeRequestHandler("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, this.onOpen);
-        this.dataStreamManagement.removeEventHandler("dataSend" /* Protocols.DATA_SEND */, "ack" /* Topics.ACK */, this.onAck);
-        this.dataStreamManagement.removeEventHandler("dataSend" /* Protocols.DATA_SEND */, "close" /* Topics.CLOSE */, this.onCloseEvent);
+        this.dataStreamManagement.removeRequestHandler(Protocols.DATA_SEND, Topics.OPEN, this.onOpen);
+        this.dataStreamManagement.removeEventHandler(Protocols.DATA_SEND, Topics.ACK, this.onAck);
+        this.dataStreamManagement.removeEventHandler(Protocols.DATA_SEND, Topics.CLOSE, this.onCloseEvent);
         this.closeAll();
     }
     closeAll() {
         for (const transfer of [...this.transfers]) {
-            this.finish(transfer, 3 /* HDSProtocolSpecificErrorReason.CANCELLED */);
+            this.finish(transfer, HDSProtocolSpecificErrorReason.CANCELLED);
         }
     }
     onOpen = (connection, id, message) => {
@@ -61,20 +57,20 @@ class HDSSnapshotTransport {
         return [...this.transfers].find(transfer => transfer.connection === connection && (streamId === undefined || transfer.streamId === streamId));
     }
     reject(connection, id, reason) {
-        connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, datastream_1.HDSStatus.PROTOCOL_SPECIFIC_ERROR, { status: reason });
+        connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, { status: reason });
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     open(connection, id, message) {
         if (message.target !== "controller" || !Number.isSafeInteger(message.streamId) || message.streamId < 0) {
-            this.reject(connection, id, 5 /* HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE */);
+            this.reject(connection, id, HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE);
             return;
         }
         if (!this.isActive()) {
-            this.reject(connection, id, 1 /* HDSProtocolSpecificErrorReason.NOT_ALLOWED */);
+            this.reject(connection, id, HDSProtocolSpecificErrorReason.NOT_ALLOWED);
             return;
         }
         if (this.find(connection, message.streamId)) {
-            this.reject(connection, id, 2 /* HDSProtocolSpecificErrorReason.BUSY */);
+            this.reject(connection, id, HDSProtocolSpecificErrorReason.BUSY);
             return;
         }
         const transfer = { connection, streamId: message.streamId, sent: false, onClose: () => this.finish(transfer) };
@@ -82,7 +78,7 @@ class HDSSnapshotTransport {
         connection.once("closed", transfer.onClose);
         this.armTimeout(transfer);
         try {
-            connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, datastream_1.HDSStatus.SUCCESS, { status: 0 });
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.SUCCESS, { status: 0 });
         }
         catch {
             this.finish(transfer);
@@ -105,7 +101,7 @@ class HDSSnapshotTransport {
                 return;
             }
             if (!this.isActive()) {
-                this.finish(transfer, 1 /* HDSProtocolSpecificErrorReason.NOT_ALLOWED */);
+                this.finish(transfer, HDSProtocolSpecificErrorReason.NOT_ALLOWED);
                 return;
             }
             if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) {
@@ -118,7 +114,7 @@ class HDSSnapshotTransport {
                 const data = jpeg.subarray(offset, offset + CHUNK_SIZE);
                 const last = offset + data.length === jpeg.length;
                 transfer.sent = last;
-                transfer.connection.sendEvent("dataSend" /* Protocols.DATA_SEND */, "data" /* Topics.DATA */, {
+                transfer.connection.sendEvent(Protocols.DATA_SEND, Topics.DATA, {
                     streamId: transfer.streamId,
                     packets: [{
                             data,
@@ -146,12 +142,12 @@ class HDSSnapshotTransport {
                 return;
             }
             debug("snapshot failed: %s", error instanceof Error ? error.message : error);
-            this.finish(transfer, 5 /* HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE */);
+            this.finish(transfer, HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE);
         }
     }
     armTimeout(transfer) {
         clearTimeout(transfer.timer);
-        transfer.timer = setTimeout(() => this.finish(transfer, 6 /* HDSProtocolSpecificErrorReason.TIMEOUT */), TIMEOUT_MS);
+        transfer.timer = setTimeout(() => this.finish(transfer, HDSProtocolSpecificErrorReason.TIMEOUT), TIMEOUT_MS);
         transfer.timer.unref?.();
     }
     finish(transfer, reason) {
@@ -162,7 +158,7 @@ class HDSSnapshotTransport {
         transfer.connection.removeListener("closed", transfer.onClose);
         if (reason !== undefined) {
             try {
-                transfer.connection.sendEvent("dataSend" /* Protocols.DATA_SEND */, "close" /* Topics.CLOSE */, { streamId: transfer.streamId, reason });
+                transfer.connection.sendEvent(Protocols.DATA_SEND, Topics.CLOSE, { streamId: transfer.streamId, reason });
             }
             catch {
                 // connection already gone
@@ -170,5 +166,4 @@ class HDSSnapshotTransport {
         }
     }
 }
-exports.HDSSnapshotTransport = HDSSnapshotTransport;
 //# sourceMappingURL=HDSSnapshotTransport.js.map

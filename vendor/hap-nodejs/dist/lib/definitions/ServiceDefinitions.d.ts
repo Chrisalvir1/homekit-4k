@@ -1,4 +1,4 @@
-import { Service } from "../Service";
+import { Service } from '../Service.js';
 /**
  * Service "Access Code"
  * @since iOS 15
@@ -78,62 +78,6 @@ export declare class Battery extends Service {
     constructor(displayName?: string, subtype?: string);
 }
 /**
- * Service "Camera Buffer Management"
- * @since iOS 27
- */
-export declare class CameraBufferManagement extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera Capabilities"
- * @since iOS 27
- */
-export declare class CameraCapabilities extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera Client Certificate Management"
- * @since iOS 27
- */
-export declare class CameraClientCertificateManagement extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera Global Operating Mode"
- * @since iOS 27
- */
-export declare class CameraGlobalOperatingMode extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera Key Management"
- * @since iOS 27
- */
-export declare class CameraKeyManagement extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera Motion Zones"
- * @since iOS 27
- */
-export declare class CameraMotionZones extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera Multi-Tier RTP Stream Management"
- * @since iOS 27
- */
-export declare class CameraMultiTierRTPStreamManagement extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
  * Service "Camera Operating Mode"
  */
 export declare class CameraOperatingMode extends Service {
@@ -151,14 +95,6 @@ export declare class CameraRecordingManagement extends Service {
  * Service "Camera RTP Stream Management"
  */
 export declare class CameraRTPStreamManagement extends Service {
-    static readonly UUID: string;
-    constructor(displayName?: string, subtype?: string);
-}
-/**
- * Service "Camera WebRTC Stream Management"
- * @since iOS 27
- */
-export declare class CameraWebRTCStreamManagement extends Service {
     static readonly UUID: string;
     constructor(displayName?: string, subtype?: string);
 }
@@ -386,6 +322,13 @@ export declare class PowerManagement extends Service {
  * Service "Protocol Information"
  */
 export declare class ProtocolInformation extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Proximity Control"
+ */
+export declare class ProximityControl extends Service {
     static readonly UUID: string;
     constructor(displayName?: string, subtype?: string);
 }

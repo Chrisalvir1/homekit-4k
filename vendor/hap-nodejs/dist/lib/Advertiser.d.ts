@@ -1,7 +1,7 @@
-import { MDNSServerOptions, ServiceTxt } from "@homebridge/ciao";
-import { InterfaceName, IPAddress } from "@homebridge/ciao/lib/NetworkManager";
-import { EventEmitter } from "events";
-import { AccessoryInfo } from "./model/AccessoryInfo";
+import { EventEmitter } from 'node:events';
+import { MDNSServerOptions, ServiceTxt } from '@homebridge/ciao';
+import { InterfaceName, IPAddress } from '@homebridge/ciao/lib/NetworkManager.js';
+import { AccessoryInfo } from './model/AccessoryInfo.js';
 /**
  * This enum lists all bitmasks for all known status flags.
  * When the bit for the given bitmask is set, it represents the state described by the name.
@@ -71,8 +71,8 @@ export interface Advertiser {
     startAdvertising(): Promise<void>;
     updateAdvertisement(silent?: boolean): void;
     destroy(): void;
-    on(event: "updated-name", listener: (name: string) => void): this;
-    emit(event: "updated-name", name: string): boolean;
+    on(event: 'updated-name', listener: (name: string) => void): this;
+    emit(event: 'updated-name', name: string): boolean;
 }
 /**
  * Advertiser uses mdns to broadcast the presence of an Accessory to the local network.
@@ -128,6 +128,7 @@ export declare class DBusInvokeError extends Error {
     constructor(errorObject: {
         name: string;
         message: any;
+        dbusName?: string;
     });
 }
 /**

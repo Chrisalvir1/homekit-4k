@@ -1,7 +1,8 @@
-import { EventEmitter } from "events";
-import { AccessoriesResponse, CharacteristicsReadRequest, CharacteristicsReadResponse, CharacteristicsWriteRequest, CharacteristicsWriteResponse, CharacteristicValue, Nullable, ResourceRequest, VoidCallback } from "../types";
-import { AccessoryInfo, PairingInformation, PermissionTypes } from "./model/AccessoryInfo";
-import { HAPConnection, HAPUsername } from "./util/eventedhttp";
+import { Buffer } from 'node:buffer';
+import { EventEmitter } from 'node:events';
+import { AccessoriesResponse, CharacteristicsReadRequest, CharacteristicsReadResponse, CharacteristicsWriteRequest, CharacteristicsWriteResponse, CharacteristicValue, Nullable, ResourceRequest, VoidCallback } from '../types.js';
+import { AccessoryInfo, PairingInformation, PermissionTypes } from './model/AccessoryInfo.js';
+import { HAPConnection, HAPUsername } from './util/eventedhttp.js';
 /**
  * TLV error codes for the `TLVValues.ERROR_CODE` field.
  *
@@ -20,7 +21,7 @@ export declare const enum TLVErrorCode {
 /**
  * @group HAP Accessory Server
  */
-export declare const enum HAPStatus {
+export declare enum HAPStatus {
     /**
      * Success of the request.
      */
@@ -121,10 +122,10 @@ export type IdentifyCallback = VoidCallback;
 /**
  * @group HAP Accessory Server
  */
-export type HAPHttpError = {
+export interface HAPHttpError {
     httpCode: HAPHTTPCode;
     status: HAPStatus;
-};
+}
 /**
  * @group HAP Accessory Server
  */
@@ -208,28 +209,28 @@ export declare const enum HAPServerEventTypes {
     CONNECTION_CLOSED = "connection-closed"
 }
 export declare interface HAPServer {
-    on(event: "listening", listener: (port: number, address: string) => void): this;
-    on(event: "identify", listener: (callback: IdentifyCallback) => void): this;
-    on(event: "add-pairing", listener: (connection: HAPConnection, username: HAPUsername, publicKey: Buffer, permission: PermissionTypes, callback: AddPairingCallback) => void): this;
-    on(event: "remove-pairing", listener: (connection: HAPConnection, username: HAPUsername, callback: RemovePairingCallback) => void): this;
-    on(event: "list-pairings", listener: (connection: HAPConnection, callback: ListPairingsCallback) => void): this;
-    on(event: "pair", listener: (username: HAPUsername, clientLTPK: Buffer, callback: PairCallback) => void): this;
-    on(event: "accessories", listener: (connection: HAPConnection, callback: AccessoriesCallback) => void): this;
-    on(event: "get-characteristics", listener: (connection: HAPConnection, request: CharacteristicsReadRequest, callback: ReadCharacteristicsCallback) => void): this;
-    on(event: "set-characteristics", listener: (connection: HAPConnection, request: CharacteristicsWriteRequest, callback: WriteCharacteristicsCallback) => void): this;
-    on(event: "request-resource", listener: (resource: ResourceRequest, callback: ResourceRequestCallback) => void): this;
-    on(event: "connection-closed", listener: (connection: HAPConnection) => void): this;
-    emit(event: "listening", port: number, address: string): boolean;
-    emit(event: "identify", callback: IdentifyCallback): boolean;
-    emit(event: "add-pairing", connection: HAPConnection, username: HAPUsername, publicKey: Buffer, permission: PermissionTypes, callback: AddPairingCallback): boolean;
-    emit(event: "remove-pairing", connection: HAPConnection, username: HAPUsername, callback: RemovePairingCallback): boolean;
-    emit(event: "list-pairings", connection: HAPConnection, callback: ListPairingsCallback): boolean;
-    emit(event: "pair", username: HAPUsername, clientLTPK: Buffer, callback: PairCallback): boolean;
-    emit(event: "accessories", connection: HAPConnection, callback: AccessoriesCallback): boolean;
-    emit(event: "get-characteristics", connection: HAPConnection, request: CharacteristicsReadRequest, callback: ReadCharacteristicsCallback): boolean;
-    emit(event: "set-characteristics", connection: HAPConnection, request: CharacteristicsWriteRequest, callback: WriteCharacteristicsCallback): boolean;
-    emit(event: "request-resource", resource: ResourceRequest, callback: ResourceRequestCallback): boolean;
-    emit(event: "connection-closed", connection: HAPConnection): boolean;
+    on(event: 'listening', listener: (port: number, address: string) => void): this;
+    on(event: 'identify', listener: (callback: IdentifyCallback) => void): this;
+    on(event: 'add-pairing', listener: (connection: HAPConnection, username: HAPUsername, publicKey: Buffer, permission: PermissionTypes, callback: AddPairingCallback) => void): this;
+    on(event: 'remove-pairing', listener: (connection: HAPConnection, username: HAPUsername, callback: RemovePairingCallback) => void): this;
+    on(event: 'list-pairings', listener: (connection: HAPConnection, callback: ListPairingsCallback) => void): this;
+    on(event: 'pair', listener: (username: HAPUsername, clientLTPK: Buffer, callback: PairCallback) => void): this;
+    on(event: 'accessories', listener: (connection: HAPConnection, callback: AccessoriesCallback) => void): this;
+    on(event: 'get-characteristics', listener: (connection: HAPConnection, request: CharacteristicsReadRequest, callback: ReadCharacteristicsCallback) => void): this;
+    on(event: 'set-characteristics', listener: (connection: HAPConnection, request: CharacteristicsWriteRequest, callback: WriteCharacteristicsCallback) => void): this;
+    on(event: 'request-resource', listener: (resource: ResourceRequest, callback: ResourceRequestCallback) => void): this;
+    on(event: 'connection-closed', listener: (connection: HAPConnection) => void): this;
+    emit(event: 'listening', port: number, address: string): boolean;
+    emit(event: 'identify', callback: IdentifyCallback): boolean;
+    emit(event: 'add-pairing', connection: HAPConnection, username: HAPUsername, publicKey: Buffer, permission: PermissionTypes, callback: AddPairingCallback): boolean;
+    emit(event: 'remove-pairing', connection: HAPConnection, username: HAPUsername, callback: RemovePairingCallback): boolean;
+    emit(event: 'list-pairings', connection: HAPConnection, callback: ListPairingsCallback): boolean;
+    emit(event: 'pair', username: HAPUsername, clientLTPK: Buffer, callback: PairCallback): boolean;
+    emit(event: 'accessories', connection: HAPConnection, callback: AccessoriesCallback): boolean;
+    emit(event: 'get-characteristics', connection: HAPConnection, request: CharacteristicsReadRequest, callback: ReadCharacteristicsCallback): boolean;
+    emit(event: 'set-characteristics', connection: HAPConnection, request: CharacteristicsWriteRequest, callback: WriteCharacteristicsCallback): boolean;
+    emit(event: 'request-resource', resource: ResourceRequest, callback: ResourceRequestCallback): boolean;
+    emit(event: 'connection-closed', connection: HAPConnection): boolean;
 }
 /**
  * The actual HAP server that iOS devices talk to.
@@ -255,12 +256,29 @@ export declare interface HAPServer {
 export declare class HAPServer extends EventEmitter {
     private accessoryInfo;
     private httpServer;
+    /**
+     * Request bodies are buffered in memory before a route handler runs. A pairing request is well below 1 KiB,
+     * so a connection which hasn't gone through pair-verify gets a much lower limit than an authenticated one.
+     */
+    private static readonly MAX_UNAUTHENTICATED_REQUEST_BODY_SIZE;
+    private static readonly MAX_REQUEST_BODY_SIZE;
+    /**
+     * The longest delay a Node.js timer supports. Above it, the timer fires after 1 ms and the timed write would expire at once.
+     */
+    private static readonly MAX_TIMED_WRITE_TTL;
     private unsuccessfulPairAttempts;
     allowInsecureRequest: boolean;
     constructor(accessoryInfo: AccessoryInfo);
     listen(port?: number, host?: string): void;
     stop(): void;
     destroy(): void;
+    /**
+     * Removes the event registrations every connected client holds for the accessory with the given aid.
+     *
+     * @param aid - The accessory id of the accessory.
+     * @returns the instance ids of the removed registrations, once for every connection that held one.
+     */
+    disableEventNotificationsForAccessory(aid: number): number[];
     /**
      * Send an even notification for given characteristic and changed value to all connected clients.
      * If `originator` is specified, the given {@link HAPConnection} will be excluded from the broadcast.
@@ -270,7 +288,7 @@ export declare class HAPServer extends EventEmitter {
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
      * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
-     *   Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
+     * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     sendEventNotifications(aid: number, iid: number, value: Nullable<CharacteristicValue>, originator?: HAPConnection, immediateDelivery?: boolean): void;
     private onListening;

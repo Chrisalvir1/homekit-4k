@@ -1,33 +1,36 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.DataStreamManagement = exports.DataStreamStatus = void 0;
-const tslib_1 = require("tslib");
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const Characteristic_1 = require("../Characteristic");
-const Service_1 = require("../Service");
-const tlv = tslib_1.__importStar(require("../util/tlv"));
-const DataStreamServer_1 = require("./DataStreamServer");
-const debug = (0, debug_1.default)("HAP-NodeJS:DataStream:Management");
+import { Buffer } from 'node:buffer';
+import createDebug from 'debug';
+import { Characteristic } from '../Characteristic.js';
+import { HAPStatus } from '../HAPServer.js';
+import { Service } from '../Service.js';
+import * as tlv from '../util/tlv.js';
+import { DataStreamServer, } from './DataStreamServer.js';
+const debug = createDebug('HAP-NodeJS:DataStream:Management');
+// eslint-disable-next-line no-restricted-syntax
 var TransferTransportConfigurationTypes;
 (function (TransferTransportConfigurationTypes) {
     TransferTransportConfigurationTypes[TransferTransportConfigurationTypes["TRANSFER_TRANSPORT_CONFIGURATION"] = 1] = "TRANSFER_TRANSPORT_CONFIGURATION";
 })(TransferTransportConfigurationTypes || (TransferTransportConfigurationTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransportTypeTypes;
 (function (TransportTypeTypes) {
     TransportTypeTypes[TransportTypeTypes["TRANSPORT_TYPE"] = 1] = "TRANSPORT_TYPE";
 })(TransportTypeTypes || (TransportTypeTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var SetupDataStreamSessionTypes;
 (function (SetupDataStreamSessionTypes) {
     SetupDataStreamSessionTypes[SetupDataStreamSessionTypes["SESSION_COMMAND_TYPE"] = 1] = "SESSION_COMMAND_TYPE";
     SetupDataStreamSessionTypes[SetupDataStreamSessionTypes["TRANSPORT_TYPE"] = 2] = "TRANSPORT_TYPE";
     SetupDataStreamSessionTypes[SetupDataStreamSessionTypes["CONTROLLER_KEY_SALT"] = 3] = "CONTROLLER_KEY_SALT";
 })(SetupDataStreamSessionTypes || (SetupDataStreamSessionTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var SetupDataStreamWriteResponseTypes;
 (function (SetupDataStreamWriteResponseTypes) {
     SetupDataStreamWriteResponseTypes[SetupDataStreamWriteResponseTypes["STATUS"] = 1] = "STATUS";
     SetupDataStreamWriteResponseTypes[SetupDataStreamWriteResponseTypes["TRANSPORT_TYPE_SESSION_PARAMETERS"] = 2] = "TRANSPORT_TYPE_SESSION_PARAMETERS";
     SetupDataStreamWriteResponseTypes[SetupDataStreamWriteResponseTypes["ACCESSORY_KEY_SALT"] = 3] = "ACCESSORY_KEY_SALT";
 })(SetupDataStreamWriteResponseTypes || (SetupDataStreamWriteResponseTypes = {}));
+// eslint-disable-next-line no-restricted-syntax
 var TransportSessionConfiguration;
 (function (TransportSessionConfiguration) {
     TransportSessionConfiguration[TransportSessionConfiguration["TCP_LISTENING_PORT"] = 1] = "TCP_LISTENING_PORT";
@@ -43,21 +46,22 @@ var SessionCommandType;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-var DataStreamStatus;
+// eslint-disable-next-line no-restricted-syntax
+export var DataStreamStatus;
 (function (DataStreamStatus) {
     DataStreamStatus[DataStreamStatus["SUCCESS"] = 0] = "SUCCESS";
     DataStreamStatus[DataStreamStatus["GENERIC_ERROR"] = 1] = "GENERIC_ERROR";
     DataStreamStatus[DataStreamStatus["BUSY"] = 2] = "BUSY";
-})(DataStreamStatus || (exports.DataStreamStatus = DataStreamStatus = {}));
+})(DataStreamStatus || (DataStreamStatus = {}));
 /**
  * @group HomeKit Data Streams (HDS)
  */
-class DataStreamManagement {
+export class DataStreamManagement {
     // one server per accessory is probably the best practice
-    dataStreamServer = new DataStreamServer_1.DataStreamServer(); // TODO how to handle Remote+future HKSV controller at the same time?
+    dataStreamServer = new DataStreamServer(); // TODO how to handle Remote+future HKSV controller at the same time?
     dataStreamTransportManagementService;
     supportedDataStreamTransportConfiguration;
-    lastSetupDataStreamTransportResponse = ""; // stripped. excludes ACCESSORY_KEY_SALT
+    lastSetupDataStreamTransportResponse = ''; // stripped. excludes ACCESSORY_KEY_SALT
     constructor(service) {
         const supportedConfiguration = [TransportType.HOMEKIT_DATA_STREAM];
         this.supportedDataStreamTransportConfiguration = this.buildSupportedDataStreamTransportConfigurationTLV(supportedConfiguration);
@@ -66,10 +70,10 @@ class DataStreamManagement {
     }
     destroy() {
         this.dataStreamServer.destroy(); // removes ALL listeners
-        this.dataStreamTransportManagementService.getCharacteristic(Characteristic_1.Characteristic.SetupDataStreamTransport)
+        this.dataStreamTransportManagementService.getCharacteristic(Characteristic.SetupDataStreamTransport)
             .removeOnGet()
             .removeAllListeners("set" /* CharacteristicEventTypes.SET */);
-        this.lastSetupDataStreamTransportResponse = "";
+        this.lastSetupDataStreamTransportResponse = '';
     }
     /**
      * @returns the DataStreamTransportManagement service
@@ -136,22 +140,21 @@ class DataStreamManagement {
         this.dataStreamServer.on(event, listener);
         return this;
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     handleSetupDataStreamTransportWrite(value, callback, connection) {
-        const data = Buffer.from(value, "base64");
+        const data = Buffer.from(value, 'base64');
         const objects = tlv.decode(data);
         const sessionCommandType = objects[1 /* SetupDataStreamSessionTypes.SESSION_COMMAND_TYPE */][0];
         const transportType = objects[2 /* SetupDataStreamSessionTypes.TRANSPORT_TYPE */][0];
         const controllerKeySalt = objects[3 /* SetupDataStreamSessionTypes.CONTROLLER_KEY_SALT */];
-        debug("Received setup write with command %s and transport type %s", SessionCommandType[sessionCommandType], TransportType[transportType]);
+        debug('Received setup write with command %s and transport type %s', SessionCommandType[sessionCommandType], TransportType[transportType]);
         if (sessionCommandType === SessionCommandType.START_SESSION) {
             if (transportType !== TransportType.HOMEKIT_DATA_STREAM || controllerKeySalt.length !== 32) {
-                callback(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
+                callback(HAPStatus.INVALID_VALUE_IN_REQUEST);
                 return;
             }
             this.dataStreamServer.prepareSession(connection, controllerKeySalt, (error, preparedSession) => {
                 if (error || !preparedSession) {
-                    callback(error ?? new Error("PreparedSession was undefined!"));
+                    callback(error ?? new Error('PreparedSession was undefined!'));
                     return;
                 }
                 const listeningPort = tlv.encode(1 /* TransportSessionConfiguration.TCP_LISTENING_PORT */, tlv.writeUInt16(preparedSession.port));
@@ -159,41 +162,40 @@ class DataStreamManagement {
                     tlv.encode(1 /* SetupDataStreamWriteResponseTypes.STATUS */, 0 /* DataStreamStatus.SUCCESS */),
                     tlv.encode(2 /* SetupDataStreamWriteResponseTypes.TRANSPORT_TYPE_SESSION_PARAMETERS */, listeningPort),
                 ]);
-                this.lastSetupDataStreamTransportResponse = response.toString("base64"); // save last response without accessory key salt
+                this.lastSetupDataStreamTransportResponse = response.toString('base64'); // save last response without accessory key salt
                 response = Buffer.concat([
                     response,
                     tlv.encode(3 /* SetupDataStreamWriteResponseTypes.ACCESSORY_KEY_SALT */, preparedSession.accessoryKeySalt),
                 ]);
-                callback(null, response.toString("base64"));
+                callback(null, response.toString('base64'));
             });
         }
         else {
-            callback(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
-            return;
+            callback(HAPStatus.INVALID_VALUE_IN_REQUEST);
         }
     }
     buildSupportedDataStreamTransportConfigurationTLV(supportedConfiguration) {
         const buffers = [];
-        supportedConfiguration.forEach(type => {
+        supportedConfiguration.forEach((type) => {
             const transportType = tlv.encode(1 /* TransportTypeTypes.TRANSPORT_TYPE */, type);
             const transferTransportConfiguration = tlv.encode(1 /* TransferTransportConfigurationTypes.TRANSFER_TRANSPORT_CONFIGURATION */, transportType);
             buffers.push(transferTransportConfiguration);
         });
-        return Buffer.concat(buffers).toString("base64");
+        return Buffer.concat(buffers).toString('base64');
     }
     constructService() {
-        const dataStreamTransportManagement = new Service_1.Service.DataStreamTransportManagement("", "");
-        dataStreamTransportManagement.setCharacteristic(Characteristic_1.Characteristic.SupportedDataStreamTransportConfiguration, this.supportedDataStreamTransportConfiguration);
-        dataStreamTransportManagement.setCharacteristic(Characteristic_1.Characteristic.Version, DataStreamServer_1.DataStreamServer.version);
+        const dataStreamTransportManagement = new Service.DataStreamTransportManagement('', '');
+        dataStreamTransportManagement.setCharacteristic(Characteristic.SupportedDataStreamTransportConfiguration, this.supportedDataStreamTransportConfiguration);
+        dataStreamTransportManagement.setCharacteristic(Characteristic.Version, DataStreamServer.version);
         return dataStreamTransportManagement;
     }
     setupServiceHandlers() {
-        this.dataStreamTransportManagementService.getCharacteristic(Characteristic_1.Characteristic.SetupDataStreamTransport)
+        this.dataStreamTransportManagementService.getCharacteristic(Characteristic.SetupDataStreamTransport)
             .onGet(() => this.lastSetupDataStreamTransportResponse)
             .on("set" /* CharacteristicEventTypes.SET */, (value, callback, context, connection) => {
             if (!connection) {
-                debug("Set event handler for SetupDataStreamTransport cannot be called from plugin! Connection undefined!");
-                callback(-70410 /* HAPStatus.INVALID_VALUE_IN_REQUEST */);
+                debug('Set event handler for SetupDataStreamTransport cannot be called from plugin! Connection undefined!');
+                callback(HAPStatus.INVALID_VALUE_IN_REQUEST);
                 return;
             }
             this.handleSetupDataStreamTransportWrite(value, callback, connection);
@@ -201,5 +203,4 @@ class DataStreamManagement {
             .updateValue(this.lastSetupDataStreamTransportResponse);
     }
 }
-exports.DataStreamManagement = DataStreamManagement;
 //# sourceMappingURL=DataStreamManagement.js.map

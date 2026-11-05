@@ -1,16 +1,16 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.GStreamerAudioProducer = void 0;
-const tslib_1 = require("tslib");
-const assert_1 = tslib_1.__importDefault(require("assert"));
-const child_process_1 = require("child_process");
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const debug = (0, debug_1.default)("HAP-NodeJS:Remote:GStreamer");
+import assert from 'node:assert';
+import { spawn } from 'node:child_process';
+import process from 'node:process';
+import createDebug from 'debug';
+import { HDSProtocolSpecificErrorReason, } from '../index.js';
+const debug = createDebug('HAP-NodeJS:Remote:GStreamer');
+// eslint-disable-next-line no-restricted-syntax
 var AudioType;
 (function (AudioType) {
     AudioType[AudioType["GENERIC"] = 2049] = "GENERIC";
     AudioType[AudioType["VOICE"] = 2048] = "VOICE";
 })(AudioType || (AudioType = {}));
+// eslint-disable-next-line no-restricted-syntax
 var Bandwidth;
 (function (Bandwidth) {
     Bandwidth[Bandwidth["NARROW_BAND"] = 1101] = "NARROW_BAND";
@@ -20,6 +20,7 @@ var Bandwidth;
     Bandwidth[Bandwidth["FULL_BAND"] = 1105] = "FULL_BAND";
     Bandwidth[Bandwidth["AUTO"] = -1000] = "AUTO";
 })(Bandwidth || (Bandwidth = {}));
+// eslint-disable-next-line no-restricted-syntax
 var BitrateType;
 (function (BitrateType) {
     BitrateType[BitrateType["CONSTANT"] = 0] = "CONSTANT";
@@ -35,9 +36,9 @@ var BitrateType;
  * gstreamer1.0-plugins-good, gstreamer1.0-plugins- ugly, gstreamer1.0-plugins-bad, gstreamer1.0-alsa
  *
  */
-class GStreamerAudioProducer {
+export class GStreamerAudioProducer {
     options = {
-        alsaSrc: "plughw:1",
+        alsaSrc: 'plughw:1',
     };
     frameHandler;
     errorHandler;
@@ -55,10 +56,10 @@ class GStreamerAudioProducer {
     }
     startAudioProduction(selectedAudioConfiguration) {
         if (this.running) {
-            throw new Error("Gstreamer already running");
+            throw new Error('Gstreamer already running');
         }
         const codecParameters = selectedAudioConfiguration.parameters;
-        (0, assert_1.default)(selectedAudioConfiguration.codecType === 3 /* AudioCodecTypes.OPUS */);
+        assert(selectedAudioConfiguration.codecType === 3 /* AudioCodecTypes.OPUS */);
         let bitrateType = 1 /* BitrateType.VARIABLE */;
         switch (codecParameters.bitrate) {
             case 1 /* AudioBitrate.CONSTANT */:
@@ -81,30 +82,30 @@ class GStreamerAudioProducer {
                 break;
         }
         const packetTime = codecParameters.rtpTime;
-        debug("Launching gstreamer...");
+        debug('Launching gstreamer...');
         this.running = true;
-        const args = "-q " +
-            "alsasrc device=" + this.options.alsaSrc + " ! " +
-            "capsfilter caps=audio/x-raw,format=S16LE,rate=24000 ! " +
+        const args = '-q '
+            + `alsasrc device=${this.options.alsaSrc} ! `
+            + 'capsfilter caps=audio/x-raw,format=S16LE,rate=24000 ! '
             // "level post-messages=true interval=" + packetTime + "000000 ! " + // used to capture rms
-            "opusenc " +
-            "bitrate-type=" + bitrateType + " " +
-            "bitrate=24000 " +
-            "audio-type=" + 2048 /* AudioType.VOICE */ + " " +
-            "bandwidth=" + bandwidth + " " +
-            "frame-size=" + packetTime + " ! " +
-            "fdsink fd=1";
-        this.process = (0, child_process_1.spawn)("gst-launch-1.0", args.split(" "), { env: process.env });
-        this.process.on("error", error => {
+            + 'opusenc '
+            + `bitrate-type=${bitrateType} `
+            + 'bitrate=24000 '
+            + `audio-type=${2048 /* AudioType.VOICE */} `
+            + `bandwidth=${bandwidth} `
+            + `frame-size=${packetTime} ! `
+            + 'fdsink fd=1';
+        this.process = spawn('gst-launch-1.0', args.split(' '), { env: process.env });
+        this.process.on('error', (error) => {
             if (this.running) {
-                debug("Failed to spawn gstreamer process: " + error.message);
-                this.errorHandler(3 /* HDSProtocolSpecificErrorReason.CANCELLED */);
+                debug(`Failed to spawn gstreamer process: ${error.message}`);
+                this.errorHandler(HDSProtocolSpecificErrorReason.CANCELLED);
             }
             else {
-                debug("Failed to kill gstreamer process: " + error.message);
+                debug(`Failed to kill gstreamer process: ${error.message}`);
             }
         });
-        this.process.stdout?.on("data", (data) => {
+        this.process.stdout?.on('data', (data) => {
             if (!this.running) { // received data after it was closed
                 return;
             }
@@ -119,27 +120,26 @@ class GStreamerAudioProducer {
                       to interface directly with gstreamer api.
                    */
             this.frameHandler({
-                data: data,
+                data,
                 rms: 0.25, // only way currently to extract rms from gstreamer is by interfacing with the api directly (nodejs c++ submodule could be a solution)
             });
         });
-        this.process.stderr?.on("data", data => {
-            debug("GStreamer process reports the following error: " + String(data));
+        this.process.stderr?.on('data', (data) => {
+            debug(`GStreamer process reports the following error: ${String(data)}`);
         });
-        this.process.on("exit", (code, signal) => {
-            if (signal !== "SIGTERM") { // if we receive SIGTERM, process exited gracefully (we stopped it)
-                debug("GStreamer process unexpectedly exited with code %d (signal: %s)", code, signal);
-                this.errorHandler(5 /* HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE */);
+        this.process.on('exit', (code, signal) => {
+            if (signal !== 'SIGTERM') { // if we receive SIGTERM, process exited gracefully (we stopped it)
+                debug('GStreamer process unexpectedly exited with code %d (signal: %s)', code, signal);
+                this.errorHandler(HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE);
             }
         });
     }
     stopAudioProduction() {
         if (this.running) {
-            this.process.kill("SIGTERM");
+            this.process.kill('SIGTERM');
             this.running = false;
         }
         this.process = undefined;
     }
 }
-exports.GStreamerAudioProducer = GStreamerAudioProducer;
 //# sourceMappingURL=gstreamer-audioProducer.js.map

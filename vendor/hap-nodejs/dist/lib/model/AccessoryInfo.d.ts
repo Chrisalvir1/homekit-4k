@@ -1,6 +1,7 @@
-import { AccessoryJsonObject, MacAddress } from "../../types";
-import { Categories } from "../Accessory";
-import { HAPConnection, HAPUsername } from "../util/eventedhttp";
+import { Buffer } from 'node:buffer';
+import { AccessoryJsonObject, MacAddress } from '../../types.js';
+import { Categories } from '../Accessory.js';
+import { HAPConnection, HAPUsername } from '../util/eventedhttp.js';
 /**
  * @group Model
  */

@@ -1,20 +1,18 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.CameraController = exports.CameraControllerEvents = exports.ResourceRequestReason = void 0;
-const tslib_1 = require("tslib");
-const crypto_1 = tslib_1.__importDefault(require("crypto"));
-const debug_1 = tslib_1.__importDefault(require("debug"));
-const events_1 = require("events");
-const camera_1 = require("../camera");
-const Characteristic_1 = require("../Characteristic");
-const datastream_1 = require("../datastream");
-const Service_1 = require("../Service");
-const hapStatusError_1 = require("../util/hapStatusError");
-const debug = (0, debug_1.default)("HAP-NodeJS:Camera:Controller");
+import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import createDebug from 'debug';
+import { RecordingManagement, RTPStreamManagement, } from '../camera/index.js';
+import { Characteristic } from '../Characteristic.js';
+import { DataStreamManagement } from '../datastream/index.js';
+import { HAPStatus } from '../HAPServer.js';
+import { Service } from '../Service.js';
+import { HapStatusError } from '../util/hapStatusError.js';
+const debug = createDebug('HAP-NodeJS:Camera:Controller');
 /**
  * @group Camera
  */
-var ResourceRequestReason;
+// eslint-disable-next-line no-restricted-syntax
+export var ResourceRequestReason;
 (function (ResourceRequestReason) {
     /**
      * The reason describes periodic resource requests.
@@ -26,11 +24,12 @@ var ResourceRequestReason;
      * In the example of camera image snapshots, requests are made due to e.g. a motion event or similar.
      */
     ResourceRequestReason[ResourceRequestReason["EVENT"] = 1] = "EVENT";
-})(ResourceRequestReason || (exports.ResourceRequestReason = ResourceRequestReason = {}));
+})(ResourceRequestReason || (ResourceRequestReason = {}));
 /**
  * @group Camera
  */
-var CameraControllerEvents;
+// eslint-disable-next-line no-restricted-syntax
+export var CameraControllerEvents;
 (function (CameraControllerEvents) {
     /**
      *  Emitted when the mute state or the volume changed. The Apple Home App typically does not set those values
@@ -43,15 +42,15 @@ var CameraControllerEvents;
      * except the mute state. When you unmute the device microphone it will reset the mute state if it was set previously.
      */
     CameraControllerEvents["SPEAKER_PROPERTIES_CHANGED"] = "speaker-change";
-})(CameraControllerEvents || (exports.CameraControllerEvents = CameraControllerEvents = {}));
+})(CameraControllerEvents || (CameraControllerEvents = {}));
 /**
  * Everything needed to expose a HomeKit Camera.
  *
  * @group Camera
  */
-// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
-class CameraController extends events_1.EventEmitter {
-    static STREAM_MANAGEMENT = "streamManagement"; // key to index all RTPStreamManagement services
+// eslint-disable-next-line ts/no-unsafe-declaration-merging
+export class CameraController extends EventEmitter {
+    static STREAM_MANAGEMENT = 'streamManagement'; // key to index all RTPStreamManagement services
     stateChangeDelegate;
     streamCount;
     delegate;
@@ -109,14 +108,14 @@ class CameraController extends events_1.EventEmitter {
      * @param sessionId - id of the current ongoing streaming session
      */
     forceStopStreamingSession(sessionId) {
-        this.streamManagements.forEach(management => {
+        this.streamManagements.forEach((management) => {
             if (management.sessionIdentifier === sessionId) {
                 management.forceStop();
             }
         });
     }
     static generateSynchronisationSource() {
-        const ssrc = crypto_1.default.randomBytes(4); // range [-2.14748e+09 - 2.14748e+09]
+        const ssrc = crypto.randomBytes(4); // range [-2.14748e+09 - 2.14748e+09]
         ssrc[0] = 0;
         return ssrc.readInt32BE(0);
     }
@@ -126,28 +125,28 @@ class CameraController extends events_1.EventEmitter {
             return;
         }
         this.microphoneMuted = muted;
-        this.microphoneService.updateCharacteristic(Characteristic_1.Characteristic.Mute, muted);
+        this.microphoneService.updateCharacteristic(Characteristic.Mute, muted);
     }
     setMicrophoneVolume(volume) {
         if (!this.microphoneService) {
             return;
         }
         this.microphoneVolume = volume;
-        this.microphoneService.updateCharacteristic(Characteristic_1.Characteristic.Volume, volume);
+        this.microphoneService.updateCharacteristic(Characteristic.Volume, volume);
     }
     setSpeakerMuted(muted = true) {
         if (!this.speakerService) {
             return;
         }
         this.speakerMuted = muted;
-        this.speakerService.updateCharacteristic(Characteristic_1.Characteristic.Mute, muted);
+        this.speakerService.updateCharacteristic(Characteristic.Mute, muted);
     }
     setSpeakerVolume(volume) {
         if (!this.speakerService) {
             return;
         }
         this.speakerVolume = volume;
-        this.speakerService.updateCharacteristic(Characteristic_1.Characteristic.Volume, volume);
+        this.speakerService.updateCharacteristic(Characteristic.Volume, volume);
     }
     emitMicrophoneChange() {
         this.emit("microphone-change" /* CameraControllerEvents.MICROPHONE_PROPERTIES_CHANGED */, this.microphoneMuted, this.microphoneVolume);
@@ -161,49 +160,53 @@ class CameraController extends events_1.EventEmitter {
      */
     constructServices() {
         for (let i = 0; i < this.streamCount; i++) {
-            const rtp = new camera_1.RTPStreamManagement(i, this.streamingOptions, this.delegate, undefined, this.rtpStreamManagementDisabledThroughOperatingMode.bind(this));
+            const rtp = new RTPStreamManagement(i, this.streamingOptions, this.delegate, undefined, this.rtpStreamManagementDisabledThroughOperatingMode.bind(this));
             this.streamManagements.push(rtp);
         }
         if (!this.legacyMode && this.streamingOptions.audio) {
             // In theory the Microphone Service is a necessity. In practice, it's not. lol.
             // So we just add it if the user wants to support audio
-            this.microphoneService = new Service_1.Service.Microphone("", "");
-            this.microphoneService.setCharacteristic(Characteristic_1.Characteristic.Volume, this.microphoneVolume);
+            this.microphoneService = new Service.Microphone('', '');
+            this.microphoneService.setCharacteristic(Characteristic.Volume, this.microphoneVolume);
             if (this.streamingOptions.audio.twoWayAudio) {
-                this.speakerService = new Service_1.Service.Speaker("", "");
-                this.speakerService.setCharacteristic(Characteristic_1.Characteristic.Volume, this.speakerVolume);
+                this.speakerService = new Service.Speaker('', '');
+                this.speakerService.setCharacteristic(Characteristic.Volume, this.speakerVolume);
             }
         }
         if (this.recording) {
-            this.recordingManagement = new camera_1.RecordingManagement(this.recording.options, this.recording.delegate, this.retrieveEventTriggerOptions());
+            this.recordingManagement = new RecordingManagement(this.recording.options, this.recording.delegate, this.retrieveEventTriggerOptions());
         }
         if (this.sensorOptions?.motion) {
-            if (typeof this.sensorOptions.motion === "boolean") {
-                this.motionService = new Service_1.Service.MotionSensor("", "");
+            if (typeof this.sensorOptions.motion === 'boolean') {
+                this.motionService = new Service.MotionSensor('', '');
             }
             else {
                 this.motionService = this.sensorOptions.motion;
                 this.motionServiceExternallySupplied = true;
             }
-            this.motionService.setCharacteristic(Characteristic_1.Characteristic.StatusActive, true);
+            this.motionService.setCharacteristic(Characteristic.StatusActive, true);
             this.recordingManagement?.recordingManagementService.addLinkedService(this.motionService);
         }
         if (this.sensorOptions?.occupancy) {
-            if (typeof this.sensorOptions.occupancy === "boolean") {
-                this.occupancyService = new Service_1.Service.OccupancySensor("", "");
+            if (typeof this.sensorOptions.occupancy === 'boolean') {
+                this.occupancyService = new Service.OccupancySensor('', '');
             }
             else {
                 this.occupancyService = this.sensorOptions.occupancy;
                 this.occupancyServiceExternallySupplied = true;
             }
-            this.occupancyService.setCharacteristic(Characteristic_1.Characteristic.StatusActive, true);
+            this.occupancyService.setCharacteristic(Characteristic.StatusActive, true);
             this.recordingManagement?.recordingManagementService.addLinkedService(this.occupancyService);
         }
         const serviceMap = {
             microphone: this.microphoneService,
             speaker: this.speakerService,
-            motionService: !this.motionServiceExternallySupplied ? this.motionService : undefined,
-            occupancyService: !this.occupancyServiceExternallySupplied ? this.occupancyService : undefined,
+            motionService: !this.motionServiceExternallySupplied
+                ? this.motionService
+                : undefined,
+            occupancyService: !this.occupancyServiceExternallySupplied
+                ? this.occupancyService
+                : undefined,
         };
         if (this.recordingManagement) {
             serviceMap.cameraEventRecordingManagement = this.recordingManagement.recordingManagementService;
@@ -228,16 +231,15 @@ class CameraController extends events_1.EventEmitter {
     }
     _initWithServices(serviceMap) {
         let modifiedServiceMap = false;
-        // eslint-disable-next-line no-constant-condition
         for (let i = 0; true; i++) {
             const streamManagementService = serviceMap[CameraController.STREAM_MANAGEMENT + i];
             if (i < this.streamCount) {
                 const operatingModeClosure = this.rtpStreamManagementDisabledThroughOperatingMode.bind(this);
                 if (streamManagementService) { // normal init
-                    this.streamManagements.push(new camera_1.RTPStreamManagement(i, this.streamingOptions, this.delegate, streamManagementService, operatingModeClosure));
+                    this.streamManagements.push(new RTPStreamManagement(i, this.streamingOptions, this.delegate, streamManagementService, operatingModeClosure));
                 }
                 else { // stream count got bigger, we need to create a new service
-                    const management = new camera_1.RTPStreamManagement(i, this.streamingOptions, this.delegate, undefined, operatingModeClosure);
+                    const management = new RTPStreamManagement(i, this.streamingOptions, this.delegate, undefined, operatingModeClosure);
                     this.streamManagements.push(management);
                     serviceMap[CameraController.STREAM_MANAGEMENT + i] = management.getService();
                     modifiedServiceMap = true;
@@ -260,8 +262,8 @@ class CameraController extends events_1.EventEmitter {
             }
             else {
                 // microphone wasn't created yet => create a new one
-                this.microphoneService = new Service_1.Service.Microphone("", "");
-                this.microphoneService.setCharacteristic(Characteristic_1.Characteristic.Volume, this.microphoneVolume);
+                this.microphoneService = new Service.Microphone('', '');
+                this.microphoneService.setCharacteristic(Characteristic.Volume, this.microphoneVolume);
                 serviceMap.microphone = this.microphoneService;
                 modifiedServiceMap = true;
             }
@@ -278,8 +280,8 @@ class CameraController extends events_1.EventEmitter {
             }
             else {
                 // speaker wasn't created yet => create a new one
-                this.speakerService = new Service_1.Service.Speaker("", "");
-                this.speakerService.setCharacteristic(Characteristic_1.Characteristic.Volume, this.speakerVolume);
+                this.speakerService = new Service.Speaker('', '');
+                this.speakerService.setCharacteristic(Characteristic.Volume, this.speakerVolume);
                 serviceMap.speaker = this.speakerService;
                 modifiedServiceMap = true;
             }
@@ -294,14 +296,14 @@ class CameraController extends events_1.EventEmitter {
             const eventTriggers = this.retrieveEventTriggerOptions();
             // RECORDING MANAGEMENT
             if (serviceMap.cameraEventRecordingManagement && serviceMap.cameraOperatingMode && serviceMap.dataStreamTransportManagement) {
-                this.recordingManagement = new camera_1.RecordingManagement(this.recording.options, this.recording.delegate, eventTriggers, {
+                this.recordingManagement = new RecordingManagement(this.recording.options, this.recording.delegate, eventTriggers, {
                     recordingManagement: serviceMap.cameraEventRecordingManagement,
                     operatingMode: serviceMap.cameraOperatingMode,
-                    dataStreamManagement: new datastream_1.DataStreamManagement(serviceMap.dataStreamTransportManagement),
+                    dataStreamManagement: new DataStreamManagement(serviceMap.dataStreamTransportManagement),
                 });
             }
             else {
-                this.recordingManagement = new camera_1.RecordingManagement(this.recording.options, this.recording.delegate, eventTriggers);
+                this.recordingManagement = new RecordingManagement(this.recording.options, this.recording.delegate, eventTriggers);
                 serviceMap.cameraEventRecordingManagement = this.recordingManagement.recordingManagementService;
                 serviceMap.cameraOperatingMode = this.recordingManagement.operatingModeService;
                 serviceMap.dataStreamTransportManagement = this.recordingManagement.dataStreamManagement.getService();
@@ -324,14 +326,14 @@ class CameraController extends events_1.EventEmitter {
         }
         // MOTION SENSOR
         if (this.sensorOptions?.motion) {
-            if (typeof this.sensorOptions.motion === "boolean") {
+            if (typeof this.sensorOptions.motion === 'boolean') {
                 if (serviceMap.motionService) {
                     this.motionService = serviceMap.motionService;
                 }
                 else {
                     // it could be the case that we previously had a manually supplied motion service
                     // at this point we can't remove the iid from the list of linked services from the recording management!
-                    this.motionService = new Service_1.Service.MotionSensor("", "");
+                    this.motionService = new Service.MotionSensor('', '');
                 }
             }
             else {
@@ -343,7 +345,7 @@ class CameraController extends events_1.EventEmitter {
                     modifiedServiceMap = true;
                 }
             }
-            this.motionService.setCharacteristic(Characteristic_1.Characteristic.StatusActive, true);
+            this.motionService.setCharacteristic(Characteristic.StatusActive, true);
             this.recordingManagement?.recordingManagementService.addLinkedService(this.motionService);
         }
         else {
@@ -355,14 +357,14 @@ class CameraController extends events_1.EventEmitter {
         }
         // OCCUPANCY SENSOR
         if (this.sensorOptions?.occupancy) {
-            if (typeof this.sensorOptions.occupancy === "boolean") {
+            if (typeof this.sensorOptions.occupancy === 'boolean') {
                 if (serviceMap.occupancyService) {
                     this.occupancyService = serviceMap.occupancyService;
                 }
                 else {
                     // it could be the case that we previously had a manually supplied occupancy service
                     // at this point we can't remove the iid from the list of linked services from the recording management!
-                    this.occupancyService = new Service_1.Service.OccupancySensor("", "");
+                    this.occupancyService = new Service.OccupancySensor('', '');
                 }
             }
             else {
@@ -374,7 +376,7 @@ class CameraController extends events_1.EventEmitter {
                     modifiedServiceMap = true;
                 }
             }
-            this.occupancyService.setCharacteristic(Characteristic_1.Characteristic.StatusActive, true);
+            this.occupancyService.setCharacteristic(Characteristic.StatusActive, true);
             this.recordingManagement?.recordingManagementService.addLinkedService(this.occupancyService);
         }
         else {
@@ -390,7 +392,7 @@ class CameraController extends events_1.EventEmitter {
         this.recording = undefined;
         this.sensorOptions = undefined;
         return {
-            serviceMap: serviceMap,
+            serviceMap,
             updated: modifiedServiceMap,
         };
     }
@@ -423,7 +425,7 @@ class CameraController extends events_1.EventEmitter {
      */
     configureServices() {
         if (this.microphoneService) {
-            this.microphoneService.getCharacteristic(Characteristic_1.Characteristic.Mute)
+            this.microphoneService.getCharacteristic(Characteristic.Mute)
                 .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
                 callback(undefined, this.microphoneMuted);
             })
@@ -432,7 +434,7 @@ class CameraController extends events_1.EventEmitter {
                 callback();
                 this.emitMicrophoneChange();
             });
-            this.microphoneService.getCharacteristic(Characteristic_1.Characteristic.Volume)
+            this.microphoneService.getCharacteristic(Characteristic.Volume)
                 .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
                 callback(undefined, this.microphoneVolume);
             })
@@ -443,7 +445,7 @@ class CameraController extends events_1.EventEmitter {
             });
         }
         if (this.speakerService) {
-            this.speakerService.getCharacteristic(Characteristic_1.Characteristic.Mute)
+            this.speakerService.getCharacteristic(Characteristic.Mute)
                 .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
                 callback(undefined, this.speakerMuted);
             })
@@ -452,7 +454,7 @@ class CameraController extends events_1.EventEmitter {
                 callback();
                 this.emitSpeakerChange();
             });
-            this.speakerService.getCharacteristic(Characteristic_1.Characteristic.Volume)
+            this.speakerService.getCharacteristic(Characteristic.Volume)
                 .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
                 callback(undefined, this.speakerVolume);
             })
@@ -472,7 +474,7 @@ class CameraController extends events_1.EventEmitter {
     }
     rtpStreamManagementDisabledThroughOperatingMode() {
         return this.recordingManagement
-            ? !this.recordingManagement.operatingModeService.getCharacteristic(Characteristic_1.Characteristic.HomeKitCameraActive).value
+            ? !this.recordingManagement.operatingModeService.getCharacteristic(Characteristic.HomeKitCameraActive).value
             : false;
     }
     /**
@@ -534,7 +536,7 @@ class CameraController extends events_1.EventEmitter {
             else {
                 // Active characteristic cannot be controlled if removing HSV, ensure they are all active!
                 for (const streamManagement of this.streamManagements) {
-                    streamManagement.service.updateCharacteristic(Characteristic_1.Characteristic.Active, true);
+                    streamManagement.service.updateCharacteristic(Characteristic.Active, true);
                 }
                 this.stateChangeDelegate?.();
             }
@@ -556,42 +558,42 @@ class CameraController extends events_1.EventEmitter {
     handleSnapshotRequest(height, width, accessoryName, reason) {
         // first step is to verify that the reason is applicable to our current policy
         const streamingDisabled = this.streamManagements
-            .map(management => !management.getService().getCharacteristic(Characteristic_1.Characteristic.Active).value)
+            .map(management => !management.getService().getCharacteristic(Characteristic.Active).value)
             .reduce((previousValue, currentValue) => previousValue && currentValue);
         if (streamingDisabled) {
-            debug("[%s] Rejecting snapshot as streaming is disabled.", accessoryName);
-            return Promise.reject(-70412 /* HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE */);
+            debug('[%s] Rejecting snapshot as streaming is disabled.', accessoryName);
+            return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
         }
         if (this.recordingManagement) {
             const operatingModeService = this.recordingManagement.operatingModeService;
-            if (!operatingModeService.getCharacteristic(Characteristic_1.Characteristic.HomeKitCameraActive).value) {
-                debug("[%s] Rejecting snapshot as HomeKit camera is disabled.", accessoryName);
-                return Promise.reject(-70412 /* HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE */);
+            if (!operatingModeService.getCharacteristic(Characteristic.HomeKitCameraActive).value) {
+                debug('[%s] Rejecting snapshot as HomeKit camera is disabled.', accessoryName);
+                return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
             }
             const eventSnapshotsActive = operatingModeService
-                .getCharacteristic(Characteristic_1.Characteristic.EventSnapshotsActive)
+                .getCharacteristic(Characteristic.EventSnapshotsActive)
                 .value;
             if (!eventSnapshotsActive) {
                 if (reason == null) {
-                    debug("[%s] Rejecting snapshot as reason is required due to disabled event snapshots.", accessoryName);
-                    return Promise.reject(-70401 /* HAPStatus.INSUFFICIENT_PRIVILEGES */);
+                    debug('[%s] Rejecting snapshot as reason is required due to disabled event snapshots.', accessoryName);
+                    return Promise.reject(HAPStatus.INSUFFICIENT_PRIVILEGES);
                 }
                 else if (reason === 1 /* ResourceRequestReason.EVENT */) {
-                    debug("[%s] Rejecting snapshot as even snapshots are disabled.", accessoryName);
-                    return Promise.reject(-70412 /* HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE */);
+                    debug('[%s] Rejecting snapshot as even snapshots are disabled.', accessoryName);
+                    return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
                 }
             }
             const periodicSnapshotsActive = operatingModeService
-                .getCharacteristic(Characteristic_1.Characteristic.PeriodicSnapshotsActive)
+                .getCharacteristic(Characteristic.PeriodicSnapshotsActive)
                 .value;
             if (!periodicSnapshotsActive) {
                 if (reason == null) {
-                    debug("[%s] Rejecting snapshot as reason is required due to disabled periodic snapshots.", accessoryName);
-                    return Promise.reject(-70401 /* HAPStatus.INSUFFICIENT_PRIVILEGES */);
+                    debug('[%s] Rejecting snapshot as reason is required due to disabled periodic snapshots.', accessoryName);
+                    return Promise.reject(HAPStatus.INSUFFICIENT_PRIVILEGES);
                 }
                 else if (reason === 0 /* ResourceRequestReason.PERIODIC */) {
-                    debug("[%s] Rejecting snapshot as periodic snapshots are disabled.", accessoryName);
-                    return Promise.reject(-70412 /* HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE */);
+                    debug('[%s] Rejecting snapshot as periodic snapshots are disabled.', accessoryName);
+                    return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
                 }
             }
         }
@@ -603,16 +605,16 @@ class CameraController extends events_1.EventEmitter {
                 timeout = setTimeout(() => {
                     timeout = undefined;
                     console.warn(`[${accessoryName}] The image snapshot handler for the given accessory didn't respond at all! See https://homebridge.io/w/JtMGR for more info.`);
-                    reject(-70408 /* HAPStatus.OPERATION_TIMED_OUT */);
+                    reject(HAPStatus.OPERATION_TIMED_OUT);
                 }, 17000);
                 timeout.unref();
             }, 8000);
             timeout.unref();
             try {
                 this.delegate.handleSnapshotRequest({
-                    height: height,
-                    width: width,
-                    reason: reason,
+                    height,
+                    width,
+                    reason,
                 }, (error, buffer) => {
                     if (!timeout) {
                         return;
@@ -622,18 +624,18 @@ class CameraController extends events_1.EventEmitter {
                         timeout = undefined;
                     }
                     if (error) {
-                        if (typeof error === "number") {
+                        if (typeof error === 'number') {
                             reject(error);
                         }
                         else {
-                            debug("[%s] Error getting snapshot: %s", accessoryName, error.stack);
-                            reject(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                            debug('[%s] Error getting snapshot: %s', accessoryName, error.stack);
+                            reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                         }
                         return;
                     }
                     if (!buffer || buffer.length === 0) {
                         console.warn(`[${accessoryName}] Snapshot request handler provided empty image buffer!`);
-                        reject(-70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                        reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                     }
                     else {
                         resolve(buffer);
@@ -649,10 +651,11 @@ class CameraController extends events_1.EventEmitter {
                     timeout = undefined;
                 }
                 console.warn(`[${accessoryName}] Unhandled error thrown inside snapshot request handler: ${error.stack}`);
-                reject(error instanceof hapStatusError_1.HapStatusError ? error.hapStatus : -70402 /* HAPStatus.SERVICE_COMMUNICATION_FAILURE */);
+                reject(error instanceof HapStatusError
+                    ? error.hapStatus
+                    : HAPStatus.SERVICE_COMMUNICATION_FAILURE);
             }
         });
     }
 }
-exports.CameraController = CameraController;
 //# sourceMappingURL=CameraController.js.map

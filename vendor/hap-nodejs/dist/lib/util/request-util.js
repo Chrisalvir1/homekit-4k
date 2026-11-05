@@ -1,16 +1,9 @@
-"use strict";
-Object.defineProperty(exports, "__esModule", { value: true });
-exports.formatOutgoingCharacteristicValue = formatOutgoingCharacteristicValue;
-exports.isNumericFormat = isNumericFormat;
-exports.isUnsignedNumericFormat = isUnsignedNumericFormat;
-exports.isIntegerNumericFormat = isIntegerNumericFormat;
-exports.numericLowerBound = numericLowerBound;
-exports.numericUpperBound = numericUpperBound;
-function formatOutgoingCharacteristicValue(value, props) {
-    if (typeof value === "boolean") {
+import { HAPStatus, IsKnownHAPStatusError } from '../HAPServer.js';
+export function formatOutgoingCharacteristicValue(value, props) {
+    if (typeof value === 'boolean') {
         return value ? 1 : 0;
     }
-    else if (typeof value === "number") {
+    else if (typeof value === 'number') {
         if (!props.minStep || props.minStep >= 1) {
             return value;
         }
@@ -23,7 +16,7 @@ function formatOutgoingCharacteristicValue(value, props) {
 /**
  * @group Utils
  */
-function isNumericFormat(format) {
+export function isNumericFormat(format) {
     switch (format) {
         case "int" /* Formats.INT */:
         case "float" /* Formats.FLOAT */:
@@ -39,7 +32,7 @@ function isNumericFormat(format) {
 /**
  * @group Utils
  */
-function isUnsignedNumericFormat(format) {
+export function isUnsignedNumericFormat(format) {
     switch (format) {
         case "uint8" /* Formats.UINT8 */:
         case "uint16" /* Formats.UINT16 */:
@@ -53,7 +46,7 @@ function isUnsignedNumericFormat(format) {
 /**
  * @group Utils
  */
-function isIntegerNumericFormat(format) {
+export function isIntegerNumericFormat(format) {
     switch (format) {
         case "int" /* Formats.INT */:
         case "uint8" /* Formats.UINT8 */:
@@ -68,7 +61,7 @@ function isIntegerNumericFormat(format) {
 /**
  * @group Utils
  */
-function numericLowerBound(format) {
+export function numericLowerBound(format) {
     switch (format) {
         case "int" /* Formats.INT */:
             return -2147483648;
@@ -80,13 +73,13 @@ function numericLowerBound(format) {
         case "uint64" /* Formats.UINT64 */:
             return 0;
         default:
-            throw new Error("Unable to determine numeric lower bound for " + format);
+            throw new Error(`Unable to determine numeric lower bound for ${format}`);
     }
 }
 /**
  * @group Utils
  */
-function numericUpperBound(format) {
+export function numericUpperBound(format) {
     switch (format) {
         case "int" /* Formats.INT */:
             return 2147483647;
@@ -102,7 +95,25 @@ function numericUpperBound(format) {
             // eslint-disable-next-line no-loss-of-precision
             return 18446744073709551615; // don't get fooled, javascript uses 18446744073709552000 here
         default:
-            throw new Error("Unable to determine numeric lower bound for " + format);
+            throw new Error(`Unable to determine numeric lower bound for ${format}`);
     }
+}
+const numberPattern = /^-?\d+$/;
+/**
+ * Extracts the {@link HAPStatus} a handler reported through a generic error whose message is the status number.
+ *
+ * @param error - The error reported by the handler.
+ * @returns the status, or {@link HAPStatus.SERVICE_COMMUNICATION_FAILURE} if the message isn't a known status.
+ * @private
+ */
+export function extractHAPStatusFromError(error) {
+    let errorValue = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+    if (numberPattern.test(error.message)) {
+        const value = parseInt(error.message, 10);
+        if (IsKnownHAPStatusError(value)) {
+            errorValue = value;
+        }
+    }
+    return errorValue;
 }
 //# sourceMappingURL=request-util.js.map
