@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
+const hapManifest = JSON.parse(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/package.json'), 'utf8')) as { type?: string };
+const hapModelRoot = join(process.cwd(), 'vendor/hap-nodejs', hapManifest.type === 'module' ? '.compat-cjs/lib/model' : 'dist/lib/model');
+
 interface Controller {
   setupStateChangeDelegate(handler?: () => void): void;
   controllerId(): string;
@@ -28,8 +31,7 @@ interface ControllerStore {
 // Execute the actual maintained vendor runtime, with isolated disk/clock/log
 // adapters. Never fill a real disk or install a process exception handler.
 function fixture() {
-  const require = createRequire(import.meta.url);
-  const hapRequire = createRequire(require.resolve('@homebridge/hap-nodejs'));
+  const hapRequire = createRequire(join(hapModelRoot, 'ControllerStorage.js'));
   const files = new Map<string, string>();
   const warnings: string[] = [];
   let now = 0;
@@ -54,9 +56,14 @@ function fixture() {
   };
   function load(name: string, overrides: Record<string, unknown>): Record<string, unknown> {
     const exports = {};
-    runInNewContext(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/dist/lib/model', name), 'utf8'), {
+    runInNewContext(readFileSync(join(hapModelRoot, name), 'utf8'), {
       exports, process: { pid: 12345 },
-      require: (id: string) => Object.hasOwn(overrides, id) ? overrides[id] : hapRequire(id),
+      require: (id: string) => {
+        const legacyId = id.endsWith('.js') ? id.slice(0, -3) : id;
+        return Object.hasOwn(overrides, id) ? overrides[id]
+          : Object.hasOwn(overrides, legacyId) ? overrides[legacyId]
+            : hapRequire(id);
+      },
       console: { warn(message: string) { if (logThrows) throw new Error('log sink unavailable'); warnings.push(message); } },
       Date: { now: () => now },
       setTimeout(callback: () => void, delay: number) {
