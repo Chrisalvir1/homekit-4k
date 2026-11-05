@@ -271,8 +271,9 @@ test('corrupt storage and invalid Admin actions preserve causes while plugin and
     await assert.rejects(async () => { await patrol.onSet?.(true, {}); },
       (error: unknown) => error instanceof ConfigurationError && error.cause instanceof Error);
     assert.ok((await plugin.admin.snapshot()).diagnostics.some(e => e.errorCode === 'ADMIN_ACTION_FAILED'));
-    const stop = h.events.listeners(API_EVENT.SHUTDOWN)[0]!();
-    assert.ok(stop instanceof Promise); await stop;
+    const stop: unknown = h.events.listeners(API_EVENT.SHUTDOWN)[0]!();
+    assert.ok(stop instanceof Promise, 'SHUTDOWN listener must return a Promise');
+    await stop;
     assert.equal(h.events.listenerCount(API_EVENT.SHUTDOWN), 0); await plugin.stop();
   } finally { await t.close(); }
 });
