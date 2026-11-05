@@ -102,6 +102,20 @@ function declarationModule(source, kind) {
     `export declare class ${name} extends ${base} { static readonly UUID: string; ${ctor} }`).join('\n')}\n`;
 }
 
+
+async function addStaticDefinitionTypes(path, className, names, definitionsModule) {
+  let source = await readFile(path, 'utf8');
+  const importLine = `import type { ${names.join(', ')} } from "${definitionsModule}";\n`;
+  if (!source.includes(definitionsModule)) source = importLine + source;
+  const classMarker = `export declare class ${className} extends EventEmitter {`;
+  if (!source.includes(classMarker)) throw new Error(`Cannot locate ${className} declaration in ${path}`);
+  const staticBlock = names.map(name => `    static ${name}: typeof ${name};`).join('\n');
+  if (!source.includes(`static ${names[0]}: typeof ${names[0]};`)) {
+    source = source.replace(classMarker, `${classMarker}\n${staticBlock}`);
+  }
+  await writeFile(path, source);
+}
+
 async function prepare230() {
   if (manifest.type !== 'module') throw new Error('HAP 2.3.0 compatibility runtime must be an ES module');
   for (const entry of secureSources) {
@@ -121,8 +135,22 @@ async function prepare230() {
 
   const charSource = await readFile(join(overlayPackageRoot, 'src/lib/definitions/SecureVideoCharacteristicDefinitions.ts'), 'utf8');
   const serviceSource = await readFile(join(overlayPackageRoot, 'src/lib/definitions/SecureVideoServiceDefinitions.ts'), 'utf8');
+  const charNames = [...charSource.matchAll(/export class\\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
+  const serviceNames = [...serviceSource.matchAll(/export class\\s+([A-Za-z0-9_]+)/gu)].map(match => match[1]);
   await writeFile(join(packageRoot, 'dist/lib/definitions/SecureVideoCharacteristicDefinitions.d.ts'), declarationModule(charSource, 'characteristic'));
   await writeFile(join(packageRoot, 'dist/lib/definitions/SecureVideoServiceDefinitions.d.ts'), declarationModule(serviceSource, 'service'));
+  await addStaticDefinitionTypes(
+    join(packageRoot, 'dist/lib/Characteristic.d.ts'),
+    'Characteristic',
+    charNames,
+    './definitions/SecureVideoCharacteristicDefinitions.js',
+  );
+  await addStaticDefinitionTypes(
+    join(packageRoot, 'dist/lib/Service.d.ts'),
+    'Service',
+    serviceNames,
+    './definitions/SecureVideoServiceDefinitions.js',
+  );
 
   await appendOnce(join(packageRoot, 'dist/lib/definitions/index.js'), 'SecureVideoCharacteristicDefinitions.js',
     "export * from './SecureVideoCharacteristicDefinitions.js'\nexport * from './SecureVideoServiceDefinitions.js'");
