@@ -10,6 +10,8 @@ on:
       - 'scripts/rebase-hap-nodejs-230.mjs'
       - 'tests/hap-configuration-recovery.test.ts'
       - 'tests/hap-storage-recovery.test.ts'
+      - 'tests/integration.test.ts'
+      - 'tests/secure-video-controller.test.ts'
       - '.github/workflows/migrate-hap-nodejs-230.yml'
   workflow_dispatch:
 
