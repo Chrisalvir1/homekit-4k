@@ -44,7 +44,6 @@ async function transpile(sourcePath, outputPath, moduleKind) {
       importHelpers: moduleKind === ts.ModuleKind.CommonJS,
       sourceMap: true,
       inlineSources: true,
-      preserveConstEnums: false,
     },
   });
   formatDiagnostics(result);
