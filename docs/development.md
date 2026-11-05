@@ -4,17 +4,19 @@ Dependencias directas de runtime:
 
 | Dependencia | Versión | Motivo / licencia declarada |
 |---|---|---|
-| @camera.ui/sdk | 1.4.1 | Contrato oficial y BasePlugin / MIT |
-| mqtt | 5.16.0 | Cliente MQTT saliente y discovery Home Assistant / MIT |
+| @camera.ui/sdk | 1.4.6 | Contrato oficial y BasePlugin / MIT |
+| mqtt | 5.16.1 | Cliente MQTT saliente y discovery Home Assistant / MIT |
 | qrcode | 1.5.4 | Render local de QR HomeKit / MIT |
-| @homebridge/hap-nodejs | 2.2.3-homekit4k.1 | Fork local vendorizado HAP / Apache-2.0 |
+| @homebridge/hap-nodejs | 2.3.0-homekit4k.1 | Base oficial HAP-NodeJS 2.3.0 + capa HomeKit 4K / Apache-2.0 |
 | fflate | 0.8.3 | ZIP sin procesos externos / MIT |
 | @noble/ciphers | 2.4.0 | HAP ChaCha20-Poly1305 portable / MIT |
+| werift | 0.26.0 | WebRTC usado por las rutas seguras del plugin / MIT |
 
-Herramientas directas: @camera.ui/cli 0.0.116 (bundle oficial), TypeScript 5.9.3,
-@types/node 24.10.0, ESLint 10.11.0 y typescript-eslint 8.71.0. Versiones fijas,
-sin rangos. pnpm-lock.yaml conserva resolución e integridad. Solo se autoriza el
-script de instalación de esbuild requerido por el CLI.
+Herramientas directas: @camera.ui/cli 0.1.1 (bundle oficial), TypeScript 5.9.3,
+@types/node 24.19.2, ESLint 10.14.0 y typescript-eslint 8.72.1. El gestor fijado
+es pnpm 11.28.9. Versiones directas fijas, sin rangos. pnpm-lock.yaml conserva
+resolución e integridad. Solo se autoriza el script de instalación de esbuild
+requerido por el CLI.
 
 Todas las dependencias directas elegidas son releases sin prerelease. El CLI
 oficial arrastra ts-import 5.0.0-beta.1 transitivo: se documenta, no se sustituye
@@ -46,8 +48,9 @@ directorio temporal y no simula que exista un host real.
 Esto no sustituye una carga en una instalación real de Camera.UI.
 
 El paquete público usa el scope `@chrisalvir1`, que coincide con la cuenta npm
-del propietario. La versión 0.6.14 está publicada; los cambios de plataforma de
-0.6.15 aún no se han publicado.
+del propietario. La versión publicada vigente del proyecto es 0.6.31. Esta
+migración se valida manteniendo el plugin en 0.6.31; no se crea 0.6.32, tag,
+release ni publicación npm hasta terminar la revisión.
 
 El CLI requiere os/cpu explícitos. Desde 0.6.15 el paquete declara darwin,
 win32 y linux en x64/arm64 para que npm no bloquee la instalación en los hosts
@@ -96,27 +99,34 @@ binarios y licencias finales del backend elegido. Sin publicación automática.
 
 ## Fase 2: laboratorio Camera.UI
 
-En la auditoría del MacBook, `package.json` declara Node >=22.18.0 como mínimo.
-Los builds y tests de esta tarea se ejecutaron con Node 24.19.0. Camera.UI 2.3.0
-ejecuta el plugin con el Node de su Electron 44.4.5, v24.21.0. No son una sola
-instalación de Node: el bundle se cargó y el Admin corrió bajo el segundo.
+El `package.json` declara Node >=22.18.0 como mínimo. La matriz automatizada
+actual cubre Node 22, 24 y 26; la migración de HAP-NodeJS 2.3.0 se construyó y
+validó específicamente con Node 26.13.0 LTS. Camera.UI 2.3.0 puede ejecutar el
+plugin con el Node incluido por su Electron; la validación automatizada no
+sustituye la prueba física dentro del host real.
 
-Se empaqueta un fork local de @homebridge/hap-nodejs 2.2.3
-(`2.2.3-homekit4k.1`, Apache-2.0). Se conserva versionada su distribución
-runtime `vendor/hap-nodejs/dist/` (necesaria para el paquete local y el bundle);
-`pnpm build` transpila de forma reproducible el módulo HAP modificado y prepara
-el staging limpio del bundle. La regla general ignora el `dist/` generado del
-plugin; `.gitignore` exceptúa solo el runtime vendorizado requerido. `@noble/ciphers` suministra ChaCha20-Poly1305 IETF
-cuando Electron no lo ofrece mediante `node:crypto`. `pnpm bundle:camera-ui`
-aplica el manifest local y empaqueta HAP con su licencia; fflate va integrado y
-el SDK sigue proporcionado por el host. No se duplica node-av, go2rtc, FFmpeg ni
-pipelines de detección.
+Se empaqueta un runtime local `@homebridge/hap-nodejs@2.3.0-homekit4k.1`
+(Apache-2.0), construido a partir del paquete oficial HAP-NodeJS 2.3.0 ESM y una
+capa de compatibilidad HomeKit 4K. Esa capa conserva SecureVideoController,
+WebRTC/Multi-Tier RTP, la ruta RTP clásica usada por v0.6.31, CMAF/HDS y los
+parches de persistencia/crypto que siguen siendo necesarios. No se reemplaza
+2.3.0 por el fork antiguo: las extensiones se recompilan encima de 2.3.0.
+
+Se conserva versionada la distribución runtime `vendor/hap-nodejs/dist/`
+(necesaria para el paquete local y el bundle). `pnpm build` prepara de forma
+reproducible el runtime y el staging limpio del bundle. `@noble/ciphers`
+suministra ChaCha20-Poly1305 IETF cuando el entorno no lo ofrece mediante
+`node:crypto`. `pnpm bundle:camera-ui` empaqueta HAP con su licencia; fflate
+va integrado y el SDK sigue proporcionado por el host. No se duplica node-av,
+go2rtc, FFmpeg ni pipelines de detección.
 
 `HOMEKIT4K_HAP_CRYPTO_PROVIDER` acepta `auto` (por defecto), `native`,
 `portable` y `off`, principalmente para diagnóstico. `off` falla cerrado y
-deja HAP unavailable. No se reemplaza globalmente `node:crypto`. Antes de
-actualizar el fork/proveedor, ejecutar `pnpm check`, `pnpm test:coverage`,
-`pnpm bundle:camera-ui`, `pnpm smoke:bundle` y repetir el smoke en Camera.UI real.
+deja HAP unavailable. No se reemplaza globalmente `node:crypto`. Antes de actualizar el runtime/proveedor, ejecutar `pnpm check`,
+`pnpm test:coverage`, `pnpm bundle:camera-ui`, `pnpm smoke:bundle` y repetir
+el smoke en Camera.UI real. Para la migración 2.3.0, el workflow específico
+completó 286 pruebas con 278 PASS, 0 FAIL y 8 SKIP dependientes de host/media;
+también pasó el bundle smoke y los invariantes del runtime en Node 26.13.0 LTS.
 
 Comprobar el bundle con el SDK instalado auditado:
 
