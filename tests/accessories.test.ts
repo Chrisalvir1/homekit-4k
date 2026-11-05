@@ -86,11 +86,13 @@ class FakeCameraController {
 }
 
 const fakeHap = {
+  HAPLibraryVersion: () => '2.3.0-homekit4k.1',
   uuid: { generate: (value: string) => value },
   Accessory: Object.assign(FakeAccessory, { cleanupAccessoryData: (_username: string) => undefined }),
   AccessoryInfo: FakeAccessoryInfo,
   Service: { AccessoryInformation: FakeService, Doorbell: FakeService, Lightbulb: FakeService, Switch: FakeService, Battery: FakeService },
   Characteristic: { Manufacturer: 'manufacturer', Model: 'model', SerialNumber: 'serial', Name: 'name',
+    FirmwareRevision: 'firmware',
     MotionDetected: 'motion', On: 'on', Brightness: 'brightness', ProgrammableSwitchEvent: Object.assign('programmable-switch', { SINGLE_PRESS: 0 }) },
   CameraController: FakeCameraController,
 } as unknown as HapRuntimeModule;
@@ -279,6 +281,8 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     const information = accessory.services[0]!;
     assert.equal(information.characteristics.get('manufacturer')?.value, 'Chrisalvir');
     assert.equal(information.characteristics.get('model')?.value, 'HomeKit 4K Camera');
+    assert.equal(information.characteristics.get('firmware')?.value, '0.6.31 / HAP 2.3.0-homekit4k.1',
+      'HomeKit firmware must expose both the plugin and the bundled HAP runtime version');
 
     const info = FakeAccessoryInfo.records.values().next().value as FakeAccessoryInfo;
     info.setPaired(true); accessory.emit('paired');
