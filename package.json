@@ -65,7 +65,7 @@
     "test:audio": "npm run build && node scripts/audio-lab/test-audio.mjs"
   },
   "dependencies": {
-    "@camera.ui/sdk": "1.4.1",
+    "@camera.ui/sdk": "1.4.6",
     "@homebridge/hap-nodejs": "file:vendor/hap-nodejs",
     "@noble/ciphers": "2.4.0",
     "fflate": "0.8.3",
@@ -74,7 +74,7 @@
     "werift": "0.26.0"
   },
   "devDependencies": {
-    "@camera.ui/cli": "0.0.116",
+    "@camera.ui/cli": "0.1.1",
     "@types/node": "24.19.2",
     "@types/qrcode": "1.5.6",
     "eslint": "10.14.0",

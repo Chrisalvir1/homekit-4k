@@ -1,10 +1,11 @@
-name: Verify version and Node LTS compatibility
+name: Verify v0.6.31 dependencies and Node LTS compatibility
 
 on:
   push:
-    branches: [main, feat/per-camera-diagnostic-logs]
+    branches: [main]
     tags: ['v*']
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -17,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '26'
-      - name: Check package, README, changelog and tag
+      - name: Check package, README, changelog, and tag
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -25,29 +26,25 @@ jobs:
           const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
           const readme = readFileSync('README.md', 'utf8');
           const changelog = readFileSync('CHANGELOG.md', 'utf8');
-          const declared = readme.match(/\*\*Current version: ([0-9]+\.[0-9]+\.[0-9]+(?:-[^*]+)?)\*\*/)?.[1];
-          if (declared !== pkg.version) {
-            throw new Error(`README version ${declared ?? 'missing'} differs from package.json ${pkg.version}`);
+          if (!readme.includes(`**Versión actual:** **v${pkg.version}**`)) {
+            throw new Error(`README current version does not match package.json ${pkg.version}`);
           }
-          const latestChangelog = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
-          if (latestChangelog !== pkg.version) {
-            throw new Error(`CHANGELOG first version ${latestChangelog ?? 'missing'} differs from package.json ${pkg.version}`);
-          }
+          const top = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
+          if (top !== pkg.version) throw new Error(`CHANGELOG version ${top} != ${pkg.version}`);
           if (process.env.GITHUB_REF?.startsWith('refs/tags/v')) {
-            const tagged = process.env.GITHUB_REF.slice('refs/tags/v'.length);
-            if (tagged !== pkg.version) {
-              throw new Error(`Tag ${tagged} differs from package.json ${pkg.version}`);
-            }
+            const tag = process.env.GITHUB_REF.slice('refs/tags/v'.length);
+            if (tag !== pkg.version) throw new Error(`Git tag ${tag} != ${pkg.version}`);
           }
-          console.log(`Version consistency verified: ${pkg.version}`);
+          console.log(`Validated source version: ${pkg.version}`);
           NODE
 
   node-compatibility:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        node: ['24', '26']
+        node: ['22', '24', '26']
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -57,7 +54,22 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm bundle:camera-ui
-      - run: pnpm smoke:bundle
+      - name: Reproducible dependency install
+        run: pnpm install --frozen-lockfile
+      - name: Verify peer dependency graph
+        run: pnpm peers check
+      - name: Build, typecheck, lint, and unit tests
+        run: pnpm check
+      - name: Build distributable Camera.UI bundle
+        run: pnpm bundle:camera-ui
+      - name: Verify Camera.UI installable package
+        run: pnpm smoke:bundle
+      - name: Verify test coverage
+        if: matrix.node == '24'
+        run: pnpm test:coverage
+      - name: Verify reproducible media fixtures
+        if: matrix.node == '24'
+        run: pnpm test:fixture-determinism
+      - name: Audit all dependencies including dev tools
+        if: matrix.node == '24'
+        run: pnpm audit --audit-level low

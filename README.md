@@ -2,6 +2,10 @@
 
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
+<!-- github-release-version:start -->
+**Versión actual:** **v0.6.31** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+<!-- github-release-version:end -->
+
 HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
 Apple Home accessories. Camera.UI remains the source of camera streams,
 capabilities, sensors, and detector configuration.
@@ -12,9 +16,11 @@ can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried a
 few times; selecting a different source in that camera's settings retries it.
 
-**Current version: 0.6.31** — the source version for this branch, matching [`package.json`](./package.json) and the first entry in [`CHANGELOG.md`](./CHANGELOG.md). The latest GitHub Release is a separately published record: a Git tag alone does not update GitHub’s “Latest release” label.
+**Novedades de v0.6.31:** recuperación segura ante fallos de almacenamiento,
+reintentos controlados de persistencia HomeKit, preservación de identidades y
+configuraciones de cámaras, y limpieza fiable de exportaciones de diagnósticos.
+Consulta el [changelog](CHANGELOG.md) para el detalle de cada versión.
 
-The 0.6.31 changes focus on durable HomeKit storage and recovery after failed configuration, identity, diagnostics, or controller writes. Earlier H.264 live transport fixes and HEVC/HKSV3 paths are retained; see the changelog for the validation scope of each release.
 
 ## Current behavior
 
@@ -62,5 +68,6 @@ replace playback, recording, or detection confirmation in Apple Home. See the
 
 The package is public on npm under a proprietary license: users may download,
 install, and run an unmodified copy; modifying or redistributing it is not
-permitted without the author's written permission. Use the version declared in `package.json` and the changelog as the source of truth for branch code. GitHub's “Latest release” is updated only when a matching GitHub Release is published; the npm registry has its own independent dist-tags.
-Use Camera.UI's supported plugin installer for the latest published npm package.
+permitted without the author's written permission. The current GitHub version is
+listed under [Releases](../../releases/latest).
+Use Camera.UI's supported plugin installer to install the latest public release.

@@ -1,57 +1,47 @@
-# HOMEKIT 4K v0.6.31 — dependency audit (2026-11-05)
+# HOMEKIT 4K v0.6.31 — stable dependency verification
 
-Source: `feat/per-camera-diagnostic-logs`, tag `v0.6.31` (commit `b7b35310151a0122e284dc31a7cdb7a979147c6a`). This report is a dated **read-only dependency assessment**, not a validated upgrade or release.
+Date: 2026-11-05 (America/Costa_Rica). Source of truth: `main` at v0.6.31. This change **does not** increment the plugin version, create a tag, publish npm, or replace GitHub Latest Release.
 
-## Direct dependencies
+## Requested stable upgrades
 
-| Package | Pinned in 0.6.31 | Published stable / candidate | Decision |
+| Component | v0.6.31 baseline | Verified published stable | Prepared |
 | --- | --- | --- | --- |
-| `@camera.ui/sdk` | 1.4.1 | 1.4.1 | Retain; host API contract |
-| `@homebridge/hap-nodejs` | local fork 2.2.3-homekit4k.2 | upstream 2.3.0 | Patch migration required; do not replace local fork |
-| `@noble/ciphers` | 2.4.0 | 2.4.0 | Retain |
-| `fflate` | 0.8.3 | 0.8.3 | Retain |
-| `mqtt` | 5.16.0 | 5.16.1 | Patch candidate |
-| `qrcode` | 1.5.4 | 1.5.4 | Retain |
-| `werift` | 0.23.0 | 0.25.2 (`latest` tag reported), 0.26.0 also published | Isolate upgrade; validate DTLS, ICE, RTP/RTCP and SFrame |
-| `@camera.ui/cli` | 0.0.116 | 0.0.116 | Retain |
-| `@types/node` | 24.10.0 | 26.6.6 (newest); 24.19.2 in host's Node 24 major | Test types for host runtime before major bump |
-| `@types/qrcode` | 1.5.6 | 1.5.6 | Retain |
-| `eslint` | 10.11.0 | 10.14.0 | Minor candidate |
-| `typescript` | 5.9.3 | 7.0.2 | TS7 is stable but incompatible with officially supported parser version range |
-| `typescript-eslint` | 8.71.0 | 8.72.1 | Patch candidate; officially supports TypeScript >=4.8.4 <6.1.0 |
+| @camera.ui/sdk | 1.4.1 | 1.4.6 | 1.4.6 (bundled with CLI 0.1.1) |
+| @camera.ui/cli | 0.0.116 | 0.1.1 | 0.1.1 |
+| MQTT | 5.16.0 | 5.16.1 | 5.16.1 |
+| werift | 0.23.0 | 0.26.0 | 0.26.0; media compatibility to be verified in CI |
+| ESLint | 10.11.0 | 10.14.0 | 10.14.0 |
+| typescript-eslint | 8.71.0 | 8.72.1 | 8.72.1 |
+| @types/node | 24.10.0 | 26.6.6; 24.19.2 in supported host major | 24.19.2; Camera.UI host runs Node 24 |
+| pnpm | 11.25.0 | 12.16.1; 11.28.9 in same line | 11.28.9; GitHub dependency graph compatibility |
+| TypeScript | 5.9.3 | 7.0.2 | 5.9.3 (TS 7 is not compatible with compiler API consumers) |
+| @homebridge/hap-nodejs | local fork 2.2.3-homekit4k.2 | upstream 2.3.0 | local fork retained; critical HEVC/HKSV3 patches would be lost by replacement |
 
-`pnpm` package manager: pinned 11.25.0; 12.16.1 is the latest stable major seen; 11.28.9 is the `latest-11` line. Do not migrate package manager without regenerating `pnpm-lock.yaml` and verifying the Camera.UI CLI bundle.
+Already at the latest stable: `@noble/ciphers 2.4.0`, `fflate 0.8.3`, `qrcode 1.5.4`, `@types/qrcode 1.5.6`.
 
-Node.js: 26.13.0 (`Lithium`) is LTS, and Node 24 is also LTS. HomeKit 4K's `engines.node: >=22.18.0` already permits Node 26; do not raise minimum to 26 while Camera.UI's Electron host runs Node 24. Use a dual-version CI matrix and real-host checks.
+## Reproducible transitive dependency refresh
 
-## Indirect dependencies and local patches
+The pnpm 11 lockfile was regenerated from the public registry on 2026-11-05, resolving currently published compatible packages. Notable vendored-HAP runtime selections: `@homebridge/ciao 1.4.0`, `bonjour-hap 3.11.0`, `tslib 2.9.1`. Their semver ranges in the local HAP fork are retained; the lockfile fixes the tested resolution.
 
-- The locked graph contains `ts-import@5.0.0-beta.1`, pulled indirectly by the official `@camera.ui/cli`; it is not a root runtime dependency.
-- `bonjour-hap` is locked at 3.10.5 inside the local HAP tree; 3.11.0 has been published. Validate together with the HAP patch stack.
-- The local HAP fork is based on `seydx/HAP-NodeJS@f844d293...`, not simply the upstream `@homebridge/hap-nodejs` package. It carries Secure Video, HEVC/HKSV3, crypto and persistence behavior documented in `vendor/hap-nodejs/PATCH.md`.
-- `pnpm-lock.yaml` currently has 450 top-level lock entry lines by simple structural count; this assessment does not claim every transitive package is on its newest compatible version.
+`minimatch 10.2.6`, pulled through ESLint's toolchain, has advisory GHSA-g3hv-75wg-m249 (moderate, developer tooling). Because ESLint and typescript-eslint still request major 10, the workspace uses an **explicit minimatch 11.0.4 override**. This is outside the upstream declared semver range and therefore requires all build/lint/test jobs to pass before acceptance. It is not a production camera-stream dependency.
 
-## GitHub release visibility
+## Current validation evidence
 
-- `v0.6.31` tag exists and matches the v0.6.31 source branch commit.
-- The default `main` source is still 0.6.3 and has diverged (35 commits behind the v0.6.31 branch, plus 4 unique commits).
-- A Git tag is not a GitHub Release. The latest-release label requires a published GitHub Release.
-- The default branch's `.github/workflows/publish-npm.yml` listens for GitHub Release publication and may publish the npm package. Do not publish a GitHub Release until the npm side effect is explicitly chosen and verified.
+- `pnpm@11.28.9 install --lockfile-only --ignore-scripts`: PASS, 1 YAML lock document.
+- `pnpm@11.28.9 peers check`: PASS, no peer issues.
+- `pnpm@11.28.9 audit --audit-level low --json`: PASS, 0 reported vulnerabilities across 245 resolved packages.
+- GitHub Actions matrix Node 22/24/26: PENDING. Checks include frozen install, peer graph, build, typecheck, lint, unit tests, Camera.UI bundle smoke, plus Node24 coverage, media-fixture determinism, and complete audit.
+- Physical Camera.UI host and Apple Home devices: OUT OF SCOPE at this stage, as requested.
 
-## Validation gates before migration or release
+## Compatibility holds and risks
 
-1. On a new branch, update one dependency group at a time and regenerate the lockfile from the official registry.
-2. Run build, typecheck, lint, unit tests, coverage, bundle smoke and Camera.UI 2.3.0 host import checks.
-3. Verify H.264 passthrough/transcoding and AAC-ELD/Opus audio; HEVC 2K/4K, HKSV3, SRTP/RTCP, recordings, pairing persistence and reconnects with physical devices.
-4. Integrate the four divergent `main` commits with the current source using a reviewed PR. Do not force-update main or tags.
-5. Publish a matching GitHub Release only after resolving the npm workflow interaction and choosing the appropriate dist-tag.
+- TypeScript 7.0.2 has no compiler API; `scripts/build-vendored-hap.mjs` uses `typescript.transpileModule`. `typescript-eslint 8.72.1` supports only TypeScript `<6.1.0`; `@camera.ui/cli` uses `ts-import` with TypeScript 5 peer dependency. Continue on TypeScript 5.9.3 pending upstream support or a separately tested dual-compiler migration.
+- pnpm 12.16.1 is stable but writes a multi-document lockfile with `packageManager`; some third-party/GitHub dependency graph integrations read only the first document. Until tool support is verified, keep pnpm 11.28.9.
+- Vendored HAP is not equivalent to upstream HAP 2.3.0: its HEVC/HKSV3, custom SRTP/RTCP and persistence modifications require a separate upstream port and extensive stream/recording validation.
+- `minimatch 11.0.4` override is a temporary compatibility pin until ESLint updates its own range. Re-evaluate it on each ESLint release.
 
-## Primary sources checked
+## Release gate
 
-- https://nodejs.org/en/about/previous-releases
-- https://nodejs.org/uk/blog/release/v26.13.0
-- https://www.npmjs.com/package/typescript?activeTab=versions
-- https://typescript-eslint.io/users/dependency-versions/
-- https://www.npmjs.com/package/werift?activeTab=versions
-- https://www.npmjs.com/package/pnpm?activeTab=versions
-- https://www.npmjs.com/package/%40homebridge/hap-nodejs
+Remain at v0.6.31. **Do not merge, tag, publish npm, or create v0.6.32 until automated validation is completed and reviewed.**
+
+Sources: npm registry metadata, https://typescript-eslint.io/users/dependency-versions/, https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/, https://github.com/advisories/GHSA-g3hv-75wg-m249, https://github.com/pnpm/pnpm.io/blob/main/docs/lockfile.md.

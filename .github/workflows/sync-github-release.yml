@@ -1,0 +1,134 @@
+name: Sync latest GitHub Release
+
+# GitHub Releases are separate from manual npm publication.
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+concurrency:
+  group: github-release-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    name: Keep main, README, changelog, tags and Releases aligned
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out canonical main branch with tags
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify version source, tag ancestry, and changelog
+        id: version
+        shell: bash
+        env:
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          tag="v${version}"
+          if [[ "$EVENT_REF" == refs/tags/* ]] && [[ "$EVENT_REF" != "refs/tags/$tag" ]]; then
+            echo "::error::Pushed tag $EVENT_REF differs from main package version $tag."
+            exit 1
+          fi
+          git fetch origin --tags
+          if ! git rev-parse --verify "refs/tags/$tag^{commit}" >/dev/null 2>&1; then
+            if [[ "$EVENT_REF" == refs/heads/main ]]; then
+              echo "::notice::Waiting for tag $tag; release will be published after the tag is pushed."
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::Missing Git tag $tag."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$(git rev-parse "refs/tags/$tag^{commit}")" HEAD; then
+            echo "::error::Tag $tag is not part of main history. Merge its code into main before releasing."
+            exit 1
+          fi
+          node - "$version" <<'NODE'
+          const fs = require('node:fs');
+          const version = process.argv[2];
+          const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
+          const first = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
+          if (first !== version) {
+            console.error(`::error::First CHANGELOG.md section must be [${version}], found [${first || 'missing'}].`);
+            process.exit(1);
+          }
+          NODE
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Keep README version in sync with package and tag
+        if: steps.version.outputs.publish == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const file = 'README.md';
+          const original = fs.readFileSync(file, 'utf8');
+          const marker = /<!-- github-release-version:start -->[\s\S]*?<!-- github-release-version:end -->/;
+          if (!marker.test(original)) {
+            console.error('::error::README release-version markers are missing.');
+            process.exit(1);
+          }
+          const version = process.env.VERSION;
+          const replacement = `<!-- github-release-version:start -->\n**Versión actual:** **v${version}** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)\n<!-- github-release-version:end -->`;
+          fs.writeFileSync(file, original.replace(marker, replacement));
+          NODE
+          if ! git diff --quiet -- README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "docs: sync README release version to v${VERSION} [skip ci]"
+            git push origin HEAD:main
+          fi
+
+      - name: Create or mark the latest GitHub Release
+        if: steps.version.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
+          const version = process.env.VERSION;
+          const first = changelog.match(/^## \[[^\]]+\][^\n]*\n/m);
+          const start = first ? first.index + first[0].length : -1;
+          if (start < 0 || !first[0].includes(`[${version}]`)) process.exit(1);
+          const next = changelog.indexOf('\n## [', start);
+          const notes = changelog.slice(start, next === -1 ? undefined : next).trim();
+          if (!notes) process.exit(1);
+          fs.writeFileSync('/tmp/homekit-4k-release-notes.md', notes + '\n');
+          NODE
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --latest
+          else
+            gh release create "$RELEASE_TAG" \
+              --verify-tag \
+              --title "HOMEKIT 4K $RELEASE_TAG" \
+              --notes-file /tmp/homekit-4k-release-notes.md \
+              --latest
+          fi

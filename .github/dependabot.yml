@@ -1,10 +1,8 @@
 version: 2
 updates:
-  # Track the current 0.6.31 source branch until it is integrated into main.
-  # Remove target-branch once main contains the current release source.
+  # PRs target main, which now contains tagged source v0.6.31.
   - package-ecosystem: npm
     directory: /
-    target-branch: feat/per-camera-diagnostic-logs
     schedule:
       interval: weekly
       day: monday
@@ -12,11 +10,13 @@ updates:
       timezone: Etc/UTC
     open-pull-requests-limit: 10
     versioning-strategy: increase
+    ignore:
+      - dependency-name: typescript
+        versions: ['>=7.0.0'] # TS 7 has no compiler API required by HAP and eslint
     labels:
       - dependencies
   - package-ecosystem: github-actions
     directory: /
-    target-branch: feat/per-camera-diagnostic-logs
     schedule:
       interval: weekly
       day: monday
