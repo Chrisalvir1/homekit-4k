@@ -1,4 +1,4 @@
-import { readFile, writeFile, cp, mkdir, rm, lstat, realpath } from 'node:fs/promises';
+import { readFile, writeFile, cp, mkdir, rm, lstat, realpath, readdir } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -127,6 +127,44 @@ async function addStaticDefinitionTypes(path, className, names, definitionsModul
   await writeFile(path, source);
 }
 
+async function emitCommonJsTestMirror(sourceRoot, destinationRoot) {
+  await rm(destinationRoot, { recursive: true, force: true });
+  await mkdir(destinationRoot, { recursive: true });
+  await writeFile(join(destinationRoot, 'package.json'), '{"type":"commonjs"}\n');
+
+  async function visit(sourceDir, destinationDir) {
+    await mkdir(destinationDir, { recursive: true });
+    for (const entry of await readdir(sourceDir, { withFileTypes: true })) {
+      const sourcePath = join(sourceDir, entry.name);
+      const destinationPath = join(destinationDir, entry.name);
+      if (entry.isDirectory()) {
+        await visit(sourcePath, destinationPath);
+        continue;
+      }
+      if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
+      let source = await readFile(sourcePath, 'utf8');
+      source = source.replaceAll('import.meta.url', "'file://' + __filename");
+      const result = ts.transpileModule(source, {
+        fileName: entry.name,
+        reportDiagnostics: true,
+        compilerOptions: {
+          allowJs: true,
+          checkJs: false,
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.CommonJS,
+          esModuleInterop: true,
+          importHelpers: false,
+          sourceMap: false,
+        },
+      });
+      formatDiagnostics(result);
+      await writeFile(destinationPath, result.outputText);
+    }
+  }
+
+  await visit(sourceRoot, destinationRoot);
+}
+
 async function prepare230() {
   if (manifest.type !== 'module') throw new Error('HAP 2.3.0 compatibility runtime must be an ES module');
   for (const entry of secureSources) {
@@ -135,17 +173,9 @@ async function prepare230() {
     await transpile(sourcePath, outputPath, ts.ModuleKind.ES2022);
   }
 
-  // Recovery tests inject deterministic filesystem/timer failures. Keep a
-  // test-only CommonJS mirror of the four persistence overlays so those tests
-  // can continue using vm-based dependency injection after HAP 2.3.0 moved
-  // the production runtime to ESM. This directory is not bundled or published.
-  const compatRoot = join(packageRoot, '.compat-cjs');
-  await rm(compatRoot, { recursive: true, force: true });
-  for (const entry of ['lib/Accessory.ts', 'lib/model/AccessoryInfo.ts', 'lib/model/ControllerStorage.ts', 'lib/model/HAPFileStorage.ts']) {
-    const sourcePath = join(overlayPackageRoot, 'src', entry);
-    const outputPath = join(compatRoot, entry.replace(/\.ts$/u, '.js'));
-    await transpile(sourcePath, outputPath, ts.ModuleKind.CommonJS);
-  }
+  // The full CommonJS test mirror is generated after pnpm's installed file:
+  // dependency has been synchronized, so its external dependencies resolve
+  // through the same virtual store as the real runtime.
 
   for (const entry of secureTypes) {
     const sourcePath = join(overlayPackageRoot, 'types', entry);
@@ -243,6 +273,7 @@ try {
 if (manifest.version.startsWith('2.3.0-homekit4k.')) {
   await rm(join(installedHapRoot, 'dist'), { recursive: true, force: true });
   await cp(join(packageRoot, 'dist'), join(installedHapRoot, 'dist'), { recursive: true });
+  await emitCommonJsTestMirror(join(installedHapRoot, 'dist'), join(installedHapRoot, '.compat-cjs'));
 }
 
 const copied = new Set();
