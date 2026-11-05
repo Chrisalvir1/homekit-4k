@@ -24,6 +24,9 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
           const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (pkg.engines?.node !== '^22.18.0 || ^24 || ^26') {
+            throw new Error(`Unexpected Node engine: ${pkg.engines?.node}`);
+          }
           const readme = readFileSync('README.md', 'utf8');
           const changelog = readFileSync('CHANGELOG.md', 'utf8');
           if (!readme.includes(`**Versión actual:** **v${pkg.version}**`)) {
