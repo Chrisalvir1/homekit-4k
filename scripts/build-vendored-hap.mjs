@@ -175,6 +175,16 @@ try {
   throw new Error('Pinned HAP runtime is missing; run pnpm install before bundling.');
 }
 
+// pnpm materializes file: dependencies before this build runs. For the 2.3.0
+// migration the Secure Video ESM overlay is generated after install, so keep
+// the installed package used by TypeScript/runtime checks byte-aligned with the
+// generated vendor runtime. This is build-output synchronization only; no HAP
+// storage, accessory identity or Camera.UI state is touched.
+if (manifest.version.startsWith('2.3.0-homekit4k.')) {
+  await rm(join(installedHapRoot, 'dist'), { recursive: true, force: true });
+  await cp(join(packageRoot, 'dist'), join(installedHapRoot, 'dist'), { recursive: true });
+}
+
 const copied = new Set();
 async function copyDependencies(sourceRoot, destinationRoot) {
   const sourceManifest = JSON.parse(await readFile(join(sourceRoot, 'package.json'), 'utf8'));
