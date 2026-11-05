@@ -90,14 +90,16 @@ function fixture() {
       setupStateChangeDelegate(handler) { onChange = handler; },
       controllerId: () => controllerId, serialize: () => value, deserialize(data) { value = data; },
     };
+    let writesBeforeRestore = attempts;
     if (persisted !== undefined) {
       const key = `ControllerStorage.${username.replace(/:/gu, '').toUpperCase()}.json`;
-      files.set(`/virtual-homekit/${key}`, JSON.stringify(persisted));
+      store.setItemSync(key, persisted);
+      writesBeforeRestore = attempts;
     }
     const state = new ControllerStorage({ UUID: id });
     state.trackController(controller); state.load(username);
     return {
-      state, controller,
+      state, controller, writesBeforeRestore,
       current: () => value,
       change(next: unknown) { value = next; onChange!(); },
     };
@@ -262,7 +264,7 @@ test('v0.6.31 ControllerStorage restores existing Secure Video controller data w
   const path = '/virtual-homekit/ControllerStorage.AABBCCDDEEFF.json';
   assert.deepEqual(a.current(), persistedControllerState,
     'HAP 2.3.0 must deserialize the v0.6.31 secure-video controller payload unchanged');
-  assert.equal(f.attempts(), 0, 'restoring an existing controller must not rewrite storage');
+  assert.equal(f.attempts(), a.writesBeforeRestore, 'restoring an existing controller must not rewrite storage');
   assert.deepEqual(JSON.parse(f.files.get(path)!), persisted,
     'the original controller file must remain byte-semantically unchanged after restore');
 
