@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # Track the current 0.6.31 source branch until it is integrated into main.
+  # Remove target-branch once main contains the current release source.
+  - package-ecosystem: npm
+    directory: /
+    target-branch: feat/per-camera-diagnostic-logs
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
+    labels:
+      - dependencies
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: feat/per-camera-diagnostic-logs
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
