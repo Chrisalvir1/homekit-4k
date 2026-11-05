@@ -8,6 +8,8 @@ on:
       - 'vendor/hap-nodejs-overlay/**'
       - 'scripts/build-vendored-hap.mjs'
       - 'scripts/rebase-hap-nodejs-230.mjs'
+      - 'tests/hap-configuration-recovery.test.ts'
+      - 'tests/hap-storage-recovery.test.ts'
       - '.github/workflows/migrate-hap-nodejs-230.yml'
   workflow_dispatch:
 
