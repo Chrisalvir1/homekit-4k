@@ -76,6 +76,10 @@ export declare function layerDecryptWithProvider(packet: Buffer, encryption: HAP
 }
 
 const secureSources = [
+  'lib/Accessory.ts',
+  'lib/model/AccessoryInfo.ts',
+  'lib/model/ControllerStorage.ts',
+  'lib/model/HAPFileStorage.ts',
   'lib/camera/CMAFIngest.ts',
   'lib/camera/HDSSnapshotTransport.ts',
   'lib/camera/SecureVideoCredentials.ts',
@@ -165,6 +169,15 @@ async function prepare230() {
     "export * from './SecureVideoController.js'");
   await appendOnce(join(packageRoot, 'dist/lib/controller/index.d.ts'), 'SecureVideoController.js',
     "export * from './SecureVideoController.js';");
+
+  const controllerStorageTypesPath = join(packageRoot, 'dist/lib/model/ControllerStorage.d.ts');
+  let controllerStorageTypes = await readFile(controllerStorageTypesPath, 'utf8');
+  if (!controllerStorageTypes.includes('cancelPendingSave(): void')) {
+    const classMarker = 'export declare class ControllerStorage {';
+    if (!controllerStorageTypes.includes(classMarker)) throw new Error('Cannot locate ControllerStorage declaration');
+    controllerStorageTypes = controllerStorageTypes.replace(classMarker, `${classMarker}\n    cancelPendingSave(): void;`);
+    await writeFile(controllerStorageTypesPath, controllerStorageTypes);
+  }
 
   const cryptoTypesPath = join(packageRoot, 'dist/lib/util/hapCrypto.d.ts');
   const cryptoTypes = await readFile(cryptoTypesPath, 'utf8');
