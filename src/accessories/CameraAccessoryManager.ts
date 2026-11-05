@@ -955,17 +955,22 @@ export class CameraAccessoryManager {
     const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
     accessory.category = 17; // HAP Categories.IP_CAMERA
     const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
-    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'Chrisalvir');
-    info.setCharacteristic(runtime.Characteristic.Model, 'HomeKit 4K Camera');
-    info.setCharacteristic(runtime.Characteristic.SerialNumber, identity.accessoryId.slice(0, 24));
+    const cameraManufacturer = camera.info?.manufacturer?.trim();
+    const cameraModel = camera.info?.model?.trim();
+    const cameraSerial = camera.info?.serialNumber?.trim();
+    const homeKitModel = [cameraManufacturer, cameraModel].filter(Boolean).join(' ') || camera.name;
+    const serialNumber = cameraSerial || identity.accessoryId.slice(0, 24);
+    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'HomeKit 4K Chrisalvir1');
+    info.setCharacteristic(runtime.Characteristic.Model, homeKitModel);
+    info.setCharacteristic(runtime.Characteristic.SerialNumber, serialNumber);
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
-    // Expose both layers that actually implement the accessory. The plugin
-    // version alone hides HAP runtime upgrades (for example 2.2.3 -> 2.3.0)
-    // from Apple Home even though HAP itself bumps the configuration number.
-    // This characteristic is informational and is not part of the accessory
-    // identity/pairing material.
-    const hapVersion = runtime.HAPLibraryVersion();
-    const firmwareRevision = `${buildInfo.packageVersion} / HAP ${hapVersion}`;
+    // HomeKit should show the public plugin version plus the upstream HAP
+    // version. The internal "-homekit4k.1" runtime suffix identifies our
+    // rebased/patched bundle and is intentionally not exposed as product
+    // branding in Apple Home.
+    const hapRuntimeVersion = runtime.HAPLibraryVersion();
+    const hapNodeVersion = hapRuntimeVersion.match(/^\\d+\\.\\d+\\.\\d+/u)?.[0] ?? hapRuntimeVersion;
+    const firmwareRevision = `${buildInfo.packageVersion} HAP Node ${hapNodeVersion}`;
     info.setCharacteristic(runtime.Characteristic.FirmwareRevision, firmwareRevision);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
     const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
@@ -1072,7 +1077,7 @@ export class CameraAccessoryManager {
       }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'accessory-published', cameraId, sourceId,
         message: 'Independent HomeKit IP camera accessory published', details: { sourceId, videoMode,
-          pluginVersion: buildInfo.packageVersion, hapVersion, firmwareRevision,
+          pluginVersion: buildInfo.packageVersion, hapRuntimeVersion, hapNodeVersion, firmwareRevision,
           videoCodec: inspection.codec?.value, width: inspection.width?.value, height: inspection.height?.value,
           audio: videoMode === 'CLASSIC_H264' ? 'H264_NORMALIZED_AUDIO_UNVERIFIED' : 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED',
           processing: 'UNKNOWN_NOT_VERIFIED' } });
