@@ -24,7 +24,6 @@ interface Accessory {
 }
 
 function fixture() {
-  const libRequire = createRequire(join(hapLibRoot, 'Accessory.js'));
   const files = new Map<string, string>();
   const warnings: string[] = [];
   let failure: Error | undefined; let now = 0; let writes = 0; let logThrows = false;
