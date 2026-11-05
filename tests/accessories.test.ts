@@ -285,7 +285,7 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.equal(information.characteristics.get('model')?.value, 'Fixture Fixture model');
     assert.equal(information.characteristics.get('serial')?.value, 'CAM-SERIAL-12345',
       'HomeKit serial number must use the camera serial when Camera.UI exposes it');
-    assert.equal(information.characteristics.get('firmware')?.value, '0.6.31 HAP Node 2.3.0',
+    assert.equal(information.characteristics.get('firmware')?.value, '0.6.32 HAP Node 2.3.0',
       'HomeKit firmware must expose the plugin version plus the clean upstream HAP Node version');
 
     const info = FakeAccessoryInfo.records.values().next().value as FakeAccessoryInfo;
