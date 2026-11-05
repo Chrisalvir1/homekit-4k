@@ -43,7 +43,7 @@ Consulta el [changelog](CHANGELOG.md) para el detalle de cada versión.
 
 ## Requirements and installation
 
-The package declares Camera.UI >=2.3.0 and Node.js >=22.18.0. Starting with
+The package declares Camera.UI >=2.3.0 and Node.js on the supported LTS lines ^22.18.0, ^24 or ^26. Starting with
 0.6.15, npm allows installation on macOS, Windows, and Linux on x64 or ARM64.
 The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
 Intel still need real-host validation before they can be called verified.
