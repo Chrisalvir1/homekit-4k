@@ -28,7 +28,7 @@ jobs:
       id-token: write
     steps:
       - name: Check out release tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.release_tag || github.event.release.tag_name || github.ref }}
 
