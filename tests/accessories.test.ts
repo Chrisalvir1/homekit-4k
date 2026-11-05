@@ -102,7 +102,9 @@ function hostFixture() {
   const detectionEvents = new Observable<{ type: string; event: { id: string; state: string; triggers: Array<{ type: string }> } }>();
   const source = { _id: 'loopback-h264', name: 'Loopback H.264', videoCodec: 'H264',
     generateRTSPUrl: () => 'rtsp://127.0.0.1:18554/camera', createRtpSession: () => ({}) } as unknown as CameraDeviceSource;
-  const camera = { id: 'lab-camera', name: 'Synthetic camera', info: { manufacturer: 'Fixture', model: 'Fixture model' },
+  const camera = { id: 'lab-camera', name: 'Synthetic camera', info: {
+    manufacturer: 'Fixture', model: 'Fixture model', serialNumber: 'CAM-SERIAL-12345',
+  },
     sources: [source], streamSource: source, onPropertyChange: () => cameraChanges, onDetectionEvent: detectionEvents } as unknown as CameraDevice;
   const writes: Array<{ property: string; value: unknown }> = [];
   let currentPosition = { pan: 0.2, tilt: -0.1, zoom: 0.3 };
@@ -279,10 +281,12 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.equal(accessory.displayName, 'Synthetic camera - HomeKit 4K');
     assert.doesNotMatch(accessory.displayName, /[^\p{L}\p{N} '\-.,!?()]/u);
     const information = accessory.services[0]!;
-    assert.equal(information.characteristics.get('manufacturer')?.value, 'Chrisalvir');
-    assert.equal(information.characteristics.get('model')?.value, 'HomeKit 4K Camera');
-    assert.equal(information.characteristics.get('firmware')?.value, '0.6.31 / HAP 2.3.0-homekit4k.1',
-      'HomeKit firmware must expose both the plugin and the bundled HAP runtime version');
+    assert.equal(information.characteristics.get('manufacturer')?.value, 'HomeKit 4K Chrisalvir1');
+    assert.equal(information.characteristics.get('model')?.value, 'Fixture Fixture model');
+    assert.equal(information.characteristics.get('serial')?.value, 'CAM-SERIAL-12345',
+      'HomeKit serial number must use the camera serial when Camera.UI exposes it');
+    assert.equal(information.characteristics.get('firmware')?.value, '0.6.31 HAP Node 2.3.0',
+      'HomeKit firmware must expose the plugin version plus the clean upstream HAP Node version');
 
     const info = FakeAccessoryInfo.records.values().next().value as FakeAccessoryInfo;
     info.setPaired(true); accessory.emit('paired');
