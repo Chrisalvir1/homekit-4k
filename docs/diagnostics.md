@@ -1,10 +1,21 @@
 # Diagnósticos
 
 Cada evento tiene timestamp, severity, component, stage y puede tener cameraId,
-cameraName, sourceId, sessionId, protocol, errorCode y details. Las causas de
-errores se conservan estructuradas y redactadas; los stacks no se exportan.
+cameraName, sourceId, sessionId, protocol, errorCode y details. Las causas y
+stacks de errores se conservan redactados en los logs descargables y en el sink
+de consola; los datos sensibles pasan por SecretRedactor antes de guardarse.
 Un mensaje nativo sin contexto se registra como `origin: unknown`, sin cameraId.
 No se instala un callback global asociado arbitrariamente a la primera cámara.
+
+Retención de logs en vivo (versión 0.6.28): un historial JSONL global y uno
+independiente por cámara, hasta 10.000 eventos por historial, con límite de 4
+MiB por historial y 8 KiB por evento. La vista por cámara está en
+`LOGS Y DIAGNÓSTICO`; la vista combinada está en `DIAGNÓSTICO GLOBAL`. Ambas
+permiten actualizar una vista previa y descargar hasta 10.000 eventos como
+`.log.txt`. El historial vive en memoria y se reinicia cuando el plugin vuelve
+a iniciar. NORMAL, VERBOSE y TRACE controlan el detalle; TRACE desde la interfaz
+dura 30 minutos y luego restaura el modo anterior. Las URLs temporales de
+descarga duran 10 minutos.
 
 Rate limiting: clave por cámara/origen, componente, etapa y código o mensaje
 normalizado. Primera aparición inmediata, resumen como máximo cada 30 segundos

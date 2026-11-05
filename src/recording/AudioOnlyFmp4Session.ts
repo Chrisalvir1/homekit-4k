@@ -60,7 +60,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
   private async spawnFfmpeg(binary: string, options: Fmp4SessionOptions, silentAudioFallback: boolean,
     requestedAudioCodec: CameraUiRtspAudioCodec = this.inputAudioCodec): Promise<void> {
     if (this.stopping) return;
-    const sameSource = Boolean(this.inputOverride) || !this.audioSource || this.audioSource === this.source || (this.audioSource as any)._id === (this.source as any)._id;
+    const sameSource = Boolean(this.inputOverride) || !this.audioSource || this.audioSource === this.source || this.audioSource._id === this.source._id;
     const input = this.inputOverride ?? this.source.generateRTSPUrl({
       video: true, audio: sameSource && this.audioEnabled && !silentAudioFallback
         ? requestedAudioCodec === 'auto' ? true : requestedAudioCodec : false, backchannel: false, gop: false });

@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+interface Info {
+  configHash: string; configVersion: number; lastFirmwareVersion: string;
+  save(): void;
+  addPairedClient(id: string, key: Buffer, permission: number): void;
+  checkForCurrentConfigurationNumberIncrement(configuration: unknown[], firmware?: boolean): boolean;
+}
+interface Accessory {
+  _accessoryInfo: Info;
+  _advertiser: { updateAdvertisement(): void; destroy(): Promise<void> } | undefined;
+  controllerStorage: { cancelPendingSave(): void };
+  internalHAPRepresentation(): unknown[];
+  enqueueConfigurationUpdate(): void;
+  unpublish(): Promise<void>;
+}
+
+function fixture() {
+  const require = createRequire(import.meta.url);
+  const libRequire = createRequire(require.resolve('@homebridge/hap-nodejs/dist/lib/Accessory.js'));
+  const files = new Map<string, string>();
+  const warnings: string[] = [];
+  let failure: Error | undefined; let now = 0; let writes = 0; let logThrows = false;
+  type Timer = { at: number; callback: () => void; unref(): Timer };
+  const timers = new Set<Timer>();
+  function load(path: string, overrides: Record<string, unknown>): Record<string, unknown> {
+    const resolver = createRequire(libRequire.resolve(`./${path}`));
+    const exports = {};
+    runInNewContext(readFileSync(join(process.cwd(), 'vendor/hap-nodejs/dist/lib', path), 'utf8'), {
+      exports, Buffer, process,
+      require: (id: string) => Object.hasOwn(overrides, id) ? overrides[id] : resolver(id),
+      console: { warn(message: string) { if (logThrows) throw new Error('log sink unavailable'); warnings.push(message); } },
+      Date: { now: () => now },
+      setTimeout(callback: () => void, delay: number) {
+        const timer = { at: now + delay, callback, unref() { return this; } };
+        timers.add(timer); return timer;
+      },
+      clearTimeout(timer: Timer) { timers.delete(timer); },
+    }, { filename: path });
+    return exports;
+  }
+  const infoModule = load('model/AccessoryInfo.js', { './HAPStorage': { HAPStorage: { storage: () => ({
+    setItemSync(key: string, value: unknown) { writes++; if (failure) throw failure; files.set(key, JSON.stringify(value)); },
+  }) } } });
+  const InfoClass = infoModule.AccessoryInfo as new (username: string) => Info;
+  const AccessoryClass = load('Accessory.js', { './model/AccessoryInfo': infoModule }).Accessory as new (name: string, uuid: string) => Accessory;
+  function camera(username = 'AA:BB:CC:DD:EE:FF') {
+    const info = new InfoClass(username);
+    info.addPairedClient('test-controller', Buffer.alloc(32, 2), 1);
+    info.save();
+    const accessory = new AccessoryClass('Storage test', '2ed3a4c9-5bb4-408d-90ae-b8d6535c55bd');
+    let version = 1; let advertisements = 0; let cancelled = 0; let destroyed = 0;
+    accessory._accessoryInfo = info;
+    accessory.internalHAPRepresentation = () => [{ aid: 1, services: [{ iid: version, characteristics: [] }] }];
+    accessory.controllerStorage = { cancelPendingSave() { cancelled++; } };
+    accessory._advertiser = { updateAdvertisement() { advertisements++; }, async destroy() { destroyed++; } };
+    return { info, accessory, change(next: number) { version = next; accessory.enqueueConfigurationUpdate(); },
+      advertisements: () => advertisements, cancelled: () => cancelled, destroyed: () => destroyed };
+  }
+  return {
+    camera, files, warnings, writes: () => writes, pending: () => timers.size,
+    nextDelay: () => Math.min(...[...timers].map(timer => timer.at - now)),
+    fail(code: string) { failure = Object.assign(new Error('simulated storage failure'), { code }); },
+    recover() { failure = undefined; }, failLogger() { logThrows = true; },
+    tick(ms: number) {
+      const target = now + ms;
+      for (;;) {
+        const next = [...timers].sort((a, b) => a.at - b.at)[0];
+        if (!next || next.at > target) break;
+        timers.delete(next); now = next.at; next.callback();
+      }
+      now = target;
+    },
+  };
+}
+
+for (const code of ['ENOSPC', 'EDQUOT', 'EIO', 'EROFS', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'EBUSY']) {
+  test(`${code}: configuration save rolls back metadata and later saves/advertises the latest state`, () => {
+    const f = fixture(); const a = f.camera();
+    a.change(1); f.tick(1000);
+    const key = 'AccessoryInfo.AABBCCDDEEFF.json';
+    const before = f.files.get(key)!;
+    const oldHash = a.info.configHash; const oldVersion = a.info.configVersion;
+    const beforeAdvertisements = a.advertisements();
+    f.fail(code); a.change(2);
+    assert.doesNotThrow(() => f.tick(1000));
+    assert.equal(f.files.get(key), before); assert.equal(a.info.configHash, oldHash);
+    assert.equal(a.info.configVersion, oldVersion); assert.equal(a.advertisements(), beforeAdvertisements);
+    assert.equal(f.pending(), 1); assert.equal(f.nextDelay(), 5000);
+    f.tick(2000); for (let version = 3; version < 100; version++) a.change(version);
+    assert.equal(f.pending(), 1); assert.equal(f.nextDelay(), 3000);
+    f.recover(); f.tick(3000);
+    const saved = JSON.parse(f.files.get(key)!);
+    assert.equal(saved.configVersion, oldVersion + 1);
+    assert.deepEqual(saved.pairedClients, JSON.parse(before).pairedClients);
+    assert.notEqual(saved.configHash, oldHash);
+    assert.equal(a.info.checkForCurrentConfigurationNumberIncrement(a.accessory.internalHAPRepresentation()), false);
+    assert.equal(a.advertisements(), beforeAdvertisements + 1); assert.equal(f.pending(), 0);
+    assert.match(f.warnings.at(-1)!, /recovered/);
+  });
+}
+
+test('configuration backoff/warnings stay bounded and another accessory is independent', () => {
+  const f = fixture(); const a = f.camera(); const b = f.camera('11:22:33:44:55:66');
+  f.tick(1000); f.fail('ENOSPC'); a.change(2); f.tick(1000);
+  for (const delay of [5000, 10000, 20000, 40000, 60000, 60000, 60000, 60000]) {
+    assert.equal(f.nextDelay(), delay); f.tick(delay); assert.equal(f.pending(), 1);
+  }
+  assert.equal(f.warnings.length, 2);
+  f.recover(); b.change(2); f.tick(1000);
+  assert.equal(b.advertisements(), 2); assert.equal(f.pending(), 1);
+  f.tick(f.nextDelay()); assert.equal(f.pending(), 0);
+});
+
+test('unpublish cancels configuration/controller retries even if the advertiser destroy fails', async () => {
+  const f = fixture(); const a = f.camera(); f.fail('ENOSPC'); a.change(2); f.tick(1000);
+  a.accessory._advertiser!.destroy = async () => { throw new Error('advertiser shutdown failed'); };
+  await assert.rejects(a.accessory.unpublish(), /shutdown failed/);
+  assert.equal(f.pending(), 0); assert.equal(a.cancelled(), 1);
+  const attempts = f.writes(); f.recover(); a.change(3); f.tick(600_000);
+  assert.equal(f.writes(), attempts);
+});
+
+test('failed firmware metadata saves roll back and direct pairing writes still fail visibly', () => {
+  const f = fixture(); const a = f.camera(); f.fail('ENOSPC');
+  const before = a.info.lastFirmwareVersion;
+  assert.throws(() => a.info.checkForCurrentConfigurationNumberIncrement([], true), { code: 'ENOSPC' });
+  assert.equal(a.info.lastFirmwareVersion, before);
+  a.info.addPairedClient('new-controller', Buffer.alloc(32, 3), 1);
+  assert.throws(() => a.info.save(), { code: 'ENOSPC' });
+  assert.equal(JSON.parse(f.files.get('AccessoryInfo.AABBCCDDEEFF.json')!).pairedClients['new-controller'], undefined);
+});
+
+test('a log sink failure cannot interrupt configuration recovery and unrelated errors are not hidden', () => {
+  const f = fixture(); const a = f.camera(); f.failLogger(); f.fail('ENOSPC');
+  a.change(2); assert.doesNotThrow(() => f.tick(1000));
+  f.recover(); assert.doesNotThrow(() => f.tick(5000)); assert.equal(f.pending(), 0);
+  f.fail('PROGRAMMING_ERROR'); a.change(3);
+  assert.throws(() => f.tick(1000), { code: 'PROGRAMMING_ERROR' });
+});
+
+test('an advertisement failure after a successful save is retried without losing its pending update', () => {
+  const f = fixture(); const a = f.camera();
+  const update = a.accessory._advertiser!.updateAdvertisement;
+  a.accessory._advertiser!.updateAdvertisement = () => { throw Object.assign(new Error('advertiser I/O failure'), { code: 'EIO' }); };
+  a.change(2); assert.doesNotThrow(() => f.tick(1000));
+  const writes = f.writes();
+  a.accessory._advertiser!.updateAdvertisement = update; f.tick(5000);
+  assert.equal(a.advertisements(), 1); assert.equal(f.writes(), writes); assert.equal(f.pending(), 0);
+});

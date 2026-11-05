@@ -16,6 +16,7 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
   };
   const controller = makeSecureVideoController(hap, {
     sensorUuid: hap.uuid.generate('homekit4k-test-sensor'), width: 2560, height: 1440,
+    twoWayAudio: true,
     tiers: [{ identifier: 1, quality: 2, targetAverageBitrate: 2_800, peakBitrate: 3_000,
       width: 2560, height: 1440, frameRate: 30 }],
     webrtc: webRtc, rtp, recordingDelegate: {
@@ -31,9 +32,11 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
   const context = (accessory as unknown as { controllers: Record<string, { controller: unknown }> }).controllers['secure-video'];
   assert.ok(context);
   assert.equal(context.controller, controller);
-  const options = (controller as unknown as { options: { video: { codec: number }; webrtc: { delegate: unknown; maxSessions: number };
+  const options = (controller as unknown as { options: { video: { codec: number }; audio: { twoWayAudio?: boolean }; webrtc: { delegate: unknown; maxSessions: number };
     rtp: { delegate: unknown }; ingest?: unknown } }).options;
   assert.equal(options.video.codec, 2, 'H.265/HEVC is registered in the real HAP controller');
+  assert.equal(options.audio.twoWayAudio, true, 'the HAP controller offers talkback when source capability is confirmed');
+  assert.ok((controller as unknown as { speakerService?: unknown }).speakerService, 'HAP exposes its Speaker service for HomeKit talkback');
   assert.equal(options.webrtc.delegate, webRtc, 'HAP WebRTC signaling resolves to HapWebRtcDelegate');
   assert.equal(options.rtp.delegate, rtp, 'HAP multi-tier RTP resolves to the SRTP media delegate');
   assert.equal(options.ingest, undefined, 'unverified CMAF direct upload stays unadvertised; recording uses HDS');
@@ -48,5 +51,14 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
   webrtc.getCharacteristic(hap.Characteristic.StreamingEnabled).updateValue(true);
   assert.equal(statusActive.value, true, 'WebRTC Status Active re-enables when streaming is enabled');
   assert.equal(options.webrtc.maxSessions, 6, 'the advertised delegate capacity meets Apple’s six-session minimum');
+  const indicator = (controller as unknown as { globalOperatingModeService: InstanceType<typeof hap.Service.CameraGlobalOperatingMode> })
+    .globalOperatingModeService.getCharacteristic(hap.Characteristic.CameraOperatingModeIndicator);
+  indicator.updateValue(hap.Characteristic.CameraOperatingModeIndicator.DISABLE);
+  const saved = controller.serialize();
+  assert.equal(saved?.operatingModeIndicator, hap.Characteristic.CameraOperatingModeIndicator.DISABLE,
+    'HAP controller state must serialize the user-selected indicator setting');
+  controller.deserialize(saved!);
+  assert.equal(indicator.value, false,
+    'HAP controller restores the selected indicator state');
   accessory.removeController(controller);
 });

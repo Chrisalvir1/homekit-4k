@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createSocket, type Socket } from 'node:dgram';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../src/hksv3/LocalRtpDelegate.ts';
+import { SrtpContext } from '../src/hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
 import { addLocalSecureVideoRtpService, decodeLocalRtpControl, decodeLocalRtpSetup,
   encodeLocalAudioTiers, encodeLocalRtpControlResponse, encodeLocalRtpSetupResponse, encodeLocalVideoTiers,
@@ -47,11 +48,17 @@ async function udpReceiver(): Promise<{ socket: Socket; port: number; next(): Pr
   const socket = createSocket('udp4');
   await new Promise<void>(resolve => socket.bind(0, '127.0.0.1', resolve));
   const addressInfo = socket.address();
-  return { socket, port: addressInfo.port, next: () => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { socket.off('message', onMessage); reject(new Error('Timed out waiting for HKSV3 loopback RTP')); }, 1_000);
-    const onMessage = (message: Buffer) => { clearTimeout(timer); resolve(message); };
-    socket.once('message', onMessage);
-  }) };
+  const queued: Buffer[] = []; const waiting: Array<(message: Buffer) => void> = [];
+  socket.on('message', message => { const resolve = waiting.shift(); if (resolve) resolve(message); else queued.push(message); });
+  return { socket, port: addressInfo.port, next: () => {
+    const message = queued.shift();
+    if (message) return Promise.resolve(message);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { const index = waiting.indexOf(onMessage); if (index >= 0) waiting.splice(index, 1); reject(new Error('Timed out waiting for HKSV3 loopback RTP')); }, 1_000);
+      const onMessage = (value: Buffer) => { clearTimeout(timer); resolve(value); };
+      waiting.push(onMessage);
+    });
+  } };
 }
 
 function rtpPacket(payload: Buffer): RtpPacket {
@@ -64,8 +71,10 @@ function rtpPacket(payload: Buffer): RtpPacket {
 }
 function fakeOpusTranscoder(onPacket: (packet: Buffer) => void) {
   return { start: async () => undefined, pushRtp: () => {
-    const packet = Buffer.alloc(15); packet[0] = 0x80; packet[1] = 111; packet.writeUInt16BE(1, 2); packet.writeUInt32BE(960, 4);
-    packet.writeUInt32BE(10, 8); packet.set([0xf8, 0xff, 0xfe], 12); onPacket(packet);
+    for (const [sequence, timestamp] of [[1, 960], [2, 1920]] as const) {
+      const packet = Buffer.alloc(15); packet[0] = 0x80; packet[1] = 111; packet.writeUInt16BE(sequence, 2); packet.writeUInt32BE(timestamp, 4);
+      packet.writeUInt32BE(10, 8); packet.set([0xf8, 0xff, 0xfe], 12); onPacket(packet);
+    }
   }, close: async () => undefined };
 }
 
@@ -178,11 +187,16 @@ test('local delegate starts Camera.UI HEVC/Opus, protects loopback RTP and close
   for (const encoderControl of ['codec', 'width', 'height', 'fps', 'bitrate', 'encoderOptions']) {
     assert.equal(Object.hasOwn(requestedVideo, encoderControl), false, `HEVC passthrough request must omit ${encoderControl}`);
   }
-  const videoReceived = videoOut.next(); const audioReceived = audioOut.next();
+  const videoReceived = videoOut.next(); const audioReceived = audioOut.next(); const secondAudioReceived = audioOut.next();
   videoEvents.emit(rtpPacket(Buffer.from([0x26, 0x01, 0x80]))); audioEvents.emit(rtpPacket(Buffer.from([0xf8, 0xff, 0xfe])));
-  const [protectedVideo, protectedAudio] = await Promise.all([videoReceived, audioReceived]);
+  const [protectedVideo, protectedAudio, protectedAudio2] = await Promise.all([videoReceived, audioReceived, secondAudioReceived]);
   assert.equal(protectedVideo[1]! & 0x7f, 99); assert.equal(protectedVideo.readUInt32BE(8), prepared.videoSSRC); assert.equal(protectedVideo.length, 25);
   assert.equal(protectedAudio[1]! & 0x7f, 111); assert.equal(protectedAudio.readUInt32BE(8), negotiatedAudioSsrc); assert.equal(protectedAudio.length, 25);
+  const audioReceiverSrtp = new SrtpContext(prepared.audio.masterKey, prepared.audio.masterSalt);
+  const clearAudio1 = audioReceiverSrtp.unprotect(protectedAudio);
+  const clearAudio2 = audioReceiverSrtp.unprotect(protectedAudio2);
+  assert.equal((clearAudio2.readUInt32BE(4) - clearAudio1.readUInt32BE(4)) >>> 0, 960,
+    '20 ms Opus RTP timestamps must advance by 960 ticks on the 48 kHz clock');
   assert.equal(videoEvents.size, 1); assert.equal(audioEvents.size, 1);
   const ended = await delegate.control(controlRequest(sessionId, 1));
   assert.equal(readNumber(field(Buffer.from(ended, 'base64'), 2)[0]!), 0);

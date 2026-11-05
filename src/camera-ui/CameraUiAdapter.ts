@@ -18,6 +18,7 @@ import { isVerifiedFixtureEvidence, type VerifiedFixtureEvidence } from '../medi
 export interface MediaLabRunContext { runId: string; attemptId: string }
 export interface CameraVideoSourceRef { sourceId: string; role: VideoSourceRole; roles: VideoSourceRole[]; declaredCodec?: string }
 export interface AudioProbeSummary { codec: string; sampleRate: number; channels: number; payloadType: number }
+export interface BackchannelProbeSummary { supported: boolean; codec?: string; disabled: boolean }
 export type MediaLabStageName = 'FIXTURE_READ' | 'FIXTURE_REALPATH' | 'FIXTURE_STAT' | 'FIXTURE_READ_BYTES' | 'FIXTURE_READ_MANIFEST' | 'FIXTURE_HASH' | 'FIXTURE_EXTRACT' |
   'SOURCE_PROBE' | 'GENERATE_RTSP_URL' | 'RTP_SESSION_CREATE' | 'RTP_START_STREAM' | 'RTP_CAPTURE' |
   'SESSION_CREATE' | 'START_STREAM' | 'WAIT_INIT_SEGMENT' | 'WAIT_FIRST_FRAGMENT' | 'CAPTURE_FRAGMENTS' | 'STOP_SESSION';
@@ -75,6 +76,7 @@ export class CameraUiAdapter {
   private readonly sensorChangeListeners = new Set<() => void>();
   constructor(private readonly api: PluginAPI, private readonly logger: LoggerService) {}
   setObserver(observer: (event: LogInput) => void): void { this.emit = observer; }
+  reportDiagnostic(event: LogInput): void { this.emit(event); }
   onSensorsChanged(listener: () => void): () => void {
     this.sensorChangeListeners.add(listener);
     return () => { this.sensorChangeListeners.delete(listener); };
@@ -269,6 +271,30 @@ export class CameraUiAdapter {
         !Number.isSafeInteger(payloadType) || payloadType < 0 || payloadType > 127) return [];
       return [{ codec: String(track.codec), sampleRate, channels, payloadType }];
     });
+  }
+  /** Explicitly ask Camera.UI/go2rtc to inspect microphone/backchannel support before an HAP service graph is built. */
+  async probeBackchannel(cameraId: string, sourceId: string, options: { signal?: AbortSignal; refresh?: boolean; timeoutMs?: number } = {}): Promise<BackchannelProbeSummary> {
+    const camera = this.assigned.get(cameraId);
+    const source = camera?.sources.find(candidate => candidate._id === sourceId);
+    if (!source) throw new Error('Unknown camera source');
+    const timeoutMs = options.timeoutMs ?? 8_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('Invalid timeout');
+    options.signal?.throwIfAborted();
+    if (this.activeVideoProbes >= 2) throw new Error('Camera.UI probe capacity reached');
+    this.activeVideoProbes++;
+    const operation = Promise.resolve().then(() => source.probeStream(
+      { video: false, audio: false, microphone: true }, options.refresh ?? false));
+    const tracked = operation.finally(() => { this.activeVideoProbes--; });
+    void tracked.catch(() => undefined);
+    await withTimeout(() => tracked, timeoutMs, options.signal);
+    // Camera.UI 2.3.0 applies the go2rtc backchannel offer to this SDK source
+    // while resolving probeStream. Re-read the source from the host-owned camera
+    // object so we do not rely on a stale property snapshot.
+    const current = this.assigned.get(cameraId)?.sources.find(candidate => candidate._id === sourceId);
+    const codec = current?.backchannelAudioCodec;
+    const disabled = current?.backchannelDisabled === true;
+    return { supported: typeof codec === 'string' && codec.length > 0 && !disabled,
+      ...(typeof codec === 'string' && codec.length ? { codec: String(codec) } : {}), disabled };
   }
   /** Bounded video-only packet/box observation through the real Camera.UI SDK; never captures audio or media payloads. */
   async captureVideoMediaSample(cameraId: string, sourceId: string, format: 'RTP' | 'FMP4', codec: 'h264' | 'hevc', durationMs = 5_000,
@@ -551,12 +577,13 @@ export class CameraUiAdapter {
     const text = JSON.stringify(record);
     if (record.severity === 'ERROR') this.logger.error(text);
     else if (record.severity === 'WARN') this.logger.warn(text);
-    else if (record.severity === 'TRACE') this.logger.trace(text);
-    else if (record.severity === 'DEBUG') this.logger.debug(text);
+    // Detailed diagnostics are explicitly opt-in and must remain visible even
+    // when Camera.UI's terminal filters TRACE/DEBUG host logger levels.
+    else if (record.severity === 'TRACE' || record.severity === 'DEBUG') this.logger.log(text);
     else this.logger.log(text);
   }
-  async download(filePath: string, filename: string): Promise<string> {
-    const result = await this.api.downloadManager.createDownload({ filePath, filename, mimeType: 'application/zip',
+  async download(filePath: string, filename: string, mimeType = 'application/zip'): Promise<string> {
+    const result = await this.api.downloadManager.createDownload({ filePath, filename, mimeType,
       ttlMs: 10 * 60_000, cleanup: 'on-download' }); return result.url;
   }
   clear(): void {

@@ -4,8 +4,21 @@ import { AtomicJsonStore, record } from '../persistence/AtomicJsonStore.ts';
 export interface StoredPtzPosition { pan: number; tilt: number; zoom: number }
 export interface StoredPtzPreset { name: string; position: StoredPtzPosition; savedAt: string; includeInPatrol: boolean }
 export type HomeKitVideoMode = 'CLASSIC_H264' | 'HKSV3_LOCAL_HEVC';
+/** Increment when the HEVC/HKSV3 recording defaults need migration. */
+export const HEVC_RECORDING_AUDIO_POLICY_VERSION = 2;
+/** Independent per-codec versions prevent one route's migration from rewriting the other's saved Home setting. */
+export const RECORDING_AUDIO_POLICY_VERSION: Readonly<Record<HomeKitVideoMode, number>> = {
+  CLASSIC_H264: 1,
+  HKSV3_LOCAL_HEVC: HEVC_RECORDING_AUDIO_POLICY_VERSION,
+};
 export interface CameraAccessoryConfig {
   exportEnabled: boolean;
+  /** True only after the user explicitly stopped or unlinked an accessory. */
+  exportStoppedByUser: boolean;
+  /** True after the one-time first-export recording-audio default was applied. */
+  recordingAudioDefaultInitialized: boolean;
+  /** Version of this accessory's current codec recording-audio policy. */
+  recordingAudioPolicyVersion: number;
   sourceId?: string;
   videoMode: HomeKitVideoMode;
   ptzEnabled: boolean;
@@ -17,7 +30,8 @@ export interface CameraAccessoryConfig {
 }
 interface State { schemaVersion: 1; cameras: Record<string, CameraAccessoryConfig> }
 
-const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: true, videoMode: 'CLASSIC_H264', ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
+const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: false, exportStoppedByUser: false, recordingAudioDefaultInitialized: false,
+  recordingAudioPolicyVersion: 0, videoMode: 'CLASSIC_H264', ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
   presets: [null, null, null, null, null],
   tracking: { person: false, animal: false, vehicle: false } });
 
@@ -50,6 +64,18 @@ function decode(value: unknown): State {
     if (!record(raw.tracking) || typeof raw.tracking.person !== 'boolean' || typeof raw.tracking.animal !== 'boolean' ||
       typeof raw.tracking.vehicle !== 'boolean') throw new Error('Invalid tracking flags');
     cameras[cameraId] = { exportEnabled: raw.exportEnabled,
+      // Existing disabled entries with a chosen source represent an explicit
+      // stop; new, never-configured entries remain eligible for auto-export.
+      exportStoppedByUser: typeof raw.exportStoppedByUser === 'boolean' ? raw.exportStoppedByUser
+        : raw.exportEnabled === false && typeof raw.sourceId === 'string' && raw.sourceId.length > 0,
+      // Older saved camera configs predate the default. Initialize HEVC/HKSV3
+      // once after HAP restore, then persist the marker so later user choices stick.
+      recordingAudioDefaultInitialized: typeof raw.recordingAudioDefaultInitialized === 'boolean'
+        ? raw.recordingAudioDefaultInitialized : false,
+      // v2 repairs accessories which the older one-time marker incorrectly
+      // treated as initialized even though HomeKit still had recording audio off.
+      recordingAudioPolicyVersion: typeof raw.recordingAudioPolicyVersion === 'number' && Number.isInteger(raw.recordingAudioPolicyVersion) &&
+        raw.recordingAudioPolicyVersion >= 0 ? raw.recordingAudioPolicyVersion : raw.recordingAudioDefaultInitialized === true ? 1 : 0,
       videoMode: raw.videoMode === 'HKSV3_LOCAL_HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264', ptzEnabled: raw.ptzEnabled,
       patrolEnabled: typeof raw.patrolEnabled === 'boolean' ? raw.patrolEnabled : false,
       ...(typeof raw.sourceId === 'string' && raw.sourceId ? { sourceId: raw.sourceId } : {}), presets,

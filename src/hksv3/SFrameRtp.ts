@@ -73,7 +73,7 @@ export class SFrameRtpPacketizer {
     if (!Number.isInteger(options.ssrc) || options.ssrc < 0 || options.ssrc > 0xffff_ffff) throw new RangeError('SSRC must be uint32');
     if (!Number.isInteger(options.payloadType) || options.payloadType < 0 || options.payloadType > 127) throw new RangeError('RTP payload type must be 0..127');
   }
-  packetize(ciphertext: Buffer, timestamp: number): RtpPacket[] {
+  packetize(ciphertext: Buffer, timestamp: number, marker = true): RtpPacket[] {
     const max = this.options.maxPayload ?? 1200;
     if (!Number.isInteger(max) || max < 64 || max > 65_507) throw new RangeError('Invalid SFrame RTP MTU');
     const fragmentBytes = max - 1;
@@ -81,7 +81,7 @@ export class SFrameRtpPacketizer {
     for (let offset = 0; offset < ciphertext.length; offset += fragmentBytes) {
       const end = Math.min(ciphertext.length, offset + fragmentBytes);
       const descriptor = (offset === 0 ? 0x80 : 0) | (end === ciphertext.length ? 0x40 : 0);
-      const header = new RtpHeader({ version: 2, marker: end === ciphertext.length, payloadType: this.options.payloadType,
+      const header = new RtpHeader({ version: 2, marker: marker && end === ciphertext.length, payloadType: this.options.payloadType,
         sequenceNumber: this.sequence, timestamp: timestamp >>> 0, ssrc: this.options.ssrc });
       this.sequence = (this.sequence + 1) & 0xffff;
       packets.push(new RtpPacket(header, Buffer.concat([Buffer.from([descriptor]), ciphertext.subarray(offset, end)])));

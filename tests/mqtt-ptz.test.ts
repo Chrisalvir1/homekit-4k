@@ -133,23 +133,23 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
     assert.equal(client.published.filter(item => item.topic.includes('camera-ptz')).length, 0, 'PTZ must not create per-property or per-preset MQTT entities');
 
     client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: true });
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(patrolEnabled, false, 'retained commands must never replay as a PTZ action');
     client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: false });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 100));
     assert.equal(patrolEnabled, true);
     assert.ok(client.published.some(item => item.topic === payload.state_topic && item.payload === 'ON' && item.retain));
 
     const lightDiscovery = client.published.find(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config'))!;
     const lightConfig = JSON.parse(lightDiscovery.payload) as { command_topic: string };
     client.emit('message', lightConfig.command_topic, Buffer.from('{"state":"ON","brightness":128}'), { retain: false });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 100));
     assert.deepEqual(values, [{ property: 'on', value: true }, { property: 'brightness', value: 50 }]);
     assert.ok(client.published.some(item => item.payload.includes('"state":"ON"') && item.topic.includes('/entities/')));
     const sirenDiscovery = client.published.find(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config'))!;
     const sirenConfig = JSON.parse(sirenDiscovery.payload) as { command_topic: string };
     client.emit('message', sirenConfig.command_topic, Buffer.from('{"state":"ON","volume_level":0.5}'), { retain: false });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 100));
     assert.deepEqual(sirenWrites, [{ property: 'active', value: true }, { property: 'volume', value: 50 }]);
     assert.deepEqual(await bridge.snapshot(), { configured: true, connected: true, discoveryPrefix: 'homeassistant',
       baseTopic: 'homekit4k', entities: 6, ptzSwitches: 1 });

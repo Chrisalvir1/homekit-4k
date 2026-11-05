@@ -26,6 +26,7 @@ import { brandedHomeKitPlaceholderQr, type CameraAccessoryManager, type PairingV
 import type { HomeKitVideoMode } from '../accessories/AccessoryConfigStore.ts';
 import type { MqttPtzBridge } from '../mqtt/MqttPtzBridge.ts';
 import type { MqttSettings } from '../mqtt/MqttSettingsStore.ts';
+import type { DiagnosticMode } from '../types/diagnostics.ts';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
 import { withTimeout } from '../sessions/resilience.ts';
 import { TimeoutError } from '../errors/errors.ts';
@@ -40,6 +41,7 @@ const fixtureSpecifications: Record<string, { codec: 'h264' | 'hevc'; width: num
 export class AdminController {
   readonly runtime = runtimeMetadata();
   private downloadUrl = '';
+  private readonly logDownloadUrls = new Map<string, string>();
   private readonly mediaSamples: VideoMediaLabSample[] = [];
   private readonly mediaLabJobs: MediaLabJob[] = [];
   private readonly mediaLabAttempts: MediaLabAttempt[] = [];
@@ -440,13 +442,41 @@ export class AdminController {
   }
   async exportBundle(): Promise<void> {
     const bundle = await this.exporter.export(await this.snapshot(), this.diagnostics.limited.snapshot());
-    this.downloadUrl = await this.host.download(bundle.filePath, bundle.filename);
+    this.downloadUrl = await this.downloadExport(bundle.filePath, bundle.filename);
+  }
+  private async downloadExport(filePath: string, filename: string, mimeType?: string): Promise<string> {
+    try { return await this.host.download(filePath, filename, mimeType); }
+    catch (error) {
+      // Without a registered download, the host cannot enforce its cleanup TTL.
+      try { await this.exporter.discard(filePath); }
+      catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Diagnostic download registration and cleanup failed'); }
+      throw error;
+    }
   }
   getDownloadUrl(): string { return this.downloadUrl; }
-  async checkForGitHubUpdate() {
-    return this.version.checkForGitHubUpdate();
+  diagnosticMode(cameraId?: string): DiagnosticMode { return this.diagnostics.modes.get(cameraId); }
+  async setDiagnosticMode(mode: DiagnosticMode, cameraId?: string): Promise<void> {
+    this.diagnostics.modes.set(mode, cameraId, mode === 'TRACE' ? 30 : undefined);
+    await this.diagnostics.persistModes();
+    this.diagnostics.logger.log({ severity: 'INFO', component: 'diagnostics', stage: 'mode-changed', cameraId,
+      message: `Diagnostic mode set to ${mode}`, details: { mode, traceExpiresMinutes: mode === 'TRACE' ? 30 : undefined } });
   }
-  async applyUpdateFromGitHub() {
-    return this.version.applyUpdateFromGitHub();
+  diagnosticLog(cameraId?: string, limit = 150): string {
+    const lines = this.diagnostics.logs.lines(cameraId, limit);
+    if (!lines.length) return 'Todavía no hay eventos registrados para esta vista.';
+    const text = lines.join('\n');
+    return text.length > 64_000 ? `[Mostrando el final de ${lines.length} eventos]\n${text.slice(-64_000)}` : text;
+  }
+  diagnosticLogDownloadUrl(cameraId?: string): string { return this.logDownloadUrls.get(cameraId ?? '*') ?? ''; }
+  async downloadDiagnosticLog(cameraId?: string): Promise<string> {
+    const lines = this.diagnostics.logs.lines(cameraId, 10_000);
+    if (!lines.length) throw new Error('Todavía no hay eventos registrados para descargar.');
+    const scope = cameraId ? `camera-${cameraId}` : 'all-cameras';
+    const { filePath, filename } = await this.exporter.exportLog(`${lines.join('\n')}\n`, `homekit4k-${scope}.log.txt`);
+    // Serve diagnostic text as a binary attachment so Safari does not render
+    // the log inline in a tab instead of saving the requested .log.txt file.
+    const url = await this.downloadExport(filePath, filename, 'application/octet-stream');
+    this.logDownloadUrls.set(cameraId ?? '*', url);
+    return url;
   }
 }

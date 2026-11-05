@@ -45,6 +45,20 @@ test('per-camera Hub form provides QR and PIN automatically on camera load', asy
   assert.equal(await pin.onGet?.(), '111-22-333');
 });
 
+test('per-camera Hub form explains the confirmed H.264 2K conversion plan', async () => {
+  const schemas = cameraSettingsSchema(mockCamera('two-k-h264'), {
+    snapshot: async () => ({ accessories: [{ cameraId: 'two-k-h264', videoMode: 'CLASSIC_H264', videoCodec: 'H264', width: 2560, height: 1440 }] }),
+  } as never, async () => undefined);
+  const plan = schemas.find(item => item.key === 'homekit4kVideoCompatibility');
+  assert.ok(plan?.type === 'string');
+  if ('onGet' in plan && typeof plan.onGet === 'function') {
+    const message = await plan.onGet();
+    assert.match(String(message), /2560×1440/);
+    assert.match(String(message), /1920×1080/);
+    assert.match(String(message), /H\.265\/HEVC/);
+  }
+});
+
 test('brandedHomeKitPlaceholderQr generates valid SVG data URIs with appropriate badges and styling', () => {
   const configuring = brandedHomeKitPlaceholderQr('CONFIGURANDO', ['Iniciando...'], 'CONFIGURANDO', 'Test Cam', 'info');
   assert.match(configuring, /^data:image\/svg\+xml;base64,/);

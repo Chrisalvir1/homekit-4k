@@ -1,16 +1,43 @@
-import type { CameraDevice, JsonSchema } from '@camera.ui/sdk';
+import type { CameraDevice, DeviceStorage, JsonSchema } from '@camera.ui/sdk';
 import type { AdminController } from '../admin/AdminController.ts';
+
+function videoCompatibilityMessage(view: { videoMode?: string; videoCodec?: string; width?: number; height?: number; sourceWidth?: number; sourceHeight?: number } | undefined): string {
+  const sourceWidth = view?.sourceWidth ?? view?.width;
+  const sourceHeight = view?.sourceHeight ?? view?.height;
+  if (!view?.videoCodec || !sourceWidth || !sourceHeight) {
+    return 'La fuente todavía no tiene un códec y resolución confirmados. Camera.UI volverá a sondearla tras una reconexión; no se cambia el emparejamiento HomeKit.';
+  }
+  const size = `${sourceWidth}×${sourceHeight}`;
+  if (view.videoMode === 'HKSV3_LOCAL_HEVC') {
+    return `Detectado: ${view.videoCodec} ${size}. Plan activo: HEVC/H.265 en passthrough para Live y HKSV3; solo se normaliza el audio.`;
+  }
+  if (sourceWidth <= 1920 && sourceHeight <= 1080) {
+    return `Detectado: ${view.videoCodec} ${size}. Plan activo: H.264 en passthrough para Live y HKSV; solo se normaliza el audio.`;
+  }
+  return `Detectado: ${view.videoCodec} ${size}. Plan activo: H.264 se convierte a 1920×1080 cuando Apple Home inicia Live/HKSV. Para conservar 2K/4K sin convertir vídeo, cambia la fuente a H.265/HEVC; al confirmarlo Camera.UI, el plugin reconstruirá automáticamente la ruta HKSV3 y conservará el emparejamiento.`;
+}
 
 /** Camera.UI's supported per-camera Hub form, including this camera's branded QR. */
 export function cameraSettingsSchema(
   camera: CameraDevice,
   admin: AdminController,
   publish: (sourceId: string) => Promise<void>,
+  getStorage: () => DeviceStorage | undefined = () => undefined,
 ): JsonSchema[] {
   const sources = camera.sources.map(source => source._id);
   const selected = camera.streamSource?._id ?? sources[0] ?? '';
 
   return [
+    {
+      type: 'string',
+      key: 'homekit4kVideoCompatibility',
+      title: 'Plan de video HomeKit',
+      group: 'HOMEKIT 4K',
+      readonly: true,
+      store: false,
+      description: 'Muestra el códec y la resolución confirmados por Camera.UI, y la ruta que usará HomeKit cuando inicie una sesión.',
+      onGet: async () => videoCompatibilityMessage((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id)),
+    },
     {
       type: 'string',
       key: 'homekit4kSource',
@@ -35,7 +62,8 @@ export function cameraSettingsSchema(
       readonly: true,
       store: false,
       description: 'Publicación, emparejamiento y estado en vivo de esta cámara en Apple Home.',
-      onGet: async () => JSON.stringify((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id) ?? { cameraId: camera.id, published: true, status: 'PUBLISHING_OR_ACTIVE' }, null, 2),
+      onGet: async () => JSON.stringify((await admin.snapshot()).accessories.find(item => item.cameraId === camera.id) ??
+        { cameraId: camera.id, published: false, paired: false, status: 'NOT_PUBLISHED' }, null, 2),
     },
     {
       type: 'string',
@@ -57,6 +85,96 @@ export function cameraSettingsSchema(
       store: false,
       description: 'Código manual independiente de 8 dígitos para enlazar en Apple Home si no se usa el QR.',
       onGet: async () => (await admin.accessoryPairing(camera.id))?.manualCode ?? '--- -- ---',
+    },
+    {
+      type: 'submit',
+      key: 'homekit4kRetryPublication',
+      title: 'Reintentar sondeo y publicación',
+      group: 'HOMEKIT 4K',
+      description: 'Vuelve a detectar el códec y la resolución de la fuente seleccionada. Si el accesorio no está emparejado, genera un QR nuevo al publicarlo.',
+      onClick: async () => {
+        if (!selected) throw new Error('Esta cámara no tiene una fuente de video seleccionable.');
+        await admin.enableHomeKitCamera(camera.id, selected);
+        return { toast: { type: 'success', message: 'Accesorio publicado. Revisa el estado y el QR de HomeKit.' } };
+      },
+    },
+    {
+      type: 'string',
+      key: 'homekit4kDiagnosticMode',
+      title: 'Detalle del log de esta cámara',
+      group: 'LOGS Y DIAGNÓSTICO',
+      enum: ['NORMAL', 'VERBOSE', 'TRACE'],
+      enumLabels: { NORMAL: 'Normal', VERBOSE: 'Detallado', TRACE: 'Trazado (30 min)' },
+      store: false,
+      description: 'VERBOSE añade etapas internas. TRACE registra eventos de bajo nivel durante 30 minutos y vuelve al nivel anterior automáticamente.',
+      onGet: async () => admin.diagnosticMode(camera.id),
+      onSet: async value => admin.setDiagnosticMode(value as 'NORMAL' | 'VERBOSE' | 'TRACE', camera.id),
+    },
+    {
+      type: 'string',
+      key: 'homekit4kDiagnosticLogPreview',
+      title: 'Eventos recientes en vivo',
+      group: 'LOGS Y DIAGNÓSTICO',
+      format: 'textarea',
+      readonly: true,
+      store: false,
+      description: 'Muestra los últimos eventos de esta cámara al abrir o actualizar esta vista. Para observarlos al instante, activa TRACE y consulta la consola del plugin en Camera.UI.',
+      onGet: async () => admin.diagnosticLog(camera.id, 100),
+    },
+    {
+      type: 'button',
+      key: 'homekit4kRefreshCameraLog',
+      title: 'Actualizar eventos recientes',
+      group: 'LOGS Y DIAGNÓSTICO',
+      color: 'info',
+      description: 'Actualiza la muestra visible sin cambiar el nivel de diagnóstico.',
+      onSet: async () => getStorage()?.changeSchema('homekit4kDiagnosticLogPreview', {
+        type: 'string', key: 'homekit4kDiagnosticLogPreview', title: 'Eventos recientes en vivo',
+        group: 'LOGS Y DIAGNÓSTICO', format: 'textarea', readonly: true, store: false,
+        defaultValue: admin.diagnosticLog(camera.id, 100),
+        description: 'Últimos eventos de esta cámara. Pulsa Actualizar para renovar esta muestra; TRACE también se muestra al instante en la consola del plugin.',
+        onGet: async () => admin.diagnosticLog(camera.id, 100),
+      }),
+    },
+    {
+      type: 'submit',
+      key: 'homekit4kDownloadCameraLog',
+      title: 'Descargar log de esta cámara (.log.txt)',
+      group: 'LOGS Y DIAGNÓSTICO',
+      description: 'Genera un archivo con hasta los últimos 10.000 eventos atribuidos a esta cámara.',
+      onClick: async () => {
+        const url = await admin.downloadDiagnosticLog(camera.id);
+        await getStorage()?.changeSchema('homekit4kCameraLogDownloadUrl', {
+          type: 'string', key: 'homekit4kCameraLogDownloadUrl', title: 'URL de la última descarga',
+          group: 'LOGS Y DIAGNÓSTICO', format: 'textarea', readonly: true, store: false,
+          defaultValue: url, description: 'URL temporal para abrir o copiar la descarga; vence en 10 minutos.',
+          onGet: async () => admin.diagnosticLogDownloadUrl(camera.id),
+        });
+        return { toast: { type: 'success', message: `Descarga lista. Abre esta URL: ${url}` } };
+      },
+    },
+    {
+      type: 'string',
+      key: 'homekit4kCameraLogDownloadUrl',
+      title: 'URL de la última descarga',
+      group: 'LOGS Y DIAGNÓSTICO',
+      format: 'textarea',
+      readonly: true,
+      store: false,
+      description: 'URL temporal para abrir o copiar la descarga; vence en 10 minutos.',
+      onGet: async () => admin.diagnosticLogDownloadUrl(camera.id),
+    },
+    {
+      type: 'submit',
+      key: 'homekit4kUnlink',
+      title: 'Restablecer vínculo y generar QR',
+      group: 'EMPAREJAMIENTO',
+      color: 'warn',
+      description: 'Primero elimina esta cámara desde la app Casa de Apple. Después, este botón borra el vínculo local, vuelve a publicar el accesorio y genera un nuevo QR.',
+      onClick: async () => {
+        await admin.unlinkHomeKitCamera(camera.id);
+        return { toast: { type: 'success', message: 'Accesorio republicado. El nuevo QR está disponible arriba.' } };
+      },
     },
     {
       type: 'submit',

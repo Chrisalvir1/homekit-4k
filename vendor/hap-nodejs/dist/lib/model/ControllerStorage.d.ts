@@ -18,8 +18,13 @@ export declare class ControllerStorage {
     private linkedAccessories?;
     private queuedSaveTimeout?;
     private queuedSaveTime?;
+    private saveRetryDelay;
+    private saveWarningTime?;
     constructor(accessory: Accessory);
     private enqueueSaveRequest;
+    private reportPersistence;
+    /** Cancels background persistence before an accessory is disposed/unlinked. */
+    cancelPendingSave(): void;
     /**
      * Links a bridged accessory to the ControllerStorage of the bridge accessory.
      *

@@ -28,18 +28,33 @@ export class NativeVideoEngine {
       let probe: ProbeStream | undefined;
       let status: VideoSourceInspection['probeStatus'] = 'NOT_REQUESTED';
       const warnings: string[] = [];
+      let probeStartedAt = this.now();
       if (options.probeSourceId === source.sourceId) {
+        probeStartedAt = this.now();
+        this.host.reportDiagnostic({ severity: 'DEBUG', component: 'camera-ui', stage: 'video-source-probe-start',
+          cameraId, sourceId: source.sourceId, message: 'Starting Camera.UI video source probe',
+          details: { refresh: options.refresh ?? false, declaredCodec: source.declaredCodec ?? 'UNKNOWN' } });
         try {
           probe = await this.host.probeVideoSource(cameraId, source.sourceId, { signal: options.signal, refresh: options.refresh });
           status = probe ? probe.video.length ? 'AVAILABLE' : 'UNAVAILABLE' : 'UNAVAILABLE';
         } catch (error) {
           status = error instanceof Error && error.name === 'TimeoutError' ? 'TIMED_OUT' : 'FAILED';
           warnings.push(status === 'TIMED_OUT' ? 'Probe wait timed out; Camera.UI controls the underlying probe lifetime.' : 'Camera.UI probe failed; error details were omitted from video metadata.');
+          this.host.reportDiagnostic({ severity: status === 'TIMED_OUT' ? 'WARN' : 'ERROR', component: 'camera-ui',
+            stage: 'video-source-probe-failed', cameraId, sourceId: source.sourceId,
+            message: error instanceof Error ? error.message : 'Camera.UI video source probe failed',
+            details: { status, refresh: options.refresh ?? false, durationMs: Math.max(0, this.now() - probeStartedAt), error } });
         }
       }
       let value = this.inspector.inspect({ sourceId: source.sourceId, role: source.role, roles: source.roles,
         declaredCodec: source.declaredCodec, probe });
       if (status !== value.probeStatus || warnings.length) value = { ...value, probeStatus: status, warnings: [...value.warnings, ...warnings] };
+      if (options.probeSourceId === source.sourceId) this.host.reportDiagnostic({
+        severity: status === 'AVAILABLE' && value.codec?.provenance === 'PROBED' ? 'DEBUG' : 'WARN',
+        component: 'media', stage: 'video-source-probe-result', cameraId, sourceId: source.sourceId,
+        message: 'Camera.UI video source probe completed', details: { durationMs: Math.max(0, this.now() - probeStartedAt),
+          declaredCodec: source.declaredCodec ?? 'UNKNOWN', probeStatus: value.probeStatus, codec: value.codec,
+          width: value.width, height: value.height, fps: value.fps, warnings: value.warnings } });
       if (status !== 'FAILED' && status !== 'TIMED_OUT') this.setCache(key, value);
       inspected.push(value);
     }

@@ -24,6 +24,7 @@ export class RateLimitedLogger {
       this.logger.log(safe);
       return;
     }
+    this.logger.captureEvent(safe);
     group.last = now; group.count++;
     if (now - group.reportedAt >= this.windowMs && group.count > group.emitted) this.emit(group);
   }

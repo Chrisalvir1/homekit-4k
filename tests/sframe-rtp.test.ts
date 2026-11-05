@@ -29,6 +29,13 @@ test('SFrame RTP packetizer/depacketizer preserves ciphertext across fragments',
   assert.deepEqual(decoded, ciphertext);
 });
 
+test('SFrame RTP audio packetizer preserves a false source marker', () => {
+  const packetizer = new SFrameRtpPacketizer({ ssrc: 0x12345678, payloadType: 111, maxPayload: 1200 });
+  const packets = packetizer.packetize(Buffer.alloc(64, 1), 48_000, false);
+  assert.equal(packets.length, 1);
+  assert.equal(packets[0]!.header.marker, false);
+});
+
 test('H264 FU-A access unit is reconstructed and malformed aggregation is discarded', () => {
   const assembler = new VideoAccessUnitAssembler('H264');
   assert.equal(assembler.push(new RtpPacket(new RtpHeader({ version: 2, marker: false, payloadType: 96,

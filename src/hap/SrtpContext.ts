@@ -40,6 +40,10 @@ export class SrtpContext {
   private roc = 0;
   private highestSequence?: number;
   private srtcpIndex = 0;
+  private receiveRoc = 0;
+  private receiveHighestSequence?: number;
+  private receiveHighestIndex?: bigint;
+  private receiveReplayWindow = 0n;
 
   constructor(masterKey: Buffer, masterSalt: Buffer) {
     if (masterKey.length !== 16 || masterSalt.length !== 14) throw new RangeError('SRTP AES-128 requires a 16-byte master key and 14-byte master salt');
@@ -70,6 +74,43 @@ export class SrtpContext {
     return Buffer.concat([protectedPacket, tag]);
   }
 
+  /** Authenticate and decrypt one inbound SRTP RTP packet (RFC 3711, 80-bit tag). */
+  unprotect(rtpPacket: Buffer): Buffer {
+    const payloadOffset = this.payloadOffset(rtpPacket);
+    if (rtpPacket.length < payloadOffset + AUTH_TAG_BYTES) throw new RangeError('SRTP packet is shorter than its authentication tag');
+    const body = rtpPacket.subarray(0, rtpPacket.length - AUTH_TAG_BYTES);
+    const sequence = body.readUInt16BE(2);
+    const ssrc = body.readUInt32BE(8);
+    const highest = this.receiveHighestSequence;
+    let roc = this.receiveRoc;
+    if (highest !== undefined) {
+      if (highest > 0x8000 && sequence < 0x8000 && highest - sequence > 0x8000) roc++;
+      else if (highest < 0x8000 && sequence > 0x8000 && sequence - highest > 0x8000) roc = Math.max(0, roc - 1);
+    }
+    const rocBytes = Buffer.alloc(4); rocBytes.writeUInt32BE(roc);
+    const expected = createHmac('sha1', this.authenticationKey).update(body).update(rocBytes).digest().subarray(0, AUTH_TAG_BYTES);
+    if (!expected.equals(rtpPacket.subarray(rtpPacket.length - AUTH_TAG_BYTES))) throw new Error('SRTP authentication failed');
+    const packetIndex = (BigInt(roc) << 16n) | BigInt(sequence);
+    if (packetIndex > MAX_PACKET_INDEX) throw new RangeError('SRTP packet index exhausted');
+    const highestIndex = this.receiveHighestIndex;
+    const replayDistance = highestIndex === undefined || packetIndex > highestIndex ? undefined : highestIndex - packetIndex;
+    if (replayDistance !== undefined && (replayDistance >= 64n || (this.receiveReplayWindow & (1n << replayDistance)) !== 0n)) {
+      throw new Error('SRTP replayed or stale packet rejected');
+    }
+    const result = Buffer.from(body);
+    aesCtr(this.encryptionKey, this.packetIv(this.sessionSalt, ssrc, packetIndex), body.subarray(payloadOffset)).copy(result, payloadOffset);
+    if (highestIndex === undefined) { this.receiveHighestIndex = packetIndex; this.receiveReplayWindow = 1n; }
+    else if (packetIndex > highestIndex) {
+      const distance = packetIndex - highestIndex;
+      this.receiveReplayWindow = distance >= 64n ? 1n : ((this.receiveReplayWindow << distance) | 1n) & ((1n << 64n) - 1n);
+      this.receiveHighestIndex = packetIndex;
+    } else this.receiveReplayWindow |= 1n << replayDistance!;
+    if (highest === undefined || roc > this.receiveRoc || (roc === this.receiveRoc && sequence > highest)) {
+      this.receiveRoc = roc; this.receiveHighestSequence = sequence;
+    }
+    return result;
+  }
+
   protectRtcp(rtcpPacket: Buffer): Buffer {
     if (rtcpPacket.length < 8 || rtcpPacket[0]! >> 6 !== 2) throw new RangeError('Invalid RTCP v2 packet');
     const ssrc = rtcpPacket.readUInt32BE(4);
@@ -92,6 +133,10 @@ export class SrtpContext {
     this.roc = 0;
     this.highestSequence = undefined;
     this.srtcpIndex = 0;
+    this.receiveRoc = 0;
+    this.receiveHighestSequence = undefined;
+    this.receiveHighestIndex = undefined;
+    this.receiveReplayWindow = 0n;
   }
 
   private packetIv(saltBytes: Buffer, ssrc: number, packetIndex: bigint): Buffer {

@@ -1,5 +1,6 @@
-import { readFile, writeFile, cp, mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, writeFile, cp, mkdir, rm, lstat, realpath } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -44,6 +45,62 @@ await rm(bundlePackageRoot, { recursive: true, force: true });
 await mkdir(bundlePackageRoot, { recursive: true });
 for (const file of ['package.json', 'LICENSE', 'README.md']) await cp(join(packageRoot, file), join(bundlePackageRoot, file));
 await cp(join(packageRoot, 'dist'), join(bundlePackageRoot, 'dist'), { recursive: true });
+// Camera.UI executes `npm install` before it extracts bundle.zip. Ship the
+// complete, already-resolved HAP runtime dependency tree inside the ZIP so a
+// plugin install never needs the user's global npm cache. The workspace uses
+// pnpm symlinks, therefore `dereference` is essential: the ZIP must contain
+// the package files rather than symlinks to this development machine.
+const installedHapLink = fileURLToPath(new URL('../node_modules/@homebridge/hap-nodejs/', import.meta.url));
+const installedHapRoot = await realpath(installedHapLink);
+try {
+  if (!(await lstat(installedHapRoot)).isDirectory()) throw new Error('not a directory');
+} catch {
+  throw new Error('Pinned HAP runtime is missing; run pnpm install before bundling.');
+}
+
+// pnpm stores packages in a virtual directory containing symlinks. A blind
+// copy preserves an incomplete tree: transitive modules such as source-map
+// remain outside the ZIP. Resolve every package from its real package root and
+// materialize the complete production dependency graph in the same layout
+// Node will use once Camera.UI extracts bundle.zip.
+const copied = new Set();
+async function copyDependencies(sourceRoot, destinationRoot) {
+  const sourceManifest = JSON.parse(await readFile(join(sourceRoot, 'package.json'), 'utf8'));
+  const dependencyNames = Object.keys({ ...sourceManifest.dependencies, ...sourceManifest.optionalDependencies });
+  const resolver = createRequire(join(sourceRoot, 'package.json'));
+  for (const name of dependencyNames) {
+    let dependencyEntry;
+    try {
+      dependencyEntry = resolver.resolve(name);
+    } catch (error) {
+      if (sourceManifest.optionalDependencies?.[name]) continue;
+      throw new Error(`Cannot resolve bundled HAP dependency ${name} from ${sourceManifest.name}: ${error.message}`);
+    }
+    let dependencySource = dirname(dependencyEntry);
+    for (;;) {
+      try {
+        const manifest = JSON.parse(await readFile(join(dependencySource, 'package.json'), 'utf8'));
+        if (manifest.name === name) break;
+      } catch { /* Continue walking to the package root. */ }
+      const parent = dirname(dependencySource);
+      if (parent === dependencySource) throw new Error(`Cannot find package root for ${name}`);
+      dependencySource = parent;
+    }
+    dependencySource = await realpath(dependencySource);
+    const dependencyDestination = join(destinationRoot, 'node_modules', ...name.split('/'));
+    const identity = `${dependencySource}\u0000${dependencyDestination}`;
+    if (copied.has(identity)) continue;
+    copied.add(identity);
+    await cp(dependencySource, dependencyDestination, {
+      recursive: true,
+      dereference: true,
+      preserveTimestamps: true,
+      filter: candidate => basename(candidate) !== 'node_modules',
+    });
+    await copyDependencies(dependencySource, dependencyDestination);
+  }
+}
+await copyDependencies(installedHapRoot, bundlePackageRoot);
 console.log('Prepared pinned HAP runtime crypto provider:', JSON.stringify({
   upstream: 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
   runtimePackage: '2.2.3-homekit4k.2',
