@@ -66,6 +66,7 @@ import { CMAFIngest } from "../camera/CMAFIngest";
 import { createClientCSR, generateClientKey } from "../camera/SecureVideoCredentials";
 import { HDSSnapshotTransport } from "../camera/HDSSnapshotTransport";
 import { EventTriggerOption, RecordingManagement } from "../camera/RecordingManagement";
+import { RTPStreamManagement } from "../camera/RTPStreamManagement";
 import { Characteristic, CharacteristicEventTypes, Perms } from "../Characteristic";
 import { DataStreamManagement } from "../datastream";
 import {
@@ -76,6 +77,7 @@ import {
   CameraKeyManagement,
   CameraMotionZones,
   CameraMultiTierRTPStreamManagement,
+  CameraRTPStreamManagement,
   CameraOperatingMode,
   CameraRecordingManagement,
   CameraWebRTCStreamManagement,
@@ -96,8 +98,9 @@ import type { CharacteristicChange } from "../Characteristic";
 import type { CMAFMediaDescription } from "../camera/CMAFIngest";
 import type { SecureVideoSnapshotHandler } from "../camera/HDSSnapshotTransport";
 import type { CameraRecordingOptions, RecordingManagementState } from "../camera/RecordingManagement";
+import type { CameraStreamingOptions } from "../camera/RTPStreamManagement";
 import type { HAPConnection } from "../util/eventedhttp";
-import type { CameraRecordingDelegate } from "./CameraController";
+import type { CameraRecordingDelegate, CameraStreamingDelegate } from "./CameraController";
 
 const debug = createDebug("HAP-NodeJS:SecureVideo:Controller");
 
@@ -320,6 +323,9 @@ export interface SecureVideoControllerOptions {
    * camera tile in the Home app) and, on iOS 27, over the HDS `ipcamera.snapshot` relay. Without it both are rejected.
    */
   snapshot?: SecureVideoSnapshotHandler;
+  /** Keeps the classic HomeKit RTP service available alongside WebRTC/Multi-Tier RTP for compatibility. */
+  streamingDelegate?: CameraStreamingDelegate;
+  streamingOptions?: CameraStreamingOptions;
 }
 
 /**
@@ -346,6 +352,7 @@ export interface SecureVideoControllerServiceMap extends ControllerServiceMap {
   motionZones?: CameraMotionZones;
   multiTierStreamManagement?: CameraMultiTierRTPStreamManagement;
   webrtcStreamManagement?: CameraWebRTCStreamManagement;
+  streamManagement0?: CameraRTPStreamManagement;
   recordingManagement?: CameraRecordingManagement;
   cameraOperatingMode?: CameraOperatingMode;
   dataStreamTransportManagement?: DataStreamTransportManagement;
@@ -425,6 +432,7 @@ export class SecureVideoController extends EventEmitter
   public motionZonesService?: CameraMotionZones;
   public multiTierStreamManagementService?: CameraMultiTierRTPStreamManagement;
   public webrtcStreamManagementService?: CameraWebRTCStreamManagement;
+  private streamManagement?: RTPStreamManagement;
   public recordingManagement?: RecordingManagement;
   public bufferManagementService?: CameraBufferManagement;
   public keyManagementService?: CameraKeyManagement;
@@ -650,6 +658,7 @@ export class SecureVideoController extends EventEmitter
     webrtc.setCharacteristic(Characteristic.WebRTCSupportedVideoStreamTiers, videoTiers);
     webrtc.setCharacteristic(Characteristic.WebRTCSupportedAudioStreamTiers, audioTiers);
     webrtc.setCharacteristic(Characteristic.WebRTCNumberOfActiveSessions, 0);
+    webrtc.getCharacteristic(Characteristic.StreamingEnabled).on(CharacteristicEventTypes.CHANGE, () => this.updateStatusActive());
     this.handleTLVWrite(webrtc.getCharacteristic(Characteristic.WebRTCSolicitOffer), value => this.handleSolicitOffer(value));
     this.handleTLVWrite(webrtc.getCharacteristic(Characteristic.WebRTCProvideAnswer), value => this.handleProvideAnswer(value));
     this.handleTLVWrite(webrtc.getCharacteristic(Characteristic.WebRTCReoffer), value => this.handleReoffer(value));
@@ -659,15 +668,55 @@ export class SecureVideoController extends EventEmitter
     const recordingManagement = this.recordingManagement!;
     this.dataStreamManagement = recordingManagement.dataStreamManagement;
     const dataStreamService = this.dataStreamManagement.getService();
+    const recOperatingMode = recordingManagement.operatingModeService;
     // A HomeKit HomeHub locates the stream management services through the recording data stream they link to.
     rtp.addLinkedService(dataStreamService);
+    rtp.addLinkedService(operatingMode);
+    if (recOperatingMode) rtp.addLinkedService(recOperatingMode);
     webrtc.addLinkedService(dataStreamService);
+    webrtc.addLinkedService(operatingMode);
+    if (recOperatingMode) webrtc.addLinkedService(recOperatingMode);
+    dataStreamService.addLinkedService(rtp);
+    dataStreamService.addLinkedService(webrtc);
+    if (this.streamManagement) {
+      const legacyRtp = this.streamManagement.getService();
+      legacyRtp.addLinkedService(dataStreamService);
+      legacyRtp.addLinkedService(operatingMode);
+      if (recOperatingMode) legacyRtp.addLinkedService(recOperatingMode);
+      dataStreamService.addLinkedService(legacyRtp);
+      operatingMode.addLinkedService(legacyRtp);
+      if (recOperatingMode) recOperatingMode.addLinkedService(legacyRtp);
+    }
     if (this.options.snapshot) {
       // iOS 27 fetches snapshots for the secure video services over HDS instead of the legacy image resource
       this.snapshotTransport = new HDSSnapshotTransport(this.dataStreamManagement, this.options.snapshot, () => this.homeKitCameraActive);
     }
 
     const recording = recordingManagement.recordingManagementService;
+    recording.addLinkedService(rtp);
+    recording.addLinkedService(webrtc);
+    recording.addLinkedService(dataStreamService);
+    if (recOperatingMode) recording.addLinkedService(recOperatingMode);
+    operatingMode.addLinkedService(rtp);
+    operatingMode.addLinkedService(webrtc);
+    if (recOperatingMode) {
+      recOperatingMode.addLinkedService(rtp);
+      recOperatingMode.addLinkedService(webrtc);
+      recOperatingMode.addLinkedService(recording);
+      this.onExternalChange(recOperatingMode.getCharacteristic(Characteristic.HomeKitCameraActive), change => {
+        if (operatingMode.getCharacteristic(Characteristic.HomeKitCameraActive).value !== change.newValue) {
+          operatingMode.updateCharacteristic(Characteristic.HomeKitCameraActive, change.newValue);
+        }
+        this.updateStatusActive();
+        this.emit(SecureVideoControllerEvents.OPERATING_MODE_CHANGED);
+        this.stateChangeDelegate?.();
+      });
+      operatingMode.getCharacteristic(Characteristic.HomeKitCameraActive).on(CharacteristicEventTypes.CHANGE, change => {
+        if (recOperatingMode.getCharacteristic(Characteristic.HomeKitCameraActive).value !== change.newValue) {
+          recOperatingMode.updateCharacteristic(Characteristic.HomeKitCameraActive, change.newValue);
+        }
+      });
+    }
     for (const characteristic of [Characteristic.Active, Characteristic.RecordingAudioActive]) {
       this.onExternalChange(recording.getCharacteristic(characteristic), () => {
         this.options.ingest?.delegate.updateRecordingActive?.(this.recordingActive, this.recordingAudioActive);
@@ -941,7 +990,7 @@ export class SecureVideoController extends EventEmitter
       service.setCharacteristic(Characteristic.HomeKitCameraActive, Characteristic.HomeKitCameraActive.ON);
       service.setCharacteristic(Characteristic.StreamingEnabled, true);
       service.setCharacteristic(Characteristic.CameraOperatingModeIndicator, Characteristic.CameraOperatingModeIndicator.ENABLE);
-      service.setCharacteristic(Characteristic.ThirdPartyCameraActive, Characteristic.ThirdPartyCameraActive.ON);
+      service.setCharacteristic(Characteristic.ThirdPartyCameraActive, Characteristic.ThirdPartyCameraActive.OFF);
       return service;
     });
     this.motionZonesService = ensure("motionZones", () => new Service.CameraMotionZones("", ""));
@@ -955,6 +1004,40 @@ export class SecureVideoController extends EventEmitter
       service.setCharacteristic(Characteristic.StreamingEnabled, true);
       return service;
     });
+    const streamingDelegate = this.options.streamingDelegate || (this.options.rtp?.delegate as unknown as CameraStreamingDelegate);
+    if (streamingDelegate) {
+      const streamingOptions: CameraStreamingOptions = this.options.streamingOptions || {
+        supportedCryptoSuites: [0],
+        video: {
+          codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
+          resolutions: [
+            [this.options.sensor.width, this.options.sensor.height, 30],
+            [1920, 1080, 30],
+            [1280, 720, 30],
+            [640, 360, 30],
+          ],
+        },
+        audio: {
+          codecs: [
+            { type: "OPUS", audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
+            { type: "AAC-eld", audioChannels: 1, bitrate: 0, samplerate: [24] },
+          ],
+          comfort_noise: false,
+        },
+      };
+      this.streamManagement = new RTPStreamManagement(
+        0,
+        streamingOptions,
+        streamingDelegate,
+        serviceMap.streamManagement0,
+        () => !this.homeKitCameraActive,
+      );
+      if (!serviceMap.streamManagement0) {
+        serviceMap.streamManagement0 = this.streamManagement.getService();
+        updated = true;
+      }
+    }
+
     const { recording } = this.options;
     const eventTriggers = new Set<EventTriggerOption>([EventTriggerOption.MOTION, ...(recording.options.overrideEventTriggerOptions ?? [])]);
     if (serviceMap.recordingManagement && serviceMap.cameraOperatingMode && serviceMap.dataStreamTransportManagement) {
@@ -1036,6 +1119,12 @@ export class SecureVideoController extends EventEmitter
   private updateStatusActive(): void {
     const rtp = this.multiTierStreamManagementService;
     rtp?.updateCharacteristic(Characteristic.StatusActive, this.streamingAllowed(rtp));
+    const webrtc = this.webrtcStreamManagementService;
+    webrtc?.updateCharacteristic(Characteristic.StatusActive, this.streamingAllowed(webrtc));
+    if (this.streamManagement) {
+      // StreamingStatus is intentionally private in HAP-NodeJS; retain the exact v0.6.31 values.
+      this.streamManagement._updateStreamStatus(this.homeKitCameraActive ? 0 : 2);
+    }
   }
 
   private updateWebRTCSessionCount(): void {
