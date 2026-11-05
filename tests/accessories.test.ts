@@ -281,7 +281,7 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.equal(accessory.displayName, 'Synthetic camera - HomeKit 4K');
     assert.doesNotMatch(accessory.displayName, /[^\p{L}\p{N} '\-.,!?()]/u);
     const information = accessory.services[0]!;
-    assert.equal(information.characteristics.get('manufacturer')?.value, 'HomeKit 4K Chrisalvir1');
+    assert.equal(information.characteristics.get('manufacturer')?.value, 'HomeKit 4k Chrisalvir1');
     assert.equal(information.characteristics.get('model')?.value, 'Fixture Fixture model');
     assert.equal(information.characteristics.get('serial')?.value, 'CAM-SERIAL-12345',
       'HomeKit serial number must use the camera serial when Camera.UI exposes it');
