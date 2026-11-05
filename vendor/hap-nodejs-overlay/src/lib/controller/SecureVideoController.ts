@@ -938,7 +938,10 @@ export class SecureVideoController extends EventEmitter
   public deserialize(serialized: SecureVideoControllerState): void {
     const operatingMode = this.globalOperatingModeService;
     operatingMode?.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);
-    operatingMode?.updateCharacteristic(Characteristic.CameraOperatingModeIndicator, serialized.operatingModeIndicator);
+    // HAP 2.2.3 normalized the BOOL characteristic to true/false. HAP 2.3.0
+    // preserves numeric enum input, so normalize explicitly to keep v0.6.31
+    // observable state and persisted configuration behavior unchanged.
+    operatingMode?.updateCharacteristic(Characteristic.CameraOperatingModeIndicator, !!serialized.operatingModeIndicator);
     operatingMode?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.globalStreamingEnabled);
     this.webrtcStreamManagementService?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.webrtcStreamingEnabled);
     this.multiTierStreamManagementService?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.rtpStreamingEnabled);
