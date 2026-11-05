@@ -1,0 +1,63 @@
+name: Verify version and Node LTS compatibility
+
+on:
+  push:
+    branches: [main, feat/per-camera-diagnostic-logs]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  version-consistency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - name: Check package, README, changelog and tag
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          const readme = readFileSync('README.md', 'utf8');
+          const changelog = readFileSync('CHANGELOG.md', 'utf8');
+          const declared = readme.match(/\*\*Current version: ([0-9]+\.[0-9]+\.[0-9]+(?:-[^*]+)?)\*\*/)?.[1];
+          if (declared !== pkg.version) {
+            throw new Error(`README version ${declared ?? 'missing'} differs from package.json ${pkg.version}`);
+          }
+          const latestChangelog = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
+          if (latestChangelog !== pkg.version) {
+            throw new Error(`CHANGELOG first version ${latestChangelog ?? 'missing'} differs from package.json ${pkg.version}`);
+          }
+          if (process.env.GITHUB_REF?.startsWith('refs/tags/v')) {
+            const tagged = process.env.GITHUB_REF.slice('refs/tags/v'.length);
+            if (tagged !== pkg.version) {
+              throw new Error(`Tag ${tagged} differs from package.json ${pkg.version}`);
+            }
+          }
+          console.log(`Version consistency verified: ${pkg.version}`);
+          NODE
+
+  node-compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm bundle:camera-ui
+      - run: pnpm smoke:bundle
