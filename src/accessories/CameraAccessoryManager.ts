@@ -960,7 +960,7 @@ export class CameraAccessoryManager {
     const cameraSerial = camera.info?.serialNumber?.trim();
     const homeKitModel = [cameraManufacturer, cameraModel].filter(Boolean).join(' ') || camera.name;
     const serialNumber = cameraSerial || identity.accessoryId.slice(0, 24);
-    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'HomeKit 4K Chrisalvir1');
+    info.setCharacteristic(runtime.Characteristic.Manufacturer, 'HomeKit 4k Chrisalvir1');
     info.setCharacteristic(runtime.Characteristic.Model, homeKitModel);
     info.setCharacteristic(runtime.Characteristic.SerialNumber, serialNumber);
     info.setCharacteristic(runtime.Characteristic.Name, camera.name);
