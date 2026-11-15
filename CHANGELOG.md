@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.39] — Restauración del botón Talkback para cámaras AAC-ELD (Tapo, Wyze, Ezviz)
+
+- **Corrección del gate `twoWayAudio` en `CameraAccessoryManager` ([`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:
+  - En v0.6.38, el probe en vivo de `probeBackchannel()` sobreescribía el valor `supported:true` declarado por el SDK de Camera.UI con `supported:false` para cámaras RTSP-TCP que no exponen un track `direction:'recvonly'` explícito en la respuesta SDP de go2rtc (Tapo C402, Tapo C120, Wyze, Ezviz).
+  - Ahora: si `probeBackchannel()` retorna `supported:false` **pero** el SDK de Camera.UI ya declaró un `backchannelAudioCodec` y no está deshabilitado (`backchannelDisabled !== true`), se usa el valor declarado por el SDK como fallback, conservando el botón de micrófono en HomeKit.
+  - La lógica se aplica tanto al probe principal (cámaras H.264) como al probe secundario HEVC (HKSV3).
+  - El probe sigue siendo prioritario cuando confirma soporte (`probe.supported = true`) o cuando el SDK no declara codec → no se introduce regresión para Ring/HEVC/Opus.
+- **Vimtag y Nooie sin cambios**: Vimtag no tiene altavoz → `backchannelAudioCodec` no declarado → `supported: false` correcto (sin botón). Nooie (`ee06ecea`) tiene el problema de `inputAudioCodec: none` en el stream go2rtc, que requiere investigación de configuración de go2rtc separada.
+- **Audio de stream y grabación sin cambios**: `AAC-ELD`/`Opus` en H.264 Live, `Opus` en HEVC Live y `AAC-LC`/`Opus` en grabaciones HKSV intactos.
+
 ## [0.6.38] — Cliente RTSP TCP directo a `go2rtc` y corrección `AAC-ELD` (`F8EC3000`) para Talkback
 
 - **Cliente RTSP TCP interleaved directo hacia `go2rtc` ([`Go2RtcBackchannelClient.ts`](src/audio/Go2RtcBackchannelClient.ts))**:
