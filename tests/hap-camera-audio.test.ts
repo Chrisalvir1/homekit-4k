@@ -183,7 +183,7 @@ test('HAP live AAC-ELD negotiation selects the 24 kHz encoder and carries one AU
   await delegate.close(); video.socket.close(); audioOut.socket.close();
 });
 
-test('probeBackchannel queues concurrently without colliding with video probes and detects sendonly tracks', async () => {
+test('probeBackchannel queues concurrently without colliding with video probes and detects recvonly tracks while ignoring sendonly camera audio', async () => {
   const t = await temporary();
   try {
     const host = mockHost(t.root);
@@ -207,7 +207,10 @@ test('probeBackchannel queues concurrently without colliding with video probes a
         return {
           sdp: '',
           video: [],
-          audio: [{ codec: 'PCMA', ffmpegCodec: 'pcm_alaw', direction: 'sendonly', properties: { sampleRate: 8_000, channels: 1, payloadType: 8 } }],
+          audio: [
+            { codec: 'MPEG4-GENERIC', ffmpegCodec: 'aac', direction: 'sendonly', properties: { sampleRate: 16_000, channels: 1, payloadType: 97 } },
+            { codec: 'PCMA', ffmpegCodec: 'pcm_alaw', direction: 'recvonly', properties: { sampleRate: 8_000, channels: 1, payloadType: 8 } },
+          ],
         } as unknown as ProbeStream;
       },
     };
@@ -232,7 +235,7 @@ test('probeBackchannel queues concurrently without colliding with video probes a
   }
 });
 
-test('H264 talkback starts AAC-ELD libfdk_aac even if cold probe was false, forwards RTP, skips RTCP, and closes on stop', async () => {
+test('H264 talkback decrypts AAC-ELD SRTP, transcodes to libopus for Camera.UI backchannel, ignores RTCP, and closes on stop', async () => {
   const videoOut = await udpReceiver();
   const audioOut = await udpReceiver();
   const urlCalls: unknown[] = [];
@@ -295,51 +298,44 @@ test('H264 talkback starts AAC-ELD libfdk_aac even if cold probe was false, forw
 
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(urlCalls[0], { video: true, audio: true, backchannel: false, gop: true });
-  assert.deepEqual(urlCalls[1], { video: false, audio: false, backchannel: true, gop: false });
+  assert.deepEqual(urlCalls[1], { video: false, audio: 'pcma', backchannel: true, gop: false });
   assert.ok(backchannelConfig);
-  assert.equal(backchannelConfig.decoderCodec, 'libfdk_aac');
-  assert.equal(backchannelConfig.payloadType, 110);
-  assert.equal(backchannelConfig.clockRate, 24_000);
+  assert.equal(backchannelConfig.decoderCodec, 'libopus');
+  assert.equal(backchannelConfig.payloadType, 111);
+  assert.equal(backchannelConfig.clockRate, 48_000);
   assert.equal(backchannelConfig.channels, 1);
-  assert.match(String(backchannelConfig.fmtp), /mode=AAC-hbr/);
-  assert.match(String(backchannelConfig.fmtp), /config=F8EC212C00BC00/);
-  const passedSrtp = backchannelConfig.srtp as { key: Buffer; salt: Buffer; suite: string };
-  assert.deepEqual(passedSrtp.key, controllerAudioKey);
-  assert.deepEqual(passedSrtp.salt, controllerAudioSalt);
-  assert.equal(passedSrtp.suite, 'AES_CM_128_HMAC_SHA1_80');
+  assert.equal(backchannelConfig.fmtp, 'minptime=10;useinbandfec=1');
 
   const sender = createSocket('udp4');
   const rtcpRr = Buffer.alloc(32); rtcpRr[0] = 0x81; rtcpRr[1] = 201;
-  const audioRtp = Buffer.alloc(37); audioRtp[0] = 0x80; audioRtp[1] = 110;
+  const clearAudioRtp = Buffer.alloc(24);
+  clearAudioRtp[0] = 0x80;
+  clearAudioRtp[1] = 110;
+  clearAudioRtp.writeUInt16BE(1, 2);
+  clearAudioRtp.writeUInt32BE(480, 4);
+  clearAudioRtp.writeUInt32BE(0x11223344, 8);
+  const encryptedAudioRtp = new SrtpContext(controllerAudioKey, controllerAudioSalt).protect(clearAudioRtp);
   const audioPort = (prepared.audio as { port: number }).port;
   await new Promise<void>((resolve, reject) => sender.send(rtcpRr, audioPort, '127.0.0.1', err => (err ? reject(err) : resolve())));
-  await new Promise<void>((resolve, reject) => sender.send(audioRtp, audioPort, '127.0.0.1', err => (err ? reject(err) : resolve())));
+  await new Promise<void>((resolve, reject) => sender.send(encryptedAudioRtp, audioPort, '127.0.0.1', err => (err ? reject(err) : resolve())));
   await new Promise(resolve => setTimeout(resolve, 25));
 
-  assert.equal(sentAudioPackets.length, 1, 'RTCP RR must be ignored while AAC-ELD RTP reaches talkback');
-  assert.deepEqual(sentAudioPackets[0], audioRtp);
+  assert.equal(sentAudioPackets.length, 1, 'RTCP RR must be ignored while decrypted AAC-ELD RTP reaches talkback');
+  assert.deepEqual(sentAudioPackets[0], clearAudioRtp);
 
   await delegate.stopSession('h264-tb');
   assert.equal(talkbackStopped, true, 'stopping H264 stream must close CameraUiTalkbackSession');
   sender.close(); videoOut.socket.close(); audioOut.socket.close();
 });
 
-test('HKSV3 LocalSecureVideoRtpDelegate initializes Opus talkback, forwards incoming audio, and closes on stop', async () => {
+test('HKSV3 LocalSecureVideoRtpDelegate initializes Opus talkback on the live RTP session, forwards incoming audio, and closes on stop', async () => {
   const videoOut = await udpReceiver();
   const audioOut = await udpReceiver();
   const urlCalls: unknown[] = [];
   let backchannelConfig: Record<string, unknown> | undefined;
   const sentAudioPackets: Buffer[] = [];
-  let talkbackStopped = false;
+  let liveInputStopped = false;
   const liveInput = {
-    onVideoRtp: new Events<RtpPacket>(),
-    onAudioRtp: new Events<RtpPacket>(),
-    onError: new Events<Error>(),
-    onEnded: new Events<void>(),
-    startStream: async () => undefined,
-    stop: async () => undefined,
-  } as unknown as RtpSession;
-  const talkbackSession = {
     onVideoRtp: new Events<RtpPacket>(),
     onAudioRtp: new Events<RtpPacket>(),
     onError: new Events<Error>(),
@@ -348,14 +344,13 @@ test('HKSV3 LocalSecureVideoRtpDelegate initializes Opus talkback, forwards inco
     startStream: async () => undefined,
     startBackchannel: async (config: Record<string, unknown>) => { backchannelConfig = config; },
     sendAudioPacket: async (packet: Buffer) => { sentAudioPackets.push(Buffer.from(packet)); },
-    stop: async () => { talkbackStopped = true; },
+    stop: async () => { liveInputStopped = true; },
   } as unknown as RtpSession;
-  let createCount = 0;
   const makeSource = () => ({
     _id: 'hevc-high',
     backchannelDisabled: false,
     generateRTSPUrl: (opts: unknown) => { urlCalls.push(opts); return 'rtsp://127.0.0.1/hevc'; },
-    createRtpSession: () => (++createCount === 1 ? liveInput : talkbackSession),
+    createRtpSession: () => liveInput,
   } as unknown as CameraDeviceSource);
   const source = makeSource();
   const host = { cameraSource: () => makeSource() } as unknown as CameraUiAdapter;
@@ -394,13 +389,13 @@ test('HKSV3 LocalSecureVideoRtpDelegate initializes Opus talkback, forwards inco
   assert.ok(backchannelConfig);
   assert.equal(backchannelConfig.decoderCodec, 'libopus');
   assert.equal(backchannelConfig.payloadType, 111);
-  assert.equal(backchannelConfig.clockRate, 24_000);
+  assert.equal(backchannelConfig.clockRate, 48_000);
   assert.equal(backchannelConfig.fmtp, 'minptime=10;useinbandfec=1');
   const passedSrtp = backchannelConfig.srtp as { key: Buffer; salt: Buffer; suite: string };
   assert.deepEqual(passedSrtp.key, controllerAudioKey);
   assert.deepEqual(passedSrtp.salt, controllerAudioSalt);
   assert.equal(passedSrtp.suite, 'AES_CM_128_HMAC_SHA1_80');
-  assert.ok(urlCalls.some(opts => JSON.stringify(opts) === JSON.stringify({ video: false, audio: false, backchannel: true, gop: false })));
+  assert.ok(urlCalls.some(opts => JSON.stringify(opts) === JSON.stringify({ video: true, audio: 'pcma', backchannel: true, gop: true })));
 
   const sender = createSocket('udp4');
   const rtcpRr = Buffer.alloc(32); rtcpRr[0] = 0x81; rtcpRr[1] = 201;
@@ -413,6 +408,6 @@ test('HKSV3 LocalSecureVideoRtpDelegate initializes Opus talkback, forwards inco
   assert.deepEqual(sentAudioPackets[0], opusRtp);
 
   await delegate.stopStream(sessionId);
-  assert.equal(talkbackStopped, true, 'stopping HKSV3 stream must close CameraUiTalkbackSession');
+  assert.equal(liveInputStopped, true, 'stopping HKSV3 stream must close the live RTP session');
   await delegate.close(); sender.close(); videoOut.socket.close(); audioOut.socket.close();
 });

@@ -192,9 +192,9 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
         frameDuration: request.audio.packet_time } });
       if (this.talkbackAvailable) {
         try {
-          if (!input.hasBackchannel) throw new Error('Camera.UI reported talkback audio, but this RTSP source has no sendonly track');
           await input.startBackchannel({ decoderCodec: homeKitMicrophoneDecoder(request.audio.codec), payloadType: request.audio.pt,
             clockRate: request.audio.sample_rate * 1_000, channels: request.audio.channel });
+          if (input.hasBackchannel === false) throw new Error('Camera.UI reported talkback audio, but this RTSP source has no sendonly track');
           const onMicrophone = (packet: Buffer, remote: RemoteInfo) => {
             if (!this.running.has(request.sessionID) || remote.address !== running.address) return;
             if (packet.length < 22 || packet[0]! >> 6 !== 2 || (packet[1]! & 0x7f) !== request.audio.pt) return;

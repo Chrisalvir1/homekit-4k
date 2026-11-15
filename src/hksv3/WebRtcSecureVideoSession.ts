@@ -418,8 +418,8 @@ export class WebRtcSecureVideoSession {
       });
       if (this.backchannelAvailable) {
         try {
-          if (!stream.hasBackchannel) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
           await stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT, clockRate: 48_000, channels: 1 });
+          if (stream.hasBackchannel === false) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
           this.reportInfo('microphone-backchannel-ready', { cameraCodec: this.source.backchannelAudioCodec });
         } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
       }

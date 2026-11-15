@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.37] — Corrección definitiva del motor nativo de Backchannel en Camera.UI (H.264 y HEVC/HKSV3)
+
+- **Puente transcodificador `AAC-ELD -> libopus` para Talkback H.264 (`AacEldToOpusTalkbackTranscoder` en `LiveRtpSession.ts` y `LocalRtpDelegate.ts`)**:
+  - `node-av` (`StreamingUtils.createInputSDP` en el servidor de Camera.UI) genera el SDP de entrada para `startBackchannel` sin poblar `codecpar.extradata`, provocando que FFmpeg aborte con `AAC with no global headers is currently not supported` / `Failed to generate SDP` cuando se solicita `decoderCodec: 'libfdk_aac'`.
+  - Ahora, cuando HomeKit envía micrófono en `AAC-ELD` (cámaras H.264), el plugin descifra SRTP en memoria con `SrtpContext.unprotect()` y transcodifica los paquetes RTP `AAC-ELD` a RTP `Opus` en claro (`48 kHz`, mono, PT `111`), alimentando `session.startBackchannel` con `decoderCodec: 'libopus'`, el cual no requiere `extradata` en `av_sdp_create`.
+- **Persistencia del pipeline RTSP en `CameraUiTalkbackSession` (`LiveRtpSession.ts`)**:
+  - En `node-av`, `RTPStream.runPipeline()` lanza `No audio or video streams found in input` y cierra inmediatamente la sesión RTSP si se abre con `{ video: false, audio: false, backchannel: true }`.
+  - `CameraUiTalkbackSession` abre ahora la URL RTSP con `{ video: false, audio: 'pcma', backchannel: true, gop: false }` y pasa una pista `audio: { codec: 'pcma', ... }` a `startStream()`, manteniendo viva la sesión RTSP y su pista `sendonly` de backchannel en cámaras Tapo y Ring H.264.
+- **Unificación de sesión RTSP y reloj `48 kHz` en `HKSV3_LOCAL_HEVC` (`LocalRtpDelegate.ts`)**:
+  - Se elimina la segunda instancia paralela de `CameraUiTalkbackSession` durante sesiones HEVC/HKSV3.
+  - La sesión principal `videoInput`/`audioInput` se abre directamente con `backchannel: wantBackchannel` y ejecuta `startBackchannel` sobre la misma sesión activa tras `startStream`, usando `clockRate: 48_000` para Multi-Tier RTP Opus (idéntico al flujo del plugin oficial de Camera.UI).
+- **Corrección de dirección `recvonly` en `CameraUiAdapter.probeBackchannel()` (`CameraUiAdapter.ts`)**:
+  - En `utils.js` de Camera.UI, las pistas de audio cámara→usuario se etiquetan como `direction: 'sendonly'` y las de backchannel usuario→cámara como `direction: 'recvonly'`. `probeBackchannel()` filtra ahora exclusivamente `track.direction === 'recvonly'`, eliminando los falsos positivos (`MPEG4-GENERIC`) en cámaras sin altavoz bidireccional expuesto (Vimtag, EZVIZ, Nooie).
+- **Orden de verificación de `hasBackchannel` (`LiveRtpSession.ts`, `LocalRtpDelegate.ts`, `WebRtcSecureVideoSession.ts`, `HapCameraAccessory.ts`)**:
+  - En `RtpSession` de Camera.UI, `hasBackchannel` solo pasa a `true` después de ejecutar `await session.startBackchannel(...)`. Se corrige el orden de comprobación en todos los delegados.
+- **Audio de transmisión en vivo y grabación intactos**:
+  - Se mantienen sin ningún cambio los códecs de salida hacia HomeKit (`AAC-ELD` / `Opus` en H.264 Live, `Opus` en HEVC Live y `AAC-LC` en grabaciones HKSV H.264 y HEVC).
+
 ## [0.6.36] — Reparación de Two-Way Audio (Talkback) en H.264 y HEVC/HKSV3
 
 - **Sondeo serializado de backchannel (`CameraUiAdapter.probeBackchannel`)**: los sondeos `{ video: false, audio: false, microphone: true }` ahora se encolan en una cola FIFO dedicada sin incrementar `activeVideoProbes` ni colisionar con el límite de concurrencia de sondeos de vídeo durante el arranque masivo de cámaras; además se detectan pistas `sendonly`/`sendrecv` en `probeResult.audio` cuando `backchannelAudioCodec` aún no está poblado en caché.

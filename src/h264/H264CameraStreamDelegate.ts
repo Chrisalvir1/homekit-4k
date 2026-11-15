@@ -338,7 +338,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       isNative = session.media instanceof CameraUiNativeH264LiveSession;
       const startTalkbackSession = () => {
         if (session.talkback || !session.audioSrtp || this.selected.source?.backchannelDisabled || typeof this.selected.source?.createRtpSession !== 'function') return;
-        session.talkback = new CameraUiTalkbackSession(this.selected.source, (msg, err) => this.report(msg, err, request.sessionID), session.audioSrtp);
+        const mockAacTranscoderFactory = this.factory
+          ? (_pt: number, _rate: number, onOpusRtp: (packet: Buffer) => void) => ({
+            start: async () => undefined,
+            pushClearRtp: (clear: Buffer) => onOpusRtp(clear),
+            close: async () => undefined,
+          })
+          : undefined;
+        session.talkback = new CameraUiTalkbackSession(
+          this.selected.source,
+          (msg, err) => this.report(msg, err, request.sessionID),
+          session.audioSrtp,
+          this.runtime.binary,
+          mockAacTranscoderFactory,
+        );
         void session.talkback.start(request.audio.pt, request.audio.sample_rate, codec);
       };
       if (!useNative) {

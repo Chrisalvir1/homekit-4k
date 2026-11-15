@@ -18,7 +18,7 @@ import { SrtpContext } from '../hap/SrtpContext.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { OpusRtpTranscoder, resolveCameraUiFfmpegPath, type OpusRtpTranscoderFactory, type OpusRtpTranscoderPort } from './OpusRtpTranscoder.ts';
-import { CameraUiTalkbackSession } from '../h264/LiveRtpSession.ts';
+import { AacEldToOpusTalkbackTranscoder, CameraUiTalkbackSession } from '../h264/LiveRtpSession.ts';
 import { resolveLanIpv4Address } from './WebRtcSecureVideoSession.ts';
 import type { LocalRtpTier } from './LocalRtpProtocol.ts';
 import { addLocalSecureVideoRtpService, decodeLocalRtpControl, decodeLocalRtpSetup,
@@ -33,7 +33,7 @@ type Track = { socket: ReturnType<typeof createSocket>; port: number; ssrc: numb
 type Prepared = { sessionId: string; address: string; videoTargetPort: number; audioTargetPort: number; video: Track; audio: Track; multiTier?: boolean; audioCodec?: 'OPUS' | 'AAC_ELD'; audioSampleRate?: number; audioSrtp?: { key: Buffer; salt: Buffer } };
 type HevcBootstrap = { timestamp?: number; sawAp: boolean; sawVps: boolean; sawSps: boolean; sawPps: boolean; sawIdr: boolean; reported: boolean };
 type Running = Prepared & { inputs: RtpSession[]; subscriptions: Array<{ dispose(): void }>;
-  audioTranscoder?: OpusRtpTranscoderPort; talkback?: CameraUiTalkbackSession; talkbackPackets: number; rtcpTimer?: ReturnType<typeof setInterval>; cancelled: boolean; startedAt: number; videoPackets: number; audioPackets: number; audioFirstPacketReported: boolean; videoFirstPacketReported?: boolean; hevcBootstrap: HevcBootstrap };
+  audioTranscoder?: OpusRtpTranscoderPort; talkback?: CameraUiTalkbackSession; talkbackInput?: RtpSession; talkbackSrtp?: SrtpContext; talkbackAacTranscoder?: AacEldToOpusTalkbackTranscoder; talkbackPackets: number; rtcpTimer?: ReturnType<typeof setInterval>; cancelled: boolean; startedAt: number; videoPackets: number; audioPackets: number; audioFirstPacketReported: boolean; videoFirstPacketReported?: boolean; hevcBootstrap: HevcBootstrap };
 
 const NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800;
 const VIDEO_RTP_CLOCK_RATE = 90_000;
@@ -134,7 +134,29 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       const ptByte = data.readUInt8(1);
       if ((data[0]! >> 6) !== 2 || (ptByte >= 192 && ptByte <= 223)) return;
       const current = this.running.get(sessionId);
-      if (!current || current.cancelled || !current.talkback) return;
+      if (!current || current.cancelled) return;
+      if (current.talkbackInput?.sendAudioPacket) {
+        current.talkbackPackets += 1;
+        if (current.talkbackPackets === 1) {
+          this.report(`h264-talkback-first-packet: bytes=${data.length}`, undefined, sessionId);
+        }
+        if (current.talkbackAacTranscoder && current.talkbackSrtp) {
+          try {
+            const clear = current.talkbackSrtp.unprotect(data);
+            current.talkbackAacTranscoder.pushClearRtp(clear);
+          } catch {
+            // Ignore invalid SRTP packets
+          }
+          return;
+        }
+        try {
+          void current.talkbackInput.sendAudioPacket(data);
+        } catch {
+          // Ignore send errors
+        }
+        return;
+      }
+      if (!current.talkback) return;
       current.talkbackPackets += 1;
       current.talkback.sendAudio(data);
     });
@@ -400,26 +422,19 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     const audioSource = sameSource ? source : this.host.cameraSource(this.cameraId, this.audioSourceId);
     if (!audioSource && !this.directAudioRtspUrl) throw new Error('Measured Camera.UI camera audio source is no longer available');
     const needHostAudio = !this.directAudioRtspUrl;
+    const hasBackchannel = this.talkbackAvailable || (!!source.backchannelAudioCodec && !source.backchannelDisabled);
+    const wantBackchannel = hasBackchannel && !!prepared.audioSrtp && !source.backchannelDisabled;
     const videoUrl = (sameSource && needHostAudio)
-      ? (source.generateRTSPUrl ? source.generateRTSPUrl({ video: true, audio: 'pcma', backchannel: false, gop: true }) : undefined)
-      : (source.generateRTSPUrl ? source.generateRTSPUrl({ video: true, audio: false, backchannel: false, gop: true }) : undefined);
+      ? (source.generateRTSPUrl ? source.generateRTSPUrl({ video: true, audio: 'pcma', backchannel: wantBackchannel, gop: true }) : undefined)
+      : (source.generateRTSPUrl ? source.generateRTSPUrl({ video: true, audio: false, backchannel: wantBackchannel && !needHostAudio, gop: true }) : undefined);
     const audioUrl = needHostAudio
-      ? (sameSource ? videoUrl : (audioSource?.generateRTSPUrl ? audioSource.generateRTSPUrl({ video: false, audio: 'pcma', backchannel: false }) : undefined))
+      ? (sameSource ? videoUrl : (audioSource?.generateRTSPUrl ? audioSource.generateRTSPUrl({ video: false, audio: 'pcma', backchannel: wantBackchannel }) : undefined))
       : undefined;
     const videoInput = source.createRtpSession(videoUrl);
     const audioInput = needHostAudio && !sameSource && audioSource ? audioSource.createRtpSession(audioUrl) : (needHostAudio ? videoInput : undefined);
     const running: Running = { ...prepared, inputs: [videoInput, ...(audioInput && audioInput !== videoInput ? [audioInput] : [])],
       subscriptions: [], talkbackPackets: 0, cancelled: false, startedAt: Date.now(), videoPackets: 0, audioPackets: 0, audioFirstPacketReported: false,
       hevcBootstrap: { sawAp: false, sawVps: false, sawSps: false, sawPps: false, sawIdr: false, reported: false } };
-    const hasBackchannel = this.talkbackAvailable || (!!source.backchannelAudioCodec && !source.backchannelDisabled);
-    if (hasBackchannel && prepared.audioSrtp && !source.backchannelDisabled && typeof source.createRtpSession === 'function') {
-      running.talkback = new CameraUiTalkbackSession(
-        source,
-        (msg, err) => this.report(msg, err, sessionId),
-        prepared.audioSrtp,
-      );
-      void running.talkback.start(prepared.audio.payloadType, prepared.audioSampleRate ?? 24, prepared.audioCodec ?? 'OPUS');
-    }
     this.running.set(sessionId, running);
     this.prepared.delete(sessionId);
     const isCurrent = () => !running.cancelled && this.running.get(sessionId) === running;
@@ -514,6 +529,68 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       if (running.cancelled || this.running.get(sessionId) !== running) {
         throw new Error('HKSV3 RTP session was stopped while its media inputs were starting');
       }
+      if (wantBackchannel && prepared.audioSrtp) {
+        const talkbackTarget = audioInput ?? videoInput;
+        if (typeof talkbackTarget.startBackchannel === 'function') {
+          const codec = prepared.audioCodec ?? 'OPUS';
+          const sampleRate = prepared.audioSampleRate ?? 24;
+          const clockRate = codec === 'OPUS' && prepared.audioSampleRate === undefined ? 48_000 : sampleRate * 1_000;
+          void (async () => {
+            try {
+              if (codec === 'AAC_ELD') {
+                const binary = binaryPath ?? await this.resolveFfmpegPath();
+                if (!isCurrent()) return;
+                running.talkbackSrtp = new SrtpContext(prepared.audioSrtp!.key, prepared.audioSrtp!.salt);
+                const transcoder = new AacEldToOpusTalkbackTranscoder(
+                  binary,
+                  prepared.audio.payloadType,
+                  sampleRate,
+                  opusRtp => {
+                    if (!isCurrent()) return;
+                    try { void talkbackTarget.sendAudioPacket?.(opusRtp); } catch { /* ignore */ }
+                  },
+                  err => this.report('h264-talkback-transcode-failed', err, sessionId),
+                );
+                await transcoder.start();
+                if (!isCurrent()) {
+                  await transcoder.close();
+                  return;
+                }
+                running.talkbackAacTranscoder = transcoder;
+                await talkbackTarget.startBackchannel!({
+                  decoderCodec: 'libopus',
+                  payloadType: AUDIO_PAYLOAD_TYPE,
+                  clockRate: 48_000,
+                  channels: 1,
+                  fmtp: 'minptime=10;useinbandfec=1',
+                });
+              } else {
+                await talkbackTarget.startBackchannel!({
+                  decoderCodec: 'libopus',
+                  payloadType: prepared.audio.payloadType,
+                  clockRate,
+                  channels: 1,
+                  fmtp: 'minptime=10;useinbandfec=1',
+                  srtp: {
+                    key: prepared.audioSrtp!.key,
+                    salt: prepared.audioSrtp!.salt,
+                    suite: 'AES_CM_128_HMAC_SHA1_80',
+                  },
+                });
+              }
+              if (!isCurrent()) return;
+              if (talkbackTarget.hasBackchannel === false) {
+                this.report(`h264-talkback-no-sendonly-track: codec=${codec}`, undefined, sessionId);
+                return;
+              }
+              running.talkbackInput = talkbackTarget;
+              this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=libopus pt=${codec === 'AAC_ELD' ? AUDIO_PAYLOAD_TYPE : prepared.audio.payloadType} clock=${codec === 'AAC_ELD' ? 48_000 : clockRate}`, undefined, sessionId);
+            } catch (err) {
+              this.report('h264-talkback-start-failed', err instanceof Error ? err : new Error(String(err)), sessionId);
+            }
+          })();
+        }
+      }
       this.report('start-ready', undefined, sessionId, { videoSSRC: running.video.ssrc, audioSSRC: running.audio.ssrc });
     } catch (error) {
       const cancelled = running.cancelled || this.running.get(sessionId) !== running;
@@ -607,7 +684,9 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       await Promise.allSettled([
         running.audioTranscoder?.close().catch(error => this.report('audio-transcode-cleanup', error instanceof Error ? error : new Error(String(error)), sessionId)),
         running.talkback?.close().catch(error => this.report('talkback-cleanup', error instanceof Error ? error : new Error(String(error)), sessionId)),
+        running.talkbackAacTranscoder?.close().catch(error => this.report('talkback-cleanup', error instanceof Error ? error : new Error(String(error)), sessionId)),
       ]);
+      running.talkbackSrtp?.close();
       running.audioSrtp?.key.fill(0);
       running.audioSrtp?.salt.fill(0);
       const stopResults = await Promise.allSettled([...new Set(running.inputs)].map(input => input.stop()));

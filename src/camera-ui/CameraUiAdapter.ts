@@ -291,7 +291,7 @@ export class CameraUiAdapter {
         );
         if (probeResult && typeof probeResult === 'object' && Array.isArray(probeResult.audio)) {
           const backchannelTrack = probeResult.audio.find(
-            track => track && (track.direction === 'sendonly' || track.direction === 'sendrecv') &&
+            track => track && track.direction === 'recvonly' &&
               typeof track.codec === 'string' && track.codec.trim().length > 0,
           );
           if (backchannelTrack?.codec) {
