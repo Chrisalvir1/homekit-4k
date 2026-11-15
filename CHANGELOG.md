@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.35] — Migración de política de audio de grabación H.264 (v2)
+
+- Incrementar la versión de política de audio de grabación para cámaras `CLASSIC_H264` a versión 2 (`H264_RECORDING_AUDIO_POLICY_VERSION = 2`).
+- Auto-reparar accesorios H.264 (como Tapo C402 y similares) cuyo estado de grabación de audio fue restaurado en `false` tras la migración a HAP-NodeJS 2.3.0.
+- Re-aplicar el valor predeterminado de audio habilitado (`RecordingAudioActive = 1`) en Apple HomeKit de forma segura y persistente en el primer arranque post-actualización.
+- Mantener las elecciones deliberadas del usuario intactas una vez aplicada la versión 2 de la política.
+- Preservar el pipeline HEVC/HKSV3 intacto y congelado sin alteraciones en transporte ni cifrado.
+
 ## [0.6.34] — Reparación de recuperación y persistencia tras v0.6.33
 
 - Restaurar la base multimedia de v0.6.32 y conservar AAC-ELD para Live y AAC-LC para grabaciones.

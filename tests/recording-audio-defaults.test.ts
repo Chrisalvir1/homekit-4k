@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HEVC_RECORDING_AUDIO_POLICY_VERSION, RECORDING_AUDIO_POLICY_VERSION } from '../src/accessories/AccessoryConfigStore.ts';
+import { H264_RECORDING_AUDIO_POLICY_VERSION, HEVC_RECORDING_AUDIO_POLICY_VERSION, RECORDING_AUDIO_POLICY_VERSION } from '../src/accessories/AccessoryConfigStore.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from '../src/accessories/RecordingAudioDefaults.ts';
 
 test('new HEVC/HKSV3 accessory enables recording audio by default', () => {
@@ -26,6 +26,7 @@ test('versioned recording-audio defaults are independent between H.264 and HEVC'
   assert.equal(shouldInitializeRecordingAudio('HKSV3_LOCAL_HEVC', HEVC_RECORDING_AUDIO_POLICY_VERSION, true,
     HEVC_RECORDING_AUDIO_POLICY_VERSION), false);
   assert.equal(shouldInitializeRecordingAudio('CLASSIC_H264', 0, true, RECORDING_AUDIO_POLICY_VERSION.CLASSIC_H264), true);
+  assert.equal(shouldInitializeRecordingAudio('CLASSIC_H264', 1, true, H264_RECORDING_AUDIO_POLICY_VERSION), true);
   assert.equal(shouldInitializeRecordingAudio('CLASSIC_H264', RECORDING_AUDIO_POLICY_VERSION.CLASSIC_H264, true,
     RECORDING_AUDIO_POLICY_VERSION.CLASSIC_H264), false);
   assert.equal(shouldInitializeRecordingAudio('HKSV3_LOCAL_HEVC', 0, false, HEVC_RECORDING_AUDIO_POLICY_VERSION), false);

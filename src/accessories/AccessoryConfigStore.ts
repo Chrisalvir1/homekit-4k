@@ -4,11 +4,13 @@ import { AtomicJsonStore, record } from '../persistence/AtomicJsonStore.ts';
 export interface StoredPtzPosition { pan: number; tilt: number; zoom: number }
 export interface StoredPtzPreset { name: string; position: StoredPtzPosition; savedAt: string; includeInPatrol: boolean }
 export type HomeKitVideoMode = 'CLASSIC_H264' | 'HKSV3_LOCAL_HEVC';
+/** Increment when the H.264 recording defaults need migration. */
+export const H264_RECORDING_AUDIO_POLICY_VERSION = 2;
 /** Increment when the HEVC/HKSV3 recording defaults need migration. */
 export const HEVC_RECORDING_AUDIO_POLICY_VERSION = 2;
 /** Independent per-codec versions prevent one route's migration from rewriting the other's saved Home setting. */
 export const RECORDING_AUDIO_POLICY_VERSION: Readonly<Record<HomeKitVideoMode, number>> = {
-  CLASSIC_H264: 1,
+  CLASSIC_H264: H264_RECORDING_AUDIO_POLICY_VERSION,
   HKSV3_LOCAL_HEVC: HEVC_RECORDING_AUDIO_POLICY_VERSION,
 };
 export interface CameraAccessoryConfig {
