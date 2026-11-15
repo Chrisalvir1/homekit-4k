@@ -71,3 +71,20 @@ test('brandedHomeKitPlaceholderQr generates valid SVG data URIs with appropriate
   assert.match(pairedSvg, /EMPAREJADA/);
   assert.match(pairedSvg, /stroke="#10B981"/);
 });
+
+
+test('manual retry queues publication instead of waiting for slow media probes', async () => {
+  const requested: string[] = [];
+  const camera = mockCamera('retry-camera');
+  camera.sources.push({ ...camera.sources[0]!, _id: 'source-secondary' });
+  const schemas = cameraSettingsSchema(camera, {
+    snapshot: async () => ({ accessories: [{ cameraId: 'retry-camera', sourceId: 'source-secondary' }] }),
+    queueHomeKitPublication: (cameraId: string, sourceId: string) => { requested.push(cameraId, sourceId); },
+  } as never, async () => undefined);
+  const retry = schemas.find(item => item.key === 'homekit4kRetryPublication');
+  assert.ok(retry?.type === 'submit');
+  const result = await retry.onClick?.({} as never);
+  assert.deepEqual(requested, ['retry-camera', 'source-secondary']);
+  assert.match(JSON.stringify(result), /Sondeo solicitado/);
+  assert.doesNotMatch(JSON.stringify(result), /Accesorio publicado/);
+});

@@ -128,3 +128,27 @@ test('capture without a local fixture still requires and uses a fresh host probe
   assert.equal(calls.probes, 1); assert.equal(calls.capture?.codec, 'hevc');
   assert.equal(sample.parserCodecBasis, 'PROBE');
 });
+
+
+test('manual publication jobs deduplicate repeated clicks and capture background failures', async () => {
+  const errors: unknown[] = [];
+  const controller = makeController(async () => undefined, errors);
+  let calls = 0; let rejectJob!: (error: Error) => void;
+  Object.assign(controller, { accessories: { enable: async () => {
+    calls++;
+    await new Promise<void>((_resolve, reject) => { rejectJob = reject; });
+  } } });
+  controller.queueHomeKitPublication('lab-camera', 'lab-source');
+  controller.queueHomeKitPublication('lab-camera', 'lab-source');
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 1);
+  rejectJob(new Error('source unavailable'));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(errors.length, 1);
+  controller.queueHomeKitPublication('lab-camera', 'lab-source');
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  rejectJob(new Error('still unavailable'));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(errors.length, 2);
+});

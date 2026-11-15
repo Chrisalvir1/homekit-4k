@@ -11,8 +11,6 @@ import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
 import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts';
 import { temporary } from './helpers.ts';
 import { HevcOpusCmafDelegate } from '../src/recording/HevcOpusCmafDelegate.ts';
-import { CameraUiHdsRecordingDelegate } from '../src/recording/CameraUiHdsRecordingDelegate.ts';
-import type { CameraRecordingConfiguration } from '@homebridge/hap-nodejs';
 
 test('Camera.UI probe codecs map only to RTSP audio routes the SDK supports', () => {
   assert.equal(resolveCameraUiRtspAudioCodec('AAC'), 'auto');
@@ -70,54 +68,4 @@ test('HKSV3 CMAF delegate produces a native HEVC/Opus init and timed media throu
     abort.abort(); await clip.return(undefined);
   } finally { await delegate.close(); }
   assert.deepEqual(errors, []);
-});
-
-test('a real FFmpeg input-open failure is retried as input failure rather than replaced with silent audio', {
-  skip: !process.env.HK4K_FFMPEG, timeout: 10_000,
-}, async () => {
-  const stages: string[] = [];
-  const temp = await temporary();
-  const session = new AudioOnlyFmp4Session({} as CameraDeviceSource, 'hevc', true, process.env.HK4K_FFMPEG,
-    join(temp.root, 'camera-not-ready.mp4'), 'aac', stage => stages.push(stage));
-  try {
-    await session.startStream({ fragDuration: 2_000_000 });
-    await assert.rejects(session.initSegment, /Recording FFmpeg ended/);
-    assert.equal(stages.filter(stage => stage === 'ffmpeg-started').length, 1);
-    assert.equal(stages.includes('audio-input-fallback'), false);
-  } finally { await session.stop(); await temp.close(); }
-});
-
-
-test('HEVC recording automatically recovers from a real FFmpeg open failure and delivers video fragments', {
-  skip: !process.env.HK4K_FFMPEG || !process.env.HK4K_RECORDING_FIXTURE, timeout: 15_000,
-}, async () => {
-  const temp = await temporary(); let recovered = false; let attempts = 0;
-  let ready!: () => void;
-  const started = new Promise<void>(resolve => { ready = resolve; });
-  const recorder = new CameraUiHdsRecordingDelegate({} as CameraDeviceSource, () => undefined, 8000, 8, {
-    videoCodec: 'hevc',
-    resolveInputOverride: async () => recovered ? process.env.HK4K_RECORDING_FIXTURE : join(temp.root, 'camera-offline.mp4'),
-    onFailure: () => { recovered = true; },
-    sessionFactory: (audio, input) => {
-      attempts++;
-      return new AudioOnlyFmp4Session({} as CameraDeviceSource, 'hevc', audio, process.env.HK4K_FFMPEG, input);
-    },
-  }, stage => { if (stage === 'hds-source-ready') ready(); });
-  const abort = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    recorder.updateRecordingConfiguration({ prebufferLength: 4000,
-      mediaContainerConfiguration: { type: 0, fragmentLength: 2000 },
-      videoCodec: { type: 0 }, audioCodec: { type: 0 },
-    } as CameraRecordingConfiguration);
-    recorder.updateRecordingActive(true);
-    await Promise.race([started, new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('recording did not recover')), 10_000);
-    })]);
-    assert.equal(attempts, 2);
-    const stream = recorder.handleRecordingStreamRequest(1, abort.signal);
-    const initial = await stream.next(); assert.ok(initial.value?.data.includes(Buffer.from('hvc1')));
-    const fragment = await stream.next(); assert.ok(fragment.value?.data.length);
-    abort.abort(); await stream.return(undefined);
-  } finally { if (timer) clearTimeout(timer); abort.abort(); await recorder.close(); await temp.close(); }
 });

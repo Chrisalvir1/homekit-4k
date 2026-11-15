@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.34] — Reparación de recuperación y persistencia tras v0.6.33
+
+- Restaurar la base multimedia de v0.6.32 y conservar AAC-ELD para Live y AAC-LC para grabaciones.
+- Guardar el estado HAP pendiente antes de reemplazar accesorios; no forzar el audio sobre una elección guardada.
+- Exigir mediciones reales antes de anunciar HEVC y evitar reconstrucciones por sondeos no disponibles.
+- Refrescar la fuente mediante Camera.UI al recuperar grabaciones, usar las referencias actuales y reintentar con espera progresiva.
+- Ejecutar el resondeo manual en segundo plano, sin anunciar publicación completada antes de tiempo.
+- Validación física de Camera.UI/iCloud pendiente.
+
 ## [0.6.33] — Recuperación de grabaciones H.264 y HEVC
 
 - Reintentar automáticamente los fallos de inicio y reinicio de grabación con espera progresiva de hasta 60 segundos mientras la grabación siga habilitada.

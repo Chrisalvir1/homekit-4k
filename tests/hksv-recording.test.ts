@@ -51,3 +51,105 @@ test('HDS recording fails closed for non-H264 or non-AAC-LC selections', async (
   await assert.rejects(async () => audioRecorder.handleRecordingStreamRequest(2).next(), /AAC-LC/);
   await audioRecorder.close(); assert.equal(audio.stopped(), 0);
 });
+
+
+test('failed recording refreshes the host source before retry and stops retrying on close', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let starts = 0; let probes = 0;
+  const fake = fakeSource();
+  const source = {
+    ...fake.source,
+    probeStream: async (_options: unknown, refresh: boolean) => { assert.equal(refresh, true); probes++; },
+    createFmp4Session: () => {
+      const session = fake.source.createFmp4Session();
+      const start = session.startStream.bind(session);
+      session.startStream = async (...args: Parameters<typeof start>) => {
+        starts++;
+        if (starts === 1) throw new Error('DESCRIBE failed: 404');
+        return start(...args);
+      };
+      return session;
+    },
+  } as unknown as CameraDeviceSource;
+  const errors: string[] = [];
+  const recorder = new CameraUiHdsRecordingDelegate(source, stage => errors.push(stage));
+  try {
+    recorder.updateRecordingConfiguration(configuration); recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 1);
+    await assert.rejects(recorder.handleRecordingStreamRequest(1).next(), /recovering/);
+    context.mock.timers.tick(1_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(probes, 1); assert.equal(starts, 2);
+    const stream = recorder.handleRecordingStreamRequest(2);
+    assert.equal((await stream.next()).value?.data.toString(), '....avc1....mp4a....');
+    recorder.closeRecordingStream(2); await stream.return(undefined);
+    await recorder.close();
+    context.mock.timers.tick(120_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 2);
+    assert.ok(errors.includes('start'));
+  } finally { await recorder.close(); context.mock.timers.reset(); }
+});
+
+
+test('recording resolves a replacement Camera.UI source when starting a new session', async () => {
+  const original = fakeSource(); const replacement = fakeSource();
+  const recorder = new CameraUiHdsRecordingDelegate(original.source, () => undefined, 8_000, 8,
+    { sourceProvider: () => replacement.source });
+  try {
+    recorder.updateRecordingConfiguration(configuration); recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(original.options(), undefined);
+    assert.ok(replacement.options());
+  } finally { await recorder.close(); }
+});
+
+
+test('persistent source failure backs off and disabling recording cancels scheduled retries', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let starts = 0;
+  const fake = fakeSource();
+  const source = { ...fake.source, probeStream: async () => undefined, createFmp4Session: () => {
+    const session = fake.source.createFmp4Session();
+    session.startStream = async () => { starts++; throw new Error('RTSP404'); };
+    return session;
+  } } as unknown as CameraDeviceSource;
+  const delays: number[] = [];
+  const recorder = new CameraUiHdsRecordingDelegate(source, () => undefined, 8_000, 8, {},
+    (stage, details) => { if (stage === 'session-retry-scheduled') delays.push(Number(details.delayMs)); });
+  try {
+    recorder.updateRecordingConfiguration(configuration); recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(1_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(2_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(delays, [1_000, 2_000, 4_000]);
+    assert.equal(starts, 3);
+    recorder.updateRecordingActive(false);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(120_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 3);
+  } finally { await recorder.close(); context.mock.timers.reset(); }
+});
+
+
+test('a stalled producer is stopped before a refreshed producer can start', async context => {
+  context.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  const fake = fakeSource(); const errors: string[] = [];
+  const recorder = new CameraUiHdsRecordingDelegate(fake.source, stage => errors.push(stage));
+  try {
+    recorder.updateRecordingConfiguration(configuration); recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(45_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.ok(errors.includes('fragment-timeout'));
+    assert.equal(fake.stopped(), 1);
+    await recorder.close();
+    context.mock.timers.tick(120_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(fake.stopped(), 1);
+  } finally { await recorder.close(); context.mock.timers.reset(); }
+});

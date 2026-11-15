@@ -111,6 +111,17 @@ export class AdminController {
     if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
     await this.accessories.enable(cameraId, sourceId, videoMode);
   }
+  private readonly publicationJobs = new Map<string, Promise<void>>();
+
+  queueHomeKitPublication(cameraId: string, sourceId: string): void {
+    if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
+    if (this.publicationJobs.has(cameraId)) return;
+    const job = Promise.resolve().then(() => this.enableHomeKitCamera(cameraId, sourceId))
+      .catch(error => this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-job' }))
+      .finally(() => { this.publicationJobs.delete(cameraId); });
+    this.publicationJobs.set(cameraId, job);
+  }
+
   async disableHomeKitCamera(cameraId: string): Promise<void> {
     if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
     await this.accessories.disable(cameraId);

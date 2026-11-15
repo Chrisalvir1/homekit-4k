@@ -94,8 +94,10 @@ export function cameraSettingsSchema(
       description: 'Vuelve a detectar el códec y la resolución de la fuente seleccionada. Si el accesorio no está emparejado, genera un QR nuevo al publicarlo.',
       onClick: async () => {
         if (!selected) throw new Error('Esta cámara no tiene una fuente de video seleccionable.');
-        await admin.enableHomeKitCamera(camera.id, selected);
-        return { toast: { type: 'success', message: 'Accesorio publicado. Revisa el estado y el QR de HomeKit.' } };
+        const configuredSource = (await admin.snapshot()).accessories.find(item => item.cameraId === camera.id)?.sourceId;
+        const sourceId = typeof configuredSource === 'string' && sources.includes(configuredSource) ? configuredSource : selected;
+        admin.queueHomeKitPublication(camera.id, sourceId);
+        return { toast: { type: 'success', message: 'Sondeo solicitado. Revisa el resultado en Estado de esta cámara.' } };
       },
     },
     {

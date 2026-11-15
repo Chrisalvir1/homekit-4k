@@ -407,8 +407,6 @@ export class CameraAccessoryManager {
     if (!retrying) this.cancelPublicationRetry(cameraId);
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
-    const selectedDeclaration = camera.sources.find(s => s._id === sourceId);
-    const sourceDeclaration = selectedDeclaration?.videoCodec ?? (selectedDeclaration as unknown as { codec?: string } | undefined)?.codec;
     let effectiveMode: HomeKitVideoMode | undefined;
     let probeFailure: unknown;
     for (const refresh of [false, true]) {
@@ -420,7 +418,7 @@ export class CameraAccessoryManager {
         if (measuredMode) { effectiveMode = measuredMode; break; }
         // A source declaration can identify the intended route, but it cannot
         // replace a fresh probe. Keep it only as a candidate while retrying.
-        effectiveMode ??= modeForCameraMedia({ declaredCodec: sourceDeclaration });
+
       } catch (error) { probeFailure = error; }
     }
     if (this.closed || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
@@ -854,28 +852,16 @@ export class CameraAccessoryManager {
           errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
         undefined, defaultTier,
         (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError));
-      const recordingAudioSourceId = secureProfile.audioSourceId;
-      const audioSource = this.host.cameraSource(cameraId, recordingAudioSourceId);
+      const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
           videoCodec: 'hevc',
           inputAudioCodec: secureProfile.audioInputCodec,
           audioSource,
-          resolveSources: audioEnabled => {
-            const current = this.host.cameraSource(cameraId, high.sourceId);
-            const currentAudio = this.host.cameraSource(cameraId, recordingAudioSourceId);
-            if (!current || (audioEnabled && !currentAudio)) throw new Error('Camera.UI recording source is temporarily unavailable');
-            return { source: current, audioSource: currentAudio };
-          },
-          resolveInputOverride: async () => {
-            // Resolve current endpoint for each producer; retain separate SDK
-            // audio/video sources when a direct route cannot be resolved.
-            const current = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
-            const name = new URL(current.generateRTSPUrl({ video: true, audio: false })).pathname.slice(1);
-            return await resolveDirectCameraRtspUrl(name, this.storagePath);
-          },
-          onFailure: () => this.scheduleSourceReconcile(cameraId, 8_000),
+          inputOverride: directCameraRtspUrl,
+          sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+          audioSourceProvider: () => this.host.cameraSource(cameraId, secureProfile!.audioSourceId) ?? audioSource,
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
@@ -978,9 +964,7 @@ export class CameraAccessoryManager {
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
           message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, h264VideoPlan,
-        () => this.scheduleSourceReconcile(cameraId, 8_000),
-        async () => (this.host.cameraSource(cameraId, sourceId!) ?? source)
-          .generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true }));
+        () => this.host.cameraSource(cameraId, sourceId) ?? source);
       controller = makeCameraController(runtime, delegate, true, recordingDelegate,
         [[h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))]]);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
@@ -1131,27 +1115,10 @@ export class CameraAccessoryManager {
     if (!camera || !source) throw new Error('The selected Camera.UI HEVC source is no longer available');
     const measure = async (id: string, input: NonNullable<ReturnType<CameraUiAdapter['cameraSource']>>,
       quality: 2 | 4, identifier: number): Promise<import('../hksv3/LocalRtpDelegate.ts').MeasuredSecureVideoTier> => {
-      let probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
+      const probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
         .find(item => item.sourceId === id);
       if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
-        const declaredSource = camera.sources.find(s => s._id === id);
-        const declared = (declaredSource?.videoCodec ?? (declaredSource as unknown as { codec?: string } | undefined)?.codec)?.toUpperCase();
-        const configMode = (await this.config.get(cameraId)).videoMode;
-        if (configMode === 'HKSV3_LOCAL_HEVC' || declared === 'HEVC' || declared === 'H265' || probed?.codec?.value === 'HEVC') {
-          probed = {
-            sourceId: id,
-            role: (input as unknown as { role?: string })?.role as import('../types/media.ts').VideoSourceRole ?? 'DEFAULT',
-            codec: { value: 'HEVC', provenance: 'PROBED', observedAt: new Date().toISOString() },
-            width: { value: quality === 2 ? 2560 : 640, provenance: 'PROBED', observedAt: new Date().toISOString() },
-            height: { value: quality === 2 ? 1440 : 360, provenance: 'PROBED', observedAt: new Date().toISOString() },
-            fps: { value: 20, provenance: 'PROBED', observedAt: new Date().toISOString() },
-            inspectedAt: new Date().toISOString(),
-            probeStatus: 'AVAILABLE',
-            warnings: ['Using confirmed HEVC profile for camera stream'],
-          };
-        } else {
-          throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
-        }
+        throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
       }
       let sample: import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample | undefined;
       for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1396,6 +1363,10 @@ export class CameraAccessoryManager {
       try { await close(); }
       catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage }); }
     };
+    // Flush the debounced HAP state before cancelling timers or replacing the
+    // controller; otherwise the next graph can restore stale audio/active values.
+    await attempt('persistence-flush', () =>
+      (live.accessory.controllerStorage as unknown as { save?: () => void } | undefined)?.save?.());
     await attempt('recording-close', () => live.recordingDelegate?.close());
     await attempt('webrtc-close', () => live.webRtcDelegate?.close());
     await attempt('live-close', () => live.delegate.close());
@@ -1432,15 +1403,11 @@ export class CameraAccessoryManager {
    */
   private scheduleSourceReconcile(cameraId: string, delayMs = 4_000): void {
     const existing = this.sourceReconcileTimers.get(cameraId);
-    if (this.closed || existing) return;
+    if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.sourceReconcileTimers.delete(cameraId);
-      void this.reconcileSourceMedia(cameraId).catch(error => {
-        this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'source-reconcile' });
-        this.scheduleSourceReconcile(cameraId, 30_000);
-      });
+      void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'source-reconcile' }));
     }, delayMs);
-    timer.unref?.();
     this.sourceReconcileTimers.set(cameraId, timer);
   }
 
@@ -1516,17 +1483,11 @@ export class CameraAccessoryManager {
       } catch (error) {
         this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'source-reconcile-probe-failed', cameraId, sourceId: live.sourceId,
           message: error instanceof Error ? error.message : String(error) });
-        this.scheduleSourceReconcile(cameraId, 30_000);
         return;
       }
-      const declaredSource = camera.sources.find(source => source._id === live.sourceId);
-      const nextMode = modeForCameraMedia({ probedCodec: next?.codec?.value,
-        declaredCodec: declaredSource?.videoCodec ?? (declaredSource as unknown as { codec?: string } | undefined)?.codec });
-      if (!next || !nextMode || next.probeStatus !== 'AVAILABLE' || next.codec?.provenance !== 'PROBED' ||
-        next.width?.provenance !== 'PROBED' || next.height?.provenance !== 'PROBED') {
-        this.scheduleSourceReconcile(cameraId, 30_000);
-        return;
-      }
+      if (next?.probeStatus !== 'AVAILABLE' || next.codec?.provenance !== 'PROBED') return;
+      const nextMode = modeForCameraMedia({ probedCodec: next.codec.value });
+      if (!next || !nextMode) return;
       // A reconnect probe can identify the codec before Camera.UI has emitted
       // dimensions. Missing fields are incomplete evidence, not a source change:
       // retain the last confirmed values and wait for a later complete probe.
@@ -1548,17 +1509,13 @@ export class CameraAccessoryManager {
         message: 'Camera.UI confirmed a new source codec or resolution; rebuilding the HomeKit media graph while preserving pairing.',
         details: { previousMode: live.videoMode, nextMode, previousCodec: live.inspection.codec?.value, nextCodec: next.codec?.value,
           previousSize: [live.inspection.width?.value, live.inspection.height?.value], nextSize: [next.width?.value, next.height?.value] } });
-      // Persist intent before removing the working accessory. A full disk must
-      // not destroy its media graph or prevent the next recovery attempt.
-      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: true }));
       await this.unpublish(cameraId);
+      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: false }));
       try {
         await this.publish(cameraId, live.sourceId);
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
       } catch (error) {
-        this.schedulePublicationRetry(cameraId, live.sourceId);
-        try { await this.config.update(cameraId, current => ({ ...current, exportEnabled: false })); }
-        catch (persistError) { this.diagnostics.error(persistError, { cameraId, component: 'hap', stage: 'reconcile-failure-persist' }); }
+        await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
         throw error;
       }
     });

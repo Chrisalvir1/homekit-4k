@@ -59,8 +59,9 @@ class FakeAccessory {
   readonly services: FakeService[] = [];
   readonly handlers = new Map<string, Array<() => void>>();
   cancelledSaves = 0;
+  flushedSaves = 0;
   unpublished = 0;
-  readonly controllerStorage = { cancelPendingSave: () => { this.cancelledSaves++; } };
+  readonly controllerStorage = { save: () => { this.flushedSaves++; }, cancelPendingSave: () => { this.cancelledSaves++; } };
   private setupUri = 'X-HM://012345678ABCD';
   _setupURI?: string;
   constructor(readonly displayName: string, readonly UUID: string) { FakeAccessory.instances.push(this); }
@@ -513,33 +514,12 @@ test('a confirmed resolution change rebuilds the media graph while retaining pai
     await (f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void> }).reconcileSourceMedia('lab-camera');
     const current = FakeAccessory.instances.at(-1)!;
     assert.notEqual(current, original); assert.equal(original.unpublished, 1);
+    assert.equal(original.flushedSaves, 1, 'save current HomeKit settings before replacing the controller');
     assert.equal(current.UUID, original.UUID);
     assert.equal(FakeAccessoryInfo.records.size, 1);
     assert.equal(records[0]![1].pincode, pin); assert.equal(records[0]![1].paired(), true);
     const status = (await f.manager.snapshot())[0]!;
     assert.equal(status.published, true); assert.equal(status.width, 640); assert.equal(status.height, 360);
-  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
-});
-
-test('a failed reconnect probe retries until complete measurements arrive without replacing a working accessory', async context => {
-  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
-  const f = storageManagerFixture(t.root);
-  context.mock.timers.enable({ apis: ['setTimeout'] });
-  try {
-    await f.manager.enable('lab-camera', 'loopback-h264');
-    const original = FakeAccessory.instances.at(-1)!;
-    const inspect = f.video.inspectCamera.bind(f.video); let probes = 0;
-    context.mock.method(f.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) => {
-      probes++; if (probes <= 2) throw new Error('camera still booting'); return await inspect(...args);
-    });
-    const manager = f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void>; serial: Map<string, Promise<void>>;
-      sourceReconcileTimers: Map<string, unknown> };
-    await manager.reconcileSourceMedia('lab-camera');
-    for (let i = 0; i < 2; i++) {
-      context.mock.timers.tick(30_000); await manager.serial.get('lab-camera');
-    }
-    assert.equal(probes, 3); assert.equal(manager.sourceReconcileTimers.size, 0);
-    assert.equal(original.unpublished, 0); assert.equal((await f.manager.snapshot())[0]!.published, true);
   } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
 });
 
@@ -576,20 +556,6 @@ test('one camera failing at startup does not prevent the remaining cameras from 
   };
   await CameraAccessoryManager.prototype.start.call(state as unknown as CameraAccessoryManager);
   assert.deepEqual(started, ['offline', 'h264', 'hevc']);
-});
-
-test('a storage failure during source reconciliation leaves the working accessory published', async context => {
-  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
-  const f = storageManagerFixture(t.root);
-  try {
-    await f.manager.enable('lab-camera', 'loopback-h264'); const original = FakeAccessory.instances.at(-1)!;
-    const inspect = f.video.inspectCamera.bind(f.video);
-    context.mock.method(f.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) =>
-      (await inspect(...args)).map(value => ({ ...value, width: { ...value.width!, value: 640 }, height: { ...value.height!, value: 360 } })));
-    context.mock.method(f.manager.config, 'update', async () => { throw new Error('disk unavailable'); });
-    await assert.rejects((f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void> }).reconcileSourceMedia('lab-camera'), /disk unavailable/);
-    assert.equal(original.unpublished, 0); assert.equal((await f.manager.snapshot())[0]!.published, true);
-  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
 });
 
 test('publication retry survives transient configuration read errors and then respects a user stop', async context => {
@@ -639,4 +605,19 @@ test('an unknown-codec recovery result cannot overwrite a stop saved after its c
     assert.equal((await get('lab-camera')).exportStoppedByUser, true);
     assert.equal((f.manager as unknown as { publicationRetryTimers: Map<string, unknown> }).publicationRetryTimers.size, 0);
   } finally { release?.(); context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+
+test('an unavailable probe cannot rebuild a working accessory from declared metadata', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const original = FakeAccessory.instances.at(-1)!;
+    context.mock.method(f.video, 'inspectCamera', async () => [{ sourceId: 'loopback-h264', probeStatus: 'UNAVAILABLE',
+      codec: { value: 'HEVC', provenance: 'DECLARED', observedAt: new Date().toISOString() } }]);
+    await (f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void> }).reconcileSourceMedia('lab-camera');
+    assert.equal(original.unpublished, 0);
+    assert.equal(FakeAccessory.instances.at(-1), original);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
 });

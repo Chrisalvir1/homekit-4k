@@ -3,8 +3,10 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.33** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.34** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
+
+**Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
 
 HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
 Apple Home accessories. Camera.UI remains the source of camera streams,
@@ -15,7 +17,7 @@ source and publishes it automatically once it can confirm H.264 or HEVC. A user
 can stop a camera's export in that camera's settings; this choice persists and
 prevents automatic republication. An unavailable/unknown source is retried with increasing waits while export remains enabled. Selecting a different source also retries publication.
 
-**Novedades de v0.6.33:** recuperación automática de grabaciones H.264 y H.265/HEVC tras fallos de entrada o sesiones sin vídeo; actualización de fuentes al reconectar, reintentos que respetan la desactivación del usuario y conservación de emparejamientos. Consulta las [notas de versión](https://github.com/Chrisalvir1/homekit-4k/blob/main/docs/RELEASE_NOTES_0.6.33.md) y el [changelog](CHANGELOG.md).
+**En v0.6.33:** se añadieron reintentos de grabación y recuperación de sesiones. La v0.6.34 corrige problemas detectados en esa recuperación; consulta el [changelog](CHANGELOG.md).
 
 La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintético y el paquete instalable de Camera.UI. El apagón con cámaras físicas, el guardado final en iCloud y AAC-ELD con el binario real de Camera.UI siguen pendientes de comprobación.
 

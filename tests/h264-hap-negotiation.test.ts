@@ -362,3 +362,12 @@ test('H264 live stream preserves RFC 7587 48kHz Opus RTP clock regardless of neg
 
 
 
+
+test('the restored H264 path advertises AAC-ELD live audio when the Camera.UI runtime confirms its encoder', () => {
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'aac-eld', {
+    source: {} as CameraDeviceSource, inspection,
+  }, () => undefined, { ...runtime, aacEld: true });
+  const codecs = delegate.options().audio?.codecs ?? [];
+  assert.ok(codecs.some(codec => codec.type === 'AAC-eld'));
+  assert.ok(codecs.some(codec => codec.type === 'OPUS'));
+});
