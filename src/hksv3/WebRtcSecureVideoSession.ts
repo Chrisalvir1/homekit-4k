@@ -19,6 +19,7 @@ export interface WebRtcSessionOptions {
   tier?: { width: number; height: number; frameRate: number; peakBitrate: number };
   /** Controller preference retained for diagnostics. HKSV3 send media always carries the sender SFrame key. */
   sframeEnabled?: boolean;
+  backchannelAvailable?: boolean;
   audioTranscoderFactory?: (onPacket: (packet: Buffer) => void, onError: (error: Error) => void) => OpusRtpTranscoderPort;
 }
 
@@ -142,7 +143,7 @@ export class WebRtcSecureVideoSession {
     // Treating that preference as a bypass made this path forward raw HEVC/Opus RTP
     // and diverged from the reference transport. This does not transcode video.
     this.sframeEnabled = true;
-    this.backchannelAvailable = !!source.backchannelAudioCodec && !source.backchannelDisabled;
+    this.backchannelAvailable = (options.backchannelAvailable ?? !!source.backchannelAudioCodec) && !source.backchannelDisabled;
     this.sframe = new HomeKitSFrameSession();
     const bindIpv4 = options.iceInterfaceAddress ?? resolveLanIpv4Address();
     this.pc = new RTCPeerConnection({

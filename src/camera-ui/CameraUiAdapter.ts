@@ -67,6 +67,7 @@ export class CameraUiAdapter {
   private readonly cameraSubscriptions = new Map<string, Disposable[]>();
   private readonly sensorSubscriptions = new Map<string, Disposable[]>();
   private activeVideoProbes = 0;
+  private backchannelProbeQueue: Promise<void> = Promise.resolve();
   private readonly activeMediaSamples = new Set<string>();
   private readonly matcher = new AccessUnitMatcher();
   private readonly redactor = new SecretRedactor();
@@ -280,18 +281,33 @@ export class CameraUiAdapter {
     const timeoutMs = options.timeoutMs ?? 8_000;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new RangeError('Invalid timeout');
     options.signal?.throwIfAborted();
-    if (this.activeVideoProbes >= 2) throw new Error('Camera.UI probe capacity reached');
-    this.activeVideoProbes++;
-    const operation = Promise.resolve().then(() => source.probeStream(
-      { video: false, audio: false, microphone: true }, options.refresh ?? false));
-    const tracked = operation.finally(() => { this.activeVideoProbes--; });
-    void tracked.catch(() => undefined);
-    await withTimeout(() => tracked, timeoutMs, options.signal);
+    let probedCodec: string | undefined;
+    if (typeof source.probeStream === 'function') {
+      const runProbe = async () => {
+        if (options.signal?.aborted) return;
+        const probeResult = await source.probeStream(
+          { video: false, audio: false, microphone: true },
+          options.refresh ?? false,
+        );
+        if (probeResult && typeof probeResult === 'object' && Array.isArray(probeResult.audio)) {
+          const backchannelTrack = probeResult.audio.find(
+            track => track && (track.direction === 'sendonly' || track.direction === 'sendrecv') &&
+              typeof track.codec === 'string' && track.codec.trim().length > 0,
+          );
+          if (backchannelTrack?.codec) {
+            probedCodec = backchannelTrack.codec;
+          }
+        }
+      };
+      const queuedProbe = this.backchannelProbeQueue.then(runProbe, runProbe);
+      this.backchannelProbeQueue = queuedProbe.then(() => undefined, () => undefined);
+      await withTimeout(() => queuedProbe, timeoutMs, options.signal);
+    }
     // Camera.UI 2.3.0 applies the go2rtc backchannel offer to this SDK source
     // while resolving probeStream. Re-read the source from the host-owned camera
     // object so we do not rely on a stale property snapshot.
     const current = this.assigned.get(cameraId)?.sources.find(candidate => candidate._id === sourceId);
-    const codec = current?.backchannelAudioCodec;
+    const codec = current?.backchannelAudioCodec ?? probedCodec;
     const disabled = current?.backchannelDisabled === true;
     return { supported: typeof codec === 'string' && codec.length > 0 && !disabled,
       ...(typeof codec === 'string' && codec.length ? { codec: String(codec) } : {}), disabled };

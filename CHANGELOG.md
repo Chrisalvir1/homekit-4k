@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.36] — Reparación de Two-Way Audio (Talkback) en H.264 y HEVC/HKSV3
+
+- **Sondeo serializado de backchannel (`CameraUiAdapter.probeBackchannel`)**: los sondeos `{ video: false, audio: false, microphone: true }` ahora se encolan en una cola FIFO dedicada sin incrementar `activeVideoProbes` ni colisionar con el límite de concurrencia de sondeos de vídeo durante el arranque masivo de cámaras; además se detectan pistas `sendonly`/`sendrecv` en `probeResult.audio` cuando `backchannelAudioCodec` aún no está poblado en caché.
+- **Aislamiento de transporte y códec de retorno en `CLASSIC_H264` (`H264CameraStreamDelegate` y `LiveRtpSession`)**:
+  - La sesión principal de vídeo/audio saliente (`H264LiveRtpSession`) solicita explícitamente `backchannel: false` en su URL RTSP hacia `go2rtc`, evitando que `go2rtc` reclame el canal de micrófono de la cámara antes de abrir `CameraUiTalkbackSession`.
+  - `CameraUiTalkbackSession` usa explícitamente el codificador `'libfdk_aac'` para `AAC_ELD` y `'libopus'` para `OPUS`, añade `fmtp` RFC 3640 (`config=F8EC212C00BC00` a 24 kHz / `config=F8F0212C00BC00` a 16 kHz) u Opus (`minptime=10;useinbandfec=1`), protege el arranque asíncrono frente a cierres concurrentes (`close()`) y registra diagnóstico estructurado (`h264-talkback-backchannel-ready`, `h264-talkback-first-packet`, `h264-talkback-send-failed`).
+  - Se filtran paquetes RTCP (`ptByte` 192–223) antes de enviar RTP al proceso de talkback, se inicializa `CameraUiTalkbackSession` siempre que la fuente soporte `createRtpSession` y no tenga `backchannelDisabled`, y se cierran/limpian las llaves SRTP de audio en `stopSession()`.
+- **Soporte completo de Talkback en `HKSV3_LOCAL_HEVC` (`LocalSecureVideoRtpDelegate`, `HapWebRtcDelegate`, `WebRtcSecureVideoSession` y `CameraAccessoryManager`)**:
+  - `CameraAccessoryManager` refresca `high.source` tras `measuredSecureVideoTiers()`, re-ejecuta `probeBackchannel(..., { refresh: true })` cuando el `sourceId` cambia o el sondeo en frío dio falso negativo, e inyecta `secureBackchannel.supported` tanto en `LocalSecureVideoRtpDelegate` como en `HapWebRtcDelegate` y `makeSecureVideoController`.
+  - `LocalSecureVideoRtpDelegate` preserva el contexto `audioSrtp` en `internalPrepare()` y `setup()`, conecta `attachTalkbackSocketListener()`, inicia `CameraUiTalkbackSession` en `start()` y libera la sesión y llaves SRTP en `stop()`.
+- **Pruebas unitarias (`tests/hap-camera-audio.test.ts`)**: añadidas pruebas de regresión para la cola FIFO de `probeBackchannel`, ciclo de vida completo de talkback `AAC_ELD`/`libfdk_aac` en `H264CameraStreamDelegate` y ciclo de vida de talkback `OPUS`/`libopus` en `LocalSecureVideoRtpDelegate`.
+
 ## [0.6.35] — Migración de política de audio de grabación H.264 (v2)
 
 - Incrementar la versión de política de audio de grabación para cámaras `CLASSIC_H264` a versión 2 (`H264_RECORDING_AUDIO_POLICY_VERSION = 2`).

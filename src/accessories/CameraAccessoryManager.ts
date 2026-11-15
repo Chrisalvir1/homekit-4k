@@ -794,10 +794,12 @@ export class CameraAccessoryManager {
       secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
       const high = secureProfile.tiers.find(tier => tier.quality === 2);
       if (!high) throw new Error('Measured secure-video profile has no HIGH source');
+      high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
       let secureBackchannel = backchannel;
-      if (high.sourceId !== sourceId) {
+      if (high.sourceId !== sourceId || (!secureBackchannel.supported && !high.source.backchannelDisabled)) {
         try {
           secureBackchannel = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: true });
+          high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
           this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
             message: secureBackchannel.supported ? `Camera.UI confirmed talkback codec ${secureBackchannel.codec}` : 'Camera.UI did not declare a usable microphone/backchannel for the selected HEVC source',
             details: { supported: secureBackchannel.supported, codec: secureBackchannel.codec, disabled: secureBackchannel.disabled } });
@@ -832,7 +834,7 @@ export class CameraAccessoryManager {
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
-        undefined, undefined, directCameraRtspUrl);
+        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported);
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
@@ -851,7 +853,8 @@ export class CameraAccessoryManager {
           cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
           errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
         undefined, defaultTier,
-        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError));
+        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError),
+        secureBackchannel.supported);
       const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,

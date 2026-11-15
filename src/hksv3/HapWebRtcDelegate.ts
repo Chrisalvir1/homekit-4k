@@ -23,7 +23,8 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
     private readonly report: (stage: string, error: Error | undefined, sessionId: string, details?: Record<string, unknown>) => void = () => undefined,
     private readonly factory: WebRtcSessionFactory = (source, report, options) => new WebRtcSecureVideoSession(source, report, options),
     private readonly defaultTier?: { width: number; height: number; frameRate: number; peakBitrate: number },
-    private readonly audioTranscoderFactory?: WebRtcSessionOptions['audioTranscoderFactory']) {
+    private readonly audioTranscoderFactory?: WebRtcSessionOptions['audioTranscoderFactory'],
+    private readonly backchannelAvailable?: boolean) {
     if (!Number.isSafeInteger(maxSessions) || maxSessions < 1 || maxSessions > 16) throw new RangeError('Invalid WebRTC session limit');
   }
 
@@ -35,7 +36,7 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       if (!request.sessionIdentifier || this.sessions.has(request.sessionIdentifier)) throw new Error('Duplicate WebRTC session identifier');
       if (this.sessions.size >= this.maxSessions) throw new Error('WebRTC session capacity reached');
       const session = this.factory(this.source, (stage, error, details) => this.report(stage, error, request.sessionIdentifier, details),
-        { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory });
+        { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory, backchannelAvailable: this.backchannelAvailable });
       this.sessions.set(request.sessionIdentifier, session);
       created = true;
       const offer = await session.createOffer();
