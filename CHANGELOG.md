@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.33] — Recuperación de grabaciones H.264 y HEVC
+
+- Reintentar automáticamente los fallos de inicio y reinicio de grabación con espera progresiva de hasta 60 segundos mientras la grabación siga habilitada.
+- Detectar productores que dejan de entregar fragmentos durante 30 segundos y reconstruirlos sin abrir productores simultáneos.
+- Obtener las fuentes y direcciones actuales de Camera.UI al recuperar grabaciones; volver a sondear códec y resolución tras fallos e intentarlo de nuevo si la medición está incompleta.
+- Clasificar un fallo de entrada RTSP/vídeo como fallo de entrada; no sustituir automáticamente su audio por silencio.
+- Mantener los reintentos de publicación tras una caída larga y respetar la desactivación del usuario, incluso durante un sondeo en curso.
+- Aislar las peticiones HDS para que un cierre tardío o un cliente lento no interrumpan una petición nueva o un productor sano.
+- Conservar identidad, PIN y emparejamiento durante la reconstrucción; persistir los cambios antes de retirar un accesorio funcional y continuar con las demás cámaras si una falla al arrancar.
+- Validar build, tipos, lint, suite de regresión, grabación sintética con FFmpeg real y bundle instalable. Las pruebas físicas de apagón/iCloud y AAC-ELD con FFmpeg de Camera.UI siguen pendientes.
+
 ## [0.6.32] — HAP-NodeJS 2.3.0 compatibility release
 
 - Rebase the HomeKit 4K compatibility runtime onto official `@homebridge/hap-nodejs@2.3.0` while preserving the plugin's Secure Video, WebRTC, Multi-Tier RTP and CMAF extensions.

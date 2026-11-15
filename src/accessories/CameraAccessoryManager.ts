@@ -289,12 +289,19 @@ export class CameraAccessoryManager {
 
   async start(): Promise<void> {
     for (const camera of this.host.snapshot()) {
-      await this.cameraAvailable(camera.id);
-      const config = await this.config.get(camera.id);
+      try { await this.cameraAvailable(camera.id); }
+      catch (error) {
+        this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'startup-camera' });
+        this.scheduleProvisionRetry(camera.id);
+      }
+      let config;
+      try { config = await this.config.get(camera.id); }
+      catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'startup-config' }); continue; }
       if (config.patrolEnabled) {
         try { await this.setPtzPatrolEnabled(camera.id, true); }
         catch (error) {
-          await this.config.update(camera.id, current => ({ ...current, patrolEnabled: false }));
+          try { await this.config.update(camera.id, current => ({ ...current, patrolEnabled: false })); }
+          catch (persistError) { this.diagnostics.error(persistError, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start-persist' }); }
           this.diagnostics.error(error, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start' });
         }
       }
@@ -304,7 +311,14 @@ export class CameraAccessoryManager {
   async cameraAvailable(cameraId: string): Promise<void> {
     await this.queue(cameraId, async () => {
       const config = await this.config.get(cameraId);
-      if (config.exportEnabled !== false && !this.live.has(cameraId)) await this.publish(cameraId, config.sourceId);
+      if (config.exportEnabled !== false && !config.exportStoppedByUser && !this.live.has(cameraId)) {
+        try { await this.publish(cameraId, config.sourceId); }
+        catch (error) {
+          const sourceId = config.sourceId ?? this.host.cameraDevice(cameraId)?.streamSource?._id;
+          if (sourceId) this.schedulePublicationRetry(cameraId, sourceId);
+          throw error;
+        }
+      }
       else this.refreshStatus(cameraId);
       this.scheduleSourceReconcile(cameraId, 8_000);
     });
@@ -313,12 +327,12 @@ export class CameraAccessoryManager {
   /** Export an assigned camera once it has a usable Camera.UI source. */
   async provisionIfNeeded(cameraId: string): Promise<boolean> {
     const config = await this.config.get(cameraId);
-    if (config.exportEnabled || config.exportStoppedByUser || this.live.has(cameraId) || this.provisionRetryTimers.has(cameraId)) return false;
+    if (config.exportStoppedByUser || this.live.has(cameraId) || this.provisionRetryTimers.has(cameraId) || this.publicationRetryTimers.has(cameraId)) return false;
     const camera = this.host.cameraDevice(cameraId);
     const sourceId = config.sourceId ?? camera?.streamSource?._id ?? camera?.sources[0]?._id;
     if (!camera || !sourceId) { this.scheduleProvisionRetry(cameraId); return false; }
     try {
-      await this.enable(cameraId, sourceId);
+      await this.enable(cameraId, sourceId, undefined, true);
       this.provisionAttempts.delete(cameraId);
       return true;
     } catch (error) {
@@ -409,21 +423,27 @@ export class CameraAccessoryManager {
         effectiveMode ??= modeForCameraMedia({ declaredCodec: sourceDeclaration });
       } catch (error) { probeFailure = error; }
     }
+    if (this.closed || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
     if (!effectiveMode) {
       const cause = probeFailure instanceof Error ? ` (${probeFailure.message})` : '';
       const error = new Error(`Camera.UI could not confirm H.264 or HEVC for source ${sourceId}; HomeKit export was not started${cause}`);
-      // The user explicitly requested publication; keep that intent so
-      // transient codec-probe failures can retry even after a prior stop.
-      await this.config.update(cameraId, current => ({ ...current, sourceId, exportEnabled: false, exportStoppedByUser: false }));
-      this.setPublicationError(cameraId, sourceId, error);
-      this.schedulePublicationRetry(cameraId, sourceId);
-      throw error;
+      // Serialize failed probes with user stops as well as successful publication.
+      // A late result must not clear a stop persisted while the probe was pending.
+      await this.queue(cameraId, async () => {
+        if (this.closed || !this.host.cameraDevice(cameraId) || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
+        await this.config.update(cameraId, current => ({ ...current, sourceId, exportEnabled: false, exportStoppedByUser: false }));
+        this.setPublicationError(cameraId, sourceId, error);
+        this.schedulePublicationRetry(cameraId, sourceId);
+        throw error;
+      });
+      return;
     }
     if (videoMode && videoMode !== effectiveMode) {
       throw new Error(`Selected HomeKit mode ${videoMode} conflicts with the confirmed source codec; detected mode is ${effectiveMode}`);
     }
     if (effectiveMode !== 'CLASSIC_H264' && effectiveMode !== 'HKSV3_LOCAL_HEVC') throw new Error('Unsupported HomeKit video mode');
     await this.queue(cameraId, async () => {
+      if (this.closed || !this.host.cameraDevice(cameraId) || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
       try {
         // Stage durable intent and identity before touching a working accessory.
         // Full storage must not take its existing stream down during a switch.
@@ -834,14 +854,28 @@ export class CameraAccessoryManager {
           errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
         undefined, defaultTier,
         (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError));
-      const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
+      const recordingAudioSourceId = secureProfile.audioSourceId;
+      const audioSource = this.host.cameraSource(cameraId, recordingAudioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
           videoCodec: 'hevc',
           inputAudioCodec: secureProfile.audioInputCodec,
           audioSource,
-          inputOverride: directCameraRtspUrl,
+          resolveSources: audioEnabled => {
+            const current = this.host.cameraSource(cameraId, high.sourceId);
+            const currentAudio = this.host.cameraSource(cameraId, recordingAudioSourceId);
+            if (!current || (audioEnabled && !currentAudio)) throw new Error('Camera.UI recording source is temporarily unavailable');
+            return { source: current, audioSource: currentAudio };
+          },
+          resolveInputOverride: async () => {
+            // Resolve current endpoint for each producer; retain separate SDK
+            // audio/video sources when a direct route cannot be resolved.
+            const current = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
+            const name = new URL(current.generateRTSPUrl({ video: true, audio: false })).pathname.slice(1);
+            return await resolveDirectCameraRtspUrl(name, this.storagePath);
+          },
+          onFailure: () => this.scheduleSourceReconcile(cameraId, 8_000),
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
@@ -943,7 +977,10 @@ export class CameraAccessoryManager {
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
-          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, h264VideoPlan);
+          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, h264VideoPlan,
+        () => this.scheduleSourceReconcile(cameraId, 8_000),
+        async () => (this.host.cameraSource(cameraId, sourceId!) ?? source)
+          .generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true }));
       controller = makeCameraController(runtime, delegate, true, recordingDelegate,
         [[h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))]]);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
@@ -1395,11 +1432,15 @@ export class CameraAccessoryManager {
    */
   private scheduleSourceReconcile(cameraId: string, delayMs = 4_000): void {
     const existing = this.sourceReconcileTimers.get(cameraId);
-    if (existing) clearTimeout(existing);
+    if (this.closed || existing) return;
     const timer = setTimeout(() => {
       this.sourceReconcileTimers.delete(cameraId);
-      void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'source-reconcile' }));
+      void this.reconcileSourceMedia(cameraId).catch(error => {
+        this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'source-reconcile' });
+        this.scheduleSourceReconcile(cameraId, 30_000);
+      });
     }, delayMs);
+    timer.unref?.();
     this.sourceReconcileTimers.set(cameraId, timer);
   }
 
@@ -1420,7 +1461,6 @@ export class CameraAccessoryManager {
   private schedulePublicationRetry(cameraId: string, sourceId: string): void {
     if (this.closed || this.publicationRetryTimers.has(cameraId)) return;
     const attempt = this.publicationAttempts.get(cameraId) ?? 0;
-    if (attempt >= 6) return;
     this.publicationAttempts.set(cameraId, attempt + 1);
     const timer = setTimeout(() => {
       this.publicationRetryTimers.delete(cameraId);
@@ -1428,8 +1468,14 @@ export class CameraAccessoryManager {
         const config = await this.config.get(cameraId);
         if (this.closed || config.exportStoppedByUser || this.live.get(cameraId)?.sourceId === sourceId || !this.host.cameraDevice(cameraId)) return;
         try { await this.enable(cameraId, sourceId, undefined, true); }
-        catch (error) { this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' }); }
-      })().catch(error => this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' }));
+        catch (error) {
+          this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' });
+          this.schedulePublicationRetry(cameraId, sourceId);
+        }
+      })().catch(error => {
+        this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-retry' });
+        this.schedulePublicationRetry(cameraId, sourceId);
+      });
     }, Math.min(60_000, 10_000 * 2 ** Math.min(attempt, 3)));
     timer.unref?.();
     this.publicationRetryTimers.set(cameraId, timer);
@@ -1445,11 +1491,15 @@ export class CameraAccessoryManager {
   private scheduleProvisionRetry(cameraId: string): void {
     const attempts = (this.provisionAttempts.get(cameraId) ?? 0) + 1;
     this.provisionAttempts.set(cameraId, attempts);
-    if (attempts >= 4 || this.closed || this.provisionRetryTimers.has(cameraId)) return;
+    if (this.closed || this.provisionRetryTimers.has(cameraId) || this.publicationRetryTimers.has(cameraId)) return;
     const timer = setTimeout(() => {
       this.provisionRetryTimers.delete(cameraId);
-      void this.provisionIfNeeded(cameraId);
-    }, 8_000);
+      void this.provisionIfNeeded(cameraId).catch(error => {
+        this.diagnostics.error(error, { cameraId, component: 'hap', stage: 'provision-retry' });
+        this.scheduleProvisionRetry(cameraId);
+      });
+    }, Math.min(60_000, 8_000 * 2 ** Math.min(attempts - 1, 3)));
+    timer.unref?.();
     this.provisionRetryTimers.set(cameraId, timer);
   }
 
@@ -1466,12 +1516,17 @@ export class CameraAccessoryManager {
       } catch (error) {
         this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'source-reconcile-probe-failed', cameraId, sourceId: live.sourceId,
           message: error instanceof Error ? error.message : String(error) });
+        this.scheduleSourceReconcile(cameraId, 30_000);
         return;
       }
       const declaredSource = camera.sources.find(source => source._id === live.sourceId);
       const nextMode = modeForCameraMedia({ probedCodec: next?.codec?.value,
         declaredCodec: declaredSource?.videoCodec ?? (declaredSource as unknown as { codec?: string } | undefined)?.codec });
-      if (!next || !nextMode) return;
+      if (!next || !nextMode || next.probeStatus !== 'AVAILABLE' || next.codec?.provenance !== 'PROBED' ||
+        next.width?.provenance !== 'PROBED' || next.height?.provenance !== 'PROBED') {
+        this.scheduleSourceReconcile(cameraId, 30_000);
+        return;
+      }
       // A reconnect probe can identify the codec before Camera.UI has emitted
       // dimensions. Missing fields are incomplete evidence, not a source change:
       // retain the last confirmed values and wait for a later complete probe.
@@ -1493,13 +1548,17 @@ export class CameraAccessoryManager {
         message: 'Camera.UI confirmed a new source codec or resolution; rebuilding the HomeKit media graph while preserving pairing.',
         details: { previousMode: live.videoMode, nextMode, previousCodec: live.inspection.codec?.value, nextCodec: next.codec?.value,
           previousSize: [live.inspection.width?.value, live.inspection.height?.value], nextSize: [next.width?.value, next.height?.value] } });
+      // Persist intent before removing the working accessory. A full disk must
+      // not destroy its media graph or prevent the next recovery attempt.
+      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: true }));
       await this.unpublish(cameraId);
-      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: false }));
       try {
         await this.publish(cameraId, live.sourceId);
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
       } catch (error) {
-        await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
+        this.schedulePublicationRetry(cameraId, live.sourceId);
+        try { await this.config.update(cameraId, current => ({ ...current, exportEnabled: false })); }
+        catch (persistError) { this.diagnostics.error(persistError, { cameraId, component: 'hap', stage: 'reconcile-failure-persist' }); }
         throw error;
       }
     });

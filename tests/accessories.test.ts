@@ -8,6 +8,7 @@ import { CameraAccessoryManager } from '../src/accessories/CameraAccessoryManage
 import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
 import type { NativeVideoEngine } from '../src/media/NativeVideoEngine.ts';
 import { temporary } from './helpers.ts';
+import { buildInfo } from '../src/generated/build-info.ts';
 
 class Observable<T> {
   private listeners = new Set<(value: T) => void>();
@@ -285,7 +286,7 @@ test('per-camera HAP accessory has a stable identity, a real setup payload, pair
     assert.equal(information.characteristics.get('model')?.value, 'Fixture Fixture model');
     assert.equal(information.characteristics.get('serial')?.value, 'CAM-SERIAL-12345',
       'HomeKit serial number must use the camera serial when Camera.UI exposes it');
-    assert.equal(information.characteristics.get('firmware')?.value, '0.6.32 HAP Node 2.3.0',
+    assert.equal(information.characteristics.get('firmware')?.value, `${buildInfo.packageVersion} HAP Node 2.3.0`,
       'HomeKit firmware must expose the plugin version plus the clean upstream HAP Node version');
 
     const info = FakeAccessoryInfo.records.values().next().value as FakeAccessoryInfo;
@@ -471,3 +472,171 @@ test('HomeKit export refuses a manually selected mode that conflicts with the me
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });
 
+
+test('publication recovery keeps retrying after a long outage and stops on explicit disable', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let attempts = 0; let stopped = false;
+  const internals = CameraAccessoryManager.prototype as unknown as {
+    schedulePublicationRetry(id: string, source: string): void;
+  };
+  const state = {
+    closed: false, publicationRetryTimers: new Map(), publicationAttempts: new Map(),
+    config: { get: async () => ({ exportStoppedByUser: stopped }) }, live: new Map(),
+    host: { cameraDevice: () => ({}) }, diagnostics: { error() {} },
+    enable: async () => { attempts++; throw new Error('camera offline'); },
+    schedulePublicationRetry(id: string, source: string) { internals.schedulePublicationRetry.call(state, id, source); },
+  };
+  state.schedulePublicationRetry('camera', 'main');
+  for (let i = 0; i < 9; i++) {
+    context.mock.timers.tick(60_000); await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  assert.equal(attempts, 9, 'Recovery must not stop after six failed attempts');
+  stopped = true;
+  context.mock.timers.tick(60_000); await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(attempts, 9); assert.equal(state.publicationRetryTimers.size, 0);
+});
+
+test('a confirmed resolution change rebuilds the media graph while retaining pairing and identity', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const original = FakeAccessory.instances.at(-1)!;
+    const records = [...FakeAccessoryInfo.records.entries()];
+    records[0]![1].setPaired(true);
+    const pin = records[0]![1].pincode;
+    const inspect = f.video.inspectCamera.bind(f.video);
+    context.mock.method(f.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) => {
+      const values = await inspect(...args);
+      return values.map(value => ({ ...value, width: { ...value.width!, value: 640 }, height: { ...value.height!, value: 360 } }));
+    });
+    await (f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void> }).reconcileSourceMedia('lab-camera');
+    const current = FakeAccessory.instances.at(-1)!;
+    assert.notEqual(current, original); assert.equal(original.unpublished, 1);
+    assert.equal(current.UUID, original.UUID);
+    assert.equal(FakeAccessoryInfo.records.size, 1);
+    assert.equal(records[0]![1].pincode, pin); assert.equal(records[0]![1].paired(), true);
+    const status = (await f.manager.snapshot())[0]!;
+    assert.equal(status.published, true); assert.equal(status.width, 640); assert.equal(status.height, 360);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('a failed reconnect probe retries until complete measurements arrive without replacing a working accessory', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const original = FakeAccessory.instances.at(-1)!;
+    const inspect = f.video.inspectCamera.bind(f.video); let probes = 0;
+    context.mock.method(f.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) => {
+      probes++; if (probes <= 2) throw new Error('camera still booting'); return await inspect(...args);
+    });
+    const manager = f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void>; serial: Map<string, Promise<void>>;
+      sourceReconcileTimers: Map<string, unknown> };
+    await manager.reconcileSourceMedia('lab-camera');
+    for (let i = 0; i < 2; i++) {
+      context.mock.timers.tick(30_000); await manager.serial.get('lab-camera');
+    }
+    assert.equal(probes, 3); assert.equal(manager.sourceReconcileTimers.size, 0);
+    assert.equal(original.unpublished, 0); assert.equal((await f.manager.snapshot())[0]!.published, true);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('a user stop during an automatic recovery probe prevents later republication', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const original = FakeAccessory.instances.at(-1)!;
+    const inspect = f.video.inspectCamera.bind(f.video);
+    let release!: () => void; let notify!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { notify = resolve; });
+    context.mock.method(f.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) => {
+      notify(); await gate; return await inspect(...args);
+    });
+    const recovery = f.manager.enable('lab-camera', 'loopback-h264', undefined, true);
+    await started;
+    await f.manager.disable('lab-camera');
+    release(); await recovery;
+    assert.equal(original.unpublished, 1); assert.equal(FakeAccessory.instances.length, 1);
+    assert.equal((await f.manager.config.get('lab-camera')).exportStoppedByUser, true);
+    assert.equal((await f.manager.snapshot())[0]!.published, false);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('one camera failing at startup does not prevent the remaining cameras from recovering', async () => {
+  const started: string[] = [];
+  const state = {
+    host: { snapshot: () => [{ id: 'offline' }, { id: 'h264' }, { id: 'hevc' }] },
+    cameraAvailable: async (id: string) => { started.push(id); if (id === 'offline') throw new Error('not ready'); },
+    scheduleProvisionRetry() {},
+    config: { get: async () => ({ patrolEnabled: false }) }, diagnostics: { error() {} },
+  };
+  await CameraAccessoryManager.prototype.start.call(state as unknown as CameraAccessoryManager);
+  assert.deepEqual(started, ['offline', 'h264', 'hevc']);
+});
+
+test('a storage failure during source reconciliation leaves the working accessory published', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264'); const original = FakeAccessory.instances.at(-1)!;
+    const inspect = f.video.inspectCamera.bind(f.video);
+    context.mock.method(f.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) =>
+      (await inspect(...args)).map(value => ({ ...value, width: { ...value.width!, value: 640 }, height: { ...value.height!, value: 360 } })));
+    context.mock.method(f.manager.config, 'update', async () => { throw new Error('disk unavailable'); });
+    await assert.rejects((f.manager as unknown as { reconcileSourceMedia(id: string): Promise<void> }).reconcileSourceMedia('lab-camera'), /disk unavailable/);
+    assert.equal(original.unpublished, 0); assert.equal((await f.manager.snapshot())[0]!.published, true);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('publication retry survives transient configuration read errors and then respects a user stop', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0; let publications = 0;
+  const retry = (CameraAccessoryManager.prototype as unknown as { schedulePublicationRetry(id: string, source: string): void }).schedulePublicationRetry;
+  const state = {
+    closed: false, publicationRetryTimers: new Map(), publicationAttempts: new Map(), live: new Map(),
+    config: { get: async () => { reads++; if (reads <= 2) throw new Error('transient read error'); return { exportStoppedByUser: true }; } },
+    host: { cameraDevice: () => ({}) }, enable: async () => { publications++; }, diagnostics: { error() {} },
+    schedulePublicationRetry(id: string, source: string) { retry.call(state, id, source); },
+  };
+  state.schedulePublicationRetry('camera', 'main');
+  for (let i = 0; i < 3; i++) { context.mock.timers.tick(60_000); await new Promise<void>(resolve => setImmediate(resolve)); }
+  assert.equal(reads, 3); assert.equal(publications, 0); assert.equal(state.publicationRetryTimers.size, 0);
+});
+
+test('patrol recovery storage errors on one camera do not interrupt the remaining startup', async () => {
+  const started: string[] = [];
+  const state = {
+    host: { snapshot: () => [{ id: 'patrol' }, { id: 'other' }] }, cameraAvailable: async (id: string) => { started.push(id); },
+    config: { get: async (id: string) => ({ patrolEnabled: id === 'patrol' }), update: async () => { throw new Error('disk unavailable'); } },
+    setPtzPatrolEnabled: async () => { throw new Error('not ready'); }, diagnostics: { error() {} },
+  };
+  await CameraAccessoryManager.prototype.start.call(state as unknown as CameraAccessoryManager);
+  assert.deepEqual(started, ['patrol', 'other']);
+});
+
+test('an unknown-codec recovery result cannot overwrite a stop saved after its configuration read', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  let release!: () => void;
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    Object.assign(f.camera.sources[0]!, { videoCodec: undefined });
+    context.mock.method(f.video, 'inspectCamera', async () => []);
+    const get = f.manager.config.get.bind(f.manager.config); let reads = 0; let notify!: () => void;
+    const checkpoint = new Promise<void>(resolve => { notify = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    context.mock.method(f.manager.config, 'get', async (id: string) => {
+      const config = await get(id);
+      if (++reads === 1) { notify(); await gate; }
+      return config;
+    });
+    const recovery = f.manager.enable('lab-camera', 'loopback-h264', undefined, true);
+    await checkpoint; await f.manager.disable('lab-camera'); release(); await recovery;
+    assert.equal((await get('lab-camera')).exportStoppedByUser, true);
+    assert.equal((f.manager as unknown as { publicationRetryTimers: Map<string, unknown> }).publicationRetryTimers.size, 0);
+  } finally { release?.(); context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});

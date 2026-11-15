@@ -147,11 +147,11 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
   private selectedKey?: string; private recordingActive = false;
   constructor(source: CameraDeviceSource, report: (stage: string, error: Error) => void,
     diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
-    inputOverride?: string, videoPlan?: H264VideoPlan) {
+    inputOverride?: string, videoPlan?: H264VideoPlan, onFailure?: () => void, resolveInputOverride?: () => Promise<string | undefined>) {
     let selected: CameraRecordingConfiguration | undefined;
-    super(source, report, 8_000, 8, { videoCodec: 'h264', sessionFactory: audio => {
+    super(source, report, 8_000, 8, { videoCodec: 'h264', onFailure, resolveInputOverride, sessionFactory: (audio, input) => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
-      return new H264RecordingSession(source, audio, selected, undefined, inputOverride, diagnostic, videoPlan);
+      return new H264RecordingSession(source, audio, selected, undefined, input ?? inputOverride, diagnostic, videoPlan);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
   }

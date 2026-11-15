@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { access } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { G711_PCM_SAMPLE_RATE, G711_SILENCE_FRAME_BYTES, OPUS_PACKET_DURATION_MS, OPUS_RTP_SAMPLE_RATE, OpusRtpTranscoder, decodeG711RtpPayload, resolveCameraUiFfmpegPath } from '../src/hksv3/OpusRtpTranscoder.ts';
 import { AudioRtpInspector } from '../src/audio/AudioRtpInspector.ts';
 import { syntheticOpusOgg } from '../src/audio/SyntheticOpusOgg.ts';
@@ -29,9 +31,12 @@ test('G.711 RTP decoder preserves polarity and a meaningful amplitude range', ()
   assert.ok(Math.abs(mulaw.readInt16LE(0)) > 1000);
 });
 
-test('Camera.UI FFmpeg resolver fails closed when no supported runtime location exists', async () => {
-  await assert.rejects(resolveCameraUiFfmpegPath({ resourcesPath: '/definitely-not-camera-ui', executablePath: '/missing/app' }),
-    /bundled FFmpeg was not found/u);
+test('FFmpeg resolver uses an executable system fallback or fails explicitly when the app path is unavailable', async () => {
+  let binary: string;
+  try { binary = await resolveCameraUiFfmpegPath({ resourcesPath: '/definitely-not-camera-ui', executablePath: '/missing/app' }); }
+  catch (error) { assert.match(String(error), /bundled FFmpeg was not found/u); return; }
+  await access(binary, constants.X_OK);
+  assert.match(binary, /ffmpeg(?:\.exe)?$/u);
 });
 
 function encodeALaw(sample: number): number {

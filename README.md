@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.32** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.33** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
@@ -13,10 +13,11 @@ capabilities, sensors, and detector configuration.
 When Camera.UI assigns a camera to this plugin, the plugin probes its available
 source and publishes it automatically once it can confirm H.264 or HEVC. A user
 can stop a camera's export in that camera's settings; this choice persists and
-prevents automatic republication. An unavailable/unknown source is retried a
-few times; selecting a different source in that camera's settings retries it.
+prevents automatic republication. An unavailable/unknown source is retried with increasing waits while export remains enabled. Selecting a different source also retries publication.
 
-**Novedades de v0.6.32:** migración del runtime de compatibilidad a HAP-NodeJS 2.3.0, preservación de emparejamientos y almacenamiento existentes, metadatos reales de cámara en Apple Home, actualización de dependencias compatibles y validación ampliada en Node 22/24/26. Consulta el [changelog](CHANGELOG.md) para el detalle de cada versión.
+**Novedades de v0.6.33:** recuperación automática de grabaciones H.264 y H.265/HEVC tras fallos de entrada o sesiones sin vídeo; actualización de fuentes al reconectar, reintentos que respetan la desactivación del usuario y conservación de emparejamientos. Consulta las [notas de versión](https://github.com/Chrisalvir1/homekit-4k/blob/main/docs/RELEASE_NOTES_0.6.33.md) y el [changelog](CHANGELOG.md).
+
+La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintético y el paquete instalable de Camera.UI. El apagón con cámaras físicas, el guardado final en iCloud y AAC-ELD con el binario real de Camera.UI siguen pendientes de comprobación.
 
 
 ## Current behavior

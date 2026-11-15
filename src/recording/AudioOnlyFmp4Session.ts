@@ -112,10 +112,11 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       return true;
     };
     if (canFallback) {
-      // Fallback silencioso a 40s: la cámara tarda ~13s en emitir su primer keyframe con audio AAC.
-      // El timer anterior de 12s mataba FFmpeg ANTES de que llegara el audio real, produciendo
-      // grabaciones completamente mudas con anullsrc. 40s da margen suficiente.
-      this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, 40_000);
+      // Missing media is not evidence of missing audio: reconnect the real input
+      // rather than silently replacing it while its camera is still recovering.
+      this.fallbackTimer = setTimeout(() => {
+        this.fail(new Error('Recording input did not produce an initialization segment within 40 seconds'));
+      }, 40_000);
       this.fallbackTimer.unref();
     }
     child.stderr?.on('data', (data: Buffer) => { if (this.child === child) this.stderr = (this.stderr + data.toString()).slice(-4096); });
@@ -127,7 +128,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       child.once('error', error => { if (this.child === child) this.fail(error); resolve(); });
       child.once('close', code => {
         if (this.child === child) {
-          if (canFallback && triggerFallback('input-closed')) { resolve(); return; }
+          if (canFallback && /Stream map.*:a.*matches no streams/iu.test(this.stderr) && triggerFallback('input-closed')) { resolve(); return; }
           if (!this.stopping) this.fail(new Error(`Recording FFmpeg ended (code=${String(code)}): ${new SecretRedactor().text(this.stderr)}`));
           this.wake?.();
         }
