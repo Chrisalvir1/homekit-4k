@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.40] — Restauración total de Talkback para Vimtag, Tapo, Wyze y Ezviz
+
+- **Aceptación de direcciones `sendonly`, `sendrecv` y `recvonly` en `probeBackchannel` ([`CameraUiAdapter.ts`](src/camera-ui/CameraUiAdapter.ts))**:
+  - En la v0.6.37 se restringió la detección exclusivamente a `track.direction === 'recvonly'`. Las cámaras Vimtag, Tapo, Wyze y Ezviz que negocian o anuncian el backchannel a través de go2rtc/RTSP como `sendonly` o `sendrecv` eran ignoradas, marcando erróneamente `supported: false` y haciendo desaparecer el botón de talkback de HomeKit.
+  - Se restaura la comprobación permisiva `(track.direction === 'recvonly' || track.direction === 'sendonly' || track.direction === 'sendrecv')` junto con el fallback de metadatos declarados del SDK introducido en la v0.6.39.
+
 ## [0.6.39] — Restauración del botón Talkback para cámaras AAC-ELD (Tapo, Wyze, Ezviz)
 
 - **Corrección del gate `twoWayAudio` en `CameraAccessoryManager` ([`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:
