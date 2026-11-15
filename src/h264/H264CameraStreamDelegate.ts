@@ -81,7 +81,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       },
       audio: {
         comfort_noise: false,
-        twoWayAudio: true,
+        twoWayAudio: Boolean(
+          (this.selected.talkbackAvailable || this.selected.source?.backchannelAudioCodec) &&
+          !this.selected.source?.backchannelDisabled,
+        ),
         codecs: [
           { type: 'OPUS' as const, audioChannels: 1, bitrate: 0 as const, samplerate: [8 as const, 16 as const, 24 as const] },
           ...(this.runtime.aacEld ? [{ type: 'AAC-eld' as const, audioChannels: 1, bitrate: 0 as const,
@@ -337,7 +340,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
       isNative = session.media instanceof CameraUiNativeH264LiveSession;
       const startTalkbackSession = () => {
-        if (session.talkback || !session.audioSrtp || this.selected.source?.backchannelDisabled || typeof this.selected.source?.createRtpSession !== 'function') return;
+        const canTalkback = Boolean(this.selected.talkbackAvailable || this.selected.source?.backchannelAudioCodec) &&
+          !this.selected.source?.backchannelDisabled &&
+          (typeof this.selected.source?.generateRTSPUrl === 'function' || typeof this.selected.source?.createRtpSession === 'function');
+        if (session.talkback || !session.audioSrtp || !canTalkback) return;
         const mockAacTranscoderFactory = this.factory
           ? (_pt: number, _rate: number, onOpusRtp: (packet: Buffer) => void) => ({
             start: async () => undefined,

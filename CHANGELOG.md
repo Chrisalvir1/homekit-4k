@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.38] — Cliente RTSP TCP directo a `go2rtc` y corrección `AAC-ELD` (`F8EC3000`) para Talkback
+
+- **Cliente RTSP TCP interleaved directo hacia `go2rtc` ([`Go2RtcBackchannelClient.ts`](src/audio/Go2RtcBackchannelClient.ts))**:
+  - `CameraUiTalkbackSession` negocia ahora directamente el backchannel por RTSP sobre TCP (`OPTIONS`, `DESCRIBE`, `SETUP` de pista `a=sendonly`, `PLAY` e interleaved `$channel`), eligiendo `opus` → `pcma` → `pcmu`, reescribiendo el Payload Type RTP al de la cámara y manteniendo keepalives `OPTIONS` periódicos, evitando el bug del `Muxer` de `node-av` (`PT=97/72`) dentro de `@camera.ui/server` y manteniendo compatibilidad de respaldo con `fallbackSession` / `createRtpSession`.
+- **Corrección de `AudioSpecificConfig` `AAC-ELD` y timing del transcodificador ([`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:
+  - Corregido `backchannelFmtp` de `F8EC212C00BC00`/`F8F0212C00BC00` a `F8EC3000` (24 kHz mono, 480 muestras), `F8F03000` (16 kHz mono, 480 muestras) y `F8F63000` (8 kHz) para que `libfdk_aac` decodifique correctamente el micrófono de Apple HomeKit.
+  - `AacEldToOpusTalkbackTranscoder` añade soporte multi-códec (`AAC_ELD` / `OPUS` → `opus` / `pcma` / `pcmu`), `-probesize 32 -analyzeduration 0 -max_delay 0`, reporte de `stderr` y `150 ms` de espera tras enviar el SDP para asegurar que el socket UDP local esté escuchando antes del primer paquete RTP.
+- **Tasa de muestreo `KHZ_48` en `SecureVideoController` y puerta condicional H.264 ([`HapCameraAccessory.ts`](src/accessories/HapCameraAccessory.ts), [`H264CameraStreamDelegate.ts`](src/h264/H264CameraStreamDelegate.ts), [`LocalRtpDelegate.ts`](src/hksv3/LocalRtpDelegate.ts))**:
+  - Corregido el tier de audio de `SecureVideoController` a `4` (`KHZ_48`, 48 kHz) en lugar de `1` (`16 kHz`).
+  - `H264CameraStreamDelegate.options()` solo anuncia `twoWayAudio: true` e inicia talkback cuando existe backchannel disponible (`talkbackAvailable || backchannelAudioCodec`) y no está deshabilitado.
+  - Unificada la ruta de talkback en `LocalSecureVideoRtpDelegate` usando `CameraUiTalkbackSession`.
+- **Pruebas reales de integración ([`tests/hap-camera-audio.test.ts`](tests/hap-camera-audio.test.ts))**:
+  - Añadidas pruebas para el parser SDP/cliente RTSP TCP de `Go2RtcBackchannelClient`, transcodificación real `AAC-ELD 24 kHz (480 muestras) → Opus 48 kHz` con el binario FFmpeg de Camera.UI, y enrutamiento directo RTSP SRTP en H.264 y HEVC/HKSV3.
+- **Audio de stream y grabación sin cambios**: se conservan intactos `AAC-ELD`/`Opus` en Live H.264, `Opus` en Live HEVC y `AAC-LC`/`Opus` en grabaciones HKSV.
+
 ## [0.6.37] — Corrección definitiva del motor nativo de Backchannel en Camera.UI (H.264 y HEVC/HKSV3)
 
 - **Puente transcodificador `AAC-ELD -> libopus` para Talkback H.264 (`AacEldToOpusTalkbackTranscoder` en `LiveRtpSession.ts` y `LocalRtpDelegate.ts`)**:

@@ -301,7 +301,7 @@ export function makeSecureVideoController(hap: HapRuntimeModule, input: {
     sensor: { uuid: input.sensorUuid, width: input.width, height: input.height, type: 1, intent: 1 },
     video: { codec: 2, payloadType: 99, tiers: input.tiers },
     audio: { payloadType: 111, twoWayAudio: input.twoWayAudio, tier: { identifier: 1, targetAverageBitrate: 24_000,
-      sampleRate: 1, bitDepth: 2, packetTime: 20, channels: 1 } },
+      sampleRate: 4 /* StreamTierAudioSampleRate.KHZ_48 */, bitDepth: 2 /* StreamTierAudioBitDepth.BITS_16 */, packetTime: 20, channels: 1 } },
     webrtc: { delegate: input.webrtc, maxSessions: 6 },
     rtp: { delegate: input.rtp },
     streamingDelegate: input.rtp as unknown as CameraStreamingDelegate,
