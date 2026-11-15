@@ -226,7 +226,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             const isRtp = (data[0]! >> 6) === 2 && (pt === current.audioPt || pt > 90 || pt === 0);
             if (isRtp) {
               try {
-                current.media?.sendAudioPacket?.(data);
+                if (!this.selected.talkbackRtspUrl) current.media?.sendAudioPacket?.(data);
                 current.talkback?.sendAudio(data);
               } catch {
                 // Ignore talkback send errors
@@ -342,7 +342,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const startTalkbackSession = () => {
         const canTalkback = Boolean(this.selected.talkbackAvailable || this.selected.source?.backchannelAudioCodec) &&
           !this.selected.source?.backchannelDisabled &&
-          (typeof this.selected.source?.generateRTSPUrl === 'function' || typeof this.selected.source?.createRtpSession === 'function');
+          (this.selected.talkbackRtspUrl || typeof this.selected.source?.generateRTSPUrl === 'function' || typeof this.selected.source?.createRtpSession === 'function');
         if (session.talkback || !session.audioSrtp || !canTalkback) return;
         const mockAacTranscoderFactory = this.factory
           ? (_pt: number, _rate: number, onOpusRtp: (packet: Buffer) => void) => ({
@@ -357,10 +357,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
           session.audioSrtp,
           this.runtime.binary,
           mockAacTranscoderFactory,
+          this.selected.talkbackRtspUrl ? { dedicatedRtspUrl: this.selected.talkbackRtspUrl } : undefined,
         );
         void session.talkback.start(request.audio.pt, request.audio.sample_rate, codec);
       };
-      if (!useNative) {
+      if (!useNative || this.selected.talkbackRtspUrl) {
         startTalkbackSession();
       }
       try {

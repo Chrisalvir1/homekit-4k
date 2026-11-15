@@ -11,6 +11,11 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, st
         ? 'Choose the language for HOMEKIT 4K settings. Save and reopen the panel to apply it.'
         : 'Elige el idioma de los ajustes de HOMEKIT 4K. Guarda y vuelve a abrir el panel para aplicarlo.',
       enum: ['ES', 'EN'], enumLabels: { ES: 'Español', EN: 'English' }, defaultValue: 'ES', store: true },
+    { type: 'string', key: 'homeKitTalkbackRoutes', title: language === 'EN' ? 'H.264 speaker routes (experimental)' : 'Rutas de altavoz H.264 (experimental)',
+      group: 'Talk', format: 'textarea', store: true, defaultValue: '',
+      description: language === 'EN'
+        ? 'JSON map of exact camera IDs to local go2rtc RTSP aliases. Use only for cameras with missing Talk. Save and restart the plugin to apply.'
+        : 'Mapa JSON de IDs exactos de cámara a alias RTSP de go2rtc local. Úsalo solo para cámaras sin Talk. Guarda y reinicia el plugin para aplicar.' },
     { type: 'string', key: 'homekit4kGlobalDiagnosticMode', title: language === 'EN' ? 'Global diagnostic detail' : 'Detalle del log global',
       group: language === 'EN' ? 'GLOBAL DIAGNOSTICS' : 'DIAGNÓSTICO GLOBAL', store: false,
       description: language === 'EN'

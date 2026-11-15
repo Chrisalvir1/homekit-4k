@@ -19,6 +19,7 @@ export interface SelectedCameraStream {
   source: CameraDeviceSource;
   inspection: VideoSourceInspection;
   talkbackAvailable?: boolean;
+  talkbackRtspUrl?: string;
   h264VideoPlan?: H264VideoPlan;
 }
 

@@ -9,11 +9,12 @@ import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } fr
 import { HapCameraStreamDelegate } from '../src/accessories/HapCameraAccessory.ts';
 import { SrtpContext } from '../src/hap/SrtpContext.ts';
 import { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
+import { dedicatedTalkbackUrl, verifyDedicatedTalkback } from '../src/audio/DedicatedTalkback.ts';
 import { Go2RtcBackchannelClient, parseBackchannelTrackFromSdp } from '../src/audio/Go2RtcBackchannelClient.ts';
 import { resolveCameraUiFfmpegPath, type OpusRtpTranscoderPort } from '../src/hksv3/OpusRtpTranscoder.ts';
 import type { AacEldRtpTranscoderPort } from '../src/audio/AacEldRtpTranscoder.ts';
 import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
-import { AacEldToOpusTalkbackTranscoder } from '../src/h264/LiveRtpSession.ts';
+import { AacEldToOpusTalkbackTranscoder, CameraUiTalkbackSession } from '../src/h264/LiveRtpSession.ts';
 import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../src/hksv3/LocalRtpDelegate.ts';
 import { mockHost, temporary } from './helpers.ts';
 
@@ -460,6 +461,7 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
   });
 
   const received: { channel: number; pt: number; marker: boolean; seq: number; bytes: number }[] = [];
+  let offeredSdp = sdp;
   const server = net.createServer(sock => {
     sock.on('error', () => undefined);
     let buf: Buffer = Buffer.alloc(0);
@@ -488,7 +490,7 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
         const cseq = (/CSeq:\s*(\d+)/i.exec(req) || [])[1] ?? '1';
         const line0 = req.split(/\r?\n/)[0] ?? '';
         if (line0.startsWith('DESCRIBE')) {
-          sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nContent-Type: application/sdp\r\nContent-Length: ${Buffer.byteLength(sdp)}\r\n\r\n${sdp}`);
+          sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nContent-Type: application/sdp\r\nContent-Length: ${Buffer.byteLength(offeredSdp)}\r\n\r\n${offeredSdp}`);
         } else if (line0.startsWith('SETUP')) {
           sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nTransport: RTP/AVP/TCP;unicast;interleaved=4-5\r\nSession: ABC123;timeout=60\r\n\r\n`);
         } else if (line0.startsWith('PLAY') || line0.startsWith('TEARDOWN') || line0.startsWith('OPTIONS')) {
@@ -519,6 +521,31 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
     await waitUntil(() => received.length >= 1);
     assert.deepEqual(received[0], { channel: 4, pt: 111, marker: true, seq: 42, bytes: 16 });
     await client.stop();
+
+    const routes = JSON.stringify({ c120: `rtsp://127.0.0.1:${port}/c120_talk` });
+    assert.equal(dedicatedTalkbackUrl('ring', routes), undefined);
+    assert.throws(() => dedicatedTalkbackUrl('c120', '{"c120":"rtsp://192.0.2.2/c120"}'));
+    const dedicatedRtspUrl = dedicatedTalkbackUrl('c120', routes)!;
+    assert.equal(new URL(dedicatedRtspUrl).search, '?backchannel=1');
+    offeredSdp = sdp.replace('a=sendonly', 'a=recvonly');
+    assert.equal(await verifyDedicatedTalkback(dedicatedRtspUrl), false);
+    offeredSdp = sdp;
+    assert.equal(await verifyDedicatedTalkback(dedicatedRtspUrl), true);
+    const key = Buffer.alloc(16, 3);
+    const salt = Buffer.alloc(14, 5);
+    const tx = new SrtpContext(key, salt);
+    const session = new CameraUiTalkbackSession({
+      generateRTSPUrl: () => assert.fail('The camera video source must not be used for dedicated talkback'),
+    } as unknown as CameraDeviceSource, () => undefined, { key, salt }, undefined, undefined, { dedicatedRtspUrl });
+    try {
+      await session.start(97, 24, 'OPUS');
+      session.sendAudio(tx.protect(rtp));
+      await waitUntil(() => received.length === 2);
+      assert.deepEqual(received[1], received[0]);
+    } finally {
+      tx.close();
+      await session.close();
+    }
   } finally {
     await client.stop().catch(() => undefined);
     await new Promise<void>(resolve => server.close(() => resolve()));

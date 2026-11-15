@@ -49,7 +49,8 @@ export default class HomeKit4K extends BasePlugin {
         message: `Synthetic audio capture ${evidence.result}`, details: evidence }));
     this.identities = new IdentityStore(api.storagePath);
     this.flags = new FeatureFlagStore(api.storagePath);
-    this.accessories = new CameraAccessoryManager(this.host, this.hap, this.identities, this.video, this.diagnostics, api.storagePath);
+    this.accessories = new CameraAccessoryManager(this.host, this.hap, this.identities, this.video, this.diagnostics, api.storagePath, undefined,
+      () => typeof storage.values.homeKitTalkbackRoutes === 'string' ? storage.values.homeKitTalkbackRoutes : undefined);
     this.host.onSensorsChanged(() => {
       if (this.stopping) return;
       this.accessories.sensorsChanged().catch(error => this.diagnostics.error(error));

@@ -1,3 +1,4 @@
+import { dedicatedTalkbackUrl, verifyDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -283,7 +284,8 @@ export class CameraAccessoryManager {
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
     private readonly diagnostics: Diagnostics, private readonly storagePath: string,
-    private readonly h264AudioRuntime: () => Promise<H264AudioRuntime> = inspectH264AudioRuntime) {
+    private readonly h264AudioRuntime: () => Promise<H264AudioRuntime> = inspectH264AudioRuntime,
+    private readonly talkbackRoutes?: () => string | undefined) {
     this.config = new AccessoryConfigStore(storagePath);
   }
 
@@ -943,7 +945,23 @@ export class CameraAccessoryManager {
       inspection = h264Measured;
       const h264Runtime = await this.h264AudioRuntime();
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
-      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported, h264VideoPlan };
+      let talkbackRtspUrl: string | undefined;
+      if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
+        try {
+          const candidate = dedicatedTalkbackUrl(cameraId, this.talkbackRoutes?.());
+          if (candidate) {
+            talkbackRtspUrl = await verifyDedicatedTalkback(candidate) ? candidate : undefined;
+            this.diagnostics.logger.log({ severity: talkbackRtspUrl ? 'INFO' : 'WARN', component: 'camera-ui',
+              stage: 'dedicated-talkback-probe', cameraId, sourceId,
+              message: talkbackRtspUrl ? 'Dedicated RTSP speaker negotiation succeeded' : 'Dedicated RTSP route did not negotiate a supported speaker track' });
+          }
+        } catch {
+          this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'dedicated-talkback-probe',
+            cameraId, sourceId, message: 'Could not configure or negotiate the dedicated RTSP speaker route' });
+        }
+      }
+      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported || !!talkbackRtspUrl,
+        talkbackRtspUrl, h264VideoPlan };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
         message: `H.264 source ${h264VideoPlan.sourceWidth}x${h264VideoPlan.sourceHeight} -> HomeKit ${h264VideoPlan.outputWidth}x${h264VideoPlan.outputHeight}; ${h264VideoPlan.mode}`,
         details: { mode: h264VideoPlan.mode, encoder: h264VideoPlan.encoder ?? 'none' } });

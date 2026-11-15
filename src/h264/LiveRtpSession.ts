@@ -1,3 +1,4 @@
+import { supportsDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
@@ -366,7 +367,7 @@ export class CameraUiTalkbackSession {
       onError: (error: Error) => void,
       options?: TalkbackTranscoderOptions,
     ) => { start(): Promise<void>; pushClearRtp(packet: Buffer): void; close(): Promise<void> },
-    private readonly sessionOptions?: { fallbackSession?: RtpSession },
+    private readonly sessionOptions?: { fallbackSession?: RtpSession; dedicatedRtspUrl?: string },
   ) {
     if (this.audioSrtp && this.audioSrtp.key.length === 16 && this.audioSrtp.salt.length === 14) {
       this.srtp = new SrtpContext(this.audioSrtp.key, this.audioSrtp.salt);
@@ -404,13 +405,15 @@ export class CameraUiTalkbackSession {
     try {
       // Prefer direct RTSP-over-TCP interleaved backchannel to go2rtc so packets bypass
       // @camera.ui/server RtpSession Muxer PT mismatches and deliver verbatim payload types.
-      const rtspUrl = typeof this.source.generateRTSPUrl === 'function'
+      const dedicatedRtspUrl = this.sessionOptions?.dedicatedRtspUrl;
+      const rtspUrl = dedicatedRtspUrl ?? (typeof this.source.generateRTSPUrl === 'function'
         ? this.source.generateRTSPUrl({ video: false, audio: false, backchannel: true, gop: false })
-        : undefined;
+        : undefined);
       if (typeof rtspUrl === 'string' && rtspUrl.startsWith('rtsp://')) {
         const client = new Go2RtcBackchannelClient(rtspUrl, {
           onDiagnostic: (_stage, msg) => this.report(msg),
         });
+        if (dedicatedRtspUrl) this.rtspClient = client;
         let connected = false;
         try {
           const track = await client.start();
@@ -422,6 +425,10 @@ export class CameraUiTalkbackSession {
           if (!track) {
             this.report(`h264-talkback-no-sendonly-track: codec=${codec}`);
             return;
+          }
+          if (dedicatedRtspUrl && !supportsDedicatedTalkback(track)) {
+            await client.stop();
+            throw new Error('Unsupported dedicated RTSP speaker format');
           }
           this.rtspClient = client;
           const needsTranscode = codec !== 'OPUS' || track.codec !== 'opus';
@@ -448,6 +455,11 @@ export class CameraUiTalkbackSession {
           this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=${track.codec} pt=${track.payloadType} clock=${track.clockRate} transport=rtsp-tcp`);
           return;
         } catch {
+          if (dedicatedRtspUrl) {
+            await client.stop();
+            if (!this.closed) throw new Error('Failed initializing dedicated RTSP talkback');
+            return;
+          }
           if (!connected) {
             await client.stop().catch(() => undefined);
             // Fall through to Camera.UI SDK session if direct RTSP endpoint is unreachable.
