@@ -997,10 +997,10 @@ export class CameraAccessoryManager {
           }
         } catch { /* ignore */ }
       }
+      const cameraModelName = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;
+      const canDiscoverSpeaker = /\b(?:tapo|wyze|ezviz|c120|c402)\b/i.test(cameraModelName) && !/\bring\b/i.test(cameraModelName);
       if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
         try {
-          const model = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;
-          const canDiscoverSpeaker = /\b(?:tapo|wyze|ezviz|c120|c402)\b/i.test(model) && !/\bring\b/i.test(model);
           const candidate = dedicatedTalkbackUrl(cameraId, this.talkbackRoutes?.()) ?? (canDiscoverSpeaker
             ? source.generateRTSPUrl?.({ video: false, audio: false, backchannel: true, gop: false })
             : undefined);
@@ -1015,8 +1015,13 @@ export class CameraAccessoryManager {
             cameraId, sourceId, message: 'Could not configure or negotiate the dedicated RTSP speaker route' });
         }
       }
-      const h264Selected: SelectedCameraStream = { source, inspection, talkbackAvailable: backchannel.supported || !!talkbackRtspUrl,
-        talkbackRtspUrl, h264VideoPlan };
+      const h264Selected: SelectedCameraStream = {
+        source,
+        inspection,
+        talkbackAvailable: backchannel.supported || !!talkbackRtspUrl || canDiscoverSpeaker,
+        talkbackRtspUrl,
+        h264VideoPlan,
+      };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
         message: `H.264 source ${h264VideoPlan.sourceWidth}x${h264VideoPlan.sourceHeight} -> HomeKit ${h264VideoPlan.outputWidth}x${h264VideoPlan.outputHeight}; ${h264VideoPlan.mode}`,
         details: { mode: h264VideoPlan.mode, encoder: h264VideoPlan.encoder ?? 'none' } });

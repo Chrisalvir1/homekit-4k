@@ -318,6 +318,7 @@ export function makeSecureVideoController(hap: HapRuntimeModule, input: {
         ],
       },
       audio: {
+        twoWayAudio: Boolean(input.twoWayAudio),
         codecs: [
           { type: 'AAC-eld', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
           { type: 'OPUS', audioChannels: 1, bitrate: 0, samplerate: [16, 24] },
