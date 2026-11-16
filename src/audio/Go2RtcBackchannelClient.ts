@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import net from 'node:net';
 
-export type BackchannelWireCodec = 'opus' | 'pcma' | 'pcmu';
+export type BackchannelWireCodec = 'opus' | 'pcma' | 'pcmu' | 'aac';
 
 export interface BackchannelTrackInfo {
   codec: BackchannelWireCodec;
@@ -31,13 +31,14 @@ interface DigestChallenge {
   opaque?: string;
 }
 
-const CODEC_PREFERENCE: readonly BackchannelWireCodec[] = ['opus', 'pcma', 'pcmu'];
+const CODEC_PREFERENCE: readonly BackchannelWireCodec[] = ['opus', 'pcma', 'pcmu', 'aac'];
 
 function normalizeWireCodec(name: string): BackchannelWireCodec | undefined {
   const lower = name.trim().toLowerCase();
   if (lower === 'opus') return 'opus';
   if (lower === 'pcma') return 'pcma';
   if (lower === 'pcmu') return 'pcmu';
+  if (lower === 'aac' || lower === 'mpeg4-generic') return 'aac';
   return undefined;
 }
 
@@ -51,7 +52,11 @@ export function parseBackchannelTrackFromSdp(sdp: string, acceptTrack?: (track: 
     const lines = section.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const mediaLine = lines[0];
     if (!mediaLine?.startsWith('m=audio ')) continue;
-    if (!lines.some(line => line.toLowerCase() === 'a=sendonly')) continue;
+    const isBackchannel = lines.some(line => {
+      const l = line.toLowerCase();
+      return l === 'a=sendonly' || l === 'a=sendrecv';
+    });
+    if (!isBackchannel) continue;
 
     const mediaParts = mediaLine.split(/\s+/);
     const offeredPts = mediaParts.slice(3).map(Number).filter(pt => Number.isInteger(pt) && pt >= 0 && pt <= 127);
@@ -222,9 +227,15 @@ export class Go2RtcBackchannelClient {
     sock.on('error', err => this.rejectPending(err instanceof Error ? err : new Error(String(err))));
     sock.on('close', () => this.rejectPending(new Error('RTSP backchannel socket closed')));
 
-    const describeRes = await this.sendAuthorizedRequest('DESCRIBE', this.cleanUrl, {
+    let describeRes = await this.sendAuthorizedRequest('DESCRIBE', this.cleanUrl, {
       Accept: 'application/sdp',
+      Require: 'www.onvif.org/ver20/backchannel',
     }, timeoutMs);
+    if (describeRes.statusCode === 551) {
+      describeRes = await this.sendAuthorizedRequest('DESCRIBE', this.cleanUrl, {
+        Accept: 'application/sdp',
+      }, timeoutMs);
+    }
     if (describeRes.statusCode !== 200) {
       await this.stop();
       throw new Error(`RTSP DESCRIBE failed: ${describeRes.statusLine}`);
@@ -238,9 +249,15 @@ export class Go2RtcBackchannelClient {
     this.trackInfo = track;
 
     const trackUrl = resolveRtspTrackUrl(this.cleanUrl, track.controlUri, describeRes.headers['content-base']);
-    const setupRes = await this.sendAuthorizedRequest('SETUP', trackUrl, {
+    let setupRes = await this.sendAuthorizedRequest('SETUP', trackUrl, {
       Transport: 'RTP/AVP/TCP;unicast;interleaved=0-1',
+      Require: 'www.onvif.org/ver20/backchannel',
     }, timeoutMs);
+    if (setupRes.statusCode === 551) {
+      setupRes = await this.sendAuthorizedRequest('SETUP', trackUrl, {
+        Transport: 'RTP/AVP/TCP;unicast;interleaved=0-1',
+      }, timeoutMs);
+    }
     if (setupRes.statusCode !== 200) {
       await this.stop();
       throw new Error(`RTSP SETUP backchannel failed: ${setupRes.statusLine}`);
@@ -256,9 +273,15 @@ export class Go2RtcBackchannelClient {
     const interleavedMatch = /interleaved=(\d+)-(\d+)/i.exec(transportHeader);
     this.rtpChannel = interleavedMatch ? Number(interleavedMatch[1]) : 0;
 
-    const playRes = await this.sendAuthorizedRequest('PLAY', this.cleanUrl, {
+    let playRes = await this.sendAuthorizedRequest('PLAY', this.cleanUrl, {
       ...(this.sessionId ? { Session: this.sessionId } : {}),
+      Require: 'www.onvif.org/ver20/backchannel',
     }, timeoutMs);
+    if (playRes.statusCode === 551) {
+      playRes = await this.sendAuthorizedRequest('PLAY', this.cleanUrl, {
+        ...(this.sessionId ? { Session: this.sessionId } : {}),
+      }, timeoutMs);
+    }
     if (playRes.statusCode !== 200) {
       await this.stop();
       throw new Error(`RTSP PLAY backchannel failed: ${playRes.statusLine}`);

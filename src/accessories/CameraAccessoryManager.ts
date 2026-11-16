@@ -767,14 +767,33 @@ export class CameraAccessoryManager {
     if (!sourceId) throw new Error('Choose a Camera.UI video source before exporting this camera');
     let source = this.host.cameraSource(cameraId, sourceId);
     if (!source) throw new Error('The selected Camera.UI source is no longer available');
-    let backchannel = { supported: !!source.backchannelAudioCodec && !source.backchannelDisabled,
+    // Snapshot of the SDK-declared backchannel state before the live probe.
+    // go2rtc does not always expose a `direction: 'recvonly'` track in its SDP
+    // answer for RTSP-TCP cameras (Tapo, Wyze, Ezviz…). When the live probe
+    // returns supported:false but Camera.UI's SDK has already declared a
+    // backchannelAudioCodec (and has not disabled it), we trust the SDK
+    // declaration and restore talkback rather than silently dropping the button.
+    const sdkDeclaredBackchannel = { supported: !!source.backchannelAudioCodec && !source.backchannelDisabled,
       ...(source.backchannelAudioCodec ? { codec: String(source.backchannelAudioCodec) } : {}), disabled: source.backchannelDisabled === true };
+    let backchannel = sdkDeclaredBackchannel;
     try {
-      backchannel = await this.host.probeBackchannel(cameraId, sourceId, { refresh: true });
+      const probeResult = await this.host.probeBackchannel(cameraId, sourceId, { refresh: true });
       source = this.host.cameraSource(cameraId, sourceId) ?? source;
+      // If the live probe confirmed support, always use it. If the probe returned
+      // supported:false but the SDK had already declared a codec and backchannel
+      // is not disabled, fall back to the SDK declaration so the HomeKit
+      // microphone button remains visible for AAC-ELD cameras (Tapo, Wyze, Ezviz).
+      if (probeResult.supported || probeResult.disabled || !sdkDeclaredBackchannel.supported) {
+        backchannel = probeResult;
+      } else {
+        backchannel = sdkDeclaredBackchannel;
+      }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId,
-        message: backchannel.supported ? `Camera.UI confirmed talkback codec ${backchannel.codec}` : 'Camera.UI did not declare a usable microphone/backchannel for this source',
-        details: { supported: backchannel.supported, codec: backchannel.codec, disabled: backchannel.disabled } });
+        message: backchannel.supported
+          ? `Camera.UI confirmed talkback codec ${backchannel.codec}`
+          : 'Camera.UI did not declare a usable microphone/backchannel for this source',
+        details: { supported: backchannel.supported, codec: backchannel.codec, disabled: backchannel.disabled,
+          probeSupported: probeResult.supported, sdkDeclared: sdkDeclaredBackchannel.supported } });
     } catch (error) {
       this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'backchannel-probe-failed', cameraId, sourceId,
         message: error instanceof Error ? error.message : String(error), details: { fallback: backchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
@@ -803,18 +822,36 @@ export class CameraAccessoryManager {
       high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
       let secureBackchannel = backchannel;
       if (high.sourceId !== sourceId || (!secureBackchannel.supported && !high.source.backchannelDisabled)) {
+        const sdkDeclaredSecure = { supported: !!high.source.backchannelAudioCodec && !high.source.backchannelDisabled,
+          ...(high.source.backchannelAudioCodec ? { codec: String(high.source.backchannelAudioCodec) } : {}), disabled: high.source.backchannelDisabled === true };
         try {
-          secureBackchannel = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: true });
+          const secureProbeResult = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: true });
           high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
+          // Apply same SDK-fallback logic as the primary source probe.
+          if (secureProbeResult.supported || secureProbeResult.disabled || !sdkDeclaredSecure.supported) {
+            secureBackchannel = secureProbeResult;
+          } else {
+            secureBackchannel = sdkDeclaredSecure;
+          }
           this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
             message: secureBackchannel.supported ? `Camera.UI confirmed talkback codec ${secureBackchannel.codec}` : 'Camera.UI did not declare a usable microphone/backchannel for the selected HEVC source',
-            details: { supported: secureBackchannel.supported, codec: secureBackchannel.codec, disabled: secureBackchannel.disabled } });
+            details: { supported: secureBackchannel.supported, codec: secureBackchannel.codec, disabled: secureBackchannel.disabled,
+              probeSupported: secureProbeResult.supported, sdkDeclared: sdkDeclaredSecure.supported } });
         } catch (error) {
-          secureBackchannel = { supported: !!high.source.backchannelAudioCodec && !high.source.backchannelDisabled,
-            ...(high.source.backchannelAudioCodec ? { codec: String(high.source.backchannelAudioCodec) } : {}), disabled: high.source.backchannelDisabled === true };
+          secureBackchannel = sdkDeclaredSecure;
           this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'backchannel-probe-failed', cameraId, sourceId: high.sourceId,
             message: error instanceof Error ? error.message : String(error), details: { fallback: secureBackchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
         }
+      }
+      if (!secureBackchannel.supported && !high.source.backchannelDisabled) {
+        try {
+          const vimtag = await this.vimtagLights?.forCamera(camera);
+          if (vimtag?.speakerConfigured) {
+            secureBackchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+            this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
+              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD' } });
+          }
+        } catch { /* ignore */ }
       }
       inspection = high.inspection;
       // Extract the go2rtc stream name from the Camera.UI RTSP URL.
@@ -950,6 +987,16 @@ export class CameraAccessoryManager {
       const h264Runtime = await this.h264AudioRuntime();
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
       let talkbackRtspUrl: string | undefined;
+      if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
+        try {
+          const vimtag = await this.vimtagLights?.forCamera(camera);
+          if (vimtag?.speakerConfigured) {
+            backchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+            this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId,
+              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD' } });
+          }
+        } catch { /* ignore */ }
+      }
       if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
         try {
           const model = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;
@@ -1097,9 +1144,9 @@ export class CameraAccessoryManager {
       this.diagnostics.logger.log({ severity: hapBind ? 'INFO' : 'WARN', component: 'hap', stage: 'network-binding', cameraId,
         message: hapBind ? `Publishing HomeKit on LAN interface(s): ${hapInterfaces.join(', ')}` : 'No private IPv4 interface found; using HAP-NodeJS default interface selection',
         details: { interfaces: hapInterfaces, ipv4Only: !!hapBind } });
+      await this.attachVimtagLight(live, runtime);
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`,
         category: 17, ...(hapBind ? { bind: hapBind } : {}) });
-      void this.attachVimtagLight(live, runtime);
       // Apply each codec's recording-audio default only after HAP restores its
       // per-accessory state. Independent versions leave a saved choice intact
       // when the same camera changes between H.264 and HEVC routes.
@@ -1375,7 +1422,8 @@ export class CameraAccessoryManager {
         details: { whiteLight: light.enabled !== undefined, speakerConfigured: light.speakerConfigured, match: light.match } });
       if (light.enabled === undefined || !light.read || !light.write) return;
       const { read, write } = light;
-      const service = live.accessory.addService(new hap.Service.Lightbulb('Luz blanca Vimtag', 'hk4k-vimtag-white-light'));
+      const service = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-white-light') ??
+        live.accessory.addService(new hap.Service.Lightbulb('Luz blanca Vimtag', 'hk4k-vimtag-white-light'));
       const on = service.getCharacteristic(hap.Characteristic.On);
       on.updateValue(light.enabled);
       on.onGet(() => read().catch(() => { throw new Error('Vimtag light read failed'); }));

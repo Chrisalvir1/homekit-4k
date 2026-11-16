@@ -5,6 +5,15 @@ export function isVimtag(camera: CameraDevice): boolean {
   return /\bvimtag\b/i.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`);
 }
 
+export const BUILTIN_VIMTAG_ID_MAP: Readonly<Record<string, string>> = {
+  '25237d2a-48ae-4f77-9cb9-c26608d58128': '1jfiegbshjmna', // VIMTAG GYM
+  'c47abc56-42a1-47d5-9c99-fafa2bba5193': '1jfiegbsdipka', // JARDIN-VIMTAG
+  'af880e8a-1ef3-4545-a0c8-9877d8bca4f3': '1jfiegbsbxrtq', // SALA-VIMTAG
+  'ffd37848-ae95-403b-87f5-3fff4afe8334': '1jfiegbsdipjq', // VIMTAG COCHERA
+  'c0abed4c-0a46-4331-b480-32aa614973f8': '1jfiegbsbxruq', // VIMTAG OFICINA
+  '5715a9d4-fc49-4417-b477-c3159472ca29': '1jfiegbshjk3a', // VIMTAG RECAMARA
+};
+
 export function vimtagAlias(name: string): string {
   return name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/\bvimtag\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -47,7 +56,7 @@ export class VimtagLights {
   }
 
   private async clientFor(camera: CameraDevice, allowAlias: boolean) {
-    const override = this.cameraOverride(camera.id);
+    const override = this.cameraOverride(camera.id) ?? BUILTIN_VIMTAG_ID_MAP[camera.id];
     const credentials = this.credentials();
     if (!credentials || !(override || camera.nativeId || camera.info?.serialNumber || allowAlias)) return undefined;
     if (this.account?.username !== credentials.username || this.account.password !== credentials.password) {
@@ -67,7 +76,7 @@ export class VimtagLights {
     } };
   }
 
-  async forCamera(camera: CameraDevice, allowAlias = false) {
+  async forCamera(camera: CameraDevice, allowAlias = true) {
     if (/\bring\b/i.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`)) return undefined;
     const active = await this.clientFor(camera, allowAlias);
     if (!active) {

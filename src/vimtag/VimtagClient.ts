@@ -105,6 +105,27 @@ export class VimtagMipcClient {
     return !rpcError(response) && firstConfig(response) !== undefined;
   }
 
+  public async requestTalkStream(serialNumber: string): Promise<{ protocol: string; endpoint: string; publisherUrl: string }> {
+    const response = dataOf(await this.sessionRpc('ccm_talk', {
+      sess: { nid: this.nextNid(), sn: serialNumber },
+      setup: { stream: 'RTP_Unicast', trans: { proto: 'rtdp' } },
+      slient: 0,
+    }));
+    const error = rpcError(response);
+    if (error) throw new Error(`Vimtag rechazó abrir el canal de voz (${error}).`);
+    const rawUrl = response.uri?.url;
+    if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
+      throw new Error(`Vimtag respondió sin URL de audio (campos: ${Object.keys(response).join(', ') || 'ninguno'}).`);
+    }
+    let url: URL;
+    try { url = new URL(rawUrl); } catch { throw new Error('Vimtag devolvió una URL de audio no reconocida.'); }
+    return {
+      protocol: url.protocol.replace(/:$/, ''),
+      endpoint: url.hostname ? `${url.hostname}${url.port ? `:${url.port}` : ''}` : 'endpoint local/embebido',
+      publisherUrl: rawUrl,
+    };
+  }
+
   private async readWhiteLight(serialNumber: string) {
     const capabilityResponse = dataOf(await this.sessionRpc('ccm_dev_info_get', {
       sess: { nid: this.nextNid(), sn: serialNumber },

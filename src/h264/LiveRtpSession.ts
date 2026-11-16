@@ -82,7 +82,7 @@ export class AacEldToOpusTalkbackTranscoder {
 
     const inputCodec = this.options.inputCodec ?? 'AAC_ELD';
     const targetCodec = this.options.targetCodec ?? 'opus';
-    const targetPt = this.options.targetPayloadType ?? (targetCodec === 'pcma' ? 8 : targetCodec === 'pcmu' ? 0 : TALKBACK_OPUS_PT);
+    const targetPt = this.options.targetPayloadType ?? (targetCodec === 'pcma' ? 8 : targetCodec === 'pcmu' ? 0 : targetCodec === 'aac' ? 97 : TALKBACK_OPUS_PT);
     const inputClockRate = inputCodec === 'OPUS' ? TALKBACK_OPUS_CLOCK_RATE : this.sampleRate * 1000;
     const inputDecoder = inputCodec === 'OPUS' ? 'libopus' : 'libfdk_aac';
     const sdp = inputCodec === 'OPUS'
@@ -113,7 +113,9 @@ export class AacEldToOpusTalkbackTranscoder {
       ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_alaw']
       : targetCodec === 'pcmu'
         ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_mulaw']
-        : ['-vn', '-ac', '1', '-ar', String(TALKBACK_OPUS_CLOCK_RATE), '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-b:a', '24k'];
+        : targetCodec === 'aac'
+          ? ['-vn', '-ac', '1', '-ar', String(this.options.targetClockRate ?? 16_000), '-c:a', 'aac', '-b:a', '64k']
+          : ['-vn', '-ac', '1', '-ar', String(TALKBACK_OPUS_CLOCK_RATE), '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-b:a', '24k'];
 
     const args = [
       '-hide_banner', '-loglevel', 'error',

@@ -226,8 +226,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             const isRtp = (data[0]! >> 6) === 2 && (pt === current.audioPt || pt > 90 || pt === 0);
             if (isRtp) {
               try {
-                if (!this.selected.talkbackRtspUrl) current.media?.sendAudioPacket?.(data);
-                current.talkback?.sendAudio(data);
+                if (current.talkback) {
+                  current.talkback.sendAudio(data);
+                } else if (!this.selected.talkbackRtspUrl) {
+                  current.media?.sendAudioPacket?.(data);
+                }
               } catch {
                 // Ignore talkback send errors
               }
@@ -361,9 +364,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         );
         void session.talkback.start(request.audio.pt, request.audio.sample_rate, codec);
       };
-      if (!useNative || this.selected.talkbackRtspUrl) {
-        startTalkbackSession();
-      }
+      startTalkbackSession();
       try {
         await session.media.start();
       } catch (mediaError) {
