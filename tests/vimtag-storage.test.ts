@@ -46,3 +46,11 @@ test('links an existing Vimtag ONVIF camera by unique alias only when serial mat
   assert.equal(matchVimtagCamera(camera, inventory, undefined, false), undefined);
   assert.equal(matchVimtagCamera({ ...camera, name: 'Jardín' }, inventory, undefined, true), undefined);
 });
+
+test('a confirmed cloud alias can explicitly link a differently named camera', () => {
+  const gym = { id: 'existing-gym-accessory', name: 'VIMTAG GYM' } as CameraDevice;
+  const inventory = [{ id: 'fixture-gym', name: 'AREA DE CAFE' }, { id: 'fixture-other', name: 'SALA' }];
+  assert.equal(matchVimtagCamera(gym, inventory, undefined, true), undefined);
+  assert.deepEqual(matchVimtagCamera(gym, inventory, 'alias:Área de café'), { id: 'fixture-gym', match: 'override' });
+  assert.equal(matchVimtagCamera(gym, [...inventory, { id: 'duplicate-cafe', name: 'Área de Café' }], 'alias:AREA DE CAFE'), undefined);
+});

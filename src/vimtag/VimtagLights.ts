@@ -12,6 +12,12 @@ export function vimtagAlias(name: string): string {
 
 export function matchVimtagCamera(camera: CameraDevice, devices: ReadonlyArray<Pick<VimtagDevice, 'id' | 'name'>>,
   override?: string, allowAlias = false): { id: string; match: 'override' | 'serial' | 'alias' } | undefined {
+  const explicitAlias = /^alias:(.+)$/i.exec(override?.trim() ?? '')?.[1];
+  if (explicitAlias) {
+    const alias = vimtagAlias(explicitAlias);
+    const names = alias ? devices.filter(device => vimtagAlias(device.name) === alias) : [];
+    return names.length === 1 ? { id: names[0]!.id, match: 'override' } : undefined;
+  }
   const normalizeSerial = (value: string) => value.trim().replace(/^vimtag:/i, '').toLowerCase();
   const ids = (override ? [override] : [camera.nativeId, camera.info?.serialNumber])
     .flatMap(value => value?.trim() ? [normalizeSerial(value)] : []);
@@ -31,7 +37,7 @@ export class VimtagLights {
   constructor(private readonly credentials: () => { username: string; password: string } | undefined,
     private readonly cameraMap?: () => string | undefined) {}
 
-  private serialOverride(cameraId: string): string | undefined {
+  private cameraOverride(cameraId: string): string | undefined {
     const config = this.cameraMap?.()?.trim();
     if (!config) return undefined;
     const map: unknown = JSON.parse(config);
@@ -41,7 +47,7 @@ export class VimtagLights {
   }
 
   private async clientFor(camera: CameraDevice, allowAlias: boolean) {
-    const override = this.serialOverride(camera.id);
+    const override = this.cameraOverride(camera.id);
     const credentials = this.credentials();
     if (!credentials || !(override || camera.nativeId || camera.info?.serialNumber || allowAlias)) return undefined;
     if (this.account?.username !== credentials.username || this.account.password !== credentials.password) {
@@ -65,7 +71,7 @@ export class VimtagLights {
     if (/\bring\b/i.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`)) return undefined;
     const active = await this.clientFor(camera, allowAlias);
     if (!active) {
-      if (isVimtag(camera) || this.serialOverride(camera.id)) throw new Error('Vimtag account or matching camera serial unavailable');
+      if (isVimtag(camera) || this.cameraOverride(camera.id)) throw new Error('Vimtag account or matching camera serial unavailable');
       return undefined;
     }
     const { client, id, match } = active;

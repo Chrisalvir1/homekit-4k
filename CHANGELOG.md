@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.42] — Luz Vimtag integrada y sondeo H.264
+
+- HOMEKIT 4K importa la cuenta Vimtag guardada en el mismo servidor al arrancar por primera vez.
+- Las cámaras ONVIF conservan su accesorio y emparejamiento. El LED blanco se añade tras identificar el dispositivo en el cloud y comprobar la capacidad de luz.
+- Se pueden asociar cámaras cuyos nombres difieren mediante un alias cloud confirmado en los ajustes de Vimtag.
+- El sondeo H.264 negocia el retorno de micrófono con Camera.UI o go2rtc y admite Opus y G.711 a 8 y 16 kHz en la ruta dedicada.
+- El Talk de Vimtag requiere un publicador RTDP para la voz de Casa. Esta versión verifica el altavoz en el cloud y no anuncia un micrófono RTDP.
+
 ## [0.6.38] — Cliente RTSP TCP directo a `go2rtc` y corrección `AAC-ELD` (`F8EC3000`) para Talkback
 
 - **Cliente RTSP TCP interleaved directo hacia `go2rtc` ([`Go2RtcBackchannelClient.ts`](src/audio/Go2RtcBackchannelClient.ts))**:
