@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.53] — Configuración MQTT para avisos de voz
+
+- Permite conectar HOMEKIT 4K al broker desde Camera.UI y exportar solo los botones de voz cuando Camera.UI ya publica las demás entidades.
+
 ## [0.6.52] — Avisos de voz Vimtag desde Home Assistant
 
 - Exporta por MQTT Discovery un botón de aviso por cada Vimtag con canal de voz disponible. Se puede usar con `button.press` en automatizaciones. El micrófono de Casa tiene prioridad sobre el aviso.

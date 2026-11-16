@@ -120,10 +120,10 @@ export class MqttPtzBridge {
   async snapshot(): Promise<MqttBridgeStatus> {
     const settings = await this.settings.publicView();
     const cameraViews = await this.accessories.snapshot();
-    this.ptzSwitches = cameraViews.filter(patrolCapable).length;
+    this.ptzSwitches = settings.speakerAlertsOnly ? 0 : cameraViews.filter(patrolCapable).length;
     this.currentEntities = this.collectEntities();
     return { configured: Boolean(settings.host), connected: this.connected, discoveryPrefix: settings.discoveryPrefix,
-      baseTopic: settings.baseTopic, entities: this.currentEntities.size + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
+      baseTopic: settings.baseTopic, entities: (settings.speakerAlertsOnly ? 0 : this.currentEntities.size) + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
       ...(this.lastError ? { error: this.lastError } : {}) };
   }
 
@@ -190,8 +190,8 @@ export class MqttPtzBridge {
   private async performDiscoveryReconciliation(settings: MqttSettings, client: MqttClient): Promise<void> {
     this.syncSensorSubscriptions();
     const cameras = await this.accessories.snapshot();
-    const liveCameras = cameras.filter(patrolCapable);
-    const entities = [...this.currentEntities.entries()];
+    const liveCameras = settings.speakerAlertsOnly ? [] : cameras.filter(patrolCapable);
+    const entities = settings.speakerAlertsOnly ? [] : [...this.currentEntities.entries()];
     const buttons = new Map((this.accessories.speakerAlertCameras?.() ?? []).map(cameraId =>
       [createHash('sha256').update(`vimtag-speaker-alert:${cameraId}`).digest('hex').slice(0, 16), cameraId]));
     const previousSpeakerButtons = this.speakerButtons;
@@ -294,6 +294,7 @@ export class MqttPtzBridge {
     const target = client ?? this.client;
     if (!target || !this.connected) return;
     const active = settings ?? await this.settings.get();
+    if (active.speakerAlertsOnly) return;
     const id = stableEntityId(entity);
     await this.publish(target, `${active.baseTopic}/entities/${id}/availability`, entity.sensor.connected ? 'online' : 'offline', true);
     const state = readMqttEntityState(entity);
@@ -303,7 +304,7 @@ export class MqttPtzBridge {
   private async onMessage(topic: string, payload: string, settings: MqttSettings): Promise<void> {
     const prefix = `${settings.baseTopic}/`;
     if (!topic.startsWith(prefix)) return;
-    if (topic.endsWith('/patrol/set')) {
+    if (!settings.speakerAlertsOnly && topic.endsWith('/patrol/set')) {
       const id = topic.slice(prefix.length, -'/patrol/set'.length);
       if (!id || id.includes('/') || (payload !== 'ON' && payload !== 'OFF')) return;
       const camera = (await this.accessories.snapshot()).find(item => topicId(item.cameraId) === id && patrolCapable(item));
@@ -321,6 +322,7 @@ export class MqttPtzBridge {
       if (payload === 'PRESS') await this.accessories.playSpeakerAlert(cameraId);
       return;
     }
+    if (settings.speakerAlertsOnly) return;
     const entity = this.currentEntities.get(id);
     if (!entity || !entity.sensor.connected) return;
     for (const command of parseMqttEntityCommand(entity, payload)) {
@@ -333,6 +335,7 @@ export class MqttPtzBridge {
     const client = this.client;
     if (!client || !this.connected) return;
     const settings = await this.settings.get();
+    if (settings.speakerAlertsOnly) return;
     const camera = (await this.accessories.snapshot()).find(item => item.cameraId === cameraId);
     if (!camera?.ptz) return;
     const id = topicId(cameraId);

@@ -10,6 +10,7 @@ export interface MqttSettings {
   baseTopic: string;
   discoveryPrefix: string;
   discoveryIds: string[];
+  speakerAlertsOnly?: boolean;
 }
 
 const initial = (): MqttSettings => ({ host: '', port: 1883, tls: false, baseTopic: 'homekit4k', discoveryPrefix: 'homeassistant', discoveryIds: [] });
@@ -39,6 +40,7 @@ function decode(value: unknown): MqttSettings {
   const password = typeof value.password === 'string' && value.password ? value.password : undefined;
   if ((username && username.length > 256) || (password && password.length > 1024)) throw new Error('MQTT credential is too long');
   return { host, port, tls: value.tls, ...(username ? { username } : {}), ...(password ? { password } : {}),
+    ...(typeof value.speakerAlertsOnly === 'boolean' ? { speakerAlertsOnly: value.speakerAlertsOnly } : {}),
     baseTopic: topicPrefix(value.baseTopic, 'homekit4k'), discoveryPrefix: topicPrefix(value.discoveryPrefix, 'homeassistant'), discoveryIds };
 }
 

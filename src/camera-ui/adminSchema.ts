@@ -5,6 +5,46 @@ import { ConfigurationError } from '../errors/errors.ts';
 export function adminSchema(admin: AdminController, diagnostics: Diagnostics, storage: DeviceStorage): JsonSchema[] {
   const language = storage.values.adminLanguage === 'EN' ? 'EN' : 'ES';
   const fields: JsonSchema[] = [
+    { type: 'string', key: 'homekit4kMqttHost', title: 'Servidor MQTT', group: 'HOME ASSISTANT · MQTT',
+      description: 'IP o nombre del broker que usa Home Assistant.', store: false,
+      onGet: async () => (await admin.mqttSettings())?.host ?? '' },
+    { type: 'number', key: 'homekit4kMqttPort', title: 'Puerto MQTT', group: 'HOME ASSISTANT · MQTT',
+      description: 'Puerto del broker MQTT.', store: false, minimum: 1, maximum: 65535,
+      onGet: async () => (await admin.mqttSettings())?.port ?? 1883 },
+    { type: 'string', key: 'homekit4kMqttUser', title: 'Usuario MQTT', group: 'HOME ASSISTANT · MQTT',
+      description: 'Usuario del broker MQTT.', store: false,
+      onGet: async () => (await admin.mqttSettings())?.username ?? '' },
+    { type: 'string', key: 'homekit4kMqttPassword', title: 'Contraseña MQTT', group: 'HOME ASSISTANT · MQTT',
+      description: 'Déjala vacía para conservar la contraseña guardada.', format: 'password', store: false },
+    { type: 'boolean', key: 'homekit4kMqttTls', title: 'Usar TLS', group: 'HOME ASSISTANT · MQTT',
+      description: 'Conecta de forma cifrada si el broker usa MQTT sobre TLS.', store: false,
+      onGet: async () => (await admin.mqttSettings())?.tls ?? false },
+    { type: 'string', key: 'homekit4kMqttDiscovery', title: 'Prefijo de descubrimiento', group: 'HOME ASSISTANT · MQTT',
+      description: 'Prefijo configurado en Home Assistant. Normalmente homeassistant.', store: false,
+      onGet: async () => (await admin.mqttSettings())?.discoveryPrefix ?? 'homeassistant' },
+    { type: 'boolean', key: 'homekit4kMqttSpeakerOnly', title: 'Exportar solo avisos de voz', group: 'HOME ASSISTANT · MQTT',
+      description: 'Actívalo si Camera.UI ya exporta las demás entidades.', store: false,
+      onGet: async () => {
+        const settings = await admin.mqttSettings();
+        return settings?.speakerAlertsOnly ?? !settings?.host;
+      } },
+    { type: 'submit', key: 'homekit4kConnectMqtt', title: 'Guardar conexión MQTT', group: 'HOME ASSISTANT · MQTT',
+      description: 'Guarda la conexión y publica las entidades por MQTT Discovery.',
+      onClick: async (value: { config?: Record<string, unknown> }) => {
+        const fields = value?.config;
+        if (typeof fields?.homekit4kMqttHost !== 'string') throw new Error('Indica el servidor MQTT.');
+        await admin.configureMqtt({
+          host: fields.homekit4kMqttHost,
+          port: Number(fields.homekit4kMqttPort ?? 1883),
+          tls: fields.homekit4kMqttTls === true,
+          username: typeof fields.homekit4kMqttUser === 'string' ? fields.homekit4kMqttUser : undefined,
+          password: typeof fields.homekit4kMqttPassword === 'string' ? fields.homekit4kMqttPassword : undefined,
+          discoveryPrefix: typeof fields.homekit4kMqttDiscovery === 'string' ? fields.homekit4kMqttDiscovery : undefined,
+          speakerAlertsOnly: fields.homekit4kMqttSpeakerOnly !== false,
+        });
+        return { toast: { type: 'success', message: 'Configuración MQTT guardada.' } };
+      } },
+
     { type: 'string', key: 'adminLanguage', title: language === 'EN' ? 'Language' : 'Idioma',
       group: language === 'EN' ? 'PREFERENCES' : 'PREFERENCIAS',
       description: language === 'EN'
