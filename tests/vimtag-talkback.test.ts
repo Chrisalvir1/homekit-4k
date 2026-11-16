@@ -129,7 +129,6 @@ test('CameraUiTalkbackSession uses vimtagTalkUrlProvider to publish PCMA RTP via
   const salt = Buffer.alloc(14, 0x22);
   const senderSrtp = new SrtpContext(key, salt);
   const reports: string[] = [];
-
   try {
     const session = new CameraUiTalkbackSession(
       {} as never,
@@ -230,8 +229,12 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
   const server = dgram.createSocket('udp4');
   const seenPayloads: Buffer[] = [];
   const seenLinkConnects: Array<{ inviter: number; params: string }> = [];
+  const mediaFrames: Buffer[] = [];
+  const releases: number[] = [];
+  const keepalives: number[] = [];
   let serverTxSeq = 9000;
   let serverFragSeq = 0;
+  let directPort = 0;
 
   server.on('message', (msg, rinfo) => {
     const dec = confusionDecode(msg);
@@ -242,6 +245,7 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
       const fromLen = dec.readUInt32LE(12);
       const connectedFlag = dec.readUInt32LE(52);
       if (connectedFlag === 1) return;
+      directPort = rinfo.port;
       const clientPeerId = dec.subarray(60, 60 + fromLen).toString('utf8');
       const relayId = 'zzzzTestRelayPeerId0000000000001';
       const body = Buffer.alloc(52);
@@ -285,7 +289,14 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
         sendToPeer(f);
       } else if (dw0 === 1 || dw0 === 2) {
         seenPayloads.push(Buffer.from(userData));
+        if (dw0 === 2) mediaFrames.push(dec);
+      } else if (dw0 === 0 && userData.readUInt32LE(4) === 3) {
+        releases.push(userData.readUInt32LE(8));
+      } else if (dw0 === 0 && userData.readUInt32LE(4) === 4) {
+        keepalives.push(dec.readUInt16LE(8));
       }
+    } else if (frameType === 2) {
+      releases.push(0);
     }
   });
 
@@ -296,9 +307,11 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
   const salt = Buffer.alloc(14, 0x22);
   const senderSrtp = new SrtpContext(key, salt);
   const reports: string[] = [];
+  let session: CameraUiTalkbackSession | undefined;
+  let directClient: VimtagRtdpTalkbackClient | undefined;
 
   try {
-    const session = new CameraUiTalkbackSession(
+    session = new CameraUiTalkbackSession(
       {} as never,
       msg => reports.push(msg),
       { key, salt },
@@ -318,7 +331,7 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
     assert.match(seenLinkConnects[1]!.params, /sub=aac\/adts/);
     assert.match(seenLinkConnects[1]!.params, /format_valid_len=28/);
 
-    // First send raw ADTS via transcoder callback path (protected via AAC-hbr RTP through sendAudio -> pushClearRtp -> extractAdts)
+    // Exercise SRTP decryption and the AAC-hbr compatibility path.
     const clearAacHbrRtp = Buffer.concat([
       Buffer.from([0x80, 110, 0, 5, 0, 0, 0, 100, 0, 0, 0, 3]),
       Buffer.from([0x00, 0x10, 0x00, 0x20]), // auSize = 4 bytes
@@ -333,25 +346,56 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
 
     const samplePkt = seenPayloads.find(p => p.readUInt32LE(0) === 2);
     assert.ok(samplePkt);
+    assert.equal(mediaFrames[0]!.readUInt16LE(8), 0x8004);
     // 4-byte linkId + 20-byte RTDP sample header + 11-byte ADTS frame
     assert.equal(samplePkt.length, 4 + 20 + 11);
     assert.equal(samplePkt[4], 0x15);
     assert.equal(samplePkt[24], 0xff);
     assert.equal(samplePkt[25], 0xf1);
     assert.deepEqual(samplePkt.subarray(31), Buffer.from([0x11, 0x22, 0x33, 0x44]));
+    await session.close();
+    assert.deepEqual(releases.splice(0), [2, 1, 0]);
 
     const adtsDirect = Buffer.concat([
       Buffer.from([0xff, 0xf1, 0x60, 0x40, 0x01, 0x20, 0xfc]),
       Buffer.from([0xaa, 0xbb, 0xcc]),
     ]);
-    const directClient = new VimtagRtdpTalkbackClient(rtdpUrl);
+    directClient = new VimtagRtdpTalkbackClient(rtdpUrl, { onDiagnostic: (_stage, message) => reports.push(message) });
     await directClient.start();
+    const mediaStart = mediaFrames.length;
+    assert.equal(directClient.sendAdtsFrame(adtsDirect), true);
+    assert.equal(directClient.sendAdtsFrame(adtsDirect), true);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const [firstFrame, secondFrame] = mediaFrames.slice(mediaStart);
+    assert.equal(firstFrame!.readUInt16LE(8), 0x8004);
+    assert.equal(secondFrame!.readUInt16LE(8), 0x8005);
+    assert.equal(firstFrame!.readUInt32LE(20), 0);
+    assert.equal(secondFrame!.readUInt32LE(20), 64);
+
+    // ACK through notify.format, plus a bitmap confirming sample 2 while sample 1 is missing.
+    const ack = Buffer.from([0x1b, 1, 0, 0, 0, 0, 0, 0, 3, 0x80, 0, 0, 0x40]);
+    await new Promise<void>((resolve, reject) => {
+      server.send(encodeP2pexFrame(ack), directPort, '127.0.0.1', err => err ? reject(err) : resolve());
+    });
+    await new Promise(resolve => setTimeout(resolve, 40));
+    const retry = mediaFrames[mediaStart + 2]!;
+    assert.equal(retry.readUInt16LE(8), 0x8004);
+    assert.notEqual(retry.readUInt16LE(4), firstFrame!.readUInt16LE(4));
+    assert.deepEqual(retry.subarray(12), firstFrame!.subarray(12));
+
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+    assert.deepEqual(keepalives, [1, 2]);
     assert.equal(directClient.sendAdtsFrame(adtsDirect), true);
     await new Promise(resolve => setTimeout(resolve, 40));
-    await directClient.stop();
+    assert.equal(mediaFrames[mediaStart + 3]!.readUInt16LE(8), 0x8006);
 
-    await session.close();
+    const closing = directClient.stop();
+    assert.equal(directClient.stop(), closing);
+    await closing;
+    assert.deepEqual(releases, [2, 1, 0]);
+    assert.ok(reports.some(message => /acks=1.*urgentAck=3.*retries=1/.test(message)));
   } finally {
+    await Promise.allSettled([session?.close(), directClient?.stop()]);
     senderSrtp.close();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }

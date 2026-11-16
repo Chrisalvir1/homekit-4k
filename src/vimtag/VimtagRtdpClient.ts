@@ -6,6 +6,9 @@ const ALPHANUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz
 
 const CTRL_LOCAL_LINK_ID = 0x80000001 >>> 0;
 const STREAM_LOCAL_LINK_ID = 0x80000002 >>> 0;
+const P2PEX_SEQUENCE_MODULUS = 10_000;
+const P2PEX_URGENT_FLAG = 0x8000;
+const P2PEX_URGENT_HISTORY = 128;
 
 const FREQ_IDX_MAP: Readonly<Record<number, number>> = {
   96000: 0,
@@ -357,16 +360,23 @@ export class VimtagRtdpTalkbackClient {
   private socket?: dgram.Socket;
   private localPort = 0;
   private closed = false;
+  private stopping?: Promise<void>;
   private ready = false;
   private serverId = '';
   private txSeq = 0;
-  private fragSeq = 0;
+  private urgentFragSeq = 0;
+  private normalFragSeq = 0;
   private sampleId = 0;
   private packetsSent = 0;
   private bytesSent = 0;
   private peerAckSeq16 = 0;
   private peerReliableAck = 0;
   private peerUnreliableAck = 0;
+  private acksReceived = 0;
+  private lastUrgentAck = 0;
+  private lastNormalAck?: number;
+  private retransmissions = 0;
+  private readonly urgentPending = new Map<number, { frame: Buffer; sentAt: number; retries: number }>();
   private tunnelConnected = false;
   private remoteCtrlLinkId = 0;
   private remoteStreamLinkId = 0;
@@ -385,7 +395,7 @@ export class VimtagRtdpTalkbackClient {
   ) {
     const parsed = new URL(publisherUrl.replace(/^rtdp:/i, 'http:'));
     if (!/^rtdp:/i.test(publisherUrl) || !parsed.hostname) {
-      throw new Error(`Unsupported Vimtag RTDP talkback URL: ${publisherUrl}`);
+      throw new Error('Unsupported Vimtag RTDP talkback URL');
     }
     this.host = parsed.hostname;
     this.port = parsed.port ? Number(parsed.port) : 5030;
@@ -398,7 +408,7 @@ export class VimtagRtdpTalkbackClient {
 
   /** Connects the p2pex tunnel, opens control + `aac/adts` stream links, and sends `notify.format`. */
   async start(): Promise<void> {
-    if (this.closed) throw new Error('Vimtag RTDP talkback client already stopped');
+    if (this.closed || this.stopping) throw new Error('Vimtag RTDP talkback client already stopped');
     const timeoutMs = this.options.connectTimeoutMs ?? 5_000;
     const sock = dgram.createSocket('udp4');
     this.socket = sock;
@@ -416,6 +426,7 @@ export class VimtagRtdpTalkbackClient {
       sock.once('listening', onListening);
       sock.bind(0);
     });
+    if (this.stopping) throw new Error('Vimtag RTDP talkback stopped');
     const addr = sock.address();
     this.localPort = typeof addr === 'string' ? 40000 : addr.port;
 
@@ -448,6 +459,7 @@ export class VimtagRtdpTalkbackClient {
       this.connectRetryTimer = setInterval(sendInitialConnect, 350);
       this.connectRetryTimer.unref?.();
     });
+    if (this.stopping) throw new Error('Vimtag RTDP talkback stopped');
 
     this.keepaliveTimer = setInterval(() => {
       if (this.closed || !this.ready) return;
@@ -479,10 +491,8 @@ export class VimtagRtdpTalkbackClient {
       flag0: 1,
       flag1: 0,
     });
-    // Real-time audio media samples MUST be sent unreliable (reliable = false)
-    // as reverse-engineered from Canny Cam libjni_mmec.so rtdp_send_channel_on_write (0x22c9b8),
-    // otherwise the reliability ACK window fills up and abruptly stalls audio playback.
-    const ok = this.sendLinkData(this.remoteStreamLinkId, Buffer.concat([hdr, adtsFrame]), false);
+    // The urgent P2PEX lane is the one that produced audible speech on the F300.
+    const ok = this.sendLinkData(this.remoteStreamLinkId, Buffer.concat([hdr, adtsFrame]), true);
     if (ok) {
       this.packetsSent += 1;
       this.bytesSent += adtsFrame.length;
@@ -504,8 +514,12 @@ export class VimtagRtdpTalkbackClient {
   }
 
   /** Releases the RTDP links, tears down the p2pex tunnel, and closes the UDP socket cleanly. */
-  async stop(): Promise<void> {
-    if (this.closed) return;
+  stop(): Promise<void> {
+    this.stopping ??= this.release();
+    return this.stopping;
+  }
+
+  private async release(): Promise<void> {
     this.ready = false;
     if (this.connectRetryTimer) {
       clearInterval(this.connectRetryTimer);
@@ -540,7 +554,7 @@ export class VimtagRtdpTalkbackClient {
       }
       this.options.onDiagnostic?.(
         'vimtag-rtdp-stopped',
-        `Vimtag RTDP talkback closed cleanly: samples=${this.packetsSent} bytes=${this.bytesSent}`,
+        `Vimtag RTDP talkback closed: samples=${this.packetsSent} bytes=${this.bytesSent} acks=${this.acksReceived} urgentTx=${this.urgentFragSeq} urgentAck=${this.acksReceived ? this.lastUrgentAck : 'none'} normalAck=${this.lastNormalAck ?? 'none'} retries=${this.retransmissions}`,
       );
     } else {
       this.closed = true;
@@ -557,6 +571,16 @@ export class VimtagRtdpTalkbackClient {
     checkCopy.writeUInt16LE(0, 6);
     if (savedCsum !== p2pexChecksum(checkCopy)) return;
 
+    if (frameType === 11) {
+      this.receiveAck(dec, 8);
+      return;
+    }
+    if (this.stopping) return;
+    if (frameType === 2 && this.tunnelConnected) {
+      this.onPeerRelease('tunnel');
+      return;
+    }
+
     if (frameType === 1) {
       if (dec.length < 60) return;
       const fromLen = dec.readUInt32LE(12);
@@ -569,7 +593,7 @@ export class VimtagRtdpTalkbackClient {
           clearInterval(this.connectRetryTimer);
           this.connectRetryTimer = undefined;
         }
-        this.peerReliableAck = attemptSeq | 0x8000;
+        this.peerReliableAck = attemptSeq | P2PEX_URGENT_FLAG;
         this.peerUnreliableAck = attemptSeq;
 
         this.sendRaw(
@@ -598,11 +622,14 @@ export class VimtagRtdpTalkbackClient {
       this.peerAckSeq16 = seq;
       const fragId = dec.readUInt16LE(8);
       const payloadLen = dec.readUInt16LE(10);
-      if (fragId & 0x8000) this.peerReliableAck = fragId;
+      const payloadEnd = 12 + payloadLen;
+      if (payloadEnd > dec.length) return;
+      if (payloadEnd < dec.length) this.receiveAck(dec, payloadEnd);
+      if (fragId & P2PEX_URGENT_FLAG) this.peerReliableAck = fragId;
       else this.peerUnreliableAck = fragId;
       this.sendAck();
 
-      const userData = dec.subarray(12, Math.min(dec.length, 12 + payloadLen));
+      const userData = dec.subarray(12, payloadEnd);
       if (userData.length >= 16 && userData.readUInt32LE(0) === 0 && userData.readUInt32LE(4) === 2) {
         const inviterId = userData.readUInt32LE(8);
         const invitedId = userData.readUInt32LE(12);
@@ -627,10 +654,50 @@ export class VimtagRtdpTalkbackClient {
       } else if (userData.length >= 12 && userData.readUInt32LE(0) === 0 && userData.readUInt32LE(4) === 3) {
         const releasedId = userData.readUInt32LE(8);
         if (releasedId === STREAM_LOCAL_LINK_ID || releasedId === CTRL_LOCAL_LINK_ID) {
-          this.failReady(new Error(`Vimtag RTDP peer released link 0x${releasedId.toString(16)}`));
+          this.onPeerRelease(`link 0x${releasedId.toString(16)}`);
         }
       }
     }
+  }
+
+  private receiveAck(frame: Buffer, offset: number): void {
+    const bitmapBytes = frame[1]! & 0x3f;
+    if (offset + 4 + bitmapBytes > frame.length) return;
+    const urgentAck = frame.readUInt16LE(offset) & 0x7fff;
+    if (urgentAck >= P2PEX_SEQUENCE_MODULUS) return;
+    const advance = (urgentAck - this.lastUrgentAck + P2PEX_SEQUENCE_MODULUS) % P2PEX_SEQUENCE_MODULUS;
+    const outstanding = (this.urgentFragSeq - this.lastUrgentAck + P2PEX_SEQUENCE_MODULUS) % P2PEX_SEQUENCE_MODULUS;
+    if (advance > outstanding) return;
+    this.acksReceived += 1;
+    this.lastUrgentAck = urgentAck;
+    this.lastNormalAck = frame.readUInt16LE(offset + 2) & 0x7fff;
+
+    // A set bit confirms receipt of the fragment at urgentAck + 1 + bit.
+    let highestReceived = 0;
+    for (let bit = 0; bit < bitmapBytes * 8; bit += 1) {
+      if (!(frame[offset + 4 + (bit >> 3)]! & (0x80 >> (bit & 7)))) continue;
+      highestReceived = bit + 1;
+      this.urgentPending.delete((urgentAck + highestReceived) % P2PEX_SEQUENCE_MODULUS);
+    }
+    const now = performance.now();
+    for (const [seq, pending] of this.urgentPending) {
+      const distance = (seq - urgentAck + P2PEX_SEQUENCE_MODULUS) % P2PEX_SEQUENCE_MODULUS;
+      if (distance === 0 || distance > P2PEX_SEQUENCE_MODULUS - P2PEX_URGENT_HISTORY) {
+        this.urgentPending.delete(seq);
+      } else if (!this.stopping && distance < highestReceived && pending.retries < 2 && now - pending.sentAt >= 80) {
+        pending.sentAt = now;
+        pending.retries += 1;
+        pending.frame.writeUInt16LE(this.nextTxSeq(), 4);
+        if (this.sendRaw(encodeP2pexFrame(pending.frame))) this.retransmissions += 1;
+      }
+    }
+  }
+
+  private onPeerRelease(resource: string): void {
+    const message = `Vimtag RTDP peer released ${resource} after ${this.packetsSent} samples`;
+    this.failReady(new Error(message));
+    this.options.onDiagnostic?.('vimtag-rtdp-peer-release', message);
+    void this.stop();
   }
 
   private sendNotifyFormat(): void {
@@ -679,17 +746,29 @@ export class VimtagRtdpTalkbackClient {
   }
 
   private sendData(userPayload: Buffer, reliable: boolean): boolean {
-    this.txSeq = (this.txSeq % 9999) + 1;
-    this.fragSeq = (this.fragSeq % 0x7fff) + 1;
+    // Urgent and normal fragments advance independently in libjni_mmec's send_fragment.
+    if (reliable) this.urgentFragSeq = (this.urgentFragSeq + 1) % P2PEX_SEQUENCE_MODULUS;
+    else this.normalFragSeq = (this.normalFragSeq + 1) % P2PEX_SEQUENCE_MODULUS;
+    const fragSeq = reliable ? this.urgentFragSeq | P2PEX_URGENT_FLAG : this.normalFragSeq;
     const frame = Buffer.allocUnsafe(12 + userPayload.length);
     frame[0] = 0x1a;
     frame[1] = 0xc0;
     frame.writeUInt16LE(this.peerAckSeq16 & 0xffff, 2);
-    frame.writeUInt16LE(this.txSeq & 0xffff, 4);
-    frame.writeUInt16LE((this.fragSeq | (reliable ? 0x8000 : 0)) >>> 0, 8);
+    frame.writeUInt16LE(this.nextTxSeq(), 4);
+    frame.writeUInt16LE(fragSeq, 8);
     frame.writeUInt16LE(userPayload.length, 10);
     userPayload.copy(frame, 12);
-    return this.sendRaw(encodeP2pexFrame(frame));
+    const sent = this.sendRaw(encodeP2pexFrame(frame));
+    if (sent && reliable && !this.stopping) {
+      this.urgentPending.set(this.urgentFragSeq, { frame, sentAt: performance.now(), retries: 0 });
+      this.urgentPending.delete((this.urgentFragSeq - P2PEX_URGENT_HISTORY + P2PEX_SEQUENCE_MODULUS) % P2PEX_SEQUENCE_MODULUS);
+    }
+    return sent;
+  }
+
+  private nextTxSeq(): number {
+    this.txSeq = (this.txSeq + 1) % P2PEX_SEQUENCE_MODULUS;
+    return this.txSeq;
   }
 
   private sendAck(): void {
@@ -697,7 +776,7 @@ export class VimtagRtdpTalkbackClient {
     frame[0] = 0x1b;
     frame[1] = 0;
     frame.writeUInt16LE(this.peerAckSeq16 & 0xffff, 2);
-    frame.writeUInt16LE(10000, 4);
+    frame.writeUInt16LE(this.nextTxSeq(), 4);
     frame.writeUInt16LE(this.peerReliableAck & 0xffff, 8);
     frame.writeUInt16LE(this.peerUnreliableAck & 0xffff, 10);
     this.sendRaw(encodeP2pexFrame(frame));

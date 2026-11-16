@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.51] — Corrección del canal de voz RTDP de Vimtag
+
+- Restablece el envío urgente de AAC-LC/ADTS a 16 kHz mono desde Casa hacia el altavoz de las Vimtag. Se conservan las marcas de tiempo por muestra y la liberación de ambos enlaces y del túnel.
+- Usa contadores P2PEX independientes para fragmentos urgentes y normales. Los ACK acumulativos y selectivos permiten reenviar fragmentos urgentes faltantes con un límite de reintentos.
+- Registra los ACK, los reenvíos y las liberaciones iniciadas por el otro extremo para distinguir la apertura del túnel de la recepción del audio.
+
 ## [0.6.50] — Flujo continuo y liberación garantizada de audio Vimtag RTDP
 
 - **Transmisión de audio en tiempo real y timestamps continuos ([`VimtagRtdpClient.ts`](src/vimtag/VimtagRtdpClient.ts))**:

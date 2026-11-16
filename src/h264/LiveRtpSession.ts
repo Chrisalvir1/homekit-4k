@@ -119,7 +119,7 @@ export class AacEldToOpusTalkbackTranscoder {
       : targetCodec === 'pcmu'
         ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_mulaw']
         : targetCodec === 'aac'
-          ? ['-vn', '-ac', '1', '-ar', aacClock, '-c:a', 'aac', '-b:a', outputFormat === 'adts' ? '32k' : '64k']
+          ? ['-vn', '-ac', '1', '-ar', aacClock, '-c:a', 'aac', ...(outputFormat === 'adts' ? ['-profile:a', 'aac_low'] : []), '-b:a', outputFormat === 'adts' ? '32k' : '64k']
           : ['-vn', '-ac', '1', '-ar', String(TALKBACK_OPUS_CLOCK_RATE), '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-b:a', '24k'];
 
     const outputArgs = outputFormat === 'adts'
@@ -424,7 +424,12 @@ export class CameraUiTalkbackSession {
       if (this.closed) return;
       transcoder = new AacEldToOpusTalkbackTranscoder(binary, payloadType, sampleRate, onOutputRtp, onError, transcoderOptions);
     }
-    await transcoder.start();
+    try {
+      await transcoder.start();
+    } catch (error) {
+      await transcoder.close().catch(() => undefined);
+      throw error;
+    }
     if (this.closed) {
       await transcoder.close().catch(() => undefined);
       return;
