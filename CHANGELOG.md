@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.54] — Corrección de los formularios de avisos Vimtag
+
+- Acepta los campos del formulario de Camera.UI al guardar MQTT e importar audio de aviso.
+
 ## [0.6.53] — Configuración MQTT para avisos de voz
 
 - Permite conectar HOMEKIT 4K al broker desde Camera.UI y exportar solo los botones de voz cuando Camera.UI ya publica las demás entidades.

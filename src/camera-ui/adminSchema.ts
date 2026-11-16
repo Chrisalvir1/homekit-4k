@@ -30,9 +30,11 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, st
       } },
     { type: 'submit', key: 'homekit4kConnectMqtt', title: 'Guardar conexión MQTT', group: 'HOME ASSISTANT · MQTT',
       description: 'Guarda la conexión y publica las entidades por MQTT Discovery.',
-      onClick: async (value: { config?: Record<string, unknown> }) => {
-        const fields = value?.config;
-        if (typeof fields?.homekit4kMqttHost !== 'string') throw new Error('Indica el servidor MQTT.');
+      onClick: async (value?: Record<string, unknown> & { config?: Record<string, unknown> }) => {
+        const fields = value?.config ?? value;
+        if (typeof fields?.homekit4kMqttHost !== 'string') {
+          return { toast: { type: 'error', message: 'Indica el servidor MQTT.' } };
+        }
         await admin.configureMqtt({
           host: fields.homekit4kMqttHost,
           port: Number(fields.homekit4kMqttPort ?? 1883),

@@ -42,8 +42,8 @@ export function cameraSettingsSchema(
     {
       type: 'submit', key: 'homekit4kImportSpeakerAlertAudio', title: 'Importar audio',
       group: 'ALTAVOZ VIMTAG', description: 'Convierte y guarda el archivo para el botón de Home Assistant.',
-      onClick: async (value: { config?: Record<string, unknown> }) => {
-        const input = value?.config?.homekit4kSpeakerAlertAudio;
+      onClick: async (value?: Record<string, unknown> & { config?: Record<string, unknown> }) => {
+        const input = (value?.config ?? value)?.homekit4kSpeakerAlertAudio;
         if (typeof input !== 'string' || !input.trim()) {
           return { toast: { type: 'warning', message: 'Indica la ruta del archivo o pega el audio en Base64.' } };
         }
