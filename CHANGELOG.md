@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.46] — Conexión incondicional de Talkback MIPC RTSP en cámaras Vimtag
+
+- **Corrección de enrutamiento Talkback Vimtag ([`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:
+  - Se elimina la condición `!secureBackchannel.supported` / `!backchannel.supported` que impedía registrar `vimtagTalkUrlProvider` cuando `probeBackchannel` detectaba la pista de micrófono (`MPEG4-GENERIC`) de la cámara.
+  - Todas las cámaras Vimtag con `speakerConfigured` ahora utilizan invariablemente el canal nativo `VimtagRtspTalkbackClient` (`ccm_talk` `proto: 'rtsp'`).
+
 ## [0.6.45] — Talkback nativo Vimtag MIPC RTSP (`ccm_talk`) y diagnóstico de backchannel
 
 - **Talkback nativo para cámaras Vimtag ([`VimtagTalkback.ts`](src/vimtag/VimtagTalkback.ts), [`VimtagClient.ts`](src/vimtag/VimtagClient.ts), [`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:

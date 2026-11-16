@@ -844,14 +844,16 @@ export class CameraAccessoryManager {
         }
       }
       let vimtagTalkUrlProvider: (() => Promise<{ publisherUrl: string }>) | undefined;
-      if (!secureBackchannel.supported && !high.source.backchannelDisabled) {
+      if (!high.source.backchannelDisabled) {
         try {
           const vimtag = await this.vimtagLights?.forCamera(camera);
-          if (vimtag?.speakerConfigured) {
-            secureBackchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+          if (vimtag?.speakerConfigured && vimtag.requestTalkUrl) {
             vimtagTalkUrlProvider = vimtag.requestTalkUrl;
+            if (!secureBackchannel.supported) {
+              secureBackchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+            }
             this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
-              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD' } });
+              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD', talkbackRoute: 'vimtag-mipc-rtsp' } });
           }
         } catch { /* ignore */ }
       }
@@ -990,14 +992,16 @@ export class CameraAccessoryManager {
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
       let talkbackRtspUrl: string | undefined;
       let vimtagH264TalkUrlProvider: (() => Promise<{ publisherUrl: string }>) | undefined;
-      if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
+      if (!backchannel.disabled && !source.backchannelDisabled) {
         try {
           const vimtag = await this.vimtagLights?.forCamera(camera);
-          if (vimtag?.speakerConfigured) {
-            backchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+          if (vimtag?.speakerConfigured && vimtag.requestTalkUrl) {
             vimtagH264TalkUrlProvider = vimtag.requestTalkUrl;
+            if (!backchannel.supported) {
+              backchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+            }
             this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId,
-              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD' } });
+              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD', talkbackRoute: 'vimtag-mipc-rtsp' } });
           }
         } catch { /* ignore */ }
       }
