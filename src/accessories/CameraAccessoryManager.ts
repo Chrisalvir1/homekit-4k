@@ -1,3 +1,5 @@
+import { SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
+import { VimtagSpeaker } from '../vimtag/VimtagSpeaker.ts';
 import { isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
 import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
@@ -54,6 +56,7 @@ interface LiveAccessory {
   error?: string;
   cachedQr?: string;
   vimtagLight?: boolean;
+  vimtagSpeaker?: VimtagSpeaker;
   vimtagLightPending?: boolean;
 }
 
@@ -283,6 +286,8 @@ export class CameraAccessoryManager {
   private readonly patrolJobs = new Map<string, PtzPatrolJob>();
   private readonly pendingPositionMoves = new Map<string, Promise<void>>();
   private readonly stoppingPtz = new Set<string>();
+  private readonly speakerAudio = new Map<string, SpeakerAlertAudioStore>();
+  private readonly speakerListeners = new Set<() => void>();
   private readonly ptzStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
@@ -738,6 +743,34 @@ export class CameraAccessoryManager {
     }));
   }
 
+  speakerAlertAudio(cameraId: string): SpeakerAlertAudioStore {
+    const camera = this.host.cameraDevice(cameraId);
+    if (!camera || !isVimtag(camera)) throw new Error('Esta cámara no es una Vimtag asignada.');
+    let audio = this.speakerAudio.get(cameraId);
+    if (!audio) {
+      audio = new SpeakerAlertAudioStore(this.storagePath, cameraId);
+      this.speakerAudio.set(cameraId, audio);
+    }
+    return audio;
+  }
+
+  speakerAlertCameras(): string[] {
+    return [...this.live.values()].filter(live => live.vimtagSpeaker && this.statuses.get(live.cameraId)?.published)
+      .map(live => live.cameraId);
+  }
+
+  onSpeakerAlertsChanged(listener: () => void): () => void {
+    this.speakerListeners.add(listener);
+    return () => { this.speakerListeners.delete(listener); };
+  }
+
+  async playSpeakerAlert(cameraId: string): Promise<void> {
+    if (await this.live.get(cameraId)?.vimtagSpeaker?.playAlert()) {
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'mqtt', stage: 'speaker-alert-sent',
+        cameraId, message: 'Finished sending the Vimtag speaker alert' });
+    }
+  }
+
   async close(): Promise<void> {
     this.closed = true;
     for (const timer of this.publicationRetryTimers.values()) clearTimeout(timer);
@@ -812,7 +845,8 @@ export class CameraAccessoryManager {
     const vimtagFeatures = this.vimtagLights && isVimtag(camera)
       ? await this.resolveVimtagFeatures(camera).catch(() => undefined)
       : undefined;
-    const vimtagTalkUrlProvider = vimtagFeatures?.requestTalkUrl;
+    const vimtagSpeaker = vimtagFeatures?.requestTalkUrl ? new VimtagSpeaker(vimtagFeatures.requestTalkUrl, () => this.speakerAlertAudio(cameraId).read()) : undefined;
+    const vimtagTalkUrlProvider = vimtagSpeaker?.requestTalkUrl;
     let inspection: VideoSourceInspection;
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
@@ -1067,7 +1101,7 @@ export class CameraAccessoryManager {
     const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
-      videoMode, inspection,
+      videoMode, inspection, vimtagSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
@@ -1157,6 +1191,7 @@ export class CameraAccessoryManager {
               : `Enabled the ${videoMode} recording-audio default after migration`, details: { policyVersion: recordingAudioPolicyVersion } });
       }
       this.refreshStatus(cameraId);
+      if (vimtagSpeaker) for (const listener of this.speakerListeners) listener();
       try {
         const pairing = await this.pairing(cameraId);
         if (pairing) {
@@ -1487,6 +1522,7 @@ export class CameraAccessoryManager {
     if (!live) return;
     live.cachedQr = undefined;
     this.live.delete(cameraId);
+    if (live.vimtagSpeaker) for (const listener of this.speakerListeners) listener();
     await this.disposeLive(live);
     this.refreshStatus(cameraId);
   }
@@ -1503,6 +1539,7 @@ export class CameraAccessoryManager {
     // controller; otherwise the next graph can restore stale audio/active values.
     await attempt('persistence-flush', () =>
       (live.accessory.controllerStorage as unknown as { save?: () => void } | undefined)?.save?.());
+    await attempt('speaker-alert-close', () => live.vimtagSpeaker?.close());
     await attempt('recording-close', () => live.recordingDelegate?.close());
     await attempt('webrtc-close', () => live.webRtcDelegate?.close());
     await attempt('live-close', () => live.delegate.close());

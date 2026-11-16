@@ -1,3 +1,4 @@
+import { isVimtag } from '../vimtag/VimtagLights.ts';
 import type { CameraDevice, DeviceStorage, JsonSchema } from '@camera.ui/sdk';
 import type { AdminController } from '../admin/AdminController.ts';
 
@@ -27,7 +28,46 @@ export function cameraSettingsSchema(
   const sources = camera.sources.map(source => source._id);
   const selected = camera.streamSource?._id ?? sources[0] ?? '';
 
+  const speakerFields: JsonSchema[] = isVimtag(camera) ? [
+    {
+      type: 'string', key: 'homekit4kSpeakerAlertAudioStatus', title: 'Audio del aviso',
+      group: 'ALTAVOZ VIMTAG', readonly: true, store: false, description: 'Archivo que reproducirá el botón de Home Assistant.',
+      onGet: async () => await admin.hasCustomSpeakerAlertAudio(camera.id) ? 'Grabación personalizada' : 'Alerta. Se ha detectado movimiento.',
+    },
+    {
+      type: 'string', key: 'homekit4kSpeakerAlertAudio', title: 'Cambiar audio del aviso',
+      group: 'ALTAVOZ VIMTAG', format: 'textarea', store: false, defaultValue: '', maxLength: 850_000,
+      description: 'Pega la ruta absoluta del archivo en el servidor Camera.UI o pega el audio en Base64. Pulsa Importar audio para guardar hasta 30 segundos.',
+    },
+    {
+      type: 'submit', key: 'homekit4kImportSpeakerAlertAudio', title: 'Importar audio',
+      group: 'ALTAVOZ VIMTAG', description: 'Convierte y guarda el archivo para el botón de Home Assistant.',
+      onClick: async (value: { config?: Record<string, unknown> }) => {
+        const input = value?.config?.homekit4kSpeakerAlertAudio;
+        if (typeof input !== 'string' || !input.trim()) {
+          return { toast: { type: 'warning', message: 'Indica la ruta del archivo o pega el audio en Base64.' } };
+        }
+        try {
+          await admin.setSpeakerAlertAudio(camera.id, input);
+          return { toast: { type: 'success', message: 'Audio del aviso actualizado.' } };
+        } catch (error) {
+          const message = error instanceof Error && !('code' in error) ? error.message : 'No se pudo abrir o guardar ese archivo.';
+          return { toast: { type: 'error', message } };
+        }
+      },
+    },
+    {
+      type: 'submit', key: 'homekit4kResetSpeakerAlertAudio', title: 'Restaurar frase predeterminada',
+      group: 'ALTAVOZ VIMTAG', description: 'Vuelve a usar la frase incluida con el plugin.',
+      onClick: async () => {
+        await admin.setSpeakerAlertAudio(camera.id, '');
+        return { toast: { type: 'success', message: 'Se restauró el audio predeterminado.' } };
+      },
+    },
+  ] : [];
+
   return [
+    ...speakerFields,
     {
       type: 'string',
       key: 'homekit4kVideoCompatibility',

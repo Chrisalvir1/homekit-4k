@@ -17,6 +17,8 @@ import {
   splitAdtsFrames,
   VimtagRtdpTalkbackClient,
 } from '../src/vimtag/VimtagRtdpClient.js';
+import { VimtagSpeaker } from '../src/vimtag/VimtagSpeaker.js';
+import { motionAlertAudio } from '../src/vimtag/MotionAlertAudio.js';
 import { VimtagRtspTalkbackClient } from '../src/vimtag/VimtagTalkback.js';
 
 test('VimtagRtspTalkbackClient negotiates ANNOUNCE/SETUP/RECORD, sends interleaved PCMA RTP, and sends TEARDOWN', async () => {
@@ -394,6 +396,24 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
     await closing;
     assert.deepEqual(releases, [2, 1, 0]);
     assert.ok(reports.some(message => /acks=1.*urgentAck=3.*retries=1/.test(message)));
+
+    const speaker = new VimtagSpeaker(async () => ({ publisherUrl: rtdpUrl }));
+    try {
+      const beforeAlert = mediaFrames.length;
+      const lease = speaker.requestTalkUrl.acquire!();
+      await lease.ready;
+      await speaker.playAlert();
+      assert.equal(mediaFrames.length, beforeAlert);
+      lease.release();
+      await Promise.all([speaker.playAlert(), speaker.playAlert()]);
+      const alertFrames = splitAdtsFrames(motionAlertAudio).frames;
+      assert.deepEqual(mediaFrames.slice(beforeAlert).map(frame => frame.subarray(36)), alertFrames);
+      await speaker.playAlert();
+      assert.equal(mediaFrames.length, beforeAlert + alertFrames.length);
+    } finally {
+      await speaker.close();
+    }
+
   } finally {
     await Promise.allSettled([session?.close(), directClient?.stop()]);
     senderSrtp.close();

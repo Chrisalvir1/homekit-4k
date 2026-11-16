@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.52] — Avisos de voz Vimtag desde Home Assistant
+
+- Exporta por MQTT Discovery un botón de aviso por cada Vimtag con canal de voz disponible. Se puede usar con `button.press` en automatizaciones. El micrófono de Casa tiene prioridad sobre el aviso.
+- Cada cámara puede guardar y reemplazar una grabación desde sus ajustes de Camera.UI sin cambiar la entidad MQTT. El aviso predeterminado dice «Alerta. Se ha detectado movimiento».
+
 ## [0.6.51] — Corrección del canal de voz RTDP de Vimtag
 
 - Restablece el envío urgente de AAC-LC/ADTS a 16 kHz mono desde Casa hacia el altavoz de las Vimtag. Se conservan las marcas de tiempo por muestra y la liberación de ambos enlaces y del túnel.

@@ -1,3 +1,4 @@
+import type { VimtagTalkUrlProvider } from '../vimtag/VimtagSpeaker.ts';
 import { createSocket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
@@ -125,7 +126,7 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     private readonly resolveFfmpegPath: () => Promise<string> = () => resolveCameraUiFfmpegPath(),
     private readonly directAudioRtspUrl?: string,
     private readonly talkbackAvailable = false,
-    private readonly vimtagTalkUrlProvider?: () => Promise<{ publisherUrl: string }>) {}
+    private readonly vimtagTalkUrlProvider?: VimtagTalkUrlProvider) {}
 
   private attachTalkbackSocketListener(audioSocket: ReturnType<typeof createSocket>, sessionId: string, targetAddress: string): void {
     const cleanTarget = targetAddress.startsWith('::ffff:') ? targetAddress.slice(7) : targetAddress;

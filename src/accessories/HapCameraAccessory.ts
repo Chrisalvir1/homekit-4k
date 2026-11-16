@@ -1,3 +1,4 @@
+import type { VimtagTalkUrlProvider } from '../vimtag/VimtagSpeaker.ts';
 import { createSocket, type RemoteInfo } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
@@ -20,7 +21,7 @@ export interface SelectedCameraStream {
   inspection: VideoSourceInspection;
   talkbackAvailable?: boolean;
   talkbackRtspUrl?: string;
-  vimtagTalkUrlProvider?: () => Promise<{ publisherUrl: string }>;
+  vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
   h264VideoPlan?: H264VideoPlan;
 }
 

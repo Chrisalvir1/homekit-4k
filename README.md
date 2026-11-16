@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.51** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.52** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
@@ -49,6 +49,22 @@ The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
 Intel still need real-host validation before they can be called verified.
 In Camera.UI's plugin store, search for the shorter text `camera-ui-homekit-4k`
 and select the scoped package `@chrisalvir1/camera-ui-homekit-4k`.
+
+## Avisos de voz en Vimtag desde Home Assistant
+
+Con MQTT Discovery habilitado, busca **Reproducir aviso de movimiento** en el
+dispositivo de cada Vimtag con talkback. Usa ese botón como destino de la acción
+`button.press` y elige el disparador en Home Assistant.
+
+En los ajustes de cada cámara en Camera.UI, abre **Altavoz Vimtag → Cambiar
+audio del aviso**. Copia la grabación al servidor de Camera.UI, pega su ruta
+absoluta y pulsa **Importar audio**. También puedes pegar Base64 de un archivo de hasta unos
+630 KB. Se admiten formatos que lea el FFmpeg integrado, como MP3, WAV, M4A y OGG.
+El plugin convierte y guarda los primeros 30 segundos. Puedes reemplazarlos o
+restaurar la frase «Alerta. Se ha detectado movimiento» sin cambiar la entidad.
+
+El aviso tiene un intervalo mínimo de 30 segundos por cámara. Una sesión de
+talkback abierta en Casa tiene prioridad.
 
 ## Development
 

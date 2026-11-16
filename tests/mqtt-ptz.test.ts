@@ -72,8 +72,12 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
   try {
     const client = new FakeMqttClient();
     let patrolEnabled = false;
+    const speakerCommands: string[] = [];
+    let speakerCameras = ['lab-camera'];
     const listeners = new Set<(cameraId: string, value: boolean) => void>();
     const accessoryManager = {
+      speakerAlertCameras: () => speakerCameras,
+      playSpeakerAlert: async (cameraId: string) => { speakerCommands.push(cameraId); },
       snapshot: async () => [{ cameraId: 'lab-camera', name: 'Synthetic camera', published: true, paired: false,
         processing: 'UNKNOWN_NOT_VERIFIED', audio: 'NOT_ADVERTISED_UNVERIFIED', entities: [],
         ptz: { available: true, enabled: true, patrolEnabled, capabilities: ['pan', 'tilt', 'absolutePosition', 'velocityControl'],
@@ -131,6 +135,22 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
     assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/binary_sensor/') && item.topic.endsWith('/config')).length, 2);
     assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/sensor/') && item.topic.endsWith('/config')).length, 2);
     assert.equal(client.published.filter(item => item.topic.includes('camera-ptz')).length, 0, 'PTZ must not create per-property or per-preset MQTT entities');
+
+    const button = client.published.find(item => item.topic.startsWith('homeassistant/button/'))!;
+    const alert = JSON.parse(button.payload) as { command_topic: string; payload_press: string; retain: boolean };
+    assert.equal(button.retain, true);
+    assert.equal(alert.retain, false);
+    assert.equal(alert.payload_press, 'PRESS');
+    client.emit('message', alert.command_topic, Buffer.from('PRESS'), { retain: true });
+    client.emit('message', alert.command_topic, Buffer.from('ON'), { retain: false });
+    client.emit('message', alert.command_topic, Buffer.from('PRESS'), { retain: false });
+    assert.deepEqual(speakerCommands, ['lab-camera']);
+    await bridge.refresh();
+    speakerCameras = [];
+    await bridge.refresh();
+    assert.ok(client.published.some(item => item.topic === button.topic && item.payload === '' && item.retain));
+    client.emit('message', alert.command_topic, Buffer.from('PRESS'), { retain: false });
+    assert.deepEqual(speakerCommands, ['lab-camera']);
 
     client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: true });
     await new Promise(resolve => setTimeout(resolve, 10));

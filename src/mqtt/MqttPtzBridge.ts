@@ -48,6 +48,8 @@ export class MqttPtzBridge {
   private lastError?: string;
   private activeSettings?: MqttSettings;
   private listener?: () => void;
+  private speakerListener?: () => void;
+  private speakerButtons = new Map<string, string>();
   private generation = 0;
   private ptzSwitches = 0;
   private discoveryReconciliation?: { client: MqttClient; promise: Promise<void> };
@@ -57,6 +59,10 @@ export class MqttPtzBridge {
   constructor(private readonly host: CameraUiAdapter, private readonly accessories: CameraAccessoryManager,
     private readonly diagnostics: Diagnostics, storagePath: string, private readonly connectClient: typeof connect = connect) {
     this.settings = new MqttSettingsStore(storagePath);
+    this.speakerListener = accessories.onSpeakerAlertsChanged?.(() => {
+      const pending = this.discoveryReconciliation?.promise ?? Promise.resolve();
+      void pending.catch(() => undefined).then(() => this.refresh());
+    });
     this.listener = accessories.onPtzPatrolStateChanged(cameraId => {
       void this.publishCameraState(cameraId).catch(() => this.markFailure('MQTT PTZ state publish failed'));
     });
@@ -95,7 +101,7 @@ export class MqttPtzBridge {
         client.subscribe(`${settings.baseTopic}/+/patrol/set`, { qos: 0 }, error => {
           if (error) this.markFailure('MQTT PTZ command subscription failed');
         });
-        client.subscribe(`${settings.baseTopic}/entities/+/set`, { qos: 0 }, error => {
+        client.subscribe(`${settings.baseTopic}/entities/+/set`, { qos: 0, rap: true }, error => {
           if (error) this.markFailure('MQTT entity command subscription failed');
         });
       });
@@ -117,12 +123,13 @@ export class MqttPtzBridge {
     this.ptzSwitches = cameraViews.filter(patrolCapable).length;
     this.currentEntities = this.collectEntities();
     return { configured: Boolean(settings.host), connected: this.connected, discoveryPrefix: settings.discoveryPrefix,
-      baseTopic: settings.baseTopic, entities: this.currentEntities.size, ptzSwitches: this.ptzSwitches,
+      baseTopic: settings.baseTopic, entities: this.currentEntities.size + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
       ...(this.lastError ? { error: this.lastError } : {}) };
   }
 
   async close(): Promise<void> {
     this.listener?.(); this.listener = undefined; this.generation++;
+    this.speakerListener?.(); this.speakerListener = undefined; this.speakerButtons.clear();
     for (const value of this.sensorSubscriptions.values()) for (const subscription of value.subscriptions) subscription.dispose();
     this.sensorSubscriptions.clear(); this.currentEntities.clear();
     const pendingDiscovery = this.discoveryReconciliation?.promise;
@@ -185,7 +192,12 @@ export class MqttPtzBridge {
     const cameras = await this.accessories.snapshot();
     const liveCameras = cameras.filter(patrolCapable);
     const entities = [...this.currentEntities.entries()];
-    const currentIds = new Set([...liveCameras.map(item => patrolDiscoveryId(item.cameraId)), ...entities.map(([, entity]) => entityDiscoveryKey(entity))]);
+    const buttons = new Map((this.accessories.speakerAlertCameras?.() ?? []).map(cameraId =>
+      [createHash('sha256').update(`vimtag-speaker-alert:${cameraId}`).digest('hex').slice(0, 16), cameraId]));
+    const previousSpeakerButtons = this.speakerButtons;
+    this.speakerButtons = buttons;
+    const currentIds = new Set([...liveCameras.map(item => patrolDiscoveryId(item.cameraId)),
+      ...entities.map(([, entity]) => entityDiscoveryKey(entity)), ...[...buttons.keys()].map(id => `entity--button--${id}`)]);
     for (const previousId of settings.discoveryIds) {
       if (currentIds.has(previousId)) continue;
       if (previousId.startsWith('entity--')) {
@@ -228,8 +240,28 @@ export class MqttPtzBridge {
       await this.publish(client, `${settings.discoveryPrefix}/${entity.domain}/${id}/config`, JSON.stringify(payload), true);
       await this.publishEntityState(entity, settings, client);
     }
+    for (const [id, cameraId] of buttons) {
+      const camera = this.host.cameraDevice(cameraId);
+      const payload = {
+        name: 'Reproducir aviso de movimiento',
+        unique_id: `homekit4k_${id}`,
+        default_entity_id: `button.homekit4k_${topicId(cameraId).replace(/-/gu, '_')}_aviso_movimiento`,
+        icon: 'mdi:bullhorn',
+        command_topic: `${settings.baseTopic}/entities/${id}/set`,
+        payload_press: 'PRESS',
+        retain: false,
+        availability_topic: `${settings.baseTopic}/status`,
+        device: { identifiers: [`homekit4k_camera_${topicId(cameraId)}`],
+          name: safeName(camera?.name ?? cameraId), manufacturer: 'Chrisalvir', model: 'Camera.UI camera entity' },
+      };
+      await this.publish(client, `${settings.discoveryPrefix}/button/${id}/config`, JSON.stringify(payload), true);
+    }
     await this.settings.update({ discoveryIds: [...currentIds] });
     this.ptzSwitches = liveCameras.length;
+    if (buttons.size !== previousSpeakerButtons.size || [...buttons.keys()].some(id => !previousSpeakerButtons.has(id))) {
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'mqtt', stage: 'speaker-alert-discovery',
+        message: 'Published Vimtag speaker alert MQTT discovery', details: { buttons: buttons.size } });
+    }
   }
 
   private discoveryPayload(settings: MqttSettings, entity: CameraUiMqttEntity, id: string, stateTopic: string): Record<string, unknown> {
@@ -284,6 +316,11 @@ export class MqttPtzBridge {
     if (!topic.startsWith(entityCommandPrefix) || !topic.endsWith('/set')) return;
     const id = topic.slice(entityCommandPrefix.length, -'/set'.length);
     if (!/^[a-f0-9]{16}$/u.test(id)) return;
+    const cameraId = this.speakerButtons.get(id);
+    if (cameraId) {
+      if (payload === 'PRESS') await this.accessories.playSpeakerAlert(cameraId);
+      return;
+    }
     const entity = this.currentEntities.get(id);
     if (!entity || !entity.sensor.connected) return;
     for (const command of parseMqttEntityCommand(entity, payload)) {

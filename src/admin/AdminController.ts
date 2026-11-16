@@ -216,6 +216,17 @@ export class AdminController {
     if (!this.accessories) throw new Error('PTZ integration is unavailable');
     await this.accessories.moveToDefaultPtzPreset(cameraId);
   }
+  async setSpeakerAlertAudio(cameraId: string, input: string): Promise<void> {
+    if (!this.accessories) throw new Error('El altavoz de la cámara no está disponible.');
+    const audio = this.accessories.speakerAlertAudio(cameraId);
+    if (input.trim()) await audio.import(input);
+    else await audio.clear();
+  }
+
+  async hasCustomSpeakerAlertAudio(cameraId: string): Promise<boolean> {
+    return Boolean(await this.accessories?.speakerAlertAudio(cameraId).read());
+  }
+
   async configureMqtt(settings: Partial<MqttSettings>): Promise<void> {
     if (!this.mqtt) throw new Error('MQTT bridge is unavailable');
     await this.mqtt.configure(settings);
