@@ -282,7 +282,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     try {
       const codec = request.audio.codec === 'OPUS'
         ? 'OPUS'
-        : (request.audio.codec === 'AAC-eld' || (request.audio.codec as string) === 'AAC_ELD') && this.runtime.aacEld
+        : (request.audio.codec === 'AAC-eld' || (request.audio.codec as string) === 'AAC_ELD')
           ? 'AAC_ELD'
           : undefined;
       const sampleRate = request.audio.sample_rate;
@@ -304,7 +304,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       }
       if (!Number.isInteger(request.video.mtu) || request.video.mtu < 256 || request.video.mtu > 1500) throw new Error('Invalid negotiated RTP MTU');
       if (request.audio.max_bit_rate !== undefined && (!Number.isFinite(request.audio.max_bit_rate) || request.audio.max_bit_rate < 6)) throw new Error('Invalid negotiated audio bitrate');
-      const profile: H264LiveProfile = { codec, sampleRate: sampleRate as 8 | 16 | 24, packetTime: request.audio.packet_time ?? 20,
+      const videoOnly = codec === 'AAC_ELD' && !this.runtime.aacEld;
+      if (videoOnly) this.report('h264-video-only: AAC-ELD encoder unavailable', undefined, request.sessionID);
+      const profile: H264LiveProfile = { codec, videoOnly, sampleRate: sampleRate as 8 | 16 | 24, packetTime: request.audio.packet_time ?? 20,
         bitrateKbps: Math.min(64, request.audio.max_bit_rate ?? 48), variableBitrate: request.audio.bit_rate === 0,
         videoSsrc: session.video.ssrc, audioSsrc: session.audio.ssrc, videoPt: request.video.pt, audioPt: request.audio.pt, mtu: request.video.mtu,
         videoPlan, videoBitrateKbps: request.video.max_bit_rate ?? 2500, videoFps: request.video.fps };
@@ -332,7 +334,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       const useNative = !this.factory && profile.codec === 'OPUS' &&
         typeof this.selected.source?.createRtpSession === 'function';
       const input = this.directRtspUrl ?? (typeof this.selected.source?.generateRTSPUrl === 'function'
-        ? this.selected.source.generateRTSPUrl({ video: true, audio: true, backchannel: false, gop: true })
+        ? this.selected.source.generateRTSPUrl({ video: true, audio: !videoOnly, backchannel: false, gop: true })
         : 'rtsp://127.0.0.1/stream');
       session.media = this.factory ? this.factory(input, profile,
         packet => send(packet, session.video, session.videoPort, profile.videoPt), packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure)

@@ -83,17 +83,26 @@ test('paired controllers with a legacy 720p request start the selected 1080p H26
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });
 
-test('H264 rejects unsupported negotiated audio before opening media and redacts process errors', async () => {
+test('H264 keeps video when a controller requests AAC-ELD without an encoder', async () => {
   const video = await receiver(), audio = await receiver(); let starts = 0;
   const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'test', { source: {} as CameraDeviceSource, inspection }, () => undefined, runtime,
-    () => { starts++; throw new Error('Must not run'); });
+    (_input, profile, sendVideo) => ({
+      start: async () => {
+        starts++;
+        assert.equal(profile.videoOnly, true);
+        sendVideo(packet(profile.videoSsrc, profile.videoPt, 9000));
+      },
+      close: async () => undefined,
+    }));
   try {
     await new Promise<void>((resolve, reject) => delegate.prepareStream({ sessionID: 'h264-session', targetAddress: '127.0.0.1', addressVersion: 'ipv4',
       video: { port: video.port, srtpCryptoSuite: 0 }, audio: { port: audio.port, srtpCryptoSuite: 0 } } as PrepareStreamRequest,
     error => error ? reject(error) : resolve()));
-    await assert.rejects(new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start,
-      audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld' } } as StreamingRequest, error => error ? reject(error) : resolve())), /Unsupported negotiated/);
-    assert.equal(starts, 0);
+    await new Promise<void>((resolve, reject) => delegate.handleStreamRequest({ ...start,
+      audio: { ...('audio' in start ? start.audio : {}), codec: 'AAC-eld', packet_time: 30 } } as StreamingRequest,
+    error => error ? reject(error) : resolve()));
+    assert.equal(starts, 1);
+    assert.equal(audio.packets.length, 0);
     assert.ok(!safeError(new Error('rtsp://user:private-password@127.0.0.1/native')).message.includes('private-password'));
   } finally { await delegate.close(); video.socket.close(); audio.socket.close(); }
 });

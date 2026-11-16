@@ -204,7 +204,7 @@ export class AacEldToOpusTalkbackTranscoder {
   }
 }
 
-export interface H264LiveProfile { codec: 'OPUS' | 'AAC_ELD'; sampleRate: 8 | 16 | 24; packetTime: number;
+export interface H264LiveProfile { videoOnly?: boolean; codec: 'OPUS' | 'AAC_ELD'; sampleRate: 8 | 16 | 24; packetTime: number;
   bitrateKbps: number; variableBitrate: boolean; videoSsrc: number; audioSsrc: number; videoPt: number; audioPt: number; mtu: number;
   videoPlan?: H264VideoPlan; videoBitrateKbps?: number; videoFps?: number }
 export interface H264LiveSession { start(): Promise<void>; close(): Promise<void>; sendAudioPacket?(packet: Buffer): void }
@@ -351,7 +351,7 @@ export class CameraUiNativeH264LiveSession implements H264LiveSession {
   }
 }
 
-export function liveArgs(input: string, profile: H264LiveProfile, videoPort: number, audioPort: number): string[] {
+export function liveArgs(input: string, profile: H264LiveProfile, videoPort: number, audioPort?: number): string[] {
   const pktSize = Math.min(profile.mtu - 10, 1188);
   const video = `rtp://127.0.0.1:${videoPort}?rtcpport=${videoPort}&pkt_size=${pktSize}`;
   const audio = `rtp://127.0.0.1:${audioPort}?rtcpport=${audioPort}&pkt_size=${pktSize}`;
@@ -359,10 +359,12 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
   const videoArgs = videoPlan?.mode === 'transcode-1080p'
     ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, profile.videoBitrateKbps ?? 2500, profile.videoFps ?? 30)]
     : ['-c:v', 'copy'];
-  return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
+  const videoOutput = ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input),
     '-map', '0:v:0', '-an', ...videoArgs, '-rtpflags', 'skip_rtcp', '-payload_type', String(profile.videoPt),
-    '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video,
-    '-map', '0:a:0?', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
+    '-ssrc', String(profile.videoSsrc >>> 0), '-f', 'rtp', video];
+  if (profile.videoOnly) return videoOutput;
+  if (audioPort === undefined) throw new Error('Missing H264 audio RTP endpoint');
+  return [...videoOutput, '-map', '0:a:0?', '-vn', '-ac', '1', '-ar', String(profile.sampleRate * 1000),
     ...(profile.codec === 'OPUS'
       ? ['-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-vbr', profile.variableBitrate ? 'on' : 'off']
       : ['-c:a', 'libfdk_aac', '-profile:a', 'aac_eld', '-frame_length', '480', '-flags:a', '+global_header']),
@@ -772,7 +774,7 @@ export class H264LiveRtpSession implements H264LiveSession {
   async start(): Promise<void> {
     try {
       if (this.cancelled) throw new Error('H264 startup cancelled');
-      for (const receive of [this.video, this.audio]) {
+      for (const receive of this.profile.videoOnly ? [this.video] : [this.video, this.audio]) {
         const socket = createSocket('udp4'); this.sockets.push(socket);
         socket.on('error', error => this.fail(error));
         socket.on('message', packet => {
@@ -784,7 +786,7 @@ export class H264LiveRtpSession implements H264LiveSession {
         if (this.cancelled) throw new Error('H264 startup cancelled');
       }
       const ports = this.sockets.map(socket => { const address = socket.address(); if (typeof address === 'string') throw new Error('Invalid RTP endpoint'); return address.port; });
-      const child = spawn(this.runtime.binary, liveArgs(this.input, this.profile, ports[0]!, ports[1]!), { stdio: ['ignore', 'ignore', 'pipe'] });
+      const child = spawn(this.runtime.binary, liveArgs(this.input, this.profile, ports[0]!, ports[1]), { stdio: ['ignore', 'ignore', 'pipe'] });
       this.child = child;
       child.stderr.on('data', (chunk: Buffer) => { this.stderr = (this.stderr + chunk.toString()).slice(-4096); });
       this.exited = new Promise<void>(resolve => {

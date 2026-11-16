@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.55] — Recuperación del directo H.264
+
+- Conserva el video en vivo cuando Casa solicita AAC-ELD y FFmpeg no puede codificarlo.
+
 ## [0.6.54] — Corrección de los formularios de avisos Vimtag
 
 - Acepta los campos del formulario de Camera.UI al guardar MQTT e importar audio de aviso.
