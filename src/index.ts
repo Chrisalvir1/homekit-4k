@@ -1,3 +1,4 @@
+import { importSavedVimtagAccount } from './vimtag/VimtagStorage.ts';
 import { VimtagLights } from './vimtag/VimtagLights.ts';
 import { BasePlugin } from '@camera.ui/sdk';
 import type { CameraDevice, DeviceStorage, JsonSchema, LoggerService, PluginAPI, SensorLike } from '@camera.ui/sdk';
@@ -56,7 +57,7 @@ export default class HomeKit4K extends BasePlugin {
         const { homeKitVimtagUsername: username, homeKitVimtagPassword: password } = storage.values;
         return typeof username === 'string' && username.trim() && typeof password === 'string' && password
           ? { username: username.trim(), password } : undefined;
-      }));
+      }, () => typeof storage.values.homeKitVimtagCameraMap === 'string' ? storage.values.homeKitVimtagCameraMap : undefined));
     this.host.onSensorsChanged(() => {
       if (this.stopping) return;
       this.accessories.sensorsChanged().catch(error => this.diagnostics.error(error));
@@ -125,6 +126,16 @@ export default class HomeKit4K extends BasePlugin {
       for (const initialize of [() => this.diagnostics.initializeModes(), () => this.identities.migrate(),
         () => this.flags.snapshot(), () => this.hap.initialize(this.api.storagePath)]) {
         try { await initialize(); } catch (error) { this.diagnostics.error(error); }
+      }
+      if (this.stopping) return;
+      try {
+        if (await importSavedVimtagAccount(this.api.storagePath, this.storage)) {
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'account-imported',
+            message: 'Imported saved Vimtag account into HOMEKIT 4K' });
+        }
+      } catch {
+        this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'account-import-unavailable',
+          message: 'Could not import the saved local Vimtag account' });
       }
       if (this.stopping) return;
       try { await this.accessories.start(); } catch (error) { this.diagnostics.error(error); }

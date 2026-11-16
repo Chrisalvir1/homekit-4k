@@ -143,14 +143,18 @@ test('assigned Vimtag exposes its verified white light on the same HomeKit acces
   const t = await temporary();
   FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
   const fixture = hostFixture();
-  Object.defineProperties(fixture.camera, { name: { value: 'Vimtag Jardín' }, nativeId: { value: 'VIMTAG-TEST' } });
+  Object.defineProperties(fixture.camera, {
+    name: { value: 'Cámara ONVIF' },
+    nativeId: { value: 'onvif-identity' },
+    info: { value: { manufacturer: 'ONVIF', serialNumber: 'VIMTAG-TEST' } },
+  });
   let enabled = false;
   const manager = new CameraAccessoryManager(fixture.host,
     { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
     new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root,
     async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }), undefined, {
       forCamera: async camera => {
-        assert.equal(camera.nativeId, 'VIMTAG-TEST');
+        assert.equal(camera.info?.serialNumber, 'VIMTAG-TEST');
         return { enabled, speakerConfigured: true, read: async () => enabled, write: async value => { enabled = value; } };
       },
     });

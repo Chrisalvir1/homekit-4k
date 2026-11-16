@@ -17,7 +17,7 @@ test('global plugin settings expose diagnostics while HomeKit controls live on e
     'homeKitMqttHost', 'homeKitMqttPassword', 'saveHomeKitMqtt']) {
     assert.equal(schemas.some(schema => schema.key === key), false, `${key} should not appear in global plugin settings`);
   }
-  assert.deepEqual(schemas.map(schema => schema.key), ['adminLanguage', 'homeKitVimtagUsername', 'homeKitVimtagPassword', 'homeKitTalkbackRoutes', 'homekit4kGlobalDiagnosticMode',
+  assert.deepEqual(schemas.map(schema => schema.key), ['adminLanguage', 'homeKitVimtagUsername', 'homeKitVimtagPassword', 'homeKitVimtagImported', 'homeKitVimtagCameraMap', 'homeKitTalkbackRoutes', 'homekit4kGlobalDiagnosticMode',
     'homekit4kGlobalLogPreview', 'homekit4kRefreshGlobalLog', 'homekit4kDownloadGlobalLog',
     'homekit4kGlobalLogDownloadUrl', 'ptzCameraId', 'homeKitPtzUiBlocker',
     'homeKitPtzState', 'homeKitPtzPatrolEnabled', 'homeKitPtzEnabled', 'homeKitPtzAutotrackingNote']);

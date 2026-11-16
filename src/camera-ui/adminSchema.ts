@@ -18,6 +18,12 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, st
     { type: 'string', key: 'homeKitVimtagPassword', title: language === 'EN' ? 'Vimtag password' : 'Contraseña de Vimtag',
       group: 'Vimtag', format: 'password', store: true,
       description: language === 'EN' ? 'Enter the password for the Vimtag account.' : 'Introduce la contraseña de la cuenta Vimtag.' },
+    { type: 'boolean', key: 'homeKitVimtagImported', title: 'Vimtag account import', description: 'Saved account import completed.',
+      group: 'Vimtag', hidden: true, store: true, defaultValue: false },
+    { type: 'string', key: 'homeKitVimtagCameraMap', title: language === 'EN' ? 'Vimtag camera serial overrides' : 'Series de cámaras Vimtag',
+      group: 'Vimtag', format: 'textarea', store: true, defaultValue: '',
+      description: language === 'EN' ? 'Optional JSON map of Camera.UI camera IDs to Vimtag serial numbers when ONVIF reports a different serial.'
+        : 'Mapa JSON opcional de IDs de Camera.UI a números de serie Vimtag cuando ONVIF informa un número diferente.' },
     { type: 'string', key: 'homeKitTalkbackRoutes', title: language === 'EN' ? 'H.264 speaker routes (experimental)' : 'Rutas de altavoz H.264 (experimental)',
       group: 'Talk', format: 'textarea', store: true, defaultValue: '',
       description: language === 'EN'

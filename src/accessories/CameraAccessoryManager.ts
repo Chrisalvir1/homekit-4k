@@ -1,4 +1,4 @@
-import { isVimtag, type VimtagLights } from '../vimtag/VimtagLights.ts';
+import type { VimtagLights } from '../vimtag/VimtagLights.ts';
 import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -1361,7 +1361,7 @@ export class CameraAccessoryManager {
   private async attachVimtagLight(live: LiveAccessory, hap: HapRuntimeModule): Promise<void> {
     if (!this.vimtagLights || live.vimtagLight || live.vimtagLightPending || this.live.get(live.cameraId) !== live) return;
     const camera = this.host.cameraDevice(live.cameraId);
-    if (!camera || !isVimtag(camera)) return;
+    if (!camera) return;
     live.vimtagLightPending = true;
     try {
       if (this.host.sensorsForCamera(live.cameraId).some(sensor => sensor.type === 'light' && sensor.displayName === 'Luz blanca Vimtag')) return;

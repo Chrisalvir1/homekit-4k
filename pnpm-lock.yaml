@@ -17,6 +17,9 @@ importers:
       '@homebridge/hap-nodejs':
         specifier: file:vendor/hap-nodejs
         version: file:vendor/hap-nodejs
+      '@msgpack/msgpack':
+        specifier: 3.1.2
+        version: 3.1.2
       '@noble/ciphers':
         specifier: 2.4.0
         version: 2.4.0
@@ -314,6 +317,10 @@ packages:
 
   '@leichtgewicht/ip-codec@2.0.5':
     resolution: {integrity: sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw==}
+
+  '@msgpack/msgpack@3.1.2':
+    resolution: {integrity: sha512-JEW4DEtBzfe8HvUYecLU9e6+XJnKDlUAIve8FvPzF3Kzs6Xo/KuZkZJsDH0wJXl/qEZbeeE7edxDNY3kMs39hQ==}
+    engines: {node: '>= 18'}
 
   '@noble/ciphers@2.4.0':
     resolution: {integrity: sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw==}
@@ -1249,6 +1256,8 @@ snapshots:
   '@keyv/serialize@1.1.1': {}
 
   '@leichtgewicht/ip-codec@2.0.5': {}
+
+  '@msgpack/msgpack@3.1.2': {}
 
   '@noble/ciphers@2.4.0': {}
 
