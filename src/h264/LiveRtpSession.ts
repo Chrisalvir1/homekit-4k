@@ -132,17 +132,19 @@ export class AacEldToOpusTalkbackTranscoder {
 
     const child = spawn(this.binaryPath, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
     this.child = child;
-    let reportedStderr = false;
+    let lastStderr = '';
     child.stderr?.on('data', (chunk: Buffer) => {
-      if (this.closed || reportedStderr) return;
-      const line = chunk.toString('utf8').trim();
-      if (!line) return;
-      reportedStderr = true;
-      this.onError(new Error(line.slice(0, 240)));
+      lastStderr = (lastStderr + chunk.toString('utf8')).slice(-512);
     });
     this.exited = new Promise<void>(resolve => {
       child.once('error', err => { if (!this.closed) this.onError(err); resolve(); });
-      child.once('close', () => resolve());
+      child.once('close', code => {
+        if (!this.closed && code !== 0 && code !== null) {
+          const errMsg = lastStderr.trim() || `FFmpeg talkback transcoder exited with code ${code}`;
+          this.onError(new Error(errMsg.slice(0, 240)));
+        }
+        resolve();
+      });
     });
     await new Promise<void>((resolve, reject) => {
       child.once('spawn', resolve);
@@ -420,56 +422,54 @@ export class CameraUiTalkbackSession {
           ...(dedicatedRtspUrl ? { acceptTrack: supportsDedicatedTalkback } : {}),
         });
         if (dedicatedRtspUrl) this.rtspClient = client;
-        let connected = false;
         try {
           const track = await client.start();
-          connected = true;
           if (this.closed) {
             await client.stop().catch(() => undefined);
             return;
           }
           if (!track) {
-            this.report(`h264-talkback-no-sendonly-track: codec=${codec}`);
+            if (dedicatedRtspUrl) {
+              this.report(`h264-talkback-no-sendonly-track: codec=${codec}`);
+              return;
+            }
+            // Direct RTSP backchannel track is not available in go2rtc SDP.
+            // Fall through to host Camera.UI SDK backchannel session.
+          } else {
+            this.rtspClient = client;
+            const needsTranscode = codec !== 'OPUS' || track.codec !== 'opus';
+            if (needsTranscode) {
+              if (!this.srtp) {
+                await client.stop().catch(() => undefined);
+                this.rtspClient = undefined;
+                return;
+              }
+              await this.startTranscoder(
+                payloadType,
+                sampleRate,
+                codec,
+                track.codec,
+                track.payloadType,
+                packet => this.sendToRtsp(client, packet),
+                dedicatedRtspUrl ? track.clockRate : undefined,
+              );
+              if (this.closed) {
+                await this.close();
+                return;
+              }
+            }
+            this.ready = true;
+            this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=${track.codec} pt=${track.payloadType} clock=${track.clockRate} transport=rtsp-tcp`);
             return;
           }
-          this.rtspClient = client;
-          const needsTranscode = codec !== 'OPUS' || track.codec !== 'opus';
-          if (needsTranscode) {
-            if (!this.srtp) {
-              await client.stop().catch(() => undefined);
-              this.rtspClient = undefined;
-              return;
-            }
-            await this.startTranscoder(
-              payloadType,
-              sampleRate,
-              codec,
-              track.codec,
-              track.payloadType,
-              packet => this.sendToRtsp(client, packet),
-              dedicatedRtspUrl ? track.clockRate : undefined,
-            );
-            if (this.closed) {
-              await this.close();
-              return;
-            }
-          }
-          this.ready = true;
-          this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=${track.codec} pt=${track.payloadType} clock=${track.clockRate} transport=rtsp-tcp`);
-          return;
         } catch {
           if (dedicatedRtspUrl) {
-            await client.stop();
+            await client.stop().catch(() => undefined);
             if (!this.closed) throw new Error('Failed initializing dedicated RTSP talkback');
             return;
           }
-          if (!connected) {
-            await client.stop().catch(() => undefined);
-            // Fall through to Camera.UI SDK session if direct RTSP endpoint is unreachable.
-          } else {
-            await client.stop().catch(() => undefined);
-            throw new Error('Failed initializing RTSP backchannel pipeline');
-          }
+          await client.stop().catch(() => undefined);
+          // Fall through to Camera.UI SDK session if direct RTSP endpoint is unreachable or negotiation fails.
         }
       }
 
@@ -548,7 +548,7 @@ export class CameraUiTalkbackSession {
           return;
         }
         this.ready = true;
-        this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=libopus pt=${useAacTranscoder ? TALKBACK_OPUS_PT : payloadType} clock=${useAacTranscoder || codec === 'OPUS' ? TALKBACK_OPUS_CLOCK_RATE : sampleRate * 1000}`);
+        this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=libopus pt=${useAacTranscoder ? TALKBACK_OPUS_PT : payloadType} clock=${useAacTranscoder || codec === 'OPUS' ? TALKBACK_OPUS_CLOCK_RATE : sampleRate * 1000} transport=camera-ui-sdk`);
       }
     } catch (error) {
       this.report('h264-talkback-start-failed', error instanceof Error ? error : new Error(String(error)));

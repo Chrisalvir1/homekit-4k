@@ -1431,11 +1431,28 @@ export class CameraAccessoryManager {
         live.accessory.addService(new hap.Service.Lightbulb('Luz blanca Vimtag', 'hk4k-vimtag-white-light'));
       const on = service.getCharacteristic(hap.Characteristic.On);
       on.updateValue(light.enabled);
-      on.onGet(() => read().catch(() => { throw new Error('Vimtag light read failed'); }));
+      on.onGet(async () => {
+        try {
+          return await read();
+        } catch (error) {
+          this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'white-light-read-failed',
+            cameraId: live.cameraId, message: `Vimtag light read failed: ${error instanceof Error ? error.message : String(error)}` });
+          throw new Error('Vimtag light read failed');
+        }
+      });
       on.onSet(async value => {
         if (typeof value !== 'boolean' || this.live.get(live.cameraId) !== live) throw new Error('Vimtag light unavailable');
-        try { await write(value); }
-        catch { throw new Error('Vimtag light write failed'); }
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'white-light-set-request',
+          cameraId: live.cameraId, message: `HomeKit requested Vimtag white light -> ${value ? 'ON' : 'OFF'}` });
+        try {
+          await write(value);
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'white-light-set-success',
+            cameraId: live.cameraId, message: `Vimtag white light successfully set to ${value ? 'ON' : 'OFF'}` });
+        } catch (error) {
+          this.diagnostics.logger.log({ severity: 'ERROR', component: 'vimtag', stage: 'white-light-set-failed',
+            cameraId: live.cameraId, message: `Vimtag light write failed: ${error instanceof Error ? error.message : String(error)}` });
+          throw new Error('Vimtag light write failed');
+        }
       });
       live.vimtagLight = true;
       this.refreshStatus(live.cameraId);

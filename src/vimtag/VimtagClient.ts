@@ -38,6 +38,7 @@ interface SessionState {
 
 export class VimtagMipcClient {
   private session?: SessionState;
+  private readonly whiteLightSupported = new Map<string, boolean>();
 
   constructor(private readonly username: string, private readonly password: string) {}
 
@@ -127,14 +128,19 @@ export class VimtagMipcClient {
   }
 
   private async readWhiteLight(serialNumber: string) {
-    const capabilityResponse = dataOf(await this.sessionRpc('ccm_dev_info_get', {
-      sess: { nid: this.nextNid(), sn: serialNumber },
-    }));
-    const capabilityError = rpcError(capabilityResponse);
-    if (capabilityError) throw new Error(`No se pudo comprobar la luz blanca (${capabilityError}).`);
-    const properties = Array.isArray(capabilityResponse.p) ? capabilityResponse.p : [];
-    const support = properties.find((item: any) => item?.n === 's.white_light')?.v;
-    if (!/^(1|true|yes)$/i.test(String(support ?? ''))) {
+    let supported = this.whiteLightSupported.get(serialNumber);
+    if (supported === undefined) {
+      const capabilityResponse = dataOf(await this.sessionRpc('ccm_dev_info_get', {
+        sess: { nid: this.nextNid(), sn: serialNumber },
+      }));
+      const capabilityError = rpcError(capabilityResponse);
+      if (capabilityError) throw new Error(`No se pudo comprobar la luz blanca (${capabilityError}).`);
+      const properties = Array.isArray(capabilityResponse.p) ? capabilityResponse.p : [];
+      const support = properties.find((item: any) => item?.n === 's.white_light')?.v;
+      supported = /^(1|true|yes)$/i.test(String(support ?? ''));
+      this.whiteLightSupported.set(serialNumber, supported);
+    }
+    if (!supported) {
       return undefined;
     }
 

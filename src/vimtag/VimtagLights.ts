@@ -96,19 +96,30 @@ export class VimtagLights {
       catch (error) { active.invalidate(); throw error; }
     };
 
+    let cachedValue = enabled;
+    let cacheTime = Date.now();
+    const CACHE_TTL_MS = 10_000;
+
     let writes: Promise<unknown> = Promise.resolve();
     return {
       enabled, speakerConfigured, match,
       read: async () => {
         await writes;
+        if (Date.now() - cacheTime < CACHE_TTL_MS) return cachedValue;
         const value = await withSession((active, serial) => active.getWhiteLight(serial));
         if (value === undefined) throw new Error('Vimtag light is unavailable');
+        cachedValue = value;
+        cacheTime = Date.now();
         return value;
       },
       write: async (value: boolean) => {
+        cachedValue = value;
+        cacheTime = Date.now();
         const result = writes.then(() => withSession((active, serial) => active.setWhiteLight(serial, value)));
         writes = result.catch(() => undefined);
         await result;
+        cachedValue = value;
+        cacheTime = Date.now();
       },
     };
   }
