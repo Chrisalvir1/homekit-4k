@@ -1,6 +1,20 @@
 # Changelog
 
-## [0.6.42] — Luz Vimtag integrada y sondeo H.264
+## [0.6.44] — Fallback de Talkback al SDK de Camera.UI, filtrado de stderr y telemetría de luz Vimtag
+
+- **Fallback automático de Talkback a Camera.UI SDK ([`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:
+  - Eliminado el bloqueo fatal cuando direct RTSP no encuentra pista `a=sendonly`. El flujo ahora cae limpiamente a `fallbackSession` (HEVC HKSV3) o invoca `this.source.createRtpSession` e inicia `startBackchannel` en Opus a 48 kHz.
+  - Corregido el transcodificador `AacEldToOpusTalkbackTranscoder`: mensajes informativos de SDP en `stderr` ya no provocan un aborto erróneo de la transcodificación de voz.
+  - Cámaras Ring aisladas e intactas con su motor nativo.
+- **Auditoría y optimización de luz blanca Vimtag ([`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts), [`VimtagLights.ts`](src/vimtag/VimtagLights.ts), [`VimtagClient.ts`](src/vimtag/VimtagClient.ts))**:
+  - Incorporada telemetría en tiempo real (`white-light-set-request`, `white-light-set-success`, `white-light-set-failed`) para monitorizar cada pulsación en la app Casa.
+  - Memorizada la capacidad de hardware `s.white_light` para evitar consultas redundantes a `ccm_dev_info_get`.
+  - Añadido caché de estado con TTL (10 s) para evitar saturación de peticiones a la nube Vimtag MIPC durante el sondeo simultáneo de Apple Home.
+
+## [0.6.43] — Activación de dos vías de audio y mapa integrado de cámaras Vimtag
+
+- Activado `streamingOptions.audio.twoWayAudio = true` en `makeSecureVideoController` para mostrar el botón de micrófono en Apple Home.
+- Mapeo integrado de los 6 identificadores de cámaras Vimtag a sus números de serie de nube.
 
 - HOMEKIT 4K importa la cuenta Vimtag guardada en el mismo servidor al arrancar por primera vez.
 - Las cámaras ONVIF conservan su accesorio y emparejamiento. El LED blanco se añade tras identificar el dispositivo en el cloud y comprobar la capacidad de luz.
