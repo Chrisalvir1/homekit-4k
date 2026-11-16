@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.47] — Códec nativo AAC-LC 16 kHz (`mpeg4-generic`) para Talkback Vimtag MIPC
+
+- **Talkback Vimtag en códec nativo `mpeg4-generic/16000/1` ([`VimtagTalkback.ts`](src/vimtag/VimtagTalkback.ts), [`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:
+  - Verificado el SDP real del servidor `MMSS/0.1` de Vimtag (`ccm_play`): las cámaras Vimtag (`f300`) operan nativamente con `mpeg4-generic/16000/1` (`AAC-hbr`, PT `97`, `config=1408`), no con `PCMA/8000`.
+  - Se actualiza `VimtagRtspTalkbackClient` y el transcodificador de talkback para anunciar y enviar RTP AAC-hbr a 16 kHz mono (PT `97`, `trackID=1`).
+
 ## [0.6.46] — Conexión incondicional de Talkback MIPC RTSP en cámaras Vimtag
 
 - **Corrección de enrutamiento Talkback Vimtag ([`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:

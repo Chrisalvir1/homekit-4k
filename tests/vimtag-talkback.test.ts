@@ -56,7 +56,7 @@ test('VimtagRtspTalkbackClient negotiates ANNOUNCE/SETUP/RECORD, sends interleav
   try {
     const client = new VimtagRtspTalkbackClient(url);
     await client.start();
-    assert.match(announceSdp, /a=rtpmap:8 PCMA\/8000/);
+    assert.match(announceSdp, /a=rtpmap:97 mpeg4-generic\/16000\/1/);
 
     const rtp = Buffer.alloc(20);
     rtp[0] = 0x80;
@@ -65,7 +65,7 @@ test('VimtagRtspTalkbackClient negotiates ANNOUNCE/SETUP/RECORD, sends interleav
     await new Promise(resolve => setTimeout(resolve, 40));
 
     assert.equal(receivedFrames.length, 1);
-    assert.equal(receivedFrames[0]![1]! & 0x7f, 8);
+    assert.equal(receivedFrames[0]![1]! & 0x7f, 97);
 
     await client.stop();
     await new Promise(resolve => setTimeout(resolve, 40));
@@ -141,7 +141,7 @@ test('CameraUiTalkbackSession uses vimtagTalkUrlProvider to publish PCMA RTP via
 
     await new Promise(resolve => setTimeout(resolve, 40));
     assert.equal(receivedFrames.length, 1);
-    assert.equal(receivedFrames[0]![1]! & 0x7f, 8);
+    assert.equal(receivedFrames[0]![1]! & 0x7f, 97);
 
     await session.close();
   } finally {

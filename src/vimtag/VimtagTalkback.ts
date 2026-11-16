@@ -80,13 +80,14 @@ export class VimtagRtspTalkbackClient {
 
     const sdp = [
       'v=0',
-      'o=- 0 0 IN IP4 127.0.0.1',
+      'o=shenzhenmining 0 0 IN IP4 127.0.0.1',
       's=Vimtag Talkback',
       'c=IN IP4 0.0.0.0',
       't=0 0',
-      'm=audio 0 RTP/AVP 8',
-      'a=rtpmap:8 PCMA/8000',
-      'a=control:streamid=0',
+      'm=audio 0 RTP/AVP 97',
+      'a=rtpmap:97 mpeg4-generic/16000/1',
+      'a=fmtp:97 profile-level-id=1;mode=AAC-hbr;sizelength=13;indexlength=3;indexdeltalength=3;constantDuration=1024;config=1408',
+      'a=control:trackID=1',
       '',
     ].join('\r\n');
 
@@ -102,7 +103,7 @@ export class VimtagRtspTalkbackClient {
       throw new Error(`Vimtag RTSP ANNOUNCE failed: ${announceRes.statusLine}`);
     }
 
-    const trackUrl = `${this.publisherUrl.replace(/\/+$/, '')}/streamid=0`;
+    const trackUrl = `${this.publisherUrl.replace(/\/+$/, '')}/trackID=1`;
     const setupRes = await this.sendRequest(
       'SETUP',
       trackUrl,
@@ -140,11 +141,11 @@ export class VimtagRtspTalkbackClient {
 
     this.options.onDiagnostic?.(
       'vimtag-rtsp-ready',
-      `Vimtag RTSP talkback ready: pt=8 ch=${this.rtpChannel} clock=8000`,
+      `Vimtag RTSP talkback ready: pt=97 ch=${this.rtpChannel} clock=16000 codec=aac`,
     );
   }
 
-  /** Sends a single cleartext PCMA RTP packet over the interleaved TCP channel. */
+  /** Sends a single cleartext AAC-hbr RTP packet over the interleaved TCP channel. */
   sendRtpPacket(rtpPacket: Buffer): boolean {
     if (this.closed || !this.socket?.writable) return false;
     if (rtpPacket.length < 12 || (rtpPacket[0]! & 0xc0) !== 0x80) return false;
@@ -154,7 +155,7 @@ export class VimtagRtspTalkbackClient {
     frame[1] = this.rtpChannel & 0xff;
     frame.writeUInt16BE(rtpPacket.length, 2);
     rtpPacket.copy(frame, 4);
-    frame[5] = (rtpPacket[1]! & 0x80) | 8; // Enforce static PCMA payload type 8
+    frame[5] = (rtpPacket[1]! & 0x80) | 97; // Enforce AAC payload type 97
 
     try {
       this.socket.write(frame);
@@ -162,7 +163,7 @@ export class VimtagRtspTalkbackClient {
       if (this.packetsSent === 1) {
         this.options.onDiagnostic?.(
           'vimtag-rtsp-first-packet',
-          `Sent first Vimtag PCMA talkback RTP packet: pt=8 ch=${this.rtpChannel} bytes=${rtpPacket.length}`,
+          `Sent first Vimtag AAC talkback RTP packet: pt=97 ch=${this.rtpChannel} bytes=${rtpPacket.length}`,
         );
       }
       return true;

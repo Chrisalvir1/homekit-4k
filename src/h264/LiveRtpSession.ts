@@ -438,17 +438,17 @@ export class CameraUiTalkbackSession {
             payloadType,
             sampleRate,
             codec,
-            'pcma',
-            8,
+            'aac',
+            97,
             packet => this.sendToRtsp(client, packet),
-            8_000,
+            16_000,
           );
           if (this.closed) {
             await this.close();
             return;
           }
           this.ready = true;
-          this.report(`h264-talkback-vimtag-ready: codec=${codec} decoder=pcma pt=8 clock=8000 transport=vimtag-rtsp`);
+          this.report(`h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`);
           return;
         } catch (error) {
           await this.rtspClient?.stop().catch(() => undefined);
