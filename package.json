@@ -68,7 +68,9 @@
     "@camera.ui/sdk": "1.4.6",
     "@homebridge/hap-nodejs": "file:vendor/hap-nodejs",
     "@noble/ciphers": "2.4.0",
+    "des.js": "1.1.0",
     "fflate": "0.8.3",
+    "json5": "2.2.3",
     "mqtt": "5.16.1",
     "qrcode": "1.5.4",
     "werift": "0.26.0"

@@ -17,15 +17,27 @@ export function dedicatedTalkbackUrl(cameraId: string, config?: string): string 
 }
 
 export function supportsDedicatedTalkback(track: BackchannelTrackInfo): boolean {
-  return track.codec === 'opus' ? track.clockRate === 48_000 : track.clockRate === 8_000 && track.channels === 1;
+  return track.codec === 'opus' ? track.clockRate === 48_000 : (track.clockRate === 8_000 || track.clockRate === 16_000) && track.channels === 1;
 }
 
 export async function verifyDedicatedTalkback(url: string): Promise<boolean> {
-  const client = new Go2RtcBackchannelClient(url, { connectTimeoutMs: 1_500 });
+  const client = new Go2RtcBackchannelClient(url, { connectTimeoutMs: 1_500, acceptTrack: supportsDedicatedTalkback });
   try {
     const track = await client.start();
-    return !!track && supportsDedicatedTalkback(track);
+    return !!track;
   } finally {
     await client.stop();
   }
+}
+
+/** Camera.UI accepts an explicit codec list. Upstream go2rtc uses an enable flag. */
+export async function discoverDedicatedTalkback(candidate: string): Promise<string | undefined> {
+  const alternate = new URL(candidate);
+  if (alternate.protocol !== 'rtsp:' || !alternate.searchParams.has('backchannel')) return undefined;
+  const mode = alternate.searchParams.get('backchannel');
+  alternate.searchParams.set('backchannel', mode === '1' ? 'opus,pcma,pcmu' : '1');
+  for (const url of [candidate, alternate.href]) {
+    if (await verifyDedicatedTalkback(url).catch(() => false)) return url;
+  }
+  return undefined;
 }

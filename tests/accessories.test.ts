@@ -23,7 +23,10 @@ class FakeCharacteristic {
   value: unknown;
   setProps(_props: unknown) { return this; }
   updateValue(value: unknown) { this.value = value; return this; }
-  onSet(_setter: (value: unknown) => Promise<void>) { return this; }
+  getter?: () => Promise<unknown>;
+  setter?: (value: unknown) => Promise<void>;
+  onGet(getter: () => Promise<unknown>) { this.getter = getter; return this; }
+  onSet(setter: (value: unknown) => Promise<void>) { this.setter = setter; return this; }
   sendEventNotification(value: unknown) { this.value = value; }
 }
 
@@ -135,6 +138,38 @@ function storageManagerFixture(root: string) {
     async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
   return { ...fixture, diagnostics, manager };
 }
+
+test('assigned Vimtag exposes its verified white light on the same HomeKit accessory', async () => {
+  const t = await temporary();
+  FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const fixture = hostFixture();
+  Object.defineProperties(fixture.camera, { name: { value: 'Vimtag Jardín' }, nativeId: { value: 'VIMTAG-TEST' } });
+  let enabled = false;
+  const manager = new CameraAccessoryManager(fixture.host,
+    { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+    new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root,
+    async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }), undefined, {
+      forCamera: async camera => {
+        assert.equal(camera.nativeId, 'VIMTAG-TEST');
+        return { enabled, speakerConfigured: true, read: async () => enabled, write: async value => { enabled = value; } };
+      },
+    });
+  try {
+    await manager.enable('lab-camera', 'loopback-h264');
+    assert.equal(FakeAccessory.instances.length, 1);
+    const light = FakeAccessory.instances[0]?.services.find(service => service.subtype === 'hk4k-vimtag-white-light');
+    assert.ok(light);
+    const on = light.getCharacteristic('on');
+    assert.equal(await on.getter?.(), false);
+    await on.setter?.(true);
+    assert.equal(await on.getter?.(), true);
+    assert.ok((await manager.snapshot())[0]?.entities.some(entity => entity.type === 'light'));
+  } finally {
+    await manager.close();
+    await t.close();
+    FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  }
+});
 
 test('disk-full reconfiguration keeps the previous camera running and succeeds after storage recovery', async context => {
   const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];

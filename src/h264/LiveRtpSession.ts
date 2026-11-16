@@ -23,6 +23,7 @@ export interface TalkbackTranscoderOptions {
   inputCodec?: 'AAC_ELD' | 'OPUS';
   targetCodec?: BackchannelWireCodec;
   targetPayloadType?: number;
+  targetClockRate?: number;
 }
 
 /**
@@ -107,10 +108,11 @@ export class AacEldToOpusTalkbackTranscoder {
           '',
         ].join('\r\n');
 
+    const g711Clock = String(this.options.targetClockRate ?? 8_000);
     const encoderArgs = targetCodec === 'pcma'
-      ? ['-vn', '-ac', '1', '-ar', '8000', '-c:a', 'pcm_alaw']
+      ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_alaw']
       : targetCodec === 'pcmu'
-        ? ['-vn', '-ac', '1', '-ar', '8000', '-c:a', 'pcm_mulaw']
+        ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_mulaw']
         : ['-vn', '-ac', '1', '-ar', String(TALKBACK_OPUS_CLOCK_RATE), '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-b:a', '24k'];
 
     const args = [
@@ -381,9 +383,10 @@ export class CameraUiTalkbackSession {
     targetCodec: BackchannelWireCodec,
     targetPayloadType: number,
     onOutputRtp: (packet: Buffer) => void,
+    targetClockRate?: number,
   ): Promise<void> {
     const onError = (err: Error) => this.report('h264-talkback-transcode-failed', err);
-    const transcoderOptions: TalkbackTranscoderOptions = { inputCodec, targetCodec, targetPayloadType };
+    const transcoderOptions: TalkbackTranscoderOptions = { inputCodec, targetCodec, targetPayloadType, targetClockRate };
     let transcoder: { start(): Promise<void>; pushClearRtp(packet: Buffer): void; close(): Promise<void> };
     if (this.aacTranscoderFactory) {
       transcoder = this.aacTranscoderFactory(payloadType, sampleRate, onOutputRtp, onError, transcoderOptions);
@@ -412,6 +415,7 @@ export class CameraUiTalkbackSession {
       if (typeof rtspUrl === 'string' && rtspUrl.startsWith('rtsp://')) {
         const client = new Go2RtcBackchannelClient(rtspUrl, {
           onDiagnostic: (_stage, msg) => this.report(msg),
+          ...(dedicatedRtspUrl ? { acceptTrack: supportsDedicatedTalkback } : {}),
         });
         if (dedicatedRtspUrl) this.rtspClient = client;
         let connected = false;
@@ -425,10 +429,6 @@ export class CameraUiTalkbackSession {
           if (!track) {
             this.report(`h264-talkback-no-sendonly-track: codec=${codec}`);
             return;
-          }
-          if (dedicatedRtspUrl && !supportsDedicatedTalkback(track)) {
-            await client.stop();
-            throw new Error('Unsupported dedicated RTSP speaker format');
           }
           this.rtspClient = client;
           const needsTranscode = codec !== 'OPUS' || track.codec !== 'opus';
@@ -445,6 +445,7 @@ export class CameraUiTalkbackSession {
               track.codec,
               track.payloadType,
               packet => this.sendToRtsp(client, packet),
+              dedicatedRtspUrl ? track.clockRate : undefined,
             );
             if (this.closed) {
               await this.close();

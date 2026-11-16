@@ -1,4 +1,5 @@
-import { dedicatedTalkbackUrl, verifyDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
+import { isVimtag, type VimtagLights } from '../vimtag/VimtagLights.ts';
+import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -52,6 +53,8 @@ interface LiveAccessory {
   paired: boolean;
   error?: string;
   cachedQr?: string;
+  vimtagLight?: boolean;
+  vimtagLightPending?: boolean;
 }
 
 interface PtzPatrolJob { timer?: ReturnType<typeof setTimeout>; inFlight?: Promise<void>; route: number[]; nextIndex: number }
@@ -285,7 +288,8 @@ export class CameraAccessoryManager {
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
     private readonly diagnostics: Diagnostics, private readonly storagePath: string,
     private readonly h264AudioRuntime: () => Promise<H264AudioRuntime> = inspectH264AudioRuntime,
-    private readonly talkbackRoutes?: () => string | undefined) {
+    private readonly talkbackRoutes?: () => string | undefined,
+    private readonly vimtagLights?: Pick<VimtagLights, 'forCamera'>) {
     this.config = new AccessoryConfigStore(storagePath);
   }
 
@@ -948,9 +952,13 @@ export class CameraAccessoryManager {
       let talkbackRtspUrl: string | undefined;
       if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
         try {
-          const candidate = dedicatedTalkbackUrl(cameraId, this.talkbackRoutes?.());
+          const model = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;
+          const canDiscoverSpeaker = /\b(?:tapo|wyze|ezviz|c120|c402)\b/i.test(model) && !/\bring\b/i.test(model);
+          const candidate = dedicatedTalkbackUrl(cameraId, this.talkbackRoutes?.()) ?? (canDiscoverSpeaker
+            ? source.generateRTSPUrl?.({ video: false, audio: false, backchannel: true, gop: false })
+            : undefined);
           if (candidate) {
-            talkbackRtspUrl = await verifyDedicatedTalkback(candidate) ? candidate : undefined;
+            talkbackRtspUrl = await discoverDedicatedTalkback(candidate);
             this.diagnostics.logger.log({ severity: talkbackRtspUrl ? 'INFO' : 'WARN', component: 'camera-ui',
               stage: 'dedicated-talkback-probe', cameraId, sourceId,
               message: talkbackRtspUrl ? 'Dedicated RTSP speaker negotiation succeeded' : 'Dedicated RTSP route did not negotiate a supported speaker track' });
@@ -1055,13 +1063,17 @@ export class CameraAccessoryManager {
     live.cameraSubscription = camera.onPropertyChange(['name', 'sources', 'info']).subscribe(() => {
       this.refreshStatus(cameraId);
       this.scheduleSourceReconcile(cameraId);
+      void this.attachVimtagLight(live, runtime);
     });
     // A camera reboot may reconnect the same source ID without changing Camera.UI
     // metadata. Re-probe after the RTSP buffer has settled so its actual codec and
     // dimensions—not stale source declarations—select the HomeKit media route.
     if (camera.onConnected) live.sensorSubscriptions.push(camera.onConnected.subscribe(connected => {
       this.refreshStatus(cameraId);
-      if (connected) this.scheduleSourceReconcile(cameraId, 8_000);
+      if (connected) {
+        this.scheduleSourceReconcile(cameraId, 8_000);
+        void this.attachVimtagLight(live, runtime);
+      }
     }));
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
     accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
@@ -1087,6 +1099,7 @@ export class CameraAccessoryManager {
         details: { interfaces: hapInterfaces, ipv4Only: !!hapBind } });
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`,
         category: 17, ...(hapBind ? { bind: hapBind } : {}) });
+      void this.attachVimtagLight(live, runtime);
       // Apply each codec's recording-audio default only after HAP restores its
       // per-accessory state. Independent versions leave a saved choice intact
       // when the same camera changes between H.264 and HEVC routes.
@@ -1345,9 +1358,48 @@ export class CameraAccessoryManager {
     }
   }
 
+  private async attachVimtagLight(live: LiveAccessory, hap: HapRuntimeModule): Promise<void> {
+    if (!this.vimtagLights || live.vimtagLight || live.vimtagLightPending || this.live.get(live.cameraId) !== live) return;
+    const camera = this.host.cameraDevice(live.cameraId);
+    if (!camera || !isVimtag(camera)) return;
+    live.vimtagLightPending = true;
+    try {
+      if (this.host.sensorsForCamera(live.cameraId).some(sensor => sensor.type === 'light' && sensor.displayName === 'Luz blanca Vimtag')) return;
+      const light = await this.vimtagLights.forCamera(camera);
+      if (!light || this.live.get(live.cameraId) !== live) return;
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'cloud-capabilities',
+        cameraId: live.cameraId, message: 'Vimtag cloud capabilities read',
+        details: { whiteLight: light.enabled !== undefined, speakerConfigured: light.speakerConfigured } });
+      if (light.enabled === undefined || !light.read || !light.write) return;
+      const { read, write } = light;
+      const service = live.accessory.addService(new hap.Service.Lightbulb('Luz blanca Vimtag', 'hk4k-vimtag-white-light'));
+      const on = service.getCharacteristic(hap.Characteristic.On);
+      on.updateValue(light.enabled);
+      on.onGet(() => read().catch(() => { throw new Error('Vimtag light read failed'); }));
+      on.onSet(async value => {
+        if (typeof value !== 'boolean' || this.live.get(live.cameraId) !== live) throw new Error('Vimtag light unavailable');
+        try { await write(value); }
+        catch { throw new Error('Vimtag light write failed'); }
+      });
+      live.vimtagLight = true;
+      this.refreshStatus(live.cameraId);
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'white-light-added',
+        cameraId: live.cameraId, message: 'Vimtag white light added to the HomeKit camera accessory' });
+    } catch {
+      this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'white-light-unavailable',
+        cameraId: live.cameraId, message: 'Vimtag light discovery failed; check account and camera native ID' });
+    } finally {
+      live.vimtagLightPending = false;
+    }
+  }
+
   private entityView(cameraId: string): AccessoryView['entities'] {
-    return this.host.sensorsForCamera(cameraId).map(sensor => ({ id: sensor.id, type: sensor.type,
+    const entities: AccessoryView['entities'] = this.host.sensorsForCamera(cameraId).map(sensor => ({ id: sensor.id, type: sensor.type,
       name: sensor.displayName, capabilities: [...sensor.capabilities] }));
+    if (this.live.get(cameraId)?.vimtagLight) {
+      entities.push({ id: 'hk4k-vimtag-white-light', type: 'light', name: 'Luz blanca Vimtag', capabilities: [] });
+    }
+    return entities;
   }
 
   private async storedPairingState(cameraId: string): Promise<boolean> {

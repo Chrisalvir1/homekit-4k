@@ -11,6 +11,13 @@ export function adminSchema(admin: AdminController, diagnostics: Diagnostics, st
         ? 'Choose the language for HOMEKIT 4K settings. Save and reopen the panel to apply it.'
         : 'Elige el idioma de los ajustes de HOMEKIT 4K. Guarda y vuelve a abrir el panel para aplicarlo.',
       enum: ['ES', 'EN'], enumLabels: { ES: 'Español', EN: 'English' }, defaultValue: 'ES', store: true },
+    { type: 'string', key: 'homeKitVimtagUsername', title: language === 'EN' ? 'Vimtag account' : 'Cuenta Vimtag',
+      group: 'Vimtag', store: true, defaultValue: '',
+      description: language === 'EN' ? 'Account used to discover white lights on assigned Vimtag cameras. Save and restart the plugin.'
+        : 'Cuenta para descubrir la luz blanca de las Vimtag asignadas. Guarda y reinicia el plugin.' },
+    { type: 'string', key: 'homeKitVimtagPassword', title: language === 'EN' ? 'Vimtag password' : 'Contraseña de Vimtag',
+      group: 'Vimtag', format: 'password', store: true,
+      description: language === 'EN' ? 'Enter the password for the Vimtag account.' : 'Introduce la contraseña de la cuenta Vimtag.' },
     { type: 'string', key: 'homeKitTalkbackRoutes', title: language === 'EN' ? 'H.264 speaker routes (experimental)' : 'Rutas de altavoz H.264 (experimental)',
       group: 'Talk', format: 'textarea', store: true, defaultValue: '',
       description: language === 'EN'

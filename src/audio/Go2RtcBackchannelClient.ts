@@ -12,6 +12,7 @@ export interface BackchannelTrackInfo {
 }
 
 export interface Go2RtcBackchannelClientOptions {
+  acceptTrack?: (track: BackchannelTrackInfo) => boolean;
   connectTimeoutMs?: number;
   onDiagnostic?: (stage: string, message: string, details?: Record<string, unknown>) => void;
 }
@@ -44,7 +45,7 @@ function normalizeWireCodec(name: string): BackchannelWireCodec | undefined {
  * Parses the SDP returned by `DESCRIBE` and selects the preferred `a=sendonly`
  * audio backchannel track (`opus` > `pcma` > `pcmu`).
  */
-export function parseBackchannelTrackFromSdp(sdp: string): BackchannelTrackInfo | undefined {
+export function parseBackchannelTrackFromSdp(sdp: string, acceptTrack?: (track: BackchannelTrackInfo) => boolean): BackchannelTrackInfo | undefined {
   const sections = sdp.split(/\r?\n(?=m=)/);
   for (const section of sections) {
     const lines = section.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -82,13 +83,14 @@ export function parseBackchannelTrackFromSdp(sdp: string): BackchannelTrackInfo 
       for (const pt of offeredPts) {
         const mapped = rtpmap.get(pt);
         if (mapped && mapped.codec === preferred) {
-          return {
+          const track = {
             codec: mapped.codec,
             payloadType: pt,
             clockRate: mapped.clockRate,
             channels: mapped.channels,
             controlUri,
           };
+          if (!acceptTrack || acceptTrack(track)) return track;
         }
       }
     }
@@ -228,7 +230,7 @@ export class Go2RtcBackchannelClient {
       throw new Error(`RTSP DESCRIBE failed: ${describeRes.statusLine}`);
     }
 
-    const track = parseBackchannelTrackFromSdp(describeRes.body);
+    const track = parseBackchannelTrackFromSdp(describeRes.body, this.options.acceptTrack);
     if (!track) {
       await this.stop();
       return undefined;

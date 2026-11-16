@@ -1,3 +1,4 @@
+import { VimtagLights } from './vimtag/VimtagLights.ts';
 import { BasePlugin } from '@camera.ui/sdk';
 import type { CameraDevice, DeviceStorage, JsonSchema, LoggerService, PluginAPI, SensorLike } from '@camera.ui/sdk';
 import { CameraUiAdapter } from './camera-ui/CameraUiAdapter.ts';
@@ -50,7 +51,12 @@ export default class HomeKit4K extends BasePlugin {
     this.identities = new IdentityStore(api.storagePath);
     this.flags = new FeatureFlagStore(api.storagePath);
     this.accessories = new CameraAccessoryManager(this.host, this.hap, this.identities, this.video, this.diagnostics, api.storagePath, undefined,
-      () => typeof storage.values.homeKitTalkbackRoutes === 'string' ? storage.values.homeKitTalkbackRoutes : undefined);
+      () => typeof storage.values.homeKitTalkbackRoutes === 'string' ? storage.values.homeKitTalkbackRoutes : undefined,
+      new VimtagLights(() => {
+        const { homeKitVimtagUsername: username, homeKitVimtagPassword: password } = storage.values;
+        return typeof username === 'string' && username.trim() && typeof password === 'string' && password
+          ? { username: username.trim(), password } : undefined;
+      }));
     this.host.onSensorsChanged(() => {
       if (this.stopping) return;
       this.accessories.sensorsChanged().catch(error => this.diagnostics.error(error));

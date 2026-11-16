@@ -9,7 +9,7 @@ import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } fr
 import { HapCameraStreamDelegate } from '../src/accessories/HapCameraAccessory.ts';
 import { SrtpContext } from '../src/hap/SrtpContext.ts';
 import { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
-import { dedicatedTalkbackUrl, verifyDedicatedTalkback } from '../src/audio/DedicatedTalkback.ts';
+import { dedicatedTalkbackUrl, discoverDedicatedTalkback, supportsDedicatedTalkback, verifyDedicatedTalkback } from '../src/audio/DedicatedTalkback.ts';
 import { Go2RtcBackchannelClient, parseBackchannelTrackFromSdp } from '../src/audio/Go2RtcBackchannelClient.ts';
 import { resolveCameraUiFfmpegPath, type OpusRtpTranscoderPort } from '../src/hksv3/OpusRtpTranscoder.ts';
 import type { AacEldRtpTranscoderPort } from '../src/audio/AacEldRtpTranscoder.ts';
@@ -462,6 +462,7 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
 
   const received: { channel: number; pt: number; marker: boolean; seq: number; bytes: number }[] = [];
   let offeredSdp = sdp;
+  let requiresBackchannelFlag = false;
   const server = net.createServer(sock => {
     sock.on('error', () => undefined);
     let buf: Buffer = Buffer.alloc(0);
@@ -490,6 +491,10 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
         const cseq = (/CSeq:\s*(\d+)/i.exec(req) || [])[1] ?? '1';
         const line0 = req.split(/\r?\n/)[0] ?? '';
         if (line0.startsWith('DESCRIBE')) {
+          if (requiresBackchannelFlag && !line0.includes('backchannel=1')) {
+            sock.write(`RTSP/1.0 404 Not Found\r\nCSeq: ${cseq}\r\n\r\n`);
+            continue;
+          }
           sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nContent-Type: application/sdp\r\nContent-Length: ${Buffer.byteLength(offeredSdp)}\r\n\r\n${offeredSdp}`);
         } else if (line0.startsWith('SETUP')) {
           sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nTransport: RTP/AVP/TCP;unicast;interleaved=4-5\r\nSession: ABC123;timeout=60\r\n\r\n`);
@@ -531,6 +536,11 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
     assert.equal(await verifyDedicatedTalkback(dedicatedRtspUrl), false);
     offeredSdp = sdp;
     assert.equal(await verifyDedicatedTalkback(dedicatedRtspUrl), true);
+    requiresBackchannelFlag = true;
+    assert.equal(await discoverDedicatedTalkback(`rtsp://127.0.0.1:${port}/c120_talk?backchannel=opus,pcma,pcmu`), dedicatedRtspUrl);
+    const wideband = sdp.replace('OPUS/48000/2', 'PCMA/16000/1');
+    const widebandTrack = parseBackchannelTrackFromSdp(wideband, supportsDedicatedTalkback);
+    assert.equal(widebandTrack?.clockRate, 16_000);
     const key = Buffer.alloc(16, 3);
     const salt = Buffer.alloc(14, 5);
     const tx = new SrtpContext(key, salt);
