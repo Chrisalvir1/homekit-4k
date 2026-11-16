@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.49] — Talkback nativo Vimtag RTDP/p2pex (`aac/adts` 16 kHz)
+
+- **Protocolo nativo `p2pex` + `frtdp` UDP para cámaras Vimtag ([`VimtagRtdpClient.ts`](src/vimtag/VimtagRtdpClient.ts), [`VimtagClient.ts`](src/vimtag/VimtagClient.ts))**:
+  - Implementado el túnel UDP `p2pex` (`confusionEncode`/`Decode`, checksum LE XOR-16, negociación TLV), canal de control `rtdp_send` y enlace de flujo `istream` (`major=audio`, `sub=aac/adts`, estructura binaria `format` de 28 bytes a 16 kHz mono + evento `notify.format` y muestras RTDP de 20 bytes).
+  - `VimtagMipcClient.requestTalkStream` solicita `ccm_talk` con `proto: 'rtdp'` (`token: 'p1'`, respaldo `p0`).
+- **Transcodificación ADTS directa y activación exclusiva en Vimtag ([`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts), [`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:
+  - `AacEldToOpusTalkbackTranscoder` soporta salida nativa `-f adts` para transmitir tramas AAC-ADTS a 16 kHz hacia `VimtagRtdpTalkbackClient`, manteniendo intacto el comportamiento de Ring, Tapo y EZVIZ.
+
 ## [0.6.48] — Limpieza de botón Talkback: mostrar solo en cámaras con backchannel real verificado
 
 - **Detección estricta de backchannel ([`CameraUiAdapter.ts`](src/camera-ui/CameraUiAdapter.ts), [`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:

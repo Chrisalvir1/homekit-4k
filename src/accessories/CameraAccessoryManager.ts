@@ -809,6 +809,10 @@ export class CameraAccessoryManager {
     await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
+    const vimtagFeatures = this.vimtagLights && isVimtag(camera)
+      ? await this.resolveVimtagFeatures(camera).catch(() => undefined)
+      : undefined;
+    const vimtagTalkUrlProvider = vimtagFeatures?.requestTalkUrl;
     let inspection: VideoSourceInspection;
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
@@ -867,7 +871,7 @@ export class CameraAccessoryManager {
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
-        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported);
+        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported || !!vimtagTalkUrlProvider, vimtagTalkUrlProvider);
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
@@ -906,7 +910,7 @@ export class CameraAccessoryManager {
         errorCode: 'HKSV3_CMAF_UNVERIFIED' });
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
-        twoWayAudio: secureBackchannel.supported,
+        twoWayAudio: secureBackchannel.supported || !!vimtagTalkUrlProvider,
         webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
         recordingResolutions: [[1920, 1080, 30], [1280, 720, 30]],
         snapshot: async request => {
@@ -998,8 +1002,9 @@ export class CameraAccessoryManager {
       const h264Selected: SelectedCameraStream = {
         source,
         inspection,
-        talkbackAvailable: backchannel.supported || !!talkbackRtspUrl,
+        talkbackAvailable: backchannel.supported || !!talkbackRtspUrl || !!vimtagTalkUrlProvider,
         talkbackRtspUrl,
+        ...(vimtagTalkUrlProvider ? { vimtagTalkUrlProvider } : {}),
         h264VideoPlan,
       };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
@@ -1390,6 +1395,14 @@ export class CameraAccessoryManager {
     }
   }
 
+  private async resolveVimtagFeatures(camera: NonNullable<ReturnType<CameraAccessoryManager['host']['cameraDevice']>>) {
+    if (!this.vimtagLights) return undefined;
+    const alias = vimtagAlias(camera.name);
+    const uniqueAlias = isVimtag(camera) && !!alias &&
+      this.host.snapshot().every(other => other.id === camera.id || vimtagAlias(other.name) !== alias);
+    return await this.vimtagLights.forCamera(camera, uniqueAlias);
+  }
+
   private async attachVimtagLight(live: LiveAccessory, hap: HapRuntimeModule): Promise<void> {
     if (!this.vimtagLights || live.vimtagLight || live.vimtagLightPending || this.live.get(live.cameraId) !== live) return;
     const camera = this.host.cameraDevice(live.cameraId);
@@ -1397,10 +1410,7 @@ export class CameraAccessoryManager {
     live.vimtagLightPending = true;
     try {
       if (this.host.sensorsForCamera(live.cameraId).some(sensor => sensor.type === 'light' && sensor.displayName === 'Luz blanca Vimtag')) return;
-      const alias = vimtagAlias(camera.name);
-      const uniqueAlias = isVimtag(camera) && !!alias &&
-        this.host.snapshot().every(other => other.id === camera.id || vimtagAlias(other.name) !== alias);
-      const light = await this.vimtagLights.forCamera(camera, uniqueAlias);
+      const light = await this.resolveVimtagFeatures(camera);
       if (!light || this.live.get(live.cameraId) !== live) return;
       this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'cloud-capabilities',
         cameraId: live.cameraId, message: 'Vimtag cloud capabilities read',

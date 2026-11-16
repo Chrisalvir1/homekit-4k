@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { Go2RtcBackchannelClient, type BackchannelWireCodec } from '../audio/Go2RtcBackchannelClient.ts';
+import { splitAdtsFrames, VimtagRtdpTalkbackClient } from '../vimtag/VimtagRtdpClient.ts';
 import { VimtagRtspTalkbackClient } from '../vimtag/VimtagTalkback.ts';
 import { SrtpContext } from '../hap/SrtpContext.ts';
 import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
@@ -25,6 +26,7 @@ export interface TalkbackTranscoderOptions {
   targetCodec?: BackchannelWireCodec;
   targetPayloadType?: number;
   targetClockRate?: number;
+  outputFormat?: 'rtp' | 'adts';
 }
 
 /**
@@ -83,6 +85,7 @@ export class AacEldToOpusTalkbackTranscoder {
 
     const inputCodec = this.options.inputCodec ?? 'AAC_ELD';
     const targetCodec = this.options.targetCodec ?? 'opus';
+    const outputFormat = this.options.outputFormat ?? 'rtp';
     const targetPt = this.options.targetPayloadType ?? (targetCodec === 'pcma' ? 8 : targetCodec === 'pcmu' ? 0 : targetCodec === 'aac' ? 97 : TALKBACK_OPUS_PT);
     const inputClockRate = inputCodec === 'OPUS' ? TALKBACK_OPUS_CLOCK_RATE : this.sampleRate * 1000;
     const inputDecoder = inputCodec === 'OPUS' ? 'libopus' : 'libfdk_aac';
@@ -110,13 +113,19 @@ export class AacEldToOpusTalkbackTranscoder {
         ].join('\r\n');
 
     const g711Clock = String(this.options.targetClockRate ?? 8_000);
+    const aacClock = String(this.options.targetClockRate ?? 16_000);
     const encoderArgs = targetCodec === 'pcma'
       ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_alaw']
       : targetCodec === 'pcmu'
         ? ['-vn', '-ac', '1', '-ar', g711Clock, '-c:a', 'pcm_mulaw']
         : targetCodec === 'aac'
-          ? ['-vn', '-ac', '1', '-ar', String(this.options.targetClockRate ?? 16_000), '-c:a', 'aac', '-b:a', '64k']
+          ? ['-vn', '-ac', '1', '-ar', aacClock, '-c:a', 'aac', '-b:a', outputFormat === 'adts' ? '32k' : '64k']
           : ['-vn', '-ac', '1', '-ar', String(TALKBACK_OPUS_CLOCK_RATE), '-c:a', 'libopus', '-application', 'lowdelay', '-frame_duration', '20', '-b:a', '24k'];
+
+    const outputArgs = outputFormat === 'adts'
+      ? ['-flush_packets', '1', '-max_delay', '0', '-f', 'adts', 'pipe:1']
+      : ['-flush_packets', '1', '-max_delay', '0', '-rtpflags', 'skip_rtcp', '-payload_type', String(targetPt),
+        '-f', 'rtp', `rtp://127.0.0.1:${recvAddr.port}?rtcpport=${recvAddr.port}&pkt_size=1200`];
 
     const args = [
       '-hide_banner', '-loglevel', 'error',
@@ -126,13 +135,23 @@ export class AacEldToOpusTalkbackTranscoder {
       '-c:a', inputDecoder,
       '-f', 'sdp', '-i', 'pipe:0',
       ...encoderArgs,
-      '-flush_packets', '1', '-max_delay', '0', '-rtpflags', 'skip_rtcp',
-      '-payload_type', String(targetPt),
-      '-f', 'rtp', `rtp://127.0.0.1:${recvAddr.port}?rtcpport=${recvAddr.port}&pkt_size=1200`,
+      ...outputArgs,
     ];
 
-    const child = spawn(this.binaryPath, args, { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true });
+    const child = spawn(this.binaryPath, args, { stdio: ['pipe', outputFormat === 'adts' ? 'pipe' : 'ignore', 'pipe'], windowsHide: true });
     this.child = child;
+    if (outputFormat === 'adts' && child.stdout) {
+      let adtsBuf: Buffer = Buffer.alloc(0);
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (this.closed) return;
+        adtsBuf = Buffer.concat([adtsBuf, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
+        const { frames, remainder } = splitAdtsFrames(adtsBuf);
+        adtsBuf = remainder;
+        for (const frame of frames) {
+          this.onOpusRtp(frame);
+        }
+      });
+    }
     let lastStderr = '';
     child.stderr?.on('data', (chunk: Buffer) => {
       lastStderr = (lastStderr + chunk.toString('utf8')).slice(-512);
@@ -352,7 +371,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
 
 /** Standalone talkback session managing the camera speaker backchannel via Camera.UI / go2rtc. */
 export class CameraUiTalkbackSession {
-  private rtspClient?: { sendRtpPacket(packet: Buffer): boolean; stop(): Promise<void> };
+  private rtspClient?: { sendRtpPacket(packet: Buffer): boolean; sendAdtsFrame?(frame: Buffer): boolean; stop(): Promise<void> };
   private rtpSession?: RtpSession;
   private ownsRtpSession = false;
   private srtp?: SrtpContext;
@@ -393,9 +412,10 @@ export class CameraUiTalkbackSession {
     targetPayloadType: number,
     onOutputRtp: (packet: Buffer) => void,
     targetClockRate?: number,
+    outputFormat?: 'rtp' | 'adts',
   ): Promise<void> {
     const onError = (err: Error) => this.report('h264-talkback-transcode-failed', err);
-    const transcoderOptions: TalkbackTranscoderOptions = { inputCodec, targetCodec, targetPayloadType, targetClockRate };
+    const transcoderOptions: TalkbackTranscoderOptions = { inputCodec, targetCodec, targetPayloadType, targetClockRate, outputFormat };
     let transcoder: { start(): Promise<void>; pushClearRtp(packet: Buffer): void; close(): Promise<void> };
     if (this.aacTranscoderFactory) {
       transcoder = this.aacTranscoderFactory(payloadType, sampleRate, onOutputRtp, onError, transcoderOptions);
@@ -420,9 +440,15 @@ export class CameraUiTalkbackSession {
         try {
           const { publisherUrl } = await vimtagTalkUrlProvider();
           if (this.closed) return;
-          const client = new VimtagRtspTalkbackClient(publisherUrl, {
-            onDiagnostic: (_stage, msg) => this.report(msg),
-          });
+          const isRtdp = /^rtdp:/i.test(publisherUrl);
+          const client = isRtdp
+            ? new VimtagRtdpTalkbackClient(publisherUrl, {
+                sampleRate: 16_000,
+                onDiagnostic: (_stage, msg) => this.report(msg),
+              })
+            : new VimtagRtspTalkbackClient(publisherUrl, {
+                onDiagnostic: (_stage, msg) => this.report(msg),
+              });
           this.rtspClient = client;
           await client.start();
           if (this.closed) {
@@ -440,15 +466,30 @@ export class CameraUiTalkbackSession {
             codec,
             'aac',
             97,
-            packet => this.sendToRtsp(client, packet),
+            frameOrRtp => {
+              if (isRtdp && client instanceof VimtagRtdpTalkbackClient) {
+                if (frameOrRtp.length >= 7 && frameOrRtp[0] === 0xff && (frameOrRtp[1]! & 0xf0) === 0xf0) {
+                  this.sendToVimtagAdts(client, frameOrRtp);
+                } else {
+                  this.sendToRtsp(client, frameOrRtp);
+                }
+              } else {
+                this.sendToRtsp(client, frameOrRtp);
+              }
+            },
             16_000,
+            isRtdp ? 'adts' : 'rtp',
           );
           if (this.closed) {
             await this.close();
             return;
           }
           this.ready = true;
-          this.report(`h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`);
+          this.report(
+            isRtdp
+              ? `h264-talkback-vimtag-ready: codec=${codec} decoder=aac/adts clock=16000 transport=vimtag-rtdp`
+              : `h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`,
+          );
           return;
         } catch (error) {
           await this.rtspClient?.stop().catch(() => undefined);
@@ -607,6 +648,14 @@ export class CameraUiTalkbackSession {
     if (!client.sendRtpPacket(clearRtp) && !this.sendErrorReported) {
       this.sendErrorReported = true;
       this.report('h264-talkback-send-failed', new Error('RTSP backchannel socket failed writing packet'));
+    }
+  }
+
+  private sendToVimtagAdts(client: VimtagRtdpTalkbackClient, adtsFrame: Buffer): void {
+    if (this.closed) return;
+    if (!client.sendAdtsFrame(adtsFrame) && !this.sendErrorReported) {
+      this.sendErrorReported = true;
+      this.report('h264-talkback-send-failed', new Error('Vimtag RTDP talkback failed sending AAC-ADTS frame'));
     }
   }
 

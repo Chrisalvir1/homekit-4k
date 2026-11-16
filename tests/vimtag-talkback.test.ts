@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict';
+import dgram from 'node:dgram';
 import net from 'node:net';
 import test from 'node:test';
 import { SrtpContext } from '../src/hap/SrtpContext.js';
 import { CameraUiTalkbackSession } from '../src/h264/LiveRtpSession.js';
+import {
+  buildAacFormat28,
+  buildRtdpSampleHeader,
+  buildTlv,
+  confusionDecode,
+  confusionEncode,
+  encodeMediaParams,
+  encodeP2pexFrame,
+  extractAdtsFromAacHbrRtp,
+  p2pexChecksum,
+  splitAdtsFrames,
+  VimtagRtdpTalkbackClient,
+} from '../src/vimtag/VimtagRtdpClient.js';
 import { VimtagRtspTalkbackClient } from '../src/vimtag/VimtagTalkback.js';
 
 test('VimtagRtspTalkbackClient negotiates ANNOUNCE/SETUP/RECORD, sends interleaved PCMA RTP, and sends TEARDOWN', async () => {
@@ -147,5 +161,198 @@ test('CameraUiTalkbackSession uses vimtagTalkUrlProvider to publish PCMA RTP via
   } finally {
     senderSrtp.close();
     server.close();
+  }
+});
+
+test('p2pex cipher, checksum, TLV, media_params escaping, and RTDP/ADTS framing roundtrip accurately', () => {
+  for (const len of [12, 13, 14, 15, 16, 27, 64]) {
+    const plain = Buffer.alloc(len);
+    plain[0] = 0x1a;
+    plain[1] = 0xc0;
+    plain.writeUInt16LE(42, 4);
+    for (let i = 8; i < len; i += 1) plain[i] = (i * 17 + 5) & 0xff;
+    plain.writeUInt16LE(0, 6);
+    plain.writeUInt16LE(p2pexChecksum(plain), 6);
+
+    const enc = confusionEncode(plain);
+    assert.equal(enc[0]! & 0x70, 0x40);
+    const dec = confusionDecode(enc);
+    assert.deepEqual(dec, plain);
+  }
+
+  const tlv = buildTlv(2, Buffer.from([1, 0, 0, 0]));
+  assert.deepEqual(tlv, Buffer.from([2, 0, 0, 0, 4, 1, 0, 0, 0]));
+
+  const fmt = buildAacFormat28(16_000);
+  assert.equal(fmt.length, 28);
+  assert.equal(fmt.readUInt32LE(0), 16_000);
+  assert.equal(fmt.readUInt32LE(4), 16);
+  assert.equal(fmt.readUInt32LE(8), 2);
+  assert.deepEqual(fmt.subarray(12, 14), Buffer.from([0x14, 0x08]));
+
+  const escaped = encodeMediaParams([
+    ['rtdp.type', 'istream'],
+    ['format', Buffer.from([0x80, 0x3e, 0x00, 0x20, 0x5c, 0x0d, 0x0a])],
+  ]).toString('latin1');
+  assert.match(escaped, /^rtdp\.type=istream\r\nformat=/);
+  assert.ok(escaped.includes('\\0\\ \\\\\\r\\n'));
+
+  const hdr = buildRtdpSampleHeader({ id: 7, timestamp: 640, arrivalTime: 0x010203040506n, flag0: 1, flag1: 0 });
+  assert.equal(hdr.length, 20);
+  assert.equal(hdr[0], 0x15);
+  assert.equal(hdr.readUInt32LE(4), 640);
+  assert.equal(hdr.readUInt32LE(8), 7);
+  assert.equal(hdr.readUInt32LE(12), 0x03040506);
+  assert.equal(hdr.readUInt16LE(16), 0x0102);
+
+  const f1 = Buffer.from([0xff, 0xf1, 0x60, 0x40, 0x01, 0x20, 0xfc, 0xaa, 0xbb]);
+  const f2 = Buffer.from([0xff, 0xf1, 0x60, 0x40, 0x01, 0x00, 0xfc, 0xcc]);
+  const split = splitAdtsFrames(Buffer.concat([f1, f2, Buffer.from([0xff, 0xf1, 0x60])]));
+  assert.equal(split.frames.length, 2);
+  assert.deepEqual(split.frames[0], f1);
+  assert.deepEqual(split.frames[1], f2);
+  assert.equal(split.remainder.length, 3);
+
+  const aacHbrRtp = Buffer.concat([
+    Buffer.from([0x80, 97, 0, 1, 0, 0, 0, 10, 0, 0, 0, 2]),
+    Buffer.from([0x00, 0x10, 0x00, 0x18]), // auSize = 3 bytes (3 << 3 = 0x18)
+    Buffer.from([0xde, 0xad, 0xbe]),
+  ]);
+  const adtsFromRtp = extractAdtsFromAacHbrRtp(aacHbrRtp, 16_000);
+  assert.ok(adtsFromRtp);
+  assert.equal(adtsFromRtp.length, 10);
+  assert.equal(adtsFromRtp[0], 0xff);
+  assert.equal(adtsFromRtp[1], 0xf1);
+  assert.deepEqual(adtsFromRtp.subarray(7), Buffer.from([0xde, 0xad, 0xbe]));
+});
+
+test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and streams ADTS frames over UDP', async () => {
+  const server = dgram.createSocket('udp4');
+  const seenPayloads: Buffer[] = [];
+  const seenLinkConnects: Array<{ inviter: number; params: string }> = [];
+  let serverTxSeq = 9000;
+  let serverFragSeq = 0;
+
+  server.on('message', (msg, rinfo) => {
+    const dec = confusionDecode(msg);
+    const frameType = dec[0]! & 0x0f;
+    const sendToPeer = (rawFrame: Buffer) => server.send(encodeP2pexFrame(rawFrame), rinfo.port, rinfo.address);
+
+    if (frameType === 1) {
+      const fromLen = dec.readUInt32LE(12);
+      const connectedFlag = dec.readUInt32LE(52);
+      if (connectedFlag === 1) return;
+      const clientPeerId = dec.subarray(60, 60 + fromLen).toString('utf8');
+      const relayId = 'zzzzTestRelayPeerId0000000000001';
+      const body = Buffer.alloc(52);
+      body.writeUInt16LE(1, 2);
+      body.writeUInt32LE(relayId.length, 4);
+      body.writeUInt32LE(clientPeerId.length, 8);
+      body.writeUInt32LE(1, 44);
+      body.writeUInt32LE(dec.readUInt32LE(56), 48);
+      const reply = Buffer.concat([
+        Buffer.from([0x11, 0, 0, 0, 0x29, 0x23, 0, 0]),
+        body,
+        Buffer.from(`${relayId}\0${clientPeerId}\0`, 'utf8'),
+      ]);
+      sendToPeer(reply);
+      return;
+    }
+
+    if (frameType === 10) {
+      const payloadLen = dec.readUInt16LE(10);
+      const userData = dec.subarray(12, 12 + payloadLen);
+      const dw0 = userData.readUInt32LE(0);
+      if (dw0 === 0 && userData.readUInt32LE(4) === 1) {
+        const inviter = userData.readUInt32LE(8);
+        const textLen = userData.readUInt32LE(12);
+        const params = userData.subarray(16, 16 + textLen).toString('latin1');
+        seenLinkConnects.push({ inviter, params });
+        const invited = inviter === (0x80000001 >>> 0) ? 1 : 2;
+        const ackPayload = Buffer.alloc(16);
+        ackPayload.writeUInt32LE(0, 0);
+        ackPayload.writeUInt32LE(2, 4);
+        ackPayload.writeUInt32LE(inviter >>> 0, 8);
+        ackPayload.writeUInt32LE(invited, 12);
+        const f = Buffer.alloc(12 + ackPayload.length);
+        f[0] = 0x1a;
+        f[1] = 0xc0;
+        f.writeUInt16LE(dec.readUInt16LE(4), 2);
+        f.writeUInt16LE(++serverTxSeq, 4);
+        f.writeUInt16LE(((++serverFragSeq) | 0x8000) >>> 0, 8);
+        f.writeUInt16LE(ackPayload.length, 10);
+        ackPayload.copy(f, 12);
+        sendToPeer(f);
+      } else if (dw0 === 1 || dw0 === 2) {
+        seenPayloads.push(Buffer.from(userData));
+      }
+    }
+  });
+
+  await new Promise<void>(resolve => server.bind(0, '127.0.0.1', resolve));
+  const addr = server.address() as net.AddressInfo;
+  const rtdpUrl = `rtdp://127.0.0.1:${addr.port}/pub/1jfiegbsbxruq_p1_test`;
+  const key = Buffer.alloc(16, 0x11);
+  const salt = Buffer.alloc(14, 0x22);
+  const senderSrtp = new SrtpContext(key, salt);
+  const reports: string[] = [];
+
+  try {
+    const session = new CameraUiTalkbackSession(
+      {} as never,
+      msg => reports.push(msg),
+      { key, salt },
+      undefined,
+      (_pt, _rate, onOutput) => ({
+        start: async () => undefined,
+        pushClearRtp: clear => onOutput(clear),
+        close: async () => undefined,
+      }),
+      { vimtagTalkUrlProvider: async () => ({ publisherUrl: rtdpUrl }) },
+    );
+
+    await session.start(110, 16, 'AAC_ELD');
+    assert.ok(reports.some(m => m.includes('transport=vimtag-rtdp')));
+    assert.equal(seenLinkConnects.length, 2);
+    assert.match(seenLinkConnects[0]!.params, /rtdp\.channel\.class\.from=rtdp_send/);
+    assert.match(seenLinkConnects[1]!.params, /sub=aac\/adts/);
+    assert.match(seenLinkConnects[1]!.params, /format_valid_len=28/);
+
+    // First send raw ADTS via transcoder callback path (protected via AAC-hbr RTP through sendAudio -> pushClearRtp -> extractAdts)
+    const clearAacHbrRtp = Buffer.concat([
+      Buffer.from([0x80, 110, 0, 5, 0, 0, 0, 100, 0, 0, 0, 3]),
+      Buffer.from([0x00, 0x10, 0x00, 0x20]), // auSize = 4 bytes
+      Buffer.from([0x11, 0x22, 0x33, 0x44]),
+    ]);
+    session.sendAudio(senderSrtp.protect(clearAacHbrRtp));
+
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const notifyPkt = seenPayloads.find(p => p.readUInt32LE(0) === 1);
+    assert.ok(notifyPkt);
+    assert.match(notifyPkt.subarray(4).toString('latin1'), /rtdp\.event\.sub=notify\.format/);
+
+    const samplePkt = seenPayloads.find(p => p.readUInt32LE(0) === 2);
+    assert.ok(samplePkt);
+    // 4-byte linkId + 20-byte RTDP sample header + 11-byte ADTS frame
+    assert.equal(samplePkt.length, 4 + 20 + 11);
+    assert.equal(samplePkt[4], 0x15);
+    assert.equal(samplePkt[24], 0xff);
+    assert.equal(samplePkt[25], 0xf1);
+    assert.deepEqual(samplePkt.subarray(31), Buffer.from([0x11, 0x22, 0x33, 0x44]));
+
+    const adtsDirect = Buffer.concat([
+      Buffer.from([0xff, 0xf1, 0x60, 0x40, 0x01, 0x20, 0xfc]),
+      Buffer.from([0xaa, 0xbb, 0xcc]),
+    ]);
+    const directClient = new VimtagRtdpTalkbackClient(rtdpUrl);
+    await directClient.start();
+    assert.equal(directClient.sendAdtsFrame(adtsDirect), true);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    await directClient.stop();
+
+    await session.close();
+  } finally {
+    senderSrtp.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

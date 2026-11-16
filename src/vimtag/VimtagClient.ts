@@ -107,11 +107,18 @@ export class VimtagMipcClient {
   }
 
   public async requestTalkStream(serialNumber: string): Promise<{ protocol: string; endpoint: string; publisherUrl: string }> {
-    const response = dataOf(await this.sessionRpc('ccm_talk', {
+    let response = dataOf(await this.sessionRpc('ccm_talk', {
       sess: { nid: this.nextNid(), sn: serialNumber },
-      setup: { stream: 'RTP_Unicast', trans: { proto: 'rtsp' } },
-      slient: 0,
+      setup: { stream: 'RTP_Unicast', trans: { proto: 'rtdp' } },
+      token: 'p1',
     }));
+    if (rpcError(response)) {
+      response = dataOf(await this.sessionRpc('ccm_talk', {
+        sess: { nid: this.nextNid(), sn: serialNumber },
+        setup: { stream: 'RTP_Unicast', trans: { proto: 'rtdp' } },
+        token: 'p0',
+      }));
+    }
     const error = rpcError(response);
     if (error) throw new Error(`Vimtag rechazó abrir el canal de voz (${error}).`);
     const rawUrl = response.uri?.url;
