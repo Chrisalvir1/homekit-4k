@@ -39,8 +39,8 @@ importers:
         specifier: 1.5.4
         version: 1.5.4
       werift:
-        specifier: 0.26.0
-        version: 0.26.0
+        specifier: 0.27.0
+        version: 0.27.0
     devDependencies:
       '@camera.ui/cli':
         specifier: 0.1.1
@@ -987,8 +987,8 @@ packages:
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
-  werift@0.26.0:
-    resolution: {integrity: sha512-pH8l4jmp+oNnyGG9FrqkBf8r+Tz+1oDE6rshqtMlpfUzf90rJCn/XS81yalXl58T3tnsXnNQnhwkW/nE0wbFRA==}
+  werift@0.27.0:
+    resolution: {integrity: sha512-JgFfqVXZ4s3A+VE2DxMo5QympNAnravCuQdNqQeBiKIrojtpjghYahgnl5Vc+sh0Porsx/LHODNMdZKM/JbksA==}
     engines: {node: '>=22'}
 
   which-module@2.0.1:
@@ -1965,7 +1965,7 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  werift@0.26.0:
+  werift@0.27.0:
     dependencies:
       buffer: 6.0.3
       mediabunny: 1.65.1
