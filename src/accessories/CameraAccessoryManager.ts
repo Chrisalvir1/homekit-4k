@@ -843,20 +843,6 @@ export class CameraAccessoryManager {
             message: error instanceof Error ? error.message : String(error), details: { fallback: secureBackchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
         }
       }
-      let vimtagTalkUrlProvider: (() => Promise<{ publisherUrl: string }>) | undefined;
-      if (!high.source.backchannelDisabled) {
-        try {
-          const vimtag = await this.vimtagLights?.forCamera(camera);
-          if (vimtag?.speakerConfigured && vimtag.requestTalkUrl) {
-            vimtagTalkUrlProvider = vimtag.requestTalkUrl;
-            if (!secureBackchannel.supported) {
-              secureBackchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
-            }
-            this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
-              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD', talkbackRoute: 'vimtag-mipc-rtsp' } });
-          }
-        } catch { /* ignore */ }
-      }
       inspection = high.inspection;
       // Extract the go2rtc stream name from the Camera.UI RTSP URL.
       // high.source.name is the display name (e.g. "IPCAM IPC"), NOT the go2rtc
@@ -881,7 +867,7 @@ export class CameraAccessoryManager {
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
-        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported, vimtagTalkUrlProvider);
+        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported);
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
@@ -991,20 +977,6 @@ export class CameraAccessoryManager {
       const h264Runtime = await this.h264AudioRuntime();
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
       let talkbackRtspUrl: string | undefined;
-      let vimtagH264TalkUrlProvider: (() => Promise<{ publisherUrl: string }>) | undefined;
-      if (!backchannel.disabled && !source.backchannelDisabled) {
-        try {
-          const vimtag = await this.vimtagLights?.forCamera(camera);
-          if (vimtag?.speakerConfigured && vimtag.requestTalkUrl) {
-            vimtagH264TalkUrlProvider = vimtag.requestTalkUrl;
-            if (!backchannel.supported) {
-              backchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
-            }
-            this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId,
-              message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD', talkbackRoute: 'vimtag-mipc-rtsp' } });
-          }
-        } catch { /* ignore */ }
-      }
       const cameraModelName = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;
       const canDiscoverSpeaker = /\b(?:tapo|wyze|ezviz|c120|c402)\b/i.test(cameraModelName) && !/\bring\b/i.test(cameraModelName);
       if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
@@ -1026,9 +998,8 @@ export class CameraAccessoryManager {
       const h264Selected: SelectedCameraStream = {
         source,
         inspection,
-        talkbackAvailable: backchannel.supported || !!talkbackRtspUrl || canDiscoverSpeaker,
+        talkbackAvailable: backchannel.supported || !!talkbackRtspUrl,
         talkbackRtspUrl,
-        vimtagTalkUrlProvider: vimtagH264TalkUrlProvider,
         h264VideoPlan,
       };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,

@@ -294,7 +294,7 @@ export class CameraUiAdapter {
             track => track && track.direction === 'recvonly' &&
               typeof track.codec === 'string' && track.codec.trim().length > 0,
           ) ?? probeResult.audio.find(
-            track => track && (track.direction === 'sendrecv' || track.direction === 'sendonly') &&
+            track => track && track.direction === 'sendrecv' &&
               typeof track.codec === 'string' && track.codec.trim().length > 0,
           );
           if (backchannelTrack?.codec) {

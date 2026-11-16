@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.48] — Limpieza de botón Talkback: mostrar solo en cámaras con backchannel real verificado
+
+- **Detección estricta de backchannel ([`CameraUiAdapter.ts`](src/camera-ui/CameraUiAdapter.ts), [`CameraAccessoryManager.ts`](src/accessories/CameraAccessoryManager.ts))**:
+  - `probeBackchannel` solo acepta pistas `recvonly` o `sendrecv` (ignorando pistas `sendonly` que corresponden al micrófono de la cámara).
+  - Se retira la exposición forzada del botón Talk en cámaras sin backchannel verificado (Vimtag RTDP propietario, Tapo/Ezviz por `onvif://` sin `a=sendonly`), manteniendo el Talkback intacto y activo en Ring y cualquier cámara que anuncie backchannel real en Camera.UI/go2rtc.
+
 ## [0.6.47] — Códec nativo AAC-LC 16 kHz (`mpeg4-generic`) para Talkback Vimtag MIPC
 
 - **Talkback Vimtag en códec nativo `mpeg4-generic/16000/1` ([`VimtagTalkback.ts`](src/vimtag/VimtagTalkback.ts), [`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:
