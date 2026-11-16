@@ -39,6 +39,15 @@ export function matchVimtagCamera(camera: CameraDevice, devices: ReadonlyArray<P
   return names.length === 1 ? { id: names[0]!.id, match: 'alias' } : undefined;
 }
 
+export interface VimtagCameraFeatures {
+  enabled?: boolean;
+  speakerConfigured?: boolean;
+  match: 'override' | 'serial' | 'alias';
+  requestTalkUrl?: () => Promise<{ protocol: string; endpoint: string; publisherUrl: string }>;
+  read?: () => Promise<boolean>;
+  write?: (value: boolean) => Promise<void>;
+}
+
 export class VimtagLights {
   private account?: { username: string; password: string;
     pending: Promise<{ client: VimtagMipcClient; devices: VimtagDevice[] }> };
@@ -76,7 +85,7 @@ export class VimtagLights {
     } };
   }
 
-  async forCamera(camera: CameraDevice, allowAlias = true) {
+  async forCamera(camera: CameraDevice, allowAlias = true): Promise<VimtagCameraFeatures | undefined> {
     if (/\bring\b/i.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`)) return undefined;
     const active = await this.clientFor(camera, allowAlias);
     if (!active) {
@@ -88,13 +97,16 @@ export class VimtagLights {
       client.getWhiteLight(id),
       client.hasSpeakerConfiguration(id).catch(() => undefined),
     ]);
-    if (enabled === undefined) return { speakerConfigured, match };
     const withSession = async <T>(run: (active: VimtagMipcClient, serial: string) => Promise<T>) => {
       const active = await this.clientFor(camera, allowAlias);
       if (!active || active.id !== id) throw new Error('Vimtag camera mapping changed; restart the plugin');
       try { return await run(active.client, active.id); }
       catch (error) { active.invalidate(); throw error; }
     };
+    const requestTalkUrl = speakerConfigured
+      ? () => withSession((active, serial) => active.requestTalkStream(serial))
+      : undefined;
+    if (enabled === undefined) return { speakerConfigured, match, ...(requestTalkUrl ? { requestTalkUrl } : {}) };
 
     let cachedValue = enabled;
     let cacheTime = Date.now();
@@ -102,7 +114,7 @@ export class VimtagLights {
 
     let writes: Promise<unknown> = Promise.resolve();
     return {
-      enabled, speakerConfigured, match,
+      enabled, speakerConfigured, match, ...(requestTalkUrl ? { requestTalkUrl } : {}),
       read: async () => {
         await writes;
         if (Date.now() - cacheTime < CACHE_TTL_MS) return cachedValue;

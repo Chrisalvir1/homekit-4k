@@ -343,9 +343,9 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             packet => send(packet, session.audio, session.audioPort, profile.audioPt), failure);
       isNative = session.media instanceof CameraUiNativeH264LiveSession;
       const startTalkbackSession = () => {
-        const canTalkback = Boolean(this.selected.talkbackAvailable || this.selected.source?.backchannelAudioCodec) &&
+        const canTalkback = Boolean(this.selected.talkbackAvailable || this.selected.source?.backchannelAudioCodec || this.selected.vimtagTalkUrlProvider) &&
           !this.selected.source?.backchannelDisabled &&
-          (this.selected.talkbackRtspUrl || typeof this.selected.source?.generateRTSPUrl === 'function' || typeof this.selected.source?.createRtpSession === 'function');
+          (Boolean(this.selected.vimtagTalkUrlProvider) || this.selected.talkbackRtspUrl || typeof this.selected.source?.generateRTSPUrl === 'function' || typeof this.selected.source?.createRtpSession === 'function');
         if (session.talkback || !session.audioSrtp || !canTalkback) return;
         const mockAacTranscoderFactory = this.factory
           ? (_pt: number, _rate: number, onOpusRtp: (packet: Buffer) => void) => ({
@@ -354,13 +354,17 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             close: async () => undefined,
           })
           : undefined;
+        const talkbackOptions = {
+          ...(this.selected.talkbackRtspUrl ? { dedicatedRtspUrl: this.selected.talkbackRtspUrl } : {}),
+          ...(this.selected.vimtagTalkUrlProvider ? { vimtagTalkUrlProvider: this.selected.vimtagTalkUrlProvider } : {}),
+        };
         session.talkback = new CameraUiTalkbackSession(
           this.selected.source,
           (msg, err) => this.report(msg, err, request.sessionID),
           session.audioSrtp,
           this.runtime.binary,
           mockAacTranscoderFactory,
-          this.selected.talkbackRtspUrl ? { dedicatedRtspUrl: this.selected.talkbackRtspUrl } : undefined,
+          Object.keys(talkbackOptions).length ? talkbackOptions : undefined,
         );
         void session.talkback.start(request.audio.pt, request.audio.sample_rate, codec);
       };

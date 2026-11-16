@@ -124,7 +124,8 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     private readonly transcoderFactory?: OpusRtpTranscoderFactory,
     private readonly resolveFfmpegPath: () => Promise<string> = () => resolveCameraUiFfmpegPath(),
     private readonly directAudioRtspUrl?: string,
-    private readonly talkbackAvailable = false) {}
+    private readonly talkbackAvailable = false,
+    private readonly vimtagTalkUrlProvider?: () => Promise<{ publisherUrl: string }>) {}
 
   private attachTalkbackSocketListener(audioSocket: ReturnType<typeof createSocket>, sessionId: string, targetAddress: string): void {
     const cleanTarget = targetAddress.startsWith('::ffff:') ? targetAddress.slice(7) : targetAddress;
@@ -518,7 +519,10 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
           { key: Buffer.from(prepared.audioSrtp.key), salt: Buffer.from(prepared.audioSrtp.salt) },
           binaryPath,
           undefined,
-          { fallbackSession: talkbackTarget },
+          {
+            fallbackSession: talkbackTarget,
+            ...(this.vimtagTalkUrlProvider ? { vimtagTalkUrlProvider: this.vimtagTalkUrlProvider } : {}),
+          },
         );
         running.talkback = talkback;
         void talkback.start(prepared.audio.payloadType, sampleRate, codec);

@@ -20,6 +20,7 @@ export interface SelectedCameraStream {
   inspection: VideoSourceInspection;
   talkbackAvailable?: boolean;
   talkbackRtspUrl?: string;
+  vimtagTalkUrlProvider?: () => Promise<{ publisherUrl: string }>;
   h264VideoPlan?: H264VideoPlan;
 }
 

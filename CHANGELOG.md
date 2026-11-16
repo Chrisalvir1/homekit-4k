@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.45] — Talkback nativo Vimtag MIPC RTSP (`ccm_talk`) y diagnóstico de backchannel
+
+- **Talkback nativo para cámaras Vimtag ([`VimtagTalkback.ts`](src/vimtag/VimtagTalkback.ts), [`VimtagClient.ts`](src/vimtag/VimtagClient.ts), [`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:
+  - `VimtagMipcClient.requestTalkStream` ahora negocia `proto: 'rtsp'` contra `ccm_talk`, obteniendo el endpoint publicador `rtsp://<host>:5020/pub/<sn>_<id>`.
+  - Nuevo cliente `VimtagRtspTalkbackClient` con handshake `ANNOUNCE` -> `SETUP` (`mode=record`) -> `RECORD` -> `TEARDOWN` sobre TCP intercalado, transcodificando el audio de HomeKit (Opus o AAC-ELD) a `PCMA/8000` (PT 8).
+  - Conectado en `LocalSecureVideoRtpDelegate` (HKSV3 HEVC) y `H264CameraStreamDelegate` (H.264) para todas las cámaras Vimtag.
+- **Diagnóstico de fallback RTSP ([`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:
+  - Registra `h264-talkback-rtsp-fallback` con el motivo real cuando la negociación RTSP directa falla antes de pasar al SDK.
+
 ## [0.6.44] — Fallback de Talkback al SDK de Camera.UI, filtrado de stderr y telemetría de luz Vimtag
 
 - **Fallback automático de Talkback a Camera.UI SDK ([`LiveRtpSession.ts`](src/h264/LiveRtpSession.ts))**:

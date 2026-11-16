@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { Go2RtcBackchannelClient, type BackchannelWireCodec } from '../audio/Go2RtcBackchannelClient.ts';
+import { VimtagRtspTalkbackClient } from '../vimtag/VimtagTalkback.ts';
 import { SrtpContext } from '../hap/SrtpContext.ts';
 import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
@@ -351,7 +352,7 @@ export function liveArgs(input: string, profile: H264LiveProfile, videoPort: num
 
 /** Standalone talkback session managing the camera speaker backchannel via Camera.UI / go2rtc. */
 export class CameraUiTalkbackSession {
-  private rtspClient?: Go2RtcBackchannelClient;
+  private rtspClient?: { sendRtpPacket(packet: Buffer): boolean; stop(): Promise<void> };
   private rtpSession?: RtpSession;
   private ownsRtpSession = false;
   private srtp?: SrtpContext;
@@ -373,7 +374,11 @@ export class CameraUiTalkbackSession {
       onError: (error: Error) => void,
       options?: TalkbackTranscoderOptions,
     ) => { start(): Promise<void>; pushClearRtp(packet: Buffer): void; close(): Promise<void> },
-    private readonly sessionOptions?: { fallbackSession?: RtpSession; dedicatedRtspUrl?: string },
+    private readonly sessionOptions?: {
+      fallbackSession?: RtpSession;
+      dedicatedRtspUrl?: string;
+      vimtagTalkUrlProvider?: () => Promise<{ publisherUrl: string }>;
+    },
   ) {
     if (this.audioSrtp && this.audioSrtp.key.length === 16 && this.audioSrtp.salt.length === 14) {
       this.srtp = new SrtpContext(this.audioSrtp.key, this.audioSrtp.salt);
@@ -410,6 +415,48 @@ export class CameraUiTalkbackSession {
   async start(payloadType: number, sampleRate: number, codec: 'OPUS' | 'AAC_ELD' = 'AAC_ELD'): Promise<void> {
     if (this.closed) return;
     try {
+      const vimtagTalkUrlProvider = this.sessionOptions?.vimtagTalkUrlProvider;
+      if (vimtagTalkUrlProvider) {
+        try {
+          const { publisherUrl } = await vimtagTalkUrlProvider();
+          if (this.closed) return;
+          const client = new VimtagRtspTalkbackClient(publisherUrl, {
+            onDiagnostic: (_stage, msg) => this.report(msg),
+          });
+          this.rtspClient = client;
+          await client.start();
+          if (this.closed) {
+            await client.stop().catch(() => undefined);
+            return;
+          }
+          if (!this.srtp) {
+            await client.stop().catch(() => undefined);
+            this.rtspClient = undefined;
+            return;
+          }
+          await this.startTranscoder(
+            payloadType,
+            sampleRate,
+            codec,
+            'pcma',
+            8,
+            packet => this.sendToRtsp(client, packet),
+            8_000,
+          );
+          if (this.closed) {
+            await this.close();
+            return;
+          }
+          this.ready = true;
+          this.report(`h264-talkback-vimtag-ready: codec=${codec} decoder=pcma pt=8 clock=8000 transport=vimtag-rtsp`);
+          return;
+        } catch (error) {
+          await this.rtspClient?.stop().catch(() => undefined);
+          this.rtspClient = undefined;
+          this.report('h264-talkback-vimtag-failed', error instanceof Error ? error : new Error(String(error)));
+        }
+      }
+
       // Prefer direct RTSP-over-TCP interleaved backchannel to go2rtc so packets bypass
       // @camera.ui/server RtpSession Muxer PT mismatches and deliver verbatim payload types.
       const dedicatedRtspUrl = this.sessionOptions?.dedicatedRtspUrl;
@@ -462,14 +509,14 @@ export class CameraUiTalkbackSession {
             this.report(`h264-talkback-backchannel-ready: codec=${codec} decoder=${track.codec} pt=${track.payloadType} clock=${track.clockRate} transport=rtsp-tcp`);
             return;
           }
-        } catch {
+        } catch (rtspError) {
           if (dedicatedRtspUrl) {
             await client.stop().catch(() => undefined);
             if (!this.closed) throw new Error('Failed initializing dedicated RTSP talkback');
             return;
           }
           await client.stop().catch(() => undefined);
-          // Fall through to Camera.UI SDK session if direct RTSP endpoint is unreachable or negotiation fails.
+          this.report('h264-talkback-rtsp-fallback', rtspError instanceof Error ? rtspError : new Error(String(rtspError)));
         }
       }
 
@@ -555,7 +602,7 @@ export class CameraUiTalkbackSession {
     }
   }
 
-  private sendToRtsp(client: Go2RtcBackchannelClient, clearRtp: Buffer): void {
+  private sendToRtsp(client: { sendRtpPacket(packet: Buffer): boolean }, clearRtp: Buffer): void {
     if (this.closed) return;
     if (!client.sendRtpPacket(clearRtp) && !this.sendErrorReported) {
       this.sendErrorReported = true;

@@ -843,11 +843,13 @@ export class CameraAccessoryManager {
             message: error instanceof Error ? error.message : String(error), details: { fallback: secureBackchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
         }
       }
+      let vimtagTalkUrlProvider: (() => Promise<{ publisherUrl: string }>) | undefined;
       if (!secureBackchannel.supported && !high.source.backchannelDisabled) {
         try {
           const vimtag = await this.vimtagLights?.forCamera(camera);
           if (vimtag?.speakerConfigured) {
             secureBackchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+            vimtagTalkUrlProvider = vimtag.requestTalkUrl;
             this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId: high.sourceId,
               message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD' } });
           }
@@ -877,7 +879,7 @@ export class CameraAccessoryManager {
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
-        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported);
+        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported, vimtagTalkUrlProvider);
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
@@ -987,11 +989,13 @@ export class CameraAccessoryManager {
       const h264Runtime = await this.h264AudioRuntime();
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
       let talkbackRtspUrl: string | undefined;
+      let vimtagH264TalkUrlProvider: (() => Promise<{ publisherUrl: string }>) | undefined;
       if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
         try {
           const vimtag = await this.vimtagLights?.forCamera(camera);
           if (vimtag?.speakerConfigured) {
             backchannel = { supported: true, codec: 'AAC-ELD', disabled: false };
+            vimtagH264TalkUrlProvider = vimtag.requestTalkUrl;
             this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'backchannel-probe', cameraId, sourceId,
               message: 'Vimtag speaker confirmed via cloud capabilities', details: { supported: true, codec: 'AAC-ELD' } });
           }
@@ -1020,6 +1024,7 @@ export class CameraAccessoryManager {
         inspection,
         talkbackAvailable: backchannel.supported || !!talkbackRtspUrl || canDiscoverSpeaker,
         talkbackRtspUrl,
+        vimtagTalkUrlProvider: vimtagH264TalkUrlProvider,
         h264VideoPlan,
       };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
