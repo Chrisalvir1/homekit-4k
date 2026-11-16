@@ -1,4 +1,4 @@
-import type { VimtagLights } from '../vimtag/VimtagLights.ts';
+import { isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
 import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -1365,11 +1365,14 @@ export class CameraAccessoryManager {
     live.vimtagLightPending = true;
     try {
       if (this.host.sensorsForCamera(live.cameraId).some(sensor => sensor.type === 'light' && sensor.displayName === 'Luz blanca Vimtag')) return;
-      const light = await this.vimtagLights.forCamera(camera);
+      const alias = vimtagAlias(camera.name);
+      const uniqueAlias = isVimtag(camera) && !!alias &&
+        this.host.snapshot().every(other => other.id === camera.id || vimtagAlias(other.name) !== alias);
+      const light = await this.vimtagLights.forCamera(camera, uniqueAlias);
       if (!light || this.live.get(live.cameraId) !== live) return;
       this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'cloud-capabilities',
         cameraId: live.cameraId, message: 'Vimtag cloud capabilities read',
-        details: { whiteLight: light.enabled !== undefined, speakerConfigured: light.speakerConfigured } });
+        details: { whiteLight: light.enabled !== undefined, speakerConfigured: light.speakerConfigured, match: light.match } });
       if (light.enabled === undefined || !light.read || !light.write) return;
       const { read, write } = light;
       const service = live.accessory.addService(new hap.Service.Lightbulb('Luz blanca Vimtag', 'hk4k-vimtag-white-light'));

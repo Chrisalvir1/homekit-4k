@@ -1,3 +1,5 @@
+import type { CameraDevice } from '@camera.ui/sdk';
+import { matchVimtagCamera } from '../src/vimtag/VimtagLights.ts';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -31,4 +33,16 @@ test('imports the sibling Vimtag account once and preserves manually configured 
     assert.equal(await importSavedVimtagAccount(root, storage), false);
     assert.equal(saves, 1);
   } finally { await t.close(); }
+});
+
+test('links an existing Vimtag ONVIF camera by unique alias only when serial matching is unavailable', () => {
+  const camera = { id: 'existing-homekit-camera-id', nativeId: 'onvif-id', name: 'Vimtag Jardín',
+    info: { serialNumber: 'unrelated-onvif-id' } } as CameraDevice;
+  const inventory = [{ id: 'SERIAL-1', name: 'JARDIN' }, { id: 'SERIAL-2', name: 'COCHERA' }];
+  assert.deepEqual(matchVimtagCamera(camera, inventory, undefined, true), { id: 'SERIAL-1', match: 'alias' });
+  assert.deepEqual(matchVimtagCamera({ ...camera, nativeId: 'SERIAL-2' }, inventory, undefined, true), { id: 'SERIAL-2', match: 'serial' });
+  assert.equal(matchVimtagCamera(camera, [...inventory, { id: 'SERIAL-3', name: 'JARDIN' }], undefined, true), undefined);
+  assert.equal(matchVimtagCamera(camera, inventory, 'MISSING', true), undefined);
+  assert.equal(matchVimtagCamera(camera, inventory, undefined, false), undefined);
+  assert.equal(matchVimtagCamera({ ...camera, name: 'Jardín' }, inventory, undefined, true), undefined);
 });

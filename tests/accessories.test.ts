@@ -155,7 +155,7 @@ test('assigned Vimtag exposes its verified white light on the same HomeKit acces
     async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }), undefined, {
       forCamera: async camera => {
         assert.equal(camera.info?.serialNumber, 'VIMTAG-TEST');
-        return { enabled, speakerConfigured: true, read: async () => enabled, write: async value => { enabled = value; } };
+        return { enabled, speakerConfigured: true, match: 'serial', read: async () => enabled, write: async value => { enabled = value; } };
       },
     });
   try {
