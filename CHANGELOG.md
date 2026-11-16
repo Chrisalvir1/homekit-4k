@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.50] — Flujo continuo y liberación garantizada de audio Vimtag RTDP
+
+- **Transmisión de audio en tiempo real y timestamps continuos ([`VimtagRtdpClient.ts`](src/vimtag/VimtagRtdpClient.ts))**:
+  - Las tramas de audio AAC-ADTS se transmiten con la bandera `reliable: false` (mismo comportamiento de `rtdp_send_channel_on_write` en Canny Cam), evitando que la ventana de confirmaciones ACK sature y corte la voz en la cámara.
+  - Se calculan marcas de tiempo monotónicas exactas por número de muestra (`sampleId * 1024 * 1000 / sampleRate`), previniendo desincronizaciones en el decodificador de hardware de la cámara.
+- **Liberación de enlaces y rotación de tokens ([`VimtagRtdpClient.ts`](src/vimtag/VimtagRtdpClient.ts), [`VimtagClient.ts`](src/vimtag/VimtagClient.ts))**:
+  - En `VimtagRtdpTalkbackClient.stop()`, se envían los paquetes de liberación `LINK_RELEASE` (canal de flujo y control) y `TUNNEL_RELEASE` (tipo 2) con un periodo de vaciado de 120 ms antes de cerrar el socket UDP, garantizando que el firmware de la cámara libere el slot de voz inmediatamente.
+  - `VimtagMipcClient.requestTalkStream` incorpora rotación automática de slots (`p1` ➔ `p0` ➔ `p2` ➔ dinámico sin token) si una sesión previa estuviese retenida, eliminando bloqueos por `ccm.system.err`.
+
 ## [0.6.49] — Talkback nativo Vimtag RTDP/p2pex (`aac/adts` 16 kHz)
 
 - **Protocolo nativo `p2pex` + `frtdp` UDP para cámaras Vimtag ([`VimtagRtdpClient.ts`](src/vimtag/VimtagRtdpClient.ts), [`VimtagClient.ts`](src/vimtag/VimtagClient.ts))**:
