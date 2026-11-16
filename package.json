@@ -77,7 +77,7 @@
     "werift": "0.26.0"
   },
   "devDependencies": {
-    "@camera.ui/cli": "0.1.1",
+    "@camera.ui/cli": "0.1.4",
     "@types/node": "26.6.6",
     "@types/qrcode": "1.5.6",
     "eslint": "10.14.0",
