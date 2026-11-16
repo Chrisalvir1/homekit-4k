@@ -363,7 +363,7 @@ export class VimtagRtdpTalkbackClient {
   private fragSeq = 0;
   private sampleId = 0;
   private packetsSent = 0;
-  private streamStartMs = 0;
+  private bytesSent = 0;
   private peerAckSeq16 = 0;
   private peerReliableAck = 0;
   private peerUnreliableAck = 0;
@@ -449,7 +449,6 @@ export class VimtagRtdpTalkbackClient {
       this.connectRetryTimer.unref?.();
     });
 
-    this.streamStartMs = Date.now();
     this.keepaliveTimer = setInterval(() => {
       if (this.closed || !this.ready) return;
       if (this.remoteCtrlLinkId) this.sendLinkKeepalive(this.remoteCtrlLinkId);
@@ -468,21 +467,29 @@ export class VimtagRtdpTalkbackClient {
     if (this.closed || !this.ready || !this.remoteStreamLinkId) return false;
     if (adtsFrame.length < 7 || adtsFrame[0] !== 0xff || (adtsFrame[1]! & 0xf0) !== 0xf0) return false;
 
+    // Use monotonic presentation timestamp based on frame count (1024 samples per frame)
+    // to prevent hardware audio decoder buffer underruns/jitter on the camera.
+    const frameMs = (1024 / this.sampleRate) * 1000;
+    const tsMs = Math.round(this.sampleId * frameMs);
     const now = Date.now();
     const hdr = buildRtdpSampleHeader({
       id: ++this.sampleId,
-      timestamp: Math.max(0, now - this.streamStartMs),
+      timestamp: tsMs,
       arrivalTime: BigInt(now),
       flag0: 1,
       flag1: 0,
     });
-    const ok = this.sendLinkData(this.remoteStreamLinkId, Buffer.concat([hdr, adtsFrame]), true);
+    // Real-time audio media samples MUST be sent unreliable (reliable = false)
+    // as reverse-engineered from Canny Cam libjni_mmec.so rtdp_send_channel_on_write (0x22c9b8),
+    // otherwise the reliability ACK window fills up and abruptly stalls audio playback.
+    const ok = this.sendLinkData(this.remoteStreamLinkId, Buffer.concat([hdr, adtsFrame]), false);
     if (ok) {
       this.packetsSent += 1;
+      this.bytesSent += adtsFrame.length;
       if (this.packetsSent === 1) {
         this.options.onDiagnostic?.(
           'vimtag-rtdp-first-packet',
-          `Sent first Vimtag RTDP AAC-ADTS sample: bytes=${adtsFrame.length} link=${this.remoteStreamLinkId}`,
+          `Sent first Vimtag RTDP AAC-ADTS sample: bytes=${adtsFrame.length} link=${this.remoteStreamLinkId} tsMs=${tsMs}`,
         );
       }
     }
@@ -496,10 +503,9 @@ export class VimtagRtdpTalkbackClient {
     return this.sendAdtsFrame(adts);
   }
 
-  /** Releases the RTDP links and closes the UDP socket cleanly. */
+  /** Releases the RTDP links, tears down the p2pex tunnel, and closes the UDP socket cleanly. */
   async stop(): Promise<void> {
     if (this.closed) return;
-    this.closed = true;
     this.ready = false;
     if (this.connectRetryTimer) {
       clearInterval(this.connectRetryTimer);
@@ -512,8 +518,19 @@ export class VimtagRtdpTalkbackClient {
     this.failReady(new Error('Vimtag RTDP talkback stopped'));
 
     if (this.socket) {
-      if (this.remoteStreamLinkId) this.sendLinkRelease(this.remoteStreamLinkId);
-      if (this.remoteCtrlLinkId) this.sendLinkRelease(this.remoteCtrlLinkId);
+      try {
+        if (this.remoteStreamLinkId) this.sendLinkRelease(this.remoteStreamLinkId);
+        if (this.remoteCtrlLinkId) this.sendLinkRelease(this.remoteCtrlLinkId);
+        this.sendTunnelRelease();
+        // Allow 120 ms for UDP datagrams to clear the network buffer before closing the socket.
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, 120);
+          timer.unref?.();
+        });
+      } catch {
+        // Ignore link release errors on shutdown
+      }
+      this.closed = true;
       const sock = this.socket;
       this.socket = undefined;
       try {
@@ -521,6 +538,12 @@ export class VimtagRtdpTalkbackClient {
       } catch {
         // Ignore socket close errors on shutdown.
       }
+      this.options.onDiagnostic?.(
+        'vimtag-rtdp-stopped',
+        `Vimtag RTDP talkback closed cleanly: samples=${this.packetsSent} bytes=${this.bytesSent}`,
+      );
+    } else {
+      this.closed = true;
     }
   }
 
@@ -637,6 +660,15 @@ export class VimtagRtdpTalkbackClient {
     buf.writeUInt32LE(3, 4);
     buf.writeUInt32LE(remoteLinkId >>> 0, 8);
     this.sendData(buf, true);
+  }
+
+  private sendTunnelRelease(): boolean {
+    const frame = Buffer.alloc(16);
+    frame[0] = 0x12; // version 1, type 2 (tunnel release / disconnect)
+    frame[1] = 0;
+    frame.writeUInt16LE(this.peerAckSeq16 & 0xffff, 2);
+    frame.writeUInt16LE(this.txSeq & 0xffff, 4);
+    return this.sendRaw(encodeP2pexFrame(frame));
   }
 
   private sendLinkData(remoteLinkId: number, payload: Buffer, reliable: boolean): boolean {

@@ -107,20 +107,32 @@ export class VimtagMipcClient {
   }
 
   public async requestTalkStream(serialNumber: string): Promise<{ protocol: string; endpoint: string; publisherUrl: string }> {
-    let response = dataOf(await this.sessionRpc('ccm_talk', {
-      sess: { nid: this.nextNid(), sn: serialNumber },
-      setup: { stream: 'RTP_Unicast', trans: { proto: 'rtdp' } },
-      token: 'p1',
-    }));
-    if (rpcError(response)) {
-      response = dataOf(await this.sessionRpc('ccm_talk', {
+    const candidates = [
+      { token: 'p1' },
+      { token: 'p0' },
+      { token: 'p2' },
+      { slient: 0 },
+    ];
+
+    let lastError: string | undefined;
+    let response: Record<string, any> = {};
+
+    for (const candidate of candidates) {
+      const payload: Record<string, any> = {
         sess: { nid: this.nextNid(), sn: serialNumber },
         setup: { stream: 'RTP_Unicast', trans: { proto: 'rtdp' } },
-        token: 'p0',
-      }));
+        ...candidate,
+      };
+      response = dataOf(await this.sessionRpc('ccm_talk', payload));
+      const err = rpcError(response);
+      if (!err && typeof response.uri?.url === 'string' && response.uri.url.length > 0) {
+        lastError = undefined;
+        break;
+      }
+      lastError = err || 'URL vacía';
     }
-    const error = rpcError(response);
-    if (error) throw new Error(`Vimtag rechazó abrir el canal de voz (${error}).`);
+
+    if (lastError) throw new Error(`Vimtag rechazó abrir el canal de voz (${lastError}).`);
     const rawUrl = response.uri?.url;
     if (typeof rawUrl !== 'string' || rawUrl.length === 0) {
       throw new Error(`Vimtag respondió sin URL de audio (campos: ${Object.keys(response).join(', ') || 'ninguno'}).`);
