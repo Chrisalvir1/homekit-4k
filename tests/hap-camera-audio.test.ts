@@ -562,6 +562,74 @@ test('Go2RtcBackchannelClient negotiates sendonly track over RTSP TCP and delive
   }
 });
 
+test('dedicated PCMA talkback reports packet flow and aggregate audio level without retaining audio', async () => {
+  const sdp = ['v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=go2rtc', 'c=IN IP4 0.0.0.0', 't=0 0',
+    'm=audio 0 RTP/AVP 8', 'a=rtpmap:8 PCMA/8000/1', 'a=sendonly', 'a=control:trackID=1', ''].join('\r\n');
+  const received: Buffer[] = [];
+  const server = net.createServer(sock => {
+    sock.on('error', () => undefined);
+    let buf = Buffer.alloc(0);
+    sock.on('data', chunk => {
+      buf = Buffer.concat([buf, Buffer.from(chunk)]);
+      while (buf.length > 0) {
+        if (buf[0] === 0x24) {
+          if (buf.length < 4) return;
+          const len = buf.readUInt16BE(2);
+          if (buf.length < 4 + len) return;
+          received.push(Buffer.from(buf.subarray(4, 4 + len)));
+          buf = buf.subarray(4 + len);
+          continue;
+        }
+        const end = buf.indexOf('\r\n\r\n');
+        if (end === -1) return;
+        const request = buf.subarray(0, end).toString('utf8');
+        buf = buf.subarray(end + 4);
+        const cseq = (/CSeq:\s*(\d+)/i.exec(request) || [])[1] ?? '1';
+        const line = request.split(/\r?\n/u)[0] ?? '';
+        if (line.startsWith('DESCRIBE')) {
+          sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nContent-Type: application/sdp\r\nContent-Length: ${Buffer.byteLength(sdp)}\r\n\r\n${sdp}`);
+        } else if (line.startsWith('SETUP')) {
+          sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nTransport: RTP/AVP/TCP;unicast;interleaved=2-3\r\nSession: T1;timeout=60\r\n\r\n`);
+        } else {
+          sock.write(`RTSP/1.0 200 OK\r\nCSeq: ${cseq}\r\nSession: T1\r\n\r\n`);
+        }
+      }
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as net.AddressInfo;
+  const key = Buffer.alloc(16, 0x31), salt = Buffer.alloc(14, 0x52);
+  const tx = new SrtpContext(key, salt);
+  const pcma = Buffer.alloc(12 + 160);
+  pcma[0] = 0x80; pcma[1] = 8; pcma.writeUInt16BE(3, 2); pcma.writeUInt32BE(160, 4); pcma.writeUInt32BE(0x12345678, 8);
+  pcma.fill(0x80, 12);
+  const transcoderFactory = (_pt: number, _rate: number, output: (packet: Buffer) => void) => ({
+    start: async () => undefined,
+    pushClearRtp: () => output(pcma),
+    close: async () => undefined,
+  });
+  const session = new CameraUiTalkbackSession({
+    generateRTSPUrl: () => assert.fail('Dedicated Tapo talkback must stay on its configured RTSP alias'),
+  } as unknown as CameraDeviceSource, () => undefined, { key, salt }, undefined, transcoderFactory,
+  { dedicatedRtspUrl: `rtsp://127.0.0.1:${port}/tapo_c402?backchannel=pcma` });
+  try {
+    await session.start(110, 24, 'AAC_ELD');
+    const input = Buffer.alloc(16);
+    input[0] = 0x80; input[1] = 110; input.writeUInt16BE(1, 2); input.writeUInt32BE(480, 4); input.writeUInt32BE(0xaabbccdd, 8);
+    session.sendAudio(tx.protect(input));
+    await waitUntil(() => received.length === 1);
+    assert.equal(received[0]![1]! & 0x7f, 8);
+    assert.match(session.diagnosticSummary(), /input=1 clear=1 converted=1 rtsp=1/u);
+    assert.match(session.diagnosticSummary(), /codec=pcma/u);
+    assert.match(session.diagnosticSummary(), /pcmaActivePackets=1/u);
+    assert.match(session.diagnosticSummary(), /pcmaSamples=160/u);
+  } finally {
+    tx.close();
+    await session.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
 test('HKSV3 LocalSecureVideoRtpDelegate decrypts Opus SRTP and delivers cleartext RTP to go2rtc RTSP backchannel', async () => {
   const sdp = [
     'v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=go2rtc', 'c=IN IP4 0.0.0.0', 't=0 0',

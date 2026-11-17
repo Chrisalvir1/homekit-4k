@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.59] — Diagnóstico del talkback Tapo
+
+- Añade al registro del talkback el conteo de paquetes recibidos, descifrados y enviados, más el nivel RMS agregado de PCMA. No conserva muestras de audio.
+
 ## [0.6.58] — Talk nativo para Tapo
 
 - Permite seleccionar PCMA en las rutas RTSP dedicadas para que Casa use el altavoz Tapo por go2rtc.

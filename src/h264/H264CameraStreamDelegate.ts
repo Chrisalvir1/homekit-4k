@@ -408,6 +408,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(id); if (!session) return;
     this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp);
     this.report(`h264-session-stopped: videoPackets=${session.video.stats?.packets ?? 0} audioPackets=${session.audio.stats?.packets ?? 0} videoFeedback=${session.video.received} audioFeedback=${session.audio.received}`, undefined, id);
+    if (session.talkback) this.report(`h264-talkback-summary: ${session.talkback.diagnosticSummary()}`, undefined, id);
     try {
       await Promise.allSettled([
         session.media?.close(),

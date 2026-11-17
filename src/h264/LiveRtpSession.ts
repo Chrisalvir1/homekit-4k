@@ -6,6 +6,7 @@ import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { Go2RtcBackchannelClient, type BackchannelWireCodec } from '../audio/Go2RtcBackchannelClient.ts';
 import { splitAdtsFrames, VimtagRtdpTalkbackClient } from '../vimtag/VimtagRtdpClient.ts';
 import { VimtagRtspTalkbackClient } from '../vimtag/VimtagTalkback.ts';
+import { decodeG711 } from '../audio/G711.ts';
 import { SrtpContext } from '../hap/SrtpContext.ts';
 import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 import { inputArgs, safeError, stopChild, type H264AudioRuntime } from './AudioRuntime.ts';
@@ -28,6 +29,23 @@ export interface TalkbackTranscoderOptions {
   targetPayloadType?: number;
   targetClockRate?: number;
   outputFormat?: 'rtp' | 'adts';
+}
+
+function rtpPayload(packet: Buffer): Buffer | undefined {
+  if (packet.length < 12 || (packet[0]! >> 6) !== 2) return undefined;
+  let start = 12 + (packet[0]! & 0x0f) * 4;
+  if (start > packet.length) return undefined;
+  if (packet[0]! & 0x10) {
+    if (start + 4 > packet.length) return undefined;
+    start += 4 + packet.readUInt16BE(start + 2) * 4;
+  }
+  let end = packet.length;
+  if (packet[0]! & 0x20) {
+    const padding = packet[end - 1]!;
+    if (padding === 0 || padding > end - start) return undefined;
+    end -= padding;
+  }
+  return start < end ? packet.subarray(start, end) : undefined;
 }
 
 /**
@@ -383,6 +401,15 @@ export class CameraUiTalkbackSession {
   private closed = false;
   private ready = false;
   private packetsSent = 0;
+  private clearInputPackets = 0;
+  private transcodedPackets = 0;
+  private rtspOutputPackets = 0;
+  private rtspOutputBytes = 0;
+  private backchannelCodec?: BackchannelWireCodec;
+  private pcmaSampleCount = 0;
+  private pcmaSumSquares = 0;
+  private pcmaPeak = 0;
+  private pcmaActivePackets = 0;
   private sendErrorReported = false;
 
   constructor(
@@ -550,6 +577,7 @@ export class CameraUiTalkbackSession {
             // Fall through to host Camera.UI SDK backchannel session.
           } else {
             this.rtspClient = client;
+            this.backchannelCodec = track.codec;
             const needsTranscode = codec !== 'OPUS' || track.codec !== 'opus';
             if (needsTranscode) {
               if (!this.srtp) {
@@ -563,7 +591,7 @@ export class CameraUiTalkbackSession {
                 codec,
                 track.codec,
                 track.payloadType,
-                packet => this.sendToRtsp(client, packet),
+                packet => { this.transcodedPackets += 1; this.sendToRtsp(client, packet); },
                 dedicatedRtspUrl ? track.clockRate : undefined,
               );
               if (this.closed) {
@@ -670,10 +698,45 @@ export class CameraUiTalkbackSession {
 
   private sendToRtsp(client: { sendRtpPacket(packet: Buffer): boolean }, clearRtp: Buffer): void {
     if (this.closed) return;
-    if (!client.sendRtpPacket(clearRtp) && !this.sendErrorReported) {
+    if (client.sendRtpPacket(clearRtp)) {
+      this.rtspOutputPackets += 1;
+      this.rtspOutputBytes += clearRtp.length;
+      if (this.backchannelCodec === 'pcma') {
+        const payload = rtpPayload(clearRtp);
+        if (payload && (clearRtp[1]! & 0x7f) === 8) {
+          const samples = decodeG711(payload, 'PCMA');
+          let sumSquares = 0;
+          let peak = 0;
+          for (const sample of samples) {
+            const value = Math.abs(sample);
+            sumSquares += sample * sample;
+            if (value > peak) peak = value;
+          }
+          this.pcmaSampleCount += samples.length;
+          this.pcmaSumSquares += sumSquares;
+          if (peak > this.pcmaPeak) this.pcmaPeak = peak;
+          if (samples.length && Math.sqrt(sumSquares / samples.length) >= 256) this.pcmaActivePackets += 1;
+        }
+      }
+      return;
+    }
+    if (!this.sendErrorReported) {
       this.sendErrorReported = true;
       this.report('h264-talkback-send-failed', new Error('RTSP backchannel socket failed writing packet'));
     }
+  }
+
+  diagnosticSummary(): string {
+    const parts = [`input=${this.packetsSent}`, `clear=${this.clearInputPackets}`, `converted=${this.transcodedPackets}`,
+      `rtsp=${this.rtspOutputPackets}`, `bytes=${this.rtspOutputBytes}`];
+    if (this.backchannelCodec) parts.push(`codec=${this.backchannelCodec}`);
+    if (this.pcmaSampleCount) {
+      const rms = Math.sqrt(this.pcmaSumSquares / this.pcmaSampleCount);
+      const dbfs = (value: number) => (20 * Math.log10(Math.max(value, 1) / 32_768)).toFixed(1);
+      parts.push(`pcmaRmsDbfs=${dbfs(rms)}`, `pcmaPeakDbfs=${dbfs(this.pcmaPeak)}`,
+        `pcmaActivePackets=${this.pcmaActivePackets}`, `pcmaSamples=${this.pcmaSampleCount}`);
+    }
+    return parts.join(' ');
   }
 
   private sendToVimtagAdts(client: VimtagRtdpTalkbackClient, adtsFrame: Buffer): void {
@@ -726,6 +789,7 @@ export class CameraUiTalkbackSession {
       } else {
         clear = packet;
       }
+      this.clearInputPackets += 1;
       if (this.aacTranscoder) {
         this.aacTranscoder.pushClearRtp(clear);
       } else {
@@ -736,6 +800,7 @@ export class CameraUiTalkbackSession {
     if (this.aacTranscoder && this.srtp) {
       try {
         const clear = this.srtp.unprotect(packet);
+        this.clearInputPackets += 1;
         this.aacTranscoder.pushClearRtp(clear);
       } catch (error) {
         if (!this.sendErrorReported) {

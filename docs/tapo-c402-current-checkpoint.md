@@ -182,3 +182,15 @@ La C402 reprodujo una frase por el altavoz durante una prueba con go2rtc aislado
 ### Prueba física C120
 
 La C120 también reprodujo el clip de prueba por su altavoz con go2rtc aislado y una fuente nativa `tapo://`. go2rtc registró 163 paquetes durante el muestreo y el usuario confirmó que se oyó claro. Se conservó su fuente ONVIF para video. La integración de las rutas de altavoz con Casa y Home Assistant aún está pendiente.
+
+### Talk confirmado desde Casa
+
+HOMEKIT 4K 0.6.58 usa alias locales de go2rtc separados para el altavoz de cada Tapo. Los registros mostraron AAC-ELD entrante de Casa convertido a PCMA mono a 8 kHz y paquetes de Talk en la C120 y la C402. El usuario confirmó que su voz se oyó desde Casa. Se conservaron las fuentes que ya se usaban para video.
+
+### Luces y alarma en MQTT
+
+Tapo C402 Cloud 1.0.4, con rol de cámara y proveedor de sensores, registra la luz de la C120 en su cámara existente sin implementar una fuente de video para ella. Camera.UI publicó por MQTT las dos luces y tres interruptores C402: armado por detección, modo luz y modo sonido. Home Assistant confirmó encendido y apagado de la luz C120 y los cambios en modo sonido C402. Se restauró el estado previo: luz C120 apagada y alarma C402 desarmada en modo luz. La C120 devolvió `-40209` a las consultas probadas de alarma; no se publicó una entidad de sirena sin respaldo del firmware.
+
+### Verificación pendiente de talkback en Casa
+
+HOMEKIT 4K 0.6.59 registra por sesión los paquetes de voz HAP recibidos, descifrados, convertidos y enviados al alias RTSP, además del nivel RMS agregado cuando la salida es PCMA. El registro contiene métricas y conteos únicamente; no conserva muestras. Falta una prueba de voz real desde Casa con esta instrumentación para separar una ruta sin audio útil de un problema de volumen o del altavoz.
