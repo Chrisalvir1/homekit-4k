@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.60] — Publicación del diagnóstico de talkback
+
+- Incluye las métricas agregadas del talkback Tapo para distinguir paquetes HAP recibidos, PCMA enviados y nivel de audio observado durante una sesión.
+
 ## [0.6.59] — Diagnóstico del talkback Tapo
 
 - Añade al registro del talkback el conteo de paquetes recibidos, descifrados y enviados, más el nivel RMS agregado de PCMA. No conserva muestras de audio.
