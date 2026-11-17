@@ -19,7 +19,8 @@ import { AccessoryConfigStore, RECORDING_AUDIO_POLICY_VERSION, type HomeKitVideo
 import { makeCameraController, makeSecureVideoController, type SelectedCameraStream } from './HapCameraAccessory.ts';
 import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
 import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
-import { inspectH264AudioRuntime, type H264AudioRuntime } from '../h264/AudioRuntime.ts';
+import type { H264AudioRuntime } from '../h264/AudioRuntime.ts';
+import { resolveH264AudioRuntime } from '../h264/MacAacEldRuntime.ts';
 import { resolveH264VideoPlan } from '../h264/VideoProcessing.ts';
 import { applyFmp4TierMeasurement } from '../hksv3/Fmp4TierMeasurement.ts';
 import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hksv3/LocalRtpDelegate.ts';
@@ -292,7 +293,9 @@ export class CameraAccessoryManager {
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
     private readonly diagnostics: Diagnostics, private readonly storagePath: string,
-    private readonly h264AudioRuntime: () => Promise<H264AudioRuntime> = inspectH264AudioRuntime,
+    private readonly h264AudioRuntime: () => Promise<H264AudioRuntime> = () => resolveH264AudioRuntime(storagePath, error => {
+      diagnostics.error(error, { component: 'hap', stage: 'h264-aac-eld-runtime' });
+    }),
     private readonly talkbackRoutes?: () => string | undefined,
     private readonly vimtagLights?: Pick<VimtagLights, 'forCamera'>) {
     this.config = new AccessoryConfigStore(storagePath);
@@ -1013,6 +1016,9 @@ export class CameraAccessoryManager {
       }
       inspection = h264Measured;
       const h264Runtime = await this.h264AudioRuntime();
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-audio-runtime',
+        cameraId, sourceId, message: 'Inspected H.264 live audio encoders',
+        details: { aacEld: h264Runtime.aacEld, opus: h264Runtime.opus } });
       const h264VideoPlan = resolveH264VideoPlan(inspection.width!.value, inspection.height!.value, h264Runtime.h264VideoEncoder);
       let talkbackRtspUrl: string | undefined;
       const cameraModelName = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;

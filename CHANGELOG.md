@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.56] — Restauración de audio AAC-ELD en macOS
+
+- HOMEKIT 4K usa una compilación de FFmpeg con FDK AAC verificada cuando el binario de Camera.UI no puede codificar AAC-ELD.
+
 ## [0.6.55] — Recuperación del directo H.264
 
 - Conserva el video en vivo cuando Casa solicita AAC-ELD y FFmpeg no puede codificarlo.
