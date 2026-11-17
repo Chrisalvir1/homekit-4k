@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Altavoces de cámaras HOMEKIT 4K",
+        "description": "Usa el tema base de MQTT configurado en el plugin HOMEKIT 4K de Camera.UI.",
+        "data": { "base_topic": "Tema base de MQTT" }
+      }
+    },
+    "error": { "invalid_topic": "Introduce un tema base de MQTT válido." },
+    "abort": { "already_configured": "Este puente ya está configurado." }
+  }
+}

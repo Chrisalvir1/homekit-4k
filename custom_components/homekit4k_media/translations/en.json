@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HOMEKIT 4K camera speakers",
+        "description": "Use the MQTT base topic configured by the HOMEKIT 4K plugin in Camera.UI.",
+        "data": { "base_topic": "MQTT base topic" }
+      }
+    },
+    "error": { "invalid_topic": "Enter a valid MQTT base topic." },
+    "abort": { "already_configured": "This bridge is already configured." }
+  }
+}

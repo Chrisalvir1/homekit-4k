@@ -5,6 +5,7 @@ import type { CameraAccessoryManager } from '../accessories/CameraAccessoryManag
 import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import { mapCameraUiSensor, parseMqttEntityCommand, readMqttEntityState, type CameraUiMqttEntity } from './MqttEntityMapper.ts';
+import { maxSpeakerMediaBytes } from '../vimtag/SpeakerAlertAudioStore.ts';
 import { MqttSettingsStore, type MqttSettings } from './MqttSettingsStore.ts';
 
 export interface MqttBridgeStatus {
@@ -50,6 +51,8 @@ export class MqttPtzBridge {
   private listener?: () => void;
   private speakerListener?: () => void;
   private speakerButtons = new Map<string, string>();
+  private mediaPlayers = new Map<string, string>();
+  private readonly mediaStates = new Map<string, 'buffering' | 'playing'>();
   private generation = 0;
   private ptzSwitches = 0;
   private discoveryReconciliation?: { client: MqttClient; promise: Promise<void> };
@@ -101,6 +104,9 @@ export class MqttPtzBridge {
         client.subscribe(`${settings.baseTopic}/+/patrol/set`, { qos: 0 }, error => {
           if (error) this.markFailure('MQTT PTZ command subscription failed');
         });
+        client.subscribe([`${settings.baseTopic}/media/+/play`, `${settings.baseTopic}/media/+/stop`], { qos: 0, rap: true }, error => {
+          if (error) this.markFailure('MQTT media player subscription failed');
+        });
         client.subscribe(`${settings.baseTopic}/entities/+/set`, { qos: 0, rap: true }, error => {
           if (error) this.markFailure('MQTT entity command subscription failed');
         });
@@ -110,7 +116,10 @@ export class MqttPtzBridge {
       client.on('error', () => { if (generation === this.generation) this.markFailure('MQTT broker connection failed'); });
       client.on('message', (topic, payload, packet) => {
         if (generation !== this.generation || packet.retain) return;
-        void this.onMessage(topic, payload.toString('utf8'), settings).catch(() => this.markCommandFailure());
+        const command = topic.startsWith(`${settings.baseTopic}/media/`)
+          ? this.onMediaCommand(client, settings.baseTopic, topic, payload)
+          : this.onMessage(topic, payload.toString('utf8'), settings);
+        void command.catch(() => this.markCommandFailure());
       });
     } catch {
       this.markFailure('MQTT broker connection failed');
@@ -256,6 +265,17 @@ export class MqttPtzBridge {
       };
       await this.publish(client, `${settings.discoveryPrefix}/button/${id}/config`, JSON.stringify(payload), true);
     }
+    if (this.accessories.speakerMediaCameras) {
+      this.mediaPlayers = new Map(this.accessories.speakerMediaCameras().map(cameraId =>
+        [createHash('sha256').update(`speaker-media:${cameraId}`).digest('hex').slice(0, 16), cameraId]));
+      const players = [...this.mediaPlayers].map(([id, cameraId]) => ({
+        id, name: safeName(this.host.cameraDevice(cameraId)?.name ?? cameraId),
+      }));
+      await this.publish(client, `${settings.baseTopic}/media/players`, JSON.stringify({ version: 1, players }), true);
+      for (const id of this.mediaPlayers.keys()) {
+        await this.publish(client, `${settings.baseTopic}/media/${id}/state`, this.mediaStates.get(id) ?? 'idle', true);
+      }
+    }
     await this.settings.update({ discoveryIds: [...currentIds] });
     this.ptzSwitches = liveCameras.length;
     if (buttons.size !== previousSpeakerButtons.size || [...buttons.keys()].some(id => !previousSpeakerButtons.has(id))) {
@@ -299,6 +319,35 @@ export class MqttPtzBridge {
     await this.publish(target, `${active.baseTopic}/entities/${id}/availability`, entity.sensor.connected ? 'online' : 'offline', true);
     const state = readMqttEntityState(entity);
     if (state !== undefined) await this.publish(target, `${active.baseTopic}/entities/${id}/state`, state, true);
+  }
+
+  private async onMediaCommand(client: MqttClient, base: string, topic: string, payload: Buffer): Promise<void> {
+    const [id, action, extra] = topic.slice(`${base}/media/`.length).split('/');
+    if (!id || extra !== undefined) return;
+    const cameraId = this.mediaPlayers.get(id);
+    if (!cameraId) return;
+    if (action === 'stop') {
+      await this.accessories.stopSpeakerMedia(cameraId);
+      return;
+    }
+    if (action !== 'play' || !payload.length || payload.length > maxSpeakerMediaBytes || this.mediaStates.has(id)) return;
+
+    const stateTopic = `${base}/media/${id}/state`;
+    this.mediaStates.set(id, 'buffering');
+    try {
+      void this.publish(client, stateTopic, 'buffering', true).catch(() => this.markCommandFailure());
+      const played = await this.accessories.playSpeakerMedia(cameraId, payload, () => {
+        this.mediaStates.set(id, 'playing');
+        void this.publish(client, stateTopic, 'playing', true).catch(() => this.markCommandFailure());
+      });
+      if (played) this.diagnostics.logger.log({ severity: 'INFO', component: 'mqtt', stage: 'speaker-media-sent',
+        cameraId, message: 'Finished sending Home Assistant audio to the camera speaker' });
+    } finally {
+      this.mediaStates.delete(id);
+      if (this.client?.connected && this.activeSettings?.baseTopic === base) {
+        await this.publish(this.client, stateTopic, 'idle', true);
+      }
+    }
   }
 
   private async onMessage(topic: string, payload: string, settings: MqttSettings): Promise<void> {

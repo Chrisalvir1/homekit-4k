@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.56** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.57** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
@@ -49,6 +49,25 @@ The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
 Intel still need real-host validation before they can be called verified.
 In Camera.UI's plugin store, search for the shorter text `camera-ui-homekit-4k`
 and select the scoped package `@chrisalvir1/camera-ui-homekit-4k`.
+
+## Reproducir TTS y archivos de Home Assistant
+
+Con HOMEKIT 4K 0.6.57 o posterior y MQTT conectado, copia la carpeta
+`custom_components/homekit4k_media` de este repositorio a `/config/custom_components/`
+en Home Assistant. Reinicia Home Assistant y añade **HOMEKIT 4K · Altavoces**
+en **Ajustes → Dispositivos y servicios → Añadir integración**. Usa el tema base
+`homekit4k` si conservas el valor predeterminado.
+
+Aparecerá un `media_player` por Vimtag con altavoz y por Ring con canal de voz
+Opus disponible en Camera.UI. En una automatización, elige **Texto a voz →
+Hablar** (`tts.speak`) o **Reproducir contenido multimedia**
+(`media_player.play_media`). Selecciona un altavoz y, para un archivo, elige
+el MP3, WAV, M4A u otro audio desde **Multimedia → Mis archivos multimedia**.
+
+Home Assistant envía el audio seleccionado por MQTT. Se reproducen hasta 120
+segundos por solicitud, con un máximo de 8 MiB por archivo. El audio de esas
+solicitudes se procesa de forma temporal. Si Casa ocupa el canal de voz, el
+altavoz da prioridad al micrófono de Casa.
 
 ## Avisos de voz en Vimtag desde Home Assistant
 

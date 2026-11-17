@@ -13,7 +13,7 @@ export class VimtagSpeaker {
   readonly requestTalkUrl: VimtagTalkUrlProvider;
   private liveUsers = 0;
   private nextAlertAt = 0;
-  private alert?: { controller: AbortController; done: Promise<boolean> };
+  private alert?: { controller: AbortController; done: Promise<boolean>; media: boolean };
   private closed = false;
 
   constructor(requestTalkUrl: VimtagTalkUrlProvider, private readonly readAudio?: () => Promise<Buffer | undefined>) {
@@ -33,9 +33,22 @@ export class VimtagSpeaker {
   async playAlert(): Promise<boolean> {
     if (this.closed || this.liveUsers || this.alert || performance.now() < this.nextAlertAt) return false;
     this.nextAlertAt = performance.now() + alertIntervalMs;
+    return this.play(false, async () => await this.readAudio?.() ?? motionAlertAudio);
+  }
+
+  async playMedia(audio: () => Promise<Buffer>, onPlaying: () => void): Promise<boolean> {
+    if (this.closed || this.liveUsers || this.alert) return false;
+    return this.play(true, audio, onPlaying);
+  }
+
+  async stopMedia(): Promise<void> {
+    if (this.alert?.media) await this.cancelAlert();
+  }
+
+  private async play(media: boolean, audio: () => Promise<Buffer>, onPlaying?: () => void): Promise<boolean> {
     const controller = new AbortController();
-    const done = this.sendAlert(controller.signal);
-    this.alert = { controller, done };
+    const done = this.sendAudio(controller.signal, audio, onPlaying);
+    this.alert = { controller, done, media };
     try {
       return await done;
     } finally {
@@ -54,8 +67,8 @@ export class VimtagSpeaker {
     await alert?.done.catch(() => undefined);
   }
 
-  private async sendAlert(signal: AbortSignal): Promise<boolean> {
-    const frames = splitAdtsFrames(await this.readAudio?.() ?? motionAlertAudio).frames;
+  private async sendAudio(signal: AbortSignal, audio: () => Promise<Buffer>, onPlaying?: () => void): Promise<boolean> {
+    const frames = splitAdtsFrames(await audio()).frames;
     if (!frames.length) throw new Error('Vimtag speaker alert has no audio frames');
     if (signal.aborted) return false;
     const { publisherUrl } = await this.requestTalkUrl();
@@ -64,6 +77,7 @@ export class VimtagSpeaker {
     try {
       await client.start();
       if (signal.aborted) return false;
+      onPlaying?.();
       const start = performance.now();
       for (const [index, frame] of frames.entries()) {
         signal.throwIfAborted();

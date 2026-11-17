@@ -21,6 +21,7 @@ export interface SelectedCameraStream {
   inspection: VideoSourceInspection;
   talkbackAvailable?: boolean;
   talkbackRtspUrl?: string;
+  acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
   vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
   h264VideoPlan?: H264VideoPlan;
 }

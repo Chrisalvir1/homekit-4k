@@ -377,7 +377,7 @@ export class CameraUiTalkbackSession {
   private rtspClient?: { sendRtpPacket(packet: Buffer): boolean; sendAdtsFrame?(frame: Buffer): boolean; stop(): Promise<void> };
   private rtpSession?: RtpSession;
   private ownsRtpSession = false;
-  private releaseVimtagSpeaker?: () => void;
+  private releaseSpeaker?: () => void;
   private srtp?: SrtpContext;
   private aacTranscoder?: { start(): Promise<void>; pushClearRtp(packet: Buffer): void; close(): Promise<void> };
   private closed = false;
@@ -401,6 +401,7 @@ export class CameraUiTalkbackSession {
       fallbackSession?: RtpSession;
       dedicatedRtspUrl?: string;
       vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
+      acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
     },
   ) {
     if (this.audioSrtp && this.audioSrtp.key.length === 16 && this.audioSrtp.salt.length === 14) {
@@ -444,11 +445,17 @@ export class CameraUiTalkbackSession {
   async start(payloadType: number, sampleRate: number, codec: 'OPUS' | 'AAC_ELD' = 'AAC_ELD'): Promise<void> {
     if (this.closed) return;
     try {
+      const speakerLease = this.sessionOptions?.acquireSpeakerForTalk?.();
+      if (speakerLease) {
+        this.releaseSpeaker = speakerLease.release;
+        await speakerLease.ready;
+        if (this.closed) return;
+      }
       const vimtagTalkUrlProvider = this.sessionOptions?.vimtagTalkUrlProvider;
       if (vimtagTalkUrlProvider) {
         try {
           const lease = vimtagTalkUrlProvider.acquire?.();
-          this.releaseVimtagSpeaker = lease?.release;
+          this.releaseSpeaker = lease?.release;
           await lease?.ready;
           if (this.closed) return;
           const { publisherUrl } = await vimtagTalkUrlProvider();
@@ -471,8 +478,8 @@ export class CameraUiTalkbackSession {
           if (!this.srtp) {
             await client.stop().catch(() => undefined);
             this.rtspClient = undefined;
-            this.releaseVimtagSpeaker?.();
-            this.releaseVimtagSpeaker = undefined;
+            this.releaseSpeaker?.();
+            this.releaseSpeaker = undefined;
             return;
           }
           await this.startTranscoder(
@@ -509,8 +516,8 @@ export class CameraUiTalkbackSession {
         } catch (error) {
           await this.rtspClient?.stop().catch(() => undefined);
           this.rtspClient = undefined;
-          this.releaseVimtagSpeaker?.();
-          this.releaseVimtagSpeaker = undefined;
+          this.releaseSpeaker?.();
+          this.releaseSpeaker = undefined;
           if (this.closed) return;
           this.report('h264-talkback-vimtag-failed', error instanceof Error ? error : new Error(String(error)));
         }
@@ -760,8 +767,8 @@ export class CameraUiTalkbackSession {
       rtsp?.stop(),
       owns ? session?.stop?.() : Promise.resolve(),
     ]);
-    this.releaseVimtagSpeaker?.();
-    this.releaseVimtagSpeaker = undefined;
+    this.releaseSpeaker?.();
+    this.releaseSpeaker = undefined;
   }
 }
 /** One demuxer: native H264 packets and normalized audio share the input timeline. */

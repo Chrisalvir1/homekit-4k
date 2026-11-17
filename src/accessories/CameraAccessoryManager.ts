@@ -1,4 +1,5 @@
-import { SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
+import { normalizeSpeakerAudio, SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
+import { RingMediaSpeaker } from '../audio/RingMediaSpeaker.ts';
 import { VimtagSpeaker } from '../vimtag/VimtagSpeaker.ts';
 import { isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
 import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
@@ -58,6 +59,7 @@ interface LiveAccessory {
   cachedQr?: string;
   vimtagLight?: boolean;
   vimtagSpeaker?: VimtagSpeaker;
+  ringSpeaker?: RingMediaSpeaker;
   vimtagLightPending?: boolean;
 }
 
@@ -767,6 +769,21 @@ export class CameraAccessoryManager {
     return () => { this.speakerListeners.delete(listener); };
   }
 
+  speakerMediaCameras(): string[] {
+    return [...this.live.values()].filter(live => (live.vimtagSpeaker || live.ringSpeaker) && this.statuses.get(live.cameraId)?.published)
+      .map(live => live.cameraId);
+  }
+
+  async playSpeakerMedia(cameraId: string, bytes: Buffer, onPlaying: () => void): Promise<boolean> {
+    const live = this.live.get(cameraId);
+    return await (live?.vimtagSpeaker ?? live?.ringSpeaker)?.playMedia(() => normalizeSpeakerAudio(bytes, 120), onPlaying) ?? false;
+  }
+
+  async stopSpeakerMedia(cameraId: string): Promise<void> {
+    const live = this.live.get(cameraId);
+    await (live?.vimtagSpeaker ?? live?.ringSpeaker)?.stopMedia();
+  }
+
   async playSpeakerAlert(cameraId: string): Promise<void> {
     if (await this.live.get(cameraId)?.vimtagSpeaker?.playAlert()) {
       this.diagnostics.logger.log({ severity: 'INFO', component: 'mqtt', stage: 'speaker-alert-sent',
@@ -850,6 +867,12 @@ export class CameraAccessoryManager {
       : undefined;
     const vimtagSpeaker = vimtagFeatures?.requestTalkUrl ? new VimtagSpeaker(vimtagFeatures.requestTalkUrl, () => this.speakerAlertAudio(cameraId).read()) : undefined;
     const vimtagTalkUrlProvider = vimtagSpeaker?.requestTalkUrl;
+    const isRing = /\bring\b/iu.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`);
+    const ringSpeaker = isRing && backchannel.supported && !backchannel.disabled &&
+      backchannel.codec?.toLowerCase() === 'opus' && typeof source.generateRTSPUrl === 'function'
+      ? new RingMediaSpeaker(() => (this.host.cameraSource(cameraId, sourceId) ?? source)
+        .generateRTSPUrl({ video: false, audio: false, backchannel: true, gop: false }))
+      : undefined;
     let inspection: VideoSourceInspection;
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
@@ -908,7 +931,7 @@ export class CameraAccessoryManager {
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
-        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported || !!vimtagTalkUrlProvider, vimtagTalkUrlProvider);
+        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported || !!vimtagTalkUrlProvider, vimtagTalkUrlProvider, ringSpeaker?.acquire);
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
@@ -1045,6 +1068,7 @@ export class CameraAccessoryManager {
         talkbackAvailable: backchannel.supported || !!talkbackRtspUrl || !!vimtagTalkUrlProvider,
         talkbackRtspUrl,
         ...(vimtagTalkUrlProvider ? { vimtagTalkUrlProvider } : {}),
+        ...(ringSpeaker ? { acquireSpeakerForTalk: ringSpeaker.acquire } : {}),
         h264VideoPlan,
       };
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'h264-video-plan', cameraId, sourceId,
@@ -1107,7 +1131,7 @@ export class CameraAccessoryManager {
     const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
-      videoMode, inspection, vimtagSpeaker,
+      videoMode, inspection, vimtagSpeaker, ringSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
@@ -1197,7 +1221,7 @@ export class CameraAccessoryManager {
               : `Enabled the ${videoMode} recording-audio default after migration`, details: { policyVersion: recordingAudioPolicyVersion } });
       }
       this.refreshStatus(cameraId);
-      if (vimtagSpeaker) for (const listener of this.speakerListeners) listener();
+      if (vimtagSpeaker || ringSpeaker) for (const listener of this.speakerListeners) listener();
       try {
         const pairing = await this.pairing(cameraId);
         if (pairing) {
@@ -1528,7 +1552,7 @@ export class CameraAccessoryManager {
     if (!live) return;
     live.cachedQr = undefined;
     this.live.delete(cameraId);
-    if (live.vimtagSpeaker) for (const listener of this.speakerListeners) listener();
+    if (live.vimtagSpeaker || live.ringSpeaker) for (const listener of this.speakerListeners) listener();
     await this.disposeLive(live);
     this.refreshStatus(cameraId);
   }
@@ -1546,6 +1570,7 @@ export class CameraAccessoryManager {
     await attempt('persistence-flush', () =>
       (live.accessory.controllerStorage as unknown as { save?: () => void } | undefined)?.save?.());
     await attempt('speaker-alert-close', () => live.vimtagSpeaker?.close());
+    await attempt('ring-speaker-close', () => live.ringSpeaker?.close());
     await attempt('recording-close', () => live.recordingDelegate?.close());
     await attempt('webrtc-close', () => live.webRtcDelegate?.close());
     await attempt('live-close', () => live.delegate.close());

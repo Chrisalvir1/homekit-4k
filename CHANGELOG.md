@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.57] — Reproductores de cámaras en Home Assistant
+
+- HOMEKIT 4K · Altavoces expone entidades media_player para las Vimtag y las Ring con altavoz Opus, con TTS y archivos de la biblioteca de Home Assistant.
+
 ## [0.6.56] — Restauración de audio AAC-ELD en macOS
 
 - HOMEKIT 4K usa una compilación de FFmpeg con FDK AAC verificada cuando el binario de Camera.UI no puede codificar AAC-ELD.

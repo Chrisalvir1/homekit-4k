@@ -71,25 +71,33 @@ export class SpeakerAlertAudioStore {
       bytes = Buffer.from(encoded, 'base64');
     }
 
-    const ffmpeg = await resolveCameraUiFfmpegPath();
-    const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-speaker-'));
-    try {
-      // A seekable input is needed for recordings such as M4A with a trailing index.
-      const inputPath = join(temporary, 'recording');
-      await writeFile(inputPath, bytes, { mode: 0o600 });
-      const audio = await new Promise<Buffer>((resolve, reject) => {
-        execFile(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
-          '-format_whitelist', 'aac,ac3,aiff,amr,ape,asf,au,caf,eac3,flac,matroska,webm,mov,mp3,ogg,w64,wav,wv',
-          '-i', inputPath, '-map', '0:a:0', '-t', '30', '-ar', '16000', '-ac', '1', '-c:a', 'aac', '-profile:a', 'aac_low',
-          '-b:a', '32k', '-f', 'adts', 'pipe:1'], { encoding: 'buffer', timeout: 12_000, maxBuffer: 300_000, windowsHide: true },
-        (error, output) => {
-          if (error || !splitAdtsFrames(output).frames.length) reject(new Error('Camera.UI no pudo leer una pista de audio de ese archivo.'));
-          else resolve(output);
-        });
+    const audio = await normalizeSpeakerAudio(bytes);
+    await this.store.update(() => audio.toString('base64'));
+  }
+}
+
+export const maxSpeakerMediaBytes = 8 * 1024 * 1024;
+
+export async function normalizeSpeakerAudio(bytes: Buffer, maxSeconds: 30 | 120 = 30): Promise<Buffer> {
+  if (!bytes.length || bytes.length > maxFileBytes) throw new Error('Invalid speaker audio size');
+  const ffmpeg = await resolveCameraUiFfmpegPath();
+  const temporary = await mkdtemp(join(tmpdir(), 'homekit4k-speaker-'));
+  try {
+    // A seekable input is needed for recordings such as M4A with a trailing index.
+    const inputPath = join(temporary, 'recording');
+    await writeFile(inputPath, bytes, { mode: 0o600 });
+    const audio = await new Promise<Buffer>((resolve, reject) => {
+      execFile(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe',
+        '-format_whitelist', 'aac,ac3,aiff,amr,ape,asf,au,caf,eac3,flac,matroska,webm,mov,mp3,ogg,w64,wav,wv',
+        '-i', inputPath, '-map', '0:a:0', '-t', String(maxSeconds), '-ar', '16000', '-ac', '1', '-c:a', 'aac', '-profile:a', 'aac_low',
+        '-b:a', '32k', '-f', 'adts', 'pipe:1'], { encoding: 'buffer', timeout: 12_000, maxBuffer: 650_000, windowsHide: true },
+      (error, output) => {
+        if (error || !splitAdtsFrames(output).frames.length) reject(new Error('Camera.UI no pudo leer una pista de audio de ese archivo.'));
+        else resolve(output);
       });
-      await this.store.update(() => audio.toString('base64'));
-    } finally {
-      await rm(temporary, { recursive: true, force: true });
-    }
+    });
+    return audio;
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
   }
 }
