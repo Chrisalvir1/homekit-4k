@@ -1046,9 +1046,10 @@ export class CameraAccessoryManager {
       let talkbackRtspUrl: string | undefined;
       const cameraModelName = `${camera.info?.manufacturer ?? ''} ${camera.info?.model ?? ''} ${camera.name}`;
       const canDiscoverSpeaker = /\b(?:tapo|wyze|ezviz|c120|c402)\b/i.test(cameraModelName) && !/\bring\b/i.test(cameraModelName);
-      if (!backchannel.supported && !backchannel.disabled && !source.backchannelDisabled) {
+      if (!backchannel.disabled && !source.backchannelDisabled) {
         try {
-          const candidate = dedicatedTalkbackUrl(cameraId, this.talkbackRoutes?.()) ?? (canDiscoverSpeaker
+          const configuredSpeaker = dedicatedTalkbackUrl(cameraId, this.talkbackRoutes?.());
+          const candidate = configuredSpeaker ?? (!backchannel.supported && canDiscoverSpeaker
             ? source.generateRTSPUrl?.({ video: false, audio: false, backchannel: true, gop: false })
             : undefined);
           if (candidate) {

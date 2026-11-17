@@ -166,3 +166,19 @@ supersedes the earlier ban on scaling this relay. The existing RTSP URL remains
 unchanged. A fresh four-second decode on 2026-10-20 received 60 frames at
 2304×1296/15 fps and PCMA/8 kHz mono; no upstream Home Assistant configuration
 was changed. Apple Home verification is separate from this source probe.
+
+## Flash restaurado y ruta de voz por verificar — 2026-11-16
+
+- Tapo C402 Cloud 1.0.2 está instalado. El Python habitual instalaba una versión de `python-kasa` sin `kasa.transports`, aunque `pip` informaba éxito. El plugin del Mac mini verificó el Python privado 3.11 con `pytapo 3.4.30` y `python-kasa 0.12.0`, reconectó los sensores y confirmó encendido y apagado de Luz blanca desde Camera.UI. Falta verificación desde Casa.
+- Las entidades conocidas de la C402 se obtienen por la API de control local: luz blanca, batería, carga, batería baja y sobrecalentamiento. Los controles opcionales dependen de lo que confirme el firmware: privacidad, LED, grabación de audio y configuración de detección. El altavoz requiere un canal de audio; el control de micrófono/grabación no es Talk.
+- Probes activos de Camera.UI con micrófono solicitado: las dos fuentes ONVIF de C120, el puente directo C402 y el RTSP de Wyze Patio Trasero (Pan V2) entregan video H.264 y PCMA/8 kHz hacia Camera.UI, pero `offers.backchannel` es nulo. Las detecciones históricas de PCMA de retorno en ambas Tapo no demuestran que una sesión actual pueda enviar voz ni que el altavoz la reproduzca.
+- Plan acordado: probar una ruta de altavoz separada `tapo://` en go2rtc en C120 y C402, una cámara a la vez, conservando las fuentes de video activas y confirmando sonido físico antes de enlazar Casa o Home Assistant. Para Wyze, verificar primero firmware DTLS e incorporación nativa `wyze://`. Considerar ingeniería inversa de la APK solo si hay una carencia concreta que no cubran go2rtc, las APIs locales o sus implementaciones abiertas.
+- Referencias: [Tapo en go2rtc](https://github.com/AlexxIT/go2rtc/blob/master/internal/tapo/README.md) y [Wyze en go2rtc](https://github.com/AlexxIT/go2rtc/blob/master/internal/wyze/README.md).
+
+### Prueba física C402
+
+La C402 reprodujo una frase por el altavoz durante una prueba con go2rtc aislado y una fuente nativa `tapo://`. El usuario confirmó que se oyó, con volumen bajo. La salida al altavoz negoció PCMA mono a 8 kHz y registró más de 160 paquetes. El video operativo de Camera.UI no se cambió. Este resultado valida el altavoz por la ruta nativa; falta conectarla al micrófono de Casa y al reproductor de Home Assistant.
+
+### Prueba física C120
+
+La C120 también reprodujo el clip de prueba por su altavoz con go2rtc aislado y una fuente nativa `tapo://`. go2rtc registró 163 paquetes durante el muestreo y el usuario confirmó que se oyó claro. Se conservó su fuente ONVIF para video. La integración de las rutas de altavoz con Casa y Home Assistant aún está pendiente.

@@ -9,10 +9,10 @@ export function dedicatedTalkbackUrl(cameraId: string, config?: string): string 
   if (typeof value !== 'string') throw new Error('Expected a local go2rtc RTSP URL');
   const url = new URL(value);
   if (url.protocol !== 'rtsp:' || url.hostname !== '127.0.0.1' || url.username || url.password ||
-      !/^\/[A-Za-z0-9_-]+$/.test(url.pathname) || url.search || url.hash) {
-    throw new Error('Use rtsp://127.0.0.1:<port>/<alias> without credentials or query parameters');
+      !/^\/[A-Za-z0-9_-]+$/.test(url.pathname) || (url.search && url.search !== '?backchannel=pcma') || url.hash) {
+    throw new Error('Use a loopback RTSP alias without credentials, optionally with ?backchannel=pcma');
   }
-  url.search = 'backchannel=1';
+  if (!url.search) url.search = 'backchannel=1';
   return url.href;
 }
 
@@ -36,7 +36,9 @@ export async function discoverDedicatedTalkback(candidate: string): Promise<stri
   if (alternate.protocol !== 'rtsp:' || !alternate.searchParams.has('backchannel')) return undefined;
   const mode = alternate.searchParams.get('backchannel');
   alternate.searchParams.set('backchannel', mode === '1' ? 'opus,pcma,pcmu' : '1');
-  for (const url of [candidate, alternate.href]) {
+  const pcma = new URL(candidate);
+  pcma.searchParams.set('backchannel', 'pcma');
+  for (const url of new Set([candidate, alternate.href, pcma.href])) {
     if (await verifyDedicatedTalkback(url).catch(() => false)) return url;
   }
   return undefined;

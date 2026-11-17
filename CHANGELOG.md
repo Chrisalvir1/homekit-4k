@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.58] — Talk nativo para Tapo
+
+- Permite seleccionar PCMA en las rutas RTSP dedicadas para que Casa use el altavoz Tapo por go2rtc.
+
 ## [0.6.57] — Reproductores de cámaras en Home Assistant
 
 - HOMEKIT 4K · Altavoces expone entidades media_player para las Vimtag y las Ring con altavoz Opus, con TTS y archivos de la biblioteca de Home Assistant.
