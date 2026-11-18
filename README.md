@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.61** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.62** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
@@ -20,6 +20,13 @@ prevents automatic republication. An unavailable/unknown source is retried with 
 **En v0.6.33:** se añadieron reintentos de grabación y recuperación de sesiones. La v0.6.34 corrige problemas detectados en esa recuperación; consulta el [changelog](CHANGELOG.md).
 
 La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintético y el paquete instalable de Camera.UI. El apagón con cámaras físicas, el guardado final en iCloud y AAC-ELD con el binario real de Camera.UI siguen pendientes de comprobación.
+
+
+## Actualización v0.6.62
+
+Compila con TypeScript 7.0.2 mediante alias explícito y conserva la API oficial de compatibilidad v6 que necesita el overlay local de HAP. Actualiza SDK/CLI Camera.UI y Werift; sustituye ESLint/typescript-eslint por Oxlint 1.94.0 y conserva las reglas de lint activas. Aísla TypeScript 5 para el cargador de la CLI. La auditoría completa de dependencias pasa sin vulnerabilidades conocidas. Alinea Node con 26.13.1 LTS y conserva pnpm 11.28.12 tras comprobar la instalación congelada. El harness H.264 funciona con VideoToolbox o libx264. [Notas de versión](docs/RELEASE_NOTES_0.6.62.md).
+
+**Requisito:** el host Camera.UI debe usar Node >=26.13.1 y <27 antes de instalar esta versión.
 
 
 ## Current behavior
@@ -41,9 +48,17 @@ La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintéti
 - Pairing identities and per-camera persistent settings are stored by the
   Camera.UI plugin runtime. Do not delete them when updating the package.
 
+## TypeScript toolchain
+
+Compilation and type checking use native TypeScript 7.0.2 (`typescript-7`).
+The `typescript` name resolves to `@typescript/typescript6` 6.0.2 so ESLint and
+the HAP overlay build retain the compiler API they require. Build/check scripts
+invoke `node_modules/typescript-7/bin/tsc` explicitly. Camera.UI CLI's `ts-import`
+keeps its own TypeScript 5.9.3 dependency through `.pnpmfile.cjs`.
+
 ## Requirements and installation
 
-The package declares Camera.UI >=2.3.0 and Node.js on the supported LTS lines ^22.18.0, ^24 or ^26. Starting with
+The package declares Camera.UI >=2.3.0 and Node.js >=26.13.1 <27 (LTS). The Camera.UI host must run this Node version before installing this dependency update. Starting with
 0.6.15, npm allows installation on macOS, Windows, and Linux on x64 or ARM64.
 The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
 Intel still need real-host validation before they can be called verified.

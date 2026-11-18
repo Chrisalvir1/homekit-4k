@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
 import { existsSync } from 'node:fs';
 import net from 'node:net';
@@ -732,6 +732,15 @@ test('AacEldToOpusTalkbackTranscoder decodes 24 kHz 480-sample AAC-ELD RTP into 
   if (!ffmpeg || !existsSync(ffmpeg)) {
     context.skip('Set HK4K_FFMPEG to Camera.UI FFmpeg binary for AAC-ELD talkback integration test.');
     return;
+  }
+  // A system FFmpeg fallback is not necessarily Camera.UI's AAC-ELD build.
+  // An explicitly supplied binary remains a strict integration requirement.
+  if (!process.env.HK4K_FFMPEG) {
+    const capabilities = spawnSync(ffmpeg, ['-hide_banner', '-h', 'encoder=libfdk_aac'], { encoding: 'utf8' });
+    if (capabilities.status !== 0 || !`${capabilities.stdout}${capabilities.stderr}`.includes('frame_length')) {
+      context.skip('System FFmpeg lacks the AAC-ELD frame_length option; provide Camera.UI FFmpeg through HK4K_FFMPEG.');
+      return;
+    }
   }
   const genUdp = createSocket('udp4');
   const genPackets: Buffer[] = [];

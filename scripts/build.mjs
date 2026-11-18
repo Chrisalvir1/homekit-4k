@@ -17,5 +17,5 @@ const audioManifestBase64 = audioManifestBytes.toString('base64');
 await mkdir(new URL('../src/generated/', import.meta.url), { recursive: true });
 await writeFile(new URL('../src/generated/build-info.ts', import.meta.url), `// Generated from package metadata; do not edit.\nexport const buildInfo = ${JSON.stringify(buildInfo, null, 2)} as const;\nexport const fixtureBuildInfo = ${JSON.stringify({ fixtureManifestSha256, fixtureManifestGitBlobId }, null, 2)} as const;\nexport const fixtureManifestBase64: string = [\n${fixtureManifestBase64.map(part => `  ${JSON.stringify(part)}`).join(',\n')}\n].join('');\nexport const audioFixtureManifestBase64: string = ${JSON.stringify(audioManifestBase64)};\n`);
 await rm(new URL('../dist/', import.meta.url), { recursive: true, force: true });
-execFileSync(process.execPath, ['node_modules/typescript/bin/tsc'], { stdio: 'inherit' });
+execFileSync(process.execPath, ['node_modules/typescript-7/bin/tsc'], { stdio: 'inherit' });
 console.log('Built HOMEKIT 4K', JSON.stringify(buildInfo));

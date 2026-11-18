@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.62] - 2026-11-17
+
+- Compila con TypeScript 7.0.2 mediante alias explícito y conserva la API oficial de compatibilidad v6 para el overlay local de HAP.
+- Actualiza SDK/CLI Camera.UI y Werift; sustituye ESLint/typescript-eslint por Oxlint 1.94.0, conserva las reglas de lint activas y elimina la ruta de desarrollo vulnerable de picomatch.
+- Aísla TypeScript 5 para el cargador de la CLI.
+- Alinea Node con 26.13.1 LTS. Conserva pnpm 11.28.12 tras comprobar la instalación congelada.
+- Hace que el harness de transcodificación H.264 use VideoToolbox o libx264 según el FFmpeg disponible.
+
 ## [0.6.61] — Talkback y media_player para Nooie IPC100D y límite de episodios HKSV3
 
 - **Soporte Nooie IPC100D (`src/nooie/`)**: integra talkback UDP en tiempo real para Casa y reproductor `media_player` en Home Assistant vía MQTT para reproducir TTS y clips de audio.
