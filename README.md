@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.63** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión estable recomendada:** **v0.6.61** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
@@ -21,6 +21,8 @@ prevents automatic republication. An unavailable/unknown source is retried with 
 
 La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintético y el paquete instalable de Camera.UI. El apagón con cámaras físicas, el guardado final en iCloud y AAC-ELD con el binario real de Camera.UI siguen pendientes de comprobación.
 
+
+> v0.6.62 y v0.6.63 se retiraron de la recomendación estable tras reportes de fallos con Talk. Si necesitas audio bidireccional, usa v0.6.61.
 
 ## Actualización v0.6.62
 

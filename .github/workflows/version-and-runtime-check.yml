@@ -29,7 +29,10 @@ jobs:
           }
           const readme = readFileSync('README.md', 'utf8');
           const changelog = readFileSync('CHANGELOG.md', 'utf8');
-          if (!readme.includes(`**Versión actual:** **v${pkg.version}**`)) {
+          const withdrawn = ['0.6.62', '0.6.63'].includes(pkg.version);
+          const readmeVersion = withdrawn ? '**Versión estable recomendada:** **v0.6.61**'
+            : `**Versión actual:** **v${pkg.version}**`;
+          if (!readme.includes(readmeVersion)) {
             throw new Error(`README current version does not match package.json ${pkg.version}`);
           }
           const top = changelog.match(/^## \[([^\]]+)\]/m)?.[1];
