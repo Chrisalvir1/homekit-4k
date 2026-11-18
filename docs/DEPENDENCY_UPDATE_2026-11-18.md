@@ -1,6 +1,6 @@
 # Actualización de dependencias — homekit-4 k
 
-Estado: cambios locales en chore/stable-dependencies-2026-11-18, preparados para revisión. No se crearon versiones nuevas ni se publicaron. Base: ba26444207bf5c73854e31d236186b6096b4b62f
+Estado: v0.6.62 publicada en GitHub y npm. Commit/tag: `b3bb290` / `v0.6.62`. Última versión npm: `0.6.62`. Base: `ba26444207bf5c73854e31d236186b6096b4b62f`.
 
 ## Cambios
 
