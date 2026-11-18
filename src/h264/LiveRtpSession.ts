@@ -1,4 +1,5 @@
 import type { VimtagTalkUrlProvider } from '../vimtag/VimtagSpeaker.ts';
+import { NooieTalkbackClient } from '../nooie/NooieSpeaker.ts';
 import { supportsDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createSocket, type Socket } from 'node:dgram';
@@ -429,6 +430,7 @@ export class CameraUiTalkbackSession {
       dedicatedRtspUrl?: string;
       vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
       acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
+      allowClearRtp?: boolean;
     },
   ) {
     if (this.audioSrtp && this.audioSrtp.key.length === 16 && this.audioSrtp.salt.length === 14) {
@@ -487,22 +489,28 @@ export class CameraUiTalkbackSession {
           if (this.closed) return;
           const { publisherUrl } = await vimtagTalkUrlProvider();
           if (this.closed) return;
+          const isNooie = /^nooie:/i.test(publisherUrl);
           const isRtdp = /^rtdp:/i.test(publisherUrl);
-          const client = isRtdp
-            ? new VimtagRtdpTalkbackClient(publisherUrl, {
-                sampleRate: 16_000,
+          const isAdts = isNooie || isRtdp;
+          const client = isNooie
+            ? new NooieTalkbackClient(publisherUrl, {
                 onDiagnostic: (_stage, msg) => this.report(msg),
               })
-            : new VimtagRtspTalkbackClient(publisherUrl, {
-                onDiagnostic: (_stage, msg) => this.report(msg),
-              });
+            : isRtdp
+              ? new VimtagRtdpTalkbackClient(publisherUrl, {
+                  sampleRate: 16_000,
+                  onDiagnostic: (_stage, msg) => this.report(msg),
+                })
+              : new VimtagRtspTalkbackClient(publisherUrl, {
+                  onDiagnostic: (_stage, msg) => this.report(msg),
+                });
           this.rtspClient = client;
           await client.start();
           if (this.closed) {
             await client.stop().catch(() => undefined);
             return;
           }
-          if (!this.srtp) {
+          if (!this.srtp && !this.sessionOptions?.allowClearRtp) {
             await client.stop().catch(() => undefined);
             this.rtspClient = undefined;
             this.releaseSpeaker?.();
@@ -516,9 +524,9 @@ export class CameraUiTalkbackSession {
             'aac',
             97,
             frameOrRtp => {
-              if (isRtdp && client instanceof VimtagRtdpTalkbackClient) {
+              if (isAdts && (client instanceof NooieTalkbackClient || client instanceof VimtagRtdpTalkbackClient)) {
                 if (frameOrRtp.length >= 7 && frameOrRtp[0] === 0xff && (frameOrRtp[1]! & 0xf0) === 0xf0) {
-                  this.sendToVimtagAdts(client, frameOrRtp);
+                  this.sendToAdts(client, frameOrRtp, isNooie ? 'Nooie' : 'Vimtag RTDP');
                 } else {
                   this.sendToRtsp(client, frameOrRtp);
                 }
@@ -527,7 +535,7 @@ export class CameraUiTalkbackSession {
               }
             },
             16_000,
-            isRtdp ? 'adts' : 'rtp',
+            isAdts ? 'adts' : 'rtp',
           );
           if (this.closed) {
             await this.close();
@@ -535,9 +543,11 @@ export class CameraUiTalkbackSession {
           }
           this.ready = true;
           this.report(
-            isRtdp
-              ? `h264-talkback-vimtag-ready: codec=${codec} decoder=aac/adts clock=16000 transport=vimtag-rtdp`
-              : `h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`,
+            isNooie
+              ? `h264-talkback-nooie-ready: codec=${codec} decoder=aac/adts clock=16000 transport=nooie-webrtc`
+              : isRtdp
+                ? `h264-talkback-vimtag-ready: codec=${codec} decoder=aac/adts clock=16000 transport=vimtag-rtdp`
+                : `h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`,
           );
           return;
         } catch (error) {
@@ -739,11 +749,17 @@ export class CameraUiTalkbackSession {
     return parts.join(' ');
   }
 
-  private sendToVimtagAdts(client: VimtagRtdpTalkbackClient, adtsFrame: Buffer): void {
+  private sendToAdts(client: { sendAdtsFrame(frame: Buffer): boolean }, adtsFrame: Buffer, label: string): void {
     if (this.closed) return;
-    if (!client.sendAdtsFrame(adtsFrame) && !this.sendErrorReported) {
+    if (client.sendAdtsFrame(adtsFrame)) {
+      this.transcodedPackets += 1;
+      this.rtspOutputPackets += 1;
+      this.rtspOutputBytes += adtsFrame.length;
+      return;
+    }
+    if (!this.sendErrorReported) {
       this.sendErrorReported = true;
-      this.report('h264-talkback-send-failed', new Error('Vimtag RTDP talkback failed sending AAC-ADTS frame'));
+      this.report('h264-talkback-send-failed', new Error(`${label} talkback failed sending AAC-ADTS frame`));
     }
   }
 

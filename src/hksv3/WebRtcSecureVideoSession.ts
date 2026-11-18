@@ -2,6 +2,8 @@ import { networkInterfaces } from 'node:os';
 import type { CameraDeviceSource, RtpPacket, RtpSession } from '@camera.ui/sdk';
 import { MediaStreamTrack, RtpHeader, RtpPacket as WeriftRtpPacket, RTCPeerConnection, RTCRtpCodecParameters } from 'werift';
 import type { OpusRtpTranscoderPort } from './OpusRtpTranscoder.ts';
+import type { VimtagTalkUrlProvider } from '../vimtag/VimtagSpeaker.ts';
+import { CameraUiTalkbackSession } from '../h264/LiveRtpSession.ts';
 import { HomeKitSFrameCipher, HomeKitSFrameSession, HomeKitSFrameSuite, decodeSFrameHeader,
   deriveHomeKitSFrameStreamBaseKey } from './SFrame.ts';
 import { SFrameRtpDepacketizer, SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
@@ -20,6 +22,8 @@ export interface WebRtcSessionOptions {
   /** Controller preference retained for diagnostics. HKSV3 send media always carries the sender SFrame key. */
   sframeEnabled?: boolean;
   backchannelAvailable?: boolean;
+  vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
+  acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
   audioTranscoderFactory?: (onPacket: (packet: Buffer) => void, onError: (error: Error) => void) => OpusRtpTranscoderPort;
 }
 
@@ -116,6 +120,7 @@ export class WebRtcSecureVideoSession {
   private readonly candidates: WebRtcIceCandidate[] = [];
   private stream: RtpSession | undefined;
   private audioTranscoder: OpusRtpTranscoderPort | undefined;
+  private talkback: CameraUiTalkbackSession | undefined;
   private readonly disposers: Array<() => void> = [];
   private readonly videoPacketizer: SFrameRtpPacketizer;
   private readonly audioPacketizer: SFrameRtpPacketizer;
@@ -143,7 +148,7 @@ export class WebRtcSecureVideoSession {
     // Treating that preference as a bypass made this path forward raw HEVC/Opus RTP
     // and diverged from the reference transport. This does not transcode video.
     this.sframeEnabled = true;
-    this.backchannelAvailable = (options.backchannelAvailable ?? !!source.backchannelAudioCodec) && !source.backchannelDisabled;
+    this.backchannelAvailable = (options.backchannelAvailable ?? (!!source.backchannelAudioCodec || !!options.vimtagTalkUrlProvider)) && !source.backchannelDisabled;
     this.sframe = new HomeKitSFrameSession();
     const bindIpv4 = options.iceInterfaceAddress ?? resolveLanIpv4Address();
     this.pc = new RTCPeerConnection({
@@ -298,6 +303,10 @@ export class WebRtcSecureVideoSession {
       }
       const payload = cipher.decrypt(ciphertext);
       const clear = new WeriftRtpPacket(new RtpHeader({ ...packet.header, payloadType: AUDIO_PT }), payload).serialize();
+      if (this.talkback) {
+        this.talkback.sendAudio(clear);
+        return;
+      }
       void this.stream.sendAudioPacket(clear).catch(error => this.report('microphone-backchannel-send', toError(error)));
     } catch (error) { this.report('microphone-sframe-decrypt', toError(error)); }
   }
@@ -314,6 +323,8 @@ export class WebRtcSecureVideoSession {
       audioInputPackets: this.audioInputPackets, audioOutputPackets: this.audioOutputPackets,
     });
     for (const dispose of this.disposers.splice(0)) { try { dispose(); } catch (error) { this.report('unsubscribe', toError(error)); } }
+    if (this.talkback) { const talkback = this.talkback; this.talkback = undefined;
+      await talkback.close().catch(error => this.report('talkback-cleanup', toError(error))); }
     if (this.stream) { const stream = this.stream; this.stream = undefined; await stream.stop().catch(error => this.report('source-cleanup', toError(error))); }
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
       await transcoder.close().catch(error => this.report('audio-transcoder-cleanup', toError(error))); }
@@ -417,11 +428,31 @@ export class WebRtcSecureVideoSession {
         },
       });
       if (this.backchannelAvailable) {
-        try {
-          await stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT, clockRate: 48_000, channels: 1 });
-          if (stream.hasBackchannel === false) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
-          this.reportInfo('microphone-backchannel-ready', { cameraCodec: this.source.backchannelAudioCodec });
-        } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
+        if (this.options.vimtagTalkUrlProvider) {
+          try {
+            const talkback = new CameraUiTalkbackSession(
+              this.source,
+              (msg, err) => this.report(msg, err),
+              undefined,
+              undefined,
+              undefined,
+              {
+                vimtagTalkUrlProvider: this.options.vimtagTalkUrlProvider,
+                ...(this.options.acquireSpeakerForTalk ? { acquireSpeakerForTalk: this.options.acquireSpeakerForTalk } : {}),
+                allowClearRtp: true,
+              },
+            );
+            this.talkback = talkback;
+            await talkback.start(AUDIO_PT, 48, 'OPUS');
+            this.reportInfo('microphone-backchannel-ready', { cameraCodec: 'external-talk-provider' });
+          } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
+        } else {
+          try {
+            await stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT, clockRate: 48_000, channels: 1 });
+            if (stream.hasBackchannel === false) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
+            this.reportInfo('microphone-backchannel-ready', { cameraCodec: this.source.backchannelAudioCodec });
+          } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
+        }
       }
       if (this.closed) return;
       this.reportInfo('source-started', {});

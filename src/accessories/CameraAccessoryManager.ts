@@ -1,5 +1,6 @@
 import { normalizeSpeakerAudio, SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
 import { RingMediaSpeaker } from '../audio/RingMediaSpeaker.ts';
+import { isNooieCamera, NooieSpeaker, resolveNooieControlEndpoint } from '../nooie/NooieSpeaker.ts';
 import { VimtagSpeaker } from '../vimtag/VimtagSpeaker.ts';
 import { isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
 import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
@@ -50,6 +51,9 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
+  completedMotionEventIds: Set<string>;
+  motionEpisodeMaxTimer?: ReturnType<typeof setTimeout>;
+  hostSensorCapped?: boolean;
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
@@ -60,6 +64,7 @@ interface LiveAccessory {
   vimtagLight?: boolean;
   vimtagSpeaker?: VimtagSpeaker;
   ringSpeaker?: RingMediaSpeaker;
+  nooieSpeaker?: NooieSpeaker;
   vimtagLightPending?: boolean;
 }
 
@@ -770,18 +775,20 @@ export class CameraAccessoryManager {
   }
 
   speakerMediaCameras(): string[] {
-    return [...this.live.values()].filter(live => (live.vimtagSpeaker || live.ringSpeaker) && this.statuses.get(live.cameraId)?.published)
+    return [...this.live.values()].filter(live =>
+      (live.vimtagSpeaker || live.ringSpeaker || live.nooieSpeaker?.isMediaPlayerEnabled()) &&
+      this.statuses.get(live.cameraId)?.published)
       .map(live => live.cameraId);
   }
 
   async playSpeakerMedia(cameraId: string, bytes: Buffer, onPlaying: () => void): Promise<boolean> {
     const live = this.live.get(cameraId);
-    return await (live?.vimtagSpeaker ?? live?.ringSpeaker)?.playMedia(() => normalizeSpeakerAudio(bytes, 120), onPlaying) ?? false;
+    return await (live?.vimtagSpeaker ?? live?.ringSpeaker ?? live?.nooieSpeaker)?.playMedia(() => normalizeSpeakerAudio(bytes, 120), onPlaying) ?? false;
   }
 
   async stopSpeakerMedia(cameraId: string): Promise<void> {
     const live = this.live.get(cameraId);
-    await (live?.vimtagSpeaker ?? live?.ringSpeaker)?.stopMedia();
+    await (live?.vimtagSpeaker ?? live?.ringSpeaker ?? live?.nooieSpeaker)?.stopMedia();
   }
 
   async playSpeakerAlert(cameraId: string): Promise<void> {
@@ -866,7 +873,21 @@ export class CameraAccessoryManager {
       ? await this.resolveVimtagFeatures(camera).catch(() => undefined)
       : undefined;
     const vimtagSpeaker = vimtagFeatures?.requestTalkUrl ? new VimtagSpeaker(vimtagFeatures.requestTalkUrl, () => this.speakerAlertAudio(cameraId).read()) : undefined;
-    const vimtagTalkUrlProvider = vimtagSpeaker?.requestTalkUrl;
+    const initialNooieEndpoint = isNooieCamera(camera)
+      ? await resolveNooieControlEndpoint(camera).catch(() => undefined)
+      : undefined;
+    let latestNooieMediaEnabled = initialNooieEndpoint?.entry?.speakerMediaEnabled !== false;
+    const nooieSpeaker = initialNooieEndpoint
+      ? new NooieSpeaker(
+          async () => {
+            const current = await resolveNooieControlEndpoint(camera).catch(() => undefined);
+            if (current?.entry) latestNooieMediaEnabled = current.entry.speakerMediaEnabled !== false;
+            return current?.talkUrl ?? initialNooieEndpoint.talkUrl;
+          },
+          () => latestNooieMediaEnabled && process.env.NOOIE_DISABLE_MEDIA_PLAYER !== '1',
+        )
+      : undefined;
+    const vimtagTalkUrlProvider = vimtagSpeaker?.requestTalkUrl ?? nooieSpeaker?.requestTalkUrl;
     const isRing = /\bring\b/iu.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`);
     const ringSpeaker = isRing && backchannel.supported && !backchannel.disabled &&
       backchannel.codec?.toLowerCase() === 'opus' && typeof source.generateRTSPUrl === 'function'
@@ -950,8 +971,10 @@ export class CameraAccessoryManager {
           cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
           errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
         undefined, defaultTier,
-        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError),
-        secureBackchannel.supported);
+        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError, directCameraRtspUrl),
+        secureBackchannel.supported || !!vimtagTalkUrlProvider,
+        vimtagTalkUrlProvider,
+        ringSpeaker?.acquire);
       const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
@@ -1132,8 +1155,9 @@ export class CameraAccessoryManager {
     const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
-      videoMode, inspection, vimtagSpeaker, ringSpeaker,
-      sensorSubscriptions: [], activeMotionEvents: new Set(), boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
+      videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
+      sensorSubscriptions: [], activeMotionEvents: new Set(), completedMotionEventIds: new Set(),
+      boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
       const recorder = recordingDelegate;
@@ -1183,12 +1207,20 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
-      if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
-      if (type !== 'end' && event.state !== 'ended') {
-        const categories = detectionCategories(event);
-        if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
-          message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
+      const eventKey = event.id || 'unidentified-camera-event';
+      if (type === 'end' || event.state === 'ended') {
+        if (event.id) live.completedMotionEventIds.delete(event.id);
+        else live.completedMotionEventIds.clear();
+        if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
+        this.updateMotionState(live, runtime, cameraId);
+        return;
       }
+      if (type === 'start') live.completedMotionEventIds.delete(eventKey);
+      if (live.completedMotionEventIds.has(eventKey)) return;
+      if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
+      const categories = detectionCategories(event);
+      if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
+        message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
       this.updateMotionState(live, runtime, cameraId);
     }));
     this.live.set(cameraId, live);
@@ -1222,7 +1254,7 @@ export class CameraAccessoryManager {
               : `Enabled the ${videoMode} recording-audio default after migration`, details: { policyVersion: recordingAudioPolicyVersion } });
       }
       this.refreshStatus(cameraId);
-      if (vimtagSpeaker || ringSpeaker) for (const listener of this.speakerListeners) listener();
+      if (vimtagSpeaker || ringSpeaker || nooieSpeaker) for (const listener of this.speakerListeners) listener();
       try {
         const pairing = await this.pairing(cameraId);
         if (pairing) {
@@ -1351,9 +1383,31 @@ export class CameraAccessoryManager {
     if (!live.controller?.motionService) return;
     const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
       .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
-    const isMotion = live.activeMotionEvents.size > 0 || hostSensorsDetected;
-    if (isMotion && live.motionReleaseTimer) {
-      clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined;
+    if (!hostSensorsDetected) live.hostSensorCapped = false;
+    const isMotion = live.activeMotionEvents.size > 0 || (hostSensorsDetected && !live.hostSensorCapped);
+    if (isMotion) {
+      if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
+      if (!live.motionEpisodeMaxTimer) {
+        live.motionEpisodeMaxTimer = setTimeout(() => {
+          live.motionEpisodeMaxTimer = undefined;
+          for (const activeId of live.activeMotionEvents) {
+            if (live.completedMotionEventIds.size >= 64) {
+              const oldest = live.completedMotionEventIds.values().next().value;
+              if (oldest !== undefined) live.completedMotionEventIds.delete(oldest);
+            }
+            live.completedMotionEventIds.add(activeId);
+          }
+          live.activeMotionEvents.clear();
+          live.hostSensorCapped = true;
+          if (!this.closed && this.live.get(cameraId) === live) {
+            this.updateMotionState(live, hap, cameraId);
+          }
+        }, 45_000);
+        live.motionEpisodeMaxTimer.unref?.();
+      }
+    } else if (live.motionEpisodeMaxTimer) {
+      clearTimeout(live.motionEpisodeMaxTimer);
+      live.motionEpisodeMaxTimer = undefined;
     }
     if (live.motionActive === isMotion) return;
     // HAP can batch notifications: an SDK start/end in the same tick must
@@ -1553,13 +1607,15 @@ export class CameraAccessoryManager {
     if (!live) return;
     live.cachedQr = undefined;
     this.live.delete(cameraId);
-    if (live.vimtagSpeaker || live.ringSpeaker) for (const listener of this.speakerListeners) listener();
+    if (live.vimtagSpeaker || live.ringSpeaker || live.nooieSpeaker) for (const listener of this.speakerListeners) listener();
     await this.disposeLive(live);
     this.refreshStatus(cameraId);
   }
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
+    if (live.motionEpisodeMaxTimer) { clearTimeout(live.motionEpisodeMaxTimer); live.motionEpisodeMaxTimer = undefined; }
+    live.completedMotionEventIds.clear();
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
     const attempt = async (stage: string, close: () => void | Promise<void>) => {
@@ -1572,6 +1628,7 @@ export class CameraAccessoryManager {
       (live.accessory.controllerStorage as unknown as { save?: () => void } | undefined)?.save?.());
     await attempt('speaker-alert-close', () => live.vimtagSpeaker?.close());
     await attempt('ring-speaker-close', () => live.ringSpeaker?.close());
+    await attempt('nooie-speaker-close', () => live.nooieSpeaker?.close());
     await attempt('recording-close', () => live.recordingDelegate?.close());
     await attempt('webrtc-close', () => live.webRtcDelegate?.close());
     await attempt('live-close', () => live.delegate.close());

@@ -3,6 +3,7 @@ import type {
   WebRTCUpdateSessionRequest, WebRTCSolicitOfferRequest,
 } from '@homebridge/hap-nodejs';
 import type { CameraDeviceSource } from '@camera.ui/sdk';
+import type { VimtagTalkUrlProvider } from '../vimtag/VimtagSpeaker.ts';
 import { WebRtcSecureVideoSession, type WebRtcSessionOptions } from './WebRtcSecureVideoSession.ts';
 
 export interface WebRtcSessionPort {
@@ -24,7 +25,9 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
     private readonly factory: WebRtcSessionFactory = (source, report, options) => new WebRtcSecureVideoSession(source, report, options),
     private readonly defaultTier?: { width: number; height: number; frameRate: number; peakBitrate: number },
     private readonly audioTranscoderFactory?: WebRtcSessionOptions['audioTranscoderFactory'],
-    private readonly backchannelAvailable?: boolean) {
+    private readonly backchannelAvailable?: boolean,
+    private readonly vimtagTalkUrlProvider?: VimtagTalkUrlProvider,
+    private readonly acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>) {
     if (!Number.isSafeInteger(maxSessions) || maxSessions < 1 || maxSessions > 16) throw new RangeError('Invalid WebRTC session limit');
   }
 
@@ -36,7 +39,9 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       if (!request.sessionIdentifier || this.sessions.has(request.sessionIdentifier)) throw new Error('Duplicate WebRTC session identifier');
       if (this.sessions.size >= this.maxSessions) throw new Error('WebRTC session capacity reached');
       const session = this.factory(this.source, (stage, error, details) => this.report(stage, error, request.sessionIdentifier, details),
-        { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory, backchannelAvailable: this.backchannelAvailable });
+        { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory,
+          backchannelAvailable: this.backchannelAvailable, vimtagTalkUrlProvider: this.vimtagTalkUrlProvider,
+          acquireSpeakerForTalk: this.acquireSpeakerForTalk });
       this.sessions.set(request.sessionIdentifier, session);
       created = true;
       const offer = await session.createOffer();

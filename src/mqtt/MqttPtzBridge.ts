@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { connect, type IClientOptions, type MqttClient } from 'mqtt';
 import type { SensorLike } from '@camera.ui/sdk';
 import type { CameraAccessoryManager } from '../accessories/CameraAccessoryManager.ts';
@@ -6,6 +7,7 @@ import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import { mapCameraUiSensor, parseMqttEntityCommand, readMqttEntityState, type CameraUiMqttEntity } from './MqttEntityMapper.ts';
 import { maxSpeakerMediaBytes } from '../vimtag/SpeakerAlertAudioStore.ts';
+import { NooieMqttExporter, type NooieMqttTransport } from '../nooie/NooieMqttExporter.ts';
 import { MqttSettingsStore, type MqttSettings } from './MqttSettingsStore.ts';
 
 export interface MqttBridgeStatus {
@@ -58,10 +60,15 @@ export class MqttPtzBridge {
   private discoveryReconciliation?: { client: MqttClient; promise: Promise<void> };
   private readonly sensorSubscriptions = new Map<string, { sensor: SensorLike; subscriptions: Array<{ dispose(): void }> }>();
   private currentEntities = new Map<string, CameraUiMqttEntity>();
+  private readonly nooieExporter: NooieMqttExporter;
 
   constructor(private readonly host: CameraUiAdapter, private readonly accessories: CameraAccessoryManager,
-    private readonly diagnostics: Diagnostics, storagePath: string, private readonly connectClient: typeof connect = connect) {
+    private readonly diagnostics: Diagnostics, storagePath: string, private readonly connectClient: typeof connect = connect,
+    nooieExporter?: NooieMqttExporter) {
     this.settings = new MqttSettingsStore(storagePath);
+    this.nooieExporter = nooieExporter ?? new NooieMqttExporter(
+      connectClient === connect ? undefined : join(storagePath, 'nooie-cameras.json'),
+    );
     this.speakerListener = accessories.onSpeakerAlertsChanged?.(() => {
       const pending = this.discoveryReconciliation?.promise ?? Promise.resolve();
       void pending.catch(() => undefined).then(() => this.refresh());
@@ -110,6 +117,7 @@ export class MqttPtzBridge {
         client.subscribe(`${settings.baseTopic}/entities/+/set`, { qos: 0, rap: true }, error => {
           if (error) this.markFailure('MQTT entity command subscription failed');
         });
+        this.nooieExporter.start(this.nooieTransport(client), settings.discoveryPrefix);
       });
       client.on('reconnect', () => { if (generation === this.generation) this.connected = false; });
       client.on('close', () => { if (generation === this.generation) this.connected = false; });
@@ -118,7 +126,9 @@ export class MqttPtzBridge {
         if (generation !== this.generation || packet.retain) return;
         const command = topic.startsWith(`${settings.baseTopic}/media/`)
           ? this.onMediaCommand(client, settings.baseTopic, topic, payload)
-          : this.onMessage(topic, payload.toString('utf8'), settings);
+          : topic.startsWith('nooie_bridge/')
+            ? this.nooieExporter.handleCommand(topic, payload.toString('utf8'), this.nooieTransport(client), settings.discoveryPrefix).then(() => undefined)
+            : this.onMessage(topic, payload.toString('utf8'), settings);
         void command.catch(() => this.markCommandFailure());
       });
     } catch {
@@ -276,6 +286,9 @@ export class MqttPtzBridge {
         await this.publish(client, `${settings.baseTopic}/media/${id}/state`, this.mediaStates.get(id) ?? 'idle', true);
       }
     }
+    if (!settings.speakerAlertsOnly) {
+      await this.nooieExporter.sync(this.nooieTransport(client), settings.discoveryPrefix);
+    }
     await this.settings.update({ discoveryIds: [...currentIds] });
     this.ptzSwitches = liveCameras.length;
     if (buttons.size !== previousSpeakerButtons.size || [...buttons.keys()].some(id => !previousSpeakerButtons.has(id))) {
@@ -395,12 +408,28 @@ export class MqttPtzBridge {
     await new Promise<void>((resolve, reject) => client.publish(topic, payload, { qos: 0, retain }, error => error ? reject(error) : resolve()));
   }
 
+  private nooieTransport(client: MqttClient): NooieMqttTransport {
+    return {
+      isConnected: () => this.client === client && this.connected,
+      publish: (topic, payload, retain) => this.publish(client, topic, payload, retain),
+      subscribe: topic => {
+        client.subscribe(topic, { qos: 0, rap: true }, error => {
+          if (error) this.markFailure('MQTT Nooie command subscription failed');
+        });
+      },
+    };
+  }
+
   private async stopClient(): Promise<void> {
+    this.nooieExporter.stopTimer();
     const client = this.client;
     this.client = undefined; this.connected = false; this.ptzSwitches = 0;
     if (!client) return;
     const settings = this.activeSettings;
-    if (settings && client.connected) await this.publish(client, `${settings.baseTopic}/status`, 'offline', true).catch(() => undefined);
+    if (settings && client.connected) {
+      await this.publish(client, `${settings.baseTopic}/status`, 'offline', true).catch(() => undefined);
+      await this.publish(client, 'nooie_bridge/account/availability', 'offline', true).catch(() => undefined);
+    }
     await new Promise<void>(resolve => client.end(true, () => resolve()));
     this.activeSettings = undefined;
   }

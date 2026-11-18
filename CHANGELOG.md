@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.61] — Talkback y media_player para Nooie IPC100D y límite de episodios HKSV3
+
+- **Soporte Nooie IPC100D (`src/nooie/`)**: integra talkback UDP en tiempo real para Casa y reproductor `media_player` en Home Assistant vía MQTT para reproducir TTS y clips de audio.
+- **Puente MQTT y descubrimiento (`MqttPtzBridge.ts`)**: amplía las entidades de altavoz/estado para dispositivos Nooie configurados junto con las cámaras Vimtag y Ring.
+- **Límite de episodios HKSV3 (`CameraAccessoryManager.ts`)**: acota a 45 s los episodios continuos de movimiento para evitar grabaciones colgadas y cerrar los clips en Casa correctamente.
+
 ## [0.6.60] — Publicación del diagnóstico de talkback
 
 - Incluye las métricas agregadas del talkback Tapo para distinguir paquetes HAP recibidos, PCMA enviados y nivel de audio observado durante una sesión.
