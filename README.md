@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.6.62** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.6.63** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
@@ -26,7 +26,7 @@ La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintéti
 
 Compila con TypeScript 7.0.2 mediante alias explícito y conserva la API oficial de compatibilidad v6 que necesita el overlay local de HAP. Actualiza SDK/CLI Camera.UI y Werift; sustituye ESLint/typescript-eslint por Oxlint 1.94.0 y conserva las reglas de lint activas. Aísla TypeScript 5 para el cargador de la CLI. La auditoría completa de dependencias pasa sin vulnerabilidades conocidas. Alinea Node con 26.13.1 LTS y conserva pnpm 11.28.12 tras comprobar la instalación congelada. El harness H.264 funciona con VideoToolbox o libx264. [Notas de versión](docs/RELEASE_NOTES_0.6.62.md).
 
-**Requisito:** el host Camera.UI debe usar Node >=26.13.1 y <27 antes de instalar esta versión.
+**Compatibilidad de v0.6.63:** Camera.UI 2.3.0 o posterior con Node 24 LTS desde 24.22.2 o Node 26 LTS desde 26.13.1.
 
 
 ## Current behavior
@@ -58,7 +58,7 @@ keeps its own TypeScript 5.9.3 dependency through `.pnpmfile.cjs`.
 
 ## Requirements and installation
 
-The package declares Camera.UI >=2.3.0 and Node.js >=26.13.1 <27 (LTS). The Camera.UI host must run this Node version before installing this dependency update. Starting with
+The package supports Camera.UI >=2.3.0 with Node.js ^24.22.2 or >=26.13.1 <27. Starting with
 0.6.15, npm allows installation on macOS, Windows, and Linux on x64 or ARM64.
 The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
 Intel still need real-host validation before they can be called verified.

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.63] - 2026-11-18
+
+- Restaura la compatibilidad de Camera.UI con Node 24 LTS desde 24.22.2 y conserva Node 26 desde 26.13.1.
+- Comprueba la compilación y el paquete instalable en ambas ramas de Node.
+
 ## [0.6.62] - 2026-11-17
 
 - Compila con TypeScript 7.0.2 mediante alias explícito y conserva la API oficial de compatibilidad v6 para el overlay local de HAP.

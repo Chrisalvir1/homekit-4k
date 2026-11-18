@@ -24,7 +24,7 @@ jobs:
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
           const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
-          if (pkg.engines?.node !== '>=26.13.1 <27') {
+          if (pkg.engines?.node !== '^24.22.2 || >=26.13.1 <27') {
             throw new Error(`Unexpected Node engine: ${pkg.engines?.node}`);
           }
           const readme = readFileSync('README.md', 'utf8');
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['26.13.1']
+        node: ['24.22.2', '24.22.3', '26.13.1']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: pnpm/action-setup@v6.1.1
