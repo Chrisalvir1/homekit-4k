@@ -16,6 +16,17 @@ function run(args, label) {
   return result.stdout;
 }
 
+const encoderInventory = spawnSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' });
+if (encoderInventory.error || encoderInventory.status !== 0) {
+  throw new Error(`cannot inspect ${ffmpeg} encoders: ${encoderInventory.error?.message ?? encoderInventory.stderr.slice(-1200)}`);
+}
+const availableEncoders = `${encoderInventory.stdout}${encoderInventory.stderr}`;
+const encoder = availableEncoders.includes('h264_videotoolbox') ? 'h264_videotoolbox'
+  : availableEncoders.includes('libx264') ? 'libx264' : undefined;
+if (!encoder) throw new Error(`${ffmpeg} must provide h264_videotoolbox or libx264 for the controlled H.264 transcode test`);
+const softwareEncoderOptions = encoder === 'libx264'
+  ? ['-preset', 'ultrafast', '-tune', 'zerolatency', '-x264-params', 'scenecut=0'] : [];
+
 function frameHashes(file) {
   const text = run(['-hide_banner', '-v', 'error', '-i', file, '-map', '0:v:0', '-c:v', 'copy',
     '-f', 'framehash', '-hash', 'sha256', '-'], `inspect packet hashes for ${file}`);
@@ -37,10 +48,10 @@ try {
   const input = join(scratch, 'input-h264-1080p.mp4');
   const output = join(scratch, 'output-h264-720p-transcoded.mp4');
   run(['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30',
-    '-t', '3', '-an', '-c:v', 'h264_videotoolbox', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
+    '-t', '3', '-an', '-c:v', encoder, ...softwareEncoderOptions, '-pix_fmt', 'yuv420p', '-profile:v', 'high',
     '-level:v', '4.0', '-r', '30', '-g', '30', '-b:v', '6000k', input], 'generate H.264 1080p source');
   run(['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-map', '0:v:0', '-vf', 'scale=1280:720:flags=bicubic',
-    '-an', '-c:v', 'h264_videotoolbox', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level:v', '3.1',
+    '-an', '-c:v', encoder, ...softwareEncoderOptions, '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level:v', '3.1',
     '-r', '30', '-g', '30', '-b:v', '2500k', output], 'controlled H.264 1080p-to-720p transcode');
   const inputPackets = frameHashes(input); const outputPackets = frameHashes(output);
   const sourceCounts = new Map();
@@ -62,7 +73,7 @@ try {
   ], sessionId);
   if (result.mode !== 'VIDEO_TRANSCODING') throw new Error(`Expected VIDEO_TRANSCODING, received ${result.mode}`);
   process.stdout.write(`${JSON.stringify({ kind: 'HARNESS_CONTROLLED_TRANSCODE', ffmpeg, source: 'H.264 1920x1080 30fps',
-    output: 'H.264 1280x720 30fps', inputPackets: inputPackets.length, outputPackets: outputPackets.length,
+    output: 'H.264 1280x720 30fps', encoder, inputPackets: inputPackets.length, outputPackets: outputPackets.length,
     matchedPackets, inputSequenceDigest: sequenceDigest(inputPackets), outputSequenceDigest: sequenceDigest(outputPackets),
     classification: result.mode, trace: 'ENCODER', mediaFilesRemoved: true }, null, 2)}\n`);
 } finally {
