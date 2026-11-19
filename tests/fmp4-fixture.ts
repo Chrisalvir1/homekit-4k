@@ -4,14 +4,16 @@ function box(type: string, body: Buffer): Buffer {
 function fullBox(type: string, flags: number, body: Buffer, version = 0): Buffer {
   const header = Buffer.alloc(4); header[0] = version; header.writeUIntBE(flags, 1, 3); return box(type, Buffer.concat([header, body]));
 }
-export function makeFmp4Init(): Buffer {
+export function makeFmp4Init(codec: 'h264' | 'hevc' = 'h264'): Buffer {
   const ftyp = box('ftyp', Buffer.from('isom\0\0\0\0isomiso6', 'binary'));
   const tkhd = fullBox('tkhd', 7, Buffer.concat([Buffer.alloc(8), Buffer.from([0, 0, 0, 1]), Buffer.alloc(12)]));
   const mdhd = fullBox('mdhd', 0, Buffer.concat([Buffer.alloc(8), Buffer.from([0, 0, 3, 0]), Buffer.alloc(8)]));
   const hdlr = fullBox('hdlr', 0, Buffer.concat([Buffer.alloc(4), Buffer.from('vide'), Buffer.alloc(12)]));
   const avcC = box('avcC', Buffer.from([1, 0x64, 0, 0x1f, 0xff, 0xe1, 0, 2, 0x67, 0x64, 1, 0, 1, 0x68]));
   const visualEntry = Buffer.alloc(78); visualEntry.writeUInt16BE(1920, 24); visualEntry.writeUInt16BE(1080, 26);
-  const sampleEntry = box('avc1', Buffer.concat([visualEntry, avcC]));
+  const hvcc = Buffer.alloc(22); hvcc[0] = 1; hvcc[21] = 3;
+  const sampleEntry = codec === 'hevc' ? box('hvc1', Buffer.concat([visualEntry, box('hvcC', hvcc)]))
+    : box('avc1', Buffer.concat([visualEntry, avcC]));
   const stsd = fullBox('stsd', 0, Buffer.concat([Buffer.from([0, 0, 0, 1]), sampleEntry]));
   const trak = box('trak', Buffer.concat([tkhd, box('mdia', Buffer.concat([mdhd, hdlr, box('minf', box('stbl', stsd))]))]));
   const trex = fullBox('trex', 0, Buffer.concat([Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, 1]), Buffer.from([0, 0, 0, 4]), Buffer.alloc(4)]));

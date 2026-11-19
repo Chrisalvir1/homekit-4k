@@ -204,3 +204,41 @@ test('MQTT bridge does not advertise patrol from native Camera.UI presets withou
     await bridge.close();
   } finally { await t.close(); }
 });
+
+test('MQTT close shares an in-flight disconnect and prevents reconnection', { timeout: 2000 }, async () => {
+  const t = await temporary();
+  const clients: FakeMqttClient[] = [];
+  let announceDisconnect!: () => void;
+  let completeDisconnect = () => {};
+  const disconnecting = new Promise<void>(resolve => { announceDisconnect = resolve; });
+  const injectedConnect = (() => {
+    const client = new FakeMqttClient();
+    clients.push(client);
+    client.end = (_force, callback) => {
+      announceDisconnect();
+      completeDisconnect = () => { client.ended = true; callback?.(); };
+    };
+    return client;
+  }) as unknown as typeof mqttConnect;
+  const cameraUi = { allSensors: () => [] } as unknown as CameraUiAdapter;
+  const accessories = { onPtzPatrolStateChanged: () => () => {} } as unknown as CameraAccessoryManager;
+  const bridge = new MqttPtzBridge(cameraUi, accessories, new Diagnostics(), t.root, injectedConnect);
+  try {
+    await bridge.configure({ host: '127.0.0.1' });
+    const reconfiguring = bridge.configure({}, false);
+    await disconnecting;
+    let closed = false;
+    const closing = bridge.close().then(() => { closed = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closed, false);
+    completeDisconnect();
+    await Promise.all([reconfiguring, closing]);
+    await bridge.configure({}, false);
+    assert.equal(clients.length, 1);
+    assert.equal(clients[0]?.ended, true);
+  } finally {
+    completeDisconnect();
+    await bridge.close();
+    await t.close();
+  }
+});

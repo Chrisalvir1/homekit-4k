@@ -70,7 +70,10 @@ export default class HomeKit4K extends BasePlugin {
   }
   override get storageSchema(): JsonSchema[] { return adminSchema(this.admin, this.diagnostics, this.storage); }
   async configureCameras(cameras: CameraDevice[]): Promise<void> {
-    for (const camera of cameras) await this.onCameraAdded(camera);
+    for (const camera of cameras) {
+      try { await this.onCameraAdded(camera); }
+      catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'core', stage: 'configure-camera' }); }
+    }
   }
   async onCameraAdded(camera: CameraDevice): Promise<void> {
     if (this.stopping) return;

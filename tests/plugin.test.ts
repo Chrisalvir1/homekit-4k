@@ -63,3 +63,23 @@ test('admin schemas keep camera controls and leave diagnostics and updates to Ca
     await plugin.stop();
   } finally { await t.close(); }
 });
+
+test('camera batch configures later cameras after one camera fails provisioning', async () => {
+  const t = await temporary();
+  const host = mockHost(t.root);
+  const plugin = new HomeKit4K(host.logger, host.api, host.storage);
+  try {
+    const provisioned: string[] = [];
+    plugin.accessories.provisionIfNeeded = async id => {
+      if (id === 'broken-camera') throw new Error('simulated provisioning failure');
+      provisioned.push(id);
+      return true;
+    };
+    await plugin.configureCameras([mockCamera('broken-camera'), mockCamera('healthy-camera')]);
+    assert.deepEqual(provisioned, ['healthy-camera']);
+    assert.ok(host.logs.some(log => log.includes('simulated provisioning failure')));
+  } finally {
+    await plugin.stop();
+    await t.close();
+  }
+});

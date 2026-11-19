@@ -14,6 +14,8 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   private audio = false;
   private session?: RecordingFmp4Session;
   private starting?: Promise<void>;
+  private stopping?: Promise<void>;
+  private closing?: Promise<void>;
   private abort?: AbortController;
   private revision = 0;
   private lifecycle = Promise.resolve();
@@ -27,10 +29,11 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {}
 
   updateRecordingActive(active: boolean, audioActive: boolean): void {
-    if (active === this.active && audioActive === this.audio) return;
+    if (this.closing || (active === this.active && audioActive === this.audio)) return;
     this.active = active; this.audio = audioActive;
     this.reportState(active, audioActive);
     const revision = ++this.revision;
+    this.abort?.abort();
     this.lifecycle = this.lifecycle.then(async () => {
       await this.stop();
       if (this.active && revision === this.revision) await this.ensureStarted();
@@ -54,6 +57,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   }
   private ensureStarted(): Promise<void> {
     if (!this.active) return Promise.reject(new Error('HKSV3 recording is disabled by Apple Home'));
+    if (this.stopping) return this.stopping.then(() => this.ensureStarted());
     if (this.starting) return this.starting;
     if (this.session && this.init && !this.failure) return Promise.resolve();
     this.starting = this.start().finally(() => { this.starting = undefined; });
@@ -63,7 +67,8 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
     const session = this.factory(this.audio); const abort = new AbortController();
     this.session = session; this.abort = abort; this.failure = undefined;
     try {
-      await session.startStream({ boxMode: true, fragDuration: 2_000_000, supportedVideoCodecs: ['hevc'], supportedAudioCodecs: ['opus'] });
+      await deadline(session.startStream({ boxMode: true, fragDuration: 2_000_000,
+        supportedVideoCodecs: ['hevc'], supportedAudioCodecs: ['opus'] }), abort.signal);
       const init = await deadline(session.initSegment, abort.signal);
       const video = Fmp4Inspector.inspectInit(init);
       if (video.codec !== 'hevc') throw new Error('HKSV3 CMAF source is not HEVC');
@@ -86,18 +91,24 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
               consumer.wake?.();
             }
           }
+          if (!abort.signal.aborted) throw new Error('CMAF fragment source ended');
         } catch (error) {
-          if (abort.signal.aborted) return;
-          this.failure = asError(error); this.report('cmaf-fragments', this.failure);
-          if (this.session === session) { this.session = undefined; this.init = undefined; }
-          for (const consumer of this.consumers) { consumer.error = this.failure; consumer.wake?.(); }
+          if (abort.signal.aborted || this.session !== session) return;
+          const failure = asError(error);
+          this.report('cmaf-fragments', failure);
+          await this.stop(failure).catch(stopError => this.report('cmaf-recording-stop', asError(stopError)));
         }
       })();
-    } catch (error) { await session.stop(); if (this.session === session) { this.session = undefined; this.init = undefined; } throw error; }
+    } catch (error) {
+      if (this.session === session) await this.stop().catch(stopError => this.report('cmaf-recording-stop', asError(stopError)));
+      throw error;
+    }
   }
   async *streamClip(request: CMAFClipRequest): AsyncGenerator<CMAFSegment> {
     await this.lifecycle; await this.ensureStarted();
-    if (!this.init) throw new Error('HKSV3 CMAF initialization unavailable');
+    const init = this.init;
+    if (!init) throw this.failure ?? new Error('HKSV3 CMAF initialization unavailable');
+    const audio = this.audio;
     const start = request.command.start === undefined ? -Infinity : ntpMilliseconds(request.command.start);
     const stop = request.command.stop === undefined ? Infinity : ntpMilliseconds(request.command.stop);
     const matching = this.buffered.filter(fragment => fragment.end > start);
@@ -107,15 +118,16 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
     this.diagnostic('clip-start', { sessionId: String(request.cmafSessionId), command: request.command.command, prebuffered: consumer.fragments.length });
     const wake = () => consumer.wake?.(); request.signal.addEventListener('abort', wake, { once: true });
     try {
-      const video = Fmp4Inspector.inspectInit(this.init);
+      const video = Fmp4Inspector.inspectInit(init);
       while (!consumer.fragments.length) {
         if (this.failure || consumer.error) throw this.failure ?? consumer.error;
         await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal); consumer.wake = undefined;
       }
+      if (consumer.error || this.failure) throw consumer.error ?? this.failure;
       const bitrate = Math.round(consumer.fragments.reduce((sum, fragment) => sum + fragment.data.length * 8, 0) /
         consumer.fragments.reduce((sum, fragment) => sum + fragment.duration, 0));
-      yield { type: 'init', data: this.init, startedAt: new Date(Math.max(Number.isFinite(start) ? start : 0, consumer.fragments[0]?.start ?? Date.now())),
-        media: { codecs: `${hevcCodec(this.init)}${this.audio ? ',opus' : ''}`, width: video.width, height: video.height, bitrate } };
+      yield { type: 'init', data: init, startedAt: new Date(Math.max(Number.isFinite(start) ? start : 0, consumer.fragments[0]?.start ?? Date.now())),
+        media: { codecs: `${hevcCodec(init)}${audio ? ',opus' : ''}`, width: video.width, height: video.height, bitrate } };
       while (this.active && !request.signal.aborted) {
         if (consumer.error || this.failure) throw consumer.error ?? this.failure;
         const fragment = consumer.fragments.shift();
@@ -128,11 +140,32 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       }
     } finally { request.signal.removeEventListener('abort', wake); this.consumers.delete(consumer); }
   }
-  async close(): Promise<void> { this.active = false; ++this.revision; await this.lifecycle; await this.stop(); }
-  private async stop(): Promise<void> {
-    this.abort?.abort(); const session = this.session; this.session = undefined; this.init = undefined; this.failure = undefined; this.buffered.length = 0;
-    for (const consumer of this.consumers) { consumer.error = new Error('CMAF recording stopped'); consumer.wake?.(); }
-    if (session) await session.stop();
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
+    this.active = false;
+    ++this.revision;
+    this.closing = Promise.resolve().then(async () => {
+      try { await this.stop(); }
+      finally { await this.lifecycle; }
+    });
+    this.abort?.abort();
+    return this.closing;
+  }
+
+  private stop(failure?: Error): Promise<void> {
+    if (this.stopping) return this.stopping;
+    this.abort?.abort();
+    const session = this.session;
+    this.session = undefined;
+    this.abort = undefined;
+    this.init = undefined;
+    this.failure = failure;
+    this.buffered.length = 0;
+    const error = failure ?? new Error('CMAF recording stopped');
+    for (const consumer of this.consumers) { consumer.error = error; consumer.wake?.(); }
+    if (!session) return Promise.resolve();
+    this.stopping = Promise.resolve().then(() => session.stop()).finally(() => { this.stopping = undefined; });
+    return this.stopping;
   }
 }
 

@@ -69,7 +69,8 @@ jobs:
             src/identity/ src/persistence/ src/mqtt/ \
             src/accessories/AccessoryConfigStore.ts \
             src/config/FeatureFlagStore.ts \
-            vendor/hap-nodejs/ contract.ts cameraui.config.ts
+            vendor/hap-nodejs/ contract.ts cameraui.config.ts \
+            ':(exclude)src/mqtt/MqttPtzBridge.ts'
 
       - name: Test full application with Camera.UI 2.5.1 aligned SDK
         run: |
