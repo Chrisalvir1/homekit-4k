@@ -2,7 +2,14 @@ name: Verify Camera.UI 2.5.1 SDK 1.4.12 and Node 26 LTS
 
 on:
   push:
-    branches: [compat/cui251-sdk1412-node26, codex/cui251-final-audit]
+    branches: [compat/cui251-sdk1412-node26]
+  pull_request:
+    paths:
+      - ".github/workflows/verify-cui251-*.yml"
+      - "src/**"
+      - "tests/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
   workflow_dispatch:
 
 permissions:

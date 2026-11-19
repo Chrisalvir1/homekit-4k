@@ -1,8 +1,15 @@
-name: Verify HEVC Opus CMAF and HKSV upload with FFmpeg on Node LTS
+name: Verify H.264 HKSV and HEVC CMAF with Camera.UI FFmpeg 8.1.3
 
 on:
   push:
-    branches: [compat/cui251-sdk1412-node26, codex/cui251-final-audit]
+    branches: [compat/cui251-sdk1412-node26]
+  pull_request:
+    paths:
+      - ".github/workflows/verify-cui251-*.yml"
+      - "src/**"
+      - "tests/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
   workflow_dispatch:
 
 permissions:
@@ -31,6 +38,7 @@ jobs:
           echo "${version%%$'\n'*}"
           echo "$bin" >> "$GITHUB_PATH"
           echo "HK4K_FFMPEG=$bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "HOMEKIT4K_H264_FFMPEG=$bin/ffmpeg" >> "$GITHUB_ENV"
       - name: Generate deterministic native HEVC + AAC input on the CI runner
         run: |
           set -euo pipefail
@@ -47,11 +55,13 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
           node node_modules/typescript-7/bin/tsc -p tsconfig.tests.json
-      - name: Run previously skipped HEVC AAC, HEVC Opus and CMAF real media tests
+      - name: Run H.264 and HEVC tests with real media
         run: |
           set -euo pipefail
           export HK4K_RECORDING_FIXTURE="$RUNNER_TEMP/hevc-aac-original.mp4"
           node --test \
+            .test-dist/tests/aac-eld-encoder.test.js \
+            .test-dist/tests/h264-normalization.test.js \
             .test-dist/tests/hevc-recording-process.test.js \
             .test-dist/tests/cmaf-upload-contract.test.js \
             .test-dist/tests/hksv-recording.test.js
