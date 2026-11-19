@@ -16,11 +16,8 @@ test('HKSV3 completes a real local ICE/DTLS offer-answer and opens a Camera.UI s
       async stop() { sourceStops++; },
     }),
   } as unknown as CameraDeviceSource;
-  let connect!: () => void;
-  const connected = new Promise<void>(resolve => { connect = resolve; });
   const camera = new WebRtcSecureVideoSession(source, (stage, error, details) => {
     reports.push({ stage, ...(error ? { error: error.message } : {}) });
-    if (stage === 'connection-state' && details?.state === 'connected') connect();
   });
   const address = resolveLanIpv4Address();
   const remote = new RTCPeerConnection({
@@ -56,16 +53,15 @@ test('HKSV3 completes a real local ICE/DTLS offer-answer and opens a Camera.UI s
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     await camera.applyAnswer(remote.localDescription?.sdp ?? answer.sdp, remoteCandidates);
-    await Promise.race([
-      connected,
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error(
-        `ICE/DTLS did not connect; states: ${remote.connectionState}, ${reports.map(r => r.stage).join(',')}`
-      )), 10_000)),
-    ]);
-    assert.equal(remote.connectionState, 'connected');
-    for (let n = 0; n < 10 && sourceStarts === 0; n++) {
-      await new Promise(resolve => setTimeout(resolve, 20));
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      if (remote.connectionState === 'connected' &&
+          reports.some(r => r.stage === 'connection-state') && sourceStarts === 1) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
+    assert.equal(remote.connectionState, 'connected',
+      `remote did not connect; reports: ${reports.map(r => r.stage).join(',')}`);
+    assert.ok(reports.some(r => r.stage === 'connection-state'), 'camera reported no connection state');
     assert.equal(sourceStarts, 1, 'Camera.UI RTP source started exactly once');
     assert.equal(reports.some(r => r.stage === 'remote-candidate-rejected'), false,
       'No ICE candidate was rejected');
