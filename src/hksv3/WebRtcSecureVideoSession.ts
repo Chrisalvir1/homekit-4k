@@ -11,6 +11,7 @@ import { installUnknownMicrophoneRoute, MicrophoneStreamSelector, type RtpRouter
 
 const VIDEO_PT = 99;
 const AUDIO_PT = 111;
+const BACKCHANNEL_CLOSE_GRACE_MS = 750;
 const RTP_STREAM_ID_EXT = 'urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id';
 const RID = '1';
 
@@ -133,6 +134,7 @@ export class WebRtcSecureVideoSession {
   private readonly microphoneDepacketizers = new Map<number, SFrameRtpDepacketizer>();
   private readonly microphoneSelector = new MicrophoneStreamSelector();
   private microphoneBackchannelReady = false;
+  private closing?: Promise<void>;
   private microphoneBackchannelStart?: Promise<void>;
   private sourceReady = false;
   private starting = false;
@@ -361,9 +363,13 @@ export class WebRtcSecureVideoSession {
 
   async addIceCandidate(candidate: WebRtcIceCandidate): Promise<void> { this.assertOpen(); await this.pc.addIceCandidate(candidate); }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
+  close(): Promise<void> {
     this.closed = true;
+    this.closing ??= Promise.resolve().then(() => this.closeResources());
+    return this.closing;
+  }
+
+  private async closeResources(): Promise<void> {
     this.reportInfo('session-summary', {
       connectionState: this.pc.connectionState, iceState: this.pc.iceConnectionState,
       durationMs: this.mediaStartedAt ? Date.now() - this.mediaStartedAt : 0,
@@ -373,7 +379,20 @@ export class WebRtcSecureVideoSession {
     for (const dispose of this.disposers.splice(0)) { try { dispose(); } catch (error) { this.report('unsubscribe', toError(error)); } }
     if (this.talkback) { const talkback = this.talkback; this.talkback = undefined;
       await talkback.close().catch(error => this.report('talkback-cleanup', toError(error))); }
-    await this.microphoneBackchannelStart;
+    // Let a normal open finish so stop can clean up native resources already
+    // allocated by the host. A stalled SDK call must not block local teardown.
+    const opening = this.microphoneBackchannelStart;
+    if (opening) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timedOut = await Promise.race([
+          opening.then(() => false),
+          new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), BACKCHANNEL_CLOSE_GRACE_MS); }),
+        ]);
+        if (timedOut) this.report('microphone-backchannel-stop-timeout',
+          new Error('Camera.UI backchannel is still opening; stopping the source'));
+      } finally { clearTimeout(timer); }
+    }
     if (this.stream) { const stream = this.stream; this.stream = undefined; await stream.stop().catch(error => this.report('source-cleanup', toError(error))); }
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
       await transcoder.close().catch(error => this.report('audio-transcoder-cleanup', toError(error))); }

@@ -47,3 +47,22 @@ test('H264 FU-A access unit is reconstructed and malformed aggregation is discar
   assert.equal(malformed.push(new RtpPacket(new RtpHeader({ version: 2, marker: true, payloadType: 96,
     sequenceNumber: 3, timestamp: 124, ssrc: 2 }), Buffer.from([0x78, 0, 10, 1]))), undefined);
 });
+
+test('SFrame discards missing fragments and timestamp changes, then recovers at the next start', () => {
+  const depacketizer = new SFrameRtpDepacketizer();
+  const fragment = (sequenceNumber: number, timestamp: number, descriptor: number, byte: number) =>
+    new RtpPacket(new RtpHeader({ sequenceNumber, timestamp }), Buffer.from([descriptor, byte]));
+
+  assert.equal(depacketizer.push(fragment(20, 100, 0x80, 1)), undefined);
+  assert.equal(depacketizer.push(fragment(22, 100, 0x40, 2)), undefined);
+  assert.equal(depacketizer.push(fragment(23, 200, 0x80, 3)), undefined);
+  assert.equal(depacketizer.push(fragment(24, 201, 0x40, 4)), undefined);
+  assert.equal(depacketizer.push(fragment(25, 201, 0x40, 5)), undefined);
+
+  const start = fragment(65534, 300, 0x80, 6);
+  const middle = fragment(65535, 300, 0, 7);
+  assert.equal(depacketizer.push(start), undefined);
+  assert.equal(depacketizer.push(middle), undefined);
+  assert.equal(depacketizer.push(middle), undefined);
+  assert.deepEqual(depacketizer.push(fragment(0, 300, 0x40, 8)), Buffer.from([6, 7, 8]));
+});

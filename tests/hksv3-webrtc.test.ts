@@ -108,7 +108,7 @@ test('HKSV3 closes the source after an in-flight native backchannel finishes ope
     hasBackchannel: true,
   } as unknown as NonNullable<(typeof session)['stream']>;
   session['sourceReady'] = true;
-  for (let n = 0; n < 6; n++) {
+  for (let n = 0; n < 16; n++) {
     session['receiveMicrophoneRtp'](new RtpPacket(new RtpHeader({
       ssrc: 100, payloadType: 111, sequenceNumber: n, timestamp: n * 960,
     }), Buffer.alloc(20)));
@@ -122,4 +122,23 @@ test('HKSV3 closes the source after an in-flight native backchannel finishes ope
   }
   assert.deepEqual(events, ['opening', 'stop']);
   assert.equal(session['microphoneBackchannelReady'], false);
+});
+
+
+test('HKSV3 closes a source whose native backchannel never finishes opening', { timeout: 3000 }, async () => {
+  const source = { backchannelAudioCodec: 'PCMA' } as unknown as CameraDeviceSource;
+  const stages: string[] = [];
+  const session = new WebRtcSecureVideoSession(source, stage => { stages.push(stage); });
+  let stops = 0;
+  session['stream'] = {
+    async stop() { stops++; },
+  } as unknown as NonNullable<(typeof session)['stream']>;
+  session['microphoneBackchannelStart'] = new Promise<void>(() => undefined);
+
+  const closing = session.close();
+  assert.equal(session.close(), closing);
+  await closing;
+  assert.equal(stops, 1);
+  assert.equal(session['pc'].connectionState, 'closed');
+  assert.ok(stages.includes('microphone-backchannel-stop-timeout'));
 });

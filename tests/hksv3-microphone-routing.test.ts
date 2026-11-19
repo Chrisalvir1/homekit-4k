@@ -97,5 +97,33 @@ test('duplicates and reordered packets do not count toward the microphone probe'
   for (const n of [65534, 65535, 0, 65535, 0, 1]) {
     assert.equal(selector.record(packet(100, 111, n, n * 160, 100)).newlySelected, false);
   }
-  assert.equal(selector.record(packet(100, 111, 2, 320, 100)).clockRate, 8_000);
+  for (let n = 2; n < 12; n++) {
+    assert.equal(selector.record(packet(100, 111, n, n * 160, 100)).newlySelected, false);
+  }
+  const chosen = selector.record(packet(100, 111, 12, 12 * 160, 100));
+  assert.equal(chosen.newlySelected, true);
+  assert.equal(chosen.clockRate, 8_000);
+});
+
+
+test('the initial microphone probe gives later primary voice time to arrive', () => {
+  const selector = new MicrophoneStreamSelector();
+  for (let n = 0; n < 5; n++) {
+    assert.equal(selector.record(packet(100, 112, n, n * 960, 12)).newlySelected, false);
+  }
+  for (let n = 0; n < 4; n++) {
+    assert.equal(selector.record(packet(200, 111, n, n * 480, 120)).newlySelected, false);
+  }
+  assert.deepEqual(selector.record(packet(200, 111, 4, 1920, 120)),
+    { primary: true, newlySelected: true, clockRate: 24_000, ssrc: 200 });
+});
+
+test('a full microphone probe can admit a new sustained voice stream', () => {
+  const selector = new MicrophoneStreamSelector();
+  for (let ssrc = 1; ssrc <= 15; ssrc++) selector.record(packet(ssrc, 112, 0, 0, 8));
+  for (let n = 0; n < 4; n++) {
+    assert.equal(selector.record(packet(200, 111, n, n * 960, 120)).newlySelected, false);
+  }
+  assert.deepEqual(selector.record(packet(200, 111, 4, 3840, 120)),
+    { primary: true, newlySelected: true, clockRate: 48_000, ssrc: 200 });
 });

@@ -91,7 +91,10 @@ Se revisaron las puntas de los PR #17 a #21 y se confirmaron por GitHub los resu
 | Corregido | Si un SSRC aparecía y dejaba de emitir antes de cinco paquetes, todos los demás podían esperar indefinidamente. El sondeo tiene presupuesto de 15 paquetes y descarta duplicados o paquetes fuera de orden durante la medición. |
 | Corregido | Reemplazar la clave de un KID conservaba el cifrador derivado de la clave anterior. Se invalida al cambiar material y se conserva al reenviar la misma clave. La validación precede a la mutación. |
 | Corregido | El arranque nativo podía empezar antes de abrir la fuente o coincidir con su cierre. Se espera a la apertura y se deja terminar el inicio en curso antes de llamar a `stop`. |
-| Pendiente | Un SSRC de voz que llega después de la selección, un cambio de SSRC durante la sesión o una duración de trama distinta de 20 ms requieren capturas reales. La heurística de tamaño y reloj no permite garantizar esos casos. |
+| Corregido | Una copia de baja tasa que llega sola con cinco paquetes deja de elegirse inmediatamente. Se amplía el sondeo inicial y se recicla la muestra más débil si se alcanza el cupo de SSRC. |
+| Corregido | Los cierres concurrentes comparten una promesa. Si la apertura sigue pendiente después de 750 ms, se registra el tiempo agotado y se solicita el cierre de la fuente. |
+| Corregido | SFrame descarta grupos con saltos de secuencia o cambios de timestamp y retoma el reensamblado desde el siguiente inicio. |
+| Pendiente | Un SSRC de voz que llega después de la ventana de selección, un cambio de SSRC durante la sesión o una duración de trama distinta de 20 ms requieren capturas reales. La heurística de tamaño y reloj no permite garantizar esos casos. |
 | Pendiente | Durante el inicio del backchannel se descartan paquetes. Registre el tiempo desde el primer RTP hasta el primer audio audible y compruebe si se pierde la primera sílaba. Verifique también cierre ante un inicio nativo bloqueado y reconexión durante Talk. |
 
 ### H.264, host y dependencias

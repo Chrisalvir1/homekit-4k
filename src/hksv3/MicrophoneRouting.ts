@@ -33,7 +33,8 @@ export function installUnknownMicrophoneRoute(
 }
 
 const PRIMARY_PROBE_PACKETS = 5;
-const MAX_PROBE_PACKETS = 15;
+const PROBE_PACKET_BUDGET = 15;
+const MAX_PROBE_STREAMS = 15;
 interface MicrophoneStreamStats {
   packets: number;
   bytes: number;
@@ -65,10 +66,13 @@ export class MicrophoneStreamSelector {
       return { primary: this.primary === ssrc, newlySelected: false, clockRate: this.clockRate, ssrc: this.primary };
     }
     let stats = this.streams.get(ssrc);
-    if (!stats && this.streams.size >= MAX_PROBE_PACKETS) {
-      return { primary: false, newlySelected: false, clockRate: this.clockRate };
-    }
     if (!stats) {
+      if (this.streams.size >= MAX_PROBE_STREAMS) {
+        // Keep established streams and replace the oldest among the least sampled.
+        const [weakest] = [...this.streams.entries()].reduce((best, next) =>
+          next[1].packets < best[1].packets ? next : best);
+        this.streams.delete(weakest);
+      }
       stats = { packets: 0, bytes: 0 };
       this.streams.set(ssrc, stats);
     }
@@ -87,7 +91,8 @@ export class MicrophoneStreamSelector {
 
     let newlySelected = false;
     const candidates = [...this.streams.entries()].filter(([, candidate]) => candidate.packets >= PRIMARY_PROBE_PACKETS);
-    if (candidates.length && (candidates.length === this.streams.size || this.probePackets >= MAX_PROBE_PACKETS)) {
+    const comparedStreams = candidates.length > 1 && candidates.length === this.streams.size;
+    if (candidates.length && (comparedStreams || this.probePackets >= PROBE_PACKET_BUDGET)) {
       const selected = candidates.reduce((best, next) =>
         (next[1].bytes / next[1].packets > best[1].bytes / best[1].packets ? next : best));
       this.primary = selected[0];
