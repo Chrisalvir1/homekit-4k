@@ -581,6 +581,10 @@ export class CameraAccessoryManager {
       return;
     }
 
+    await this.stopPtzPatrol(cameraId, true);
+  }
+
+  private async stopPtzPatrol(cameraId: string, persistDisabled: boolean): Promise<void> {
     this.stoppingPtz.add(cameraId);
     let config: Awaited<ReturnType<AccessoryConfigStore['get']>>;
     try { config = await this.config.get(cameraId); }
@@ -598,8 +602,9 @@ export class CameraAccessoryManager {
         moveError = new Error('PTZ patrol stopped, but no saved default position is configured');
       } else await this.moveToSavedPosition(cameraId, refreshed.defaultPreset);
     } catch (error) { moveError = error; }
-    try { await this.config.update(cameraId, current => ({ ...current, patrolEnabled: false })); }
-    finally {
+    try {
+      if (persistDisabled) await this.config.update(cameraId, current => ({ ...current, patrolEnabled: false }));
+    } finally {
       this.stoppingPtz.delete(cameraId);
       if (wasActive || config.patrolEnabled) for (const listener of this.ptzStateListeners) listener(cameraId, false);
       this.refreshStatus(cameraId);
@@ -808,7 +813,7 @@ export class CameraAccessoryManager {
     this.provisionRetryTimers.clear(); this.provisionAttempts.clear();
     await Promise.allSettled([...this.serial.values()]);
     for (const cameraId of [...this.patrolJobs.keys()]) {
-      try { await this.setPtzPatrolEnabled(cameraId, false); }
+      try { await this.stopPtzPatrol(cameraId, false); }
       catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'close-patrol' }); this.clearPatrol(cameraId); }
     }
     const ids = [...this.live.keys()];

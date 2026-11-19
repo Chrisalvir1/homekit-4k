@@ -380,3 +380,28 @@ test('the restored H264 path advertises AAC-ELD live audio when the Camera.UI ru
   assert.ok(codecs.some(codec => codec.type === 'AAC-eld'));
   assert.ok(codecs.some(codec => codec.type === 'OPUS'));
 });
+
+test('closing H264 during endpoint preparation cancels the pending session', async () => {
+  const source = {} as CameraDeviceSource;
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'closing', { source, inspection },
+    () => undefined, runtime);
+  const rtp = { port: 12345, srtpCryptoSuite: 0 };
+  const request = { sessionID: 'closing', sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1',
+    addressVersion: 'ipv4', video: rtp, audio: rtp } as PrepareStreamRequest;
+  const prepare = () => new Promise<PrepareStreamResponse>((resolve, reject) =>
+    delegate.prepareStream(request, (error, response) => error ? reject(error) : resolve(response!)));
+
+  try {
+    const pending = prepare();
+    const rejected = assert.rejects(pending, /preparation cancelled/);
+    await Promise.resolve();
+    await assert.rejects(prepare(), /Duplicate/);
+    const closing = delegate.close();
+    assert.equal(delegate.close(), closing);
+    await closing;
+    await rejected;
+    assert.equal(delegate['sessions'].size, 0);
+    assert.equal(delegate['preparing'].size, 0);
+    await assert.rejects(prepare(), /delegate is closed/);
+  } finally { await delegate.close(); }
+});

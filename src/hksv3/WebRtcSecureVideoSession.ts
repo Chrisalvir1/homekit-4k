@@ -24,6 +24,7 @@ export interface WebRtcSessionOptions {
   /** Controller preference retained for diagnostics. HKSV3 send media always carries the sender SFrame key. */
   sframeEnabled?: boolean;
   backchannelAvailable?: boolean;
+  onClosed?: () => void;
   vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
   acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
   audioTranscoderFactory?: (onPacket: (packet: Buffer) => void, onError: (error: Error) => void) => OpusRtpTranscoderPort;
@@ -365,7 +366,8 @@ export class WebRtcSecureVideoSession {
 
   close(): Promise<void> {
     this.closed = true;
-    this.closing ??= Promise.resolve().then(() => this.closeResources());
+    this.closing ??= Promise.resolve().then(() => this.closeResources())
+      .finally(() => this.options.onClosed?.());
     return this.closing;
   }
 
