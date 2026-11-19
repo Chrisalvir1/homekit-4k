@@ -1,0 +1,100 @@
+name: Isolate HomeKit 4K toolchain from runtime dependencies
+
+on:
+  push:
+    branches:
+      - diagnostic/v0.6.61-runtime-matrix
+    paths:
+      - '.github/workflows/diagnose-toolchain.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-toolchain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout v0.6.61 baseline
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: v0.6.61
+          path: baseline
+
+      - name: Checkout v0.6.62 toolchain candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: v0.6.62
+          path: candidate
+
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.12
+          run_install: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+
+      - name: Build baseline with v0.6.61 toolchain and runtime
+        working-directory: baseline
+        env:
+          GIT_COMMIT: '0000000000000000000000000000000000000000'
+          BUILD_VERSION: '0.0.0-diagnostic'
+          RELEASE_CHANNEL: stable
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          p.version='0.0.0-diagnostic';
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          NODE
+          pnpm bundle:camera-ui
+          mkdir -p "$RUNNER_TEMP/baseline"
+          unzip -q bundle/bundle.zip -d "$RUNNER_TEMP/baseline"
+
+      - name: Restore v0.6.61 runtime dependencies inside v0.6.62 toolchain
+        working-directory: candidate
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm add --save-exact @camera.ui/sdk@1.4.6 @msgpack/msgpack@3.1.2 werift@0.26.0
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const p=JSON.parse(fs.readFileSync('package.json','utf8'));
+          p.version='0.0.0-diagnostic';
+          fs.writeFileSync('package.json',JSON.stringify(p,null,2)+'\n');
+          NODE
+
+      - name: Build with v0.6.62 TypeScript/CLI toolchain but old runtime dependencies
+        working-directory: candidate
+        env:
+          GIT_COMMIT: '0000000000000000000000000000000000000000'
+          BUILD_VERSION: '0.0.0-diagnostic'
+          RELEASE_CHANNEL: stable
+        run: |
+          set -euo pipefail
+          pnpm bundle:camera-ui
+          mkdir -p "$RUNNER_TEMP/candidate"
+          unzip -q bundle/bundle.zip -d "$RUNNER_TEMP/candidate"
+
+      - name: Compare runtime output
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/baseline"
+          b="$RUNNER_TEMP/candidate"
+          echo "=== Application runtime ==="
+          wc -c "$a/dist/index.js" "$b/dist/index.js"
+          sha256sum "$a/dist/index.js" "$b/dist/index.js"
+          cmp -s "$a/dist/index.js" "$b/dist/index.js"             && echo "TOOLCHAIN_APP_RUNTIME_IDENTICAL=true"             || echo "TOOLCHAIN_APP_RUNTIME_IDENTICAL=false"
+          echo "=== Contract ==="
+          sha256sum "$a/contract.cjs" "$b/contract.cjs"
+          cmp -s "$a/contract.cjs" "$b/contract.cjs"             && echo "TOOLCHAIN_CONTRACT_IDENTICAL=true"             || echo "TOOLCHAIN_CONTRACT_IDENTICAL=false"
+          echo "=== Changed files ==="
+          diff -qr "$a" "$b" || true
+          echo "=== Application diff excerpt ==="
+          (diff -u "$a/dist/index.js" "$b/dist/index.js" || true) | head -n 320
