@@ -67,6 +67,7 @@ Esos tests comparan: identidad, configuración, MQTT, hash bytes, app flags, msg
 - Las pruebas unitarias `hksv-recording.test.ts`, `cmaf-upload-contract.test.ts` y `hksv3-hap-webrtc-delegate.test.ts` ya pasan; el contrato CMAF usa HTTP/2 simulado, no iCloud real.
 - `.github/workflows/verify-cui251-recording.yml` ejecutó **las tres pruebas antes omitidas** con un vídeo HEVC/AAC real generado y FFmpeg 8.0.1, además de pruebas de carga HDS/CMAF simulada.
 - [CI de FFmpeg y HKSV3](https://github.com/Chrisalvir1/homekit-4k/actions/runs/44625496545): **SUCCESS, 11 tests, 11 pass, 0 fail, 0 skipped**. Valida integridad de los VCL de HEVC, audio AAC-LC/Opus decodificable y la estructura de los clips CMAF/HDS. No es el binario de Camera.UI 2.5.1 FFmpeg 8.1.3.
+- [Segunda validación de grabaciones](https://github.com/Chrisalvir1/homekit-4k/actions/runs/44625662931): **SUCCESS, 11/11**, sobre Ubuntu 24.04 y FFmpeg 6.1.1. Así la ruta HEVC/CMAF funcionó con dos FFmpeg distintos (6.1.1 y 8.0.1), pero **no** se ejecutó el FFmpeg 8.1.3 real del host.
 - Una prueba local con FFmpeg NO implica que el clip vaya a aparecer en iCloud. Para eso hace falta una sesión de cámara y hub Apple real, ver eventos y resultados de subida, y validar audio y reproducción desde Casa.
 
 ## Criterio para promover una versión nueva
