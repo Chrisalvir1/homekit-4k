@@ -1,0 +1,88 @@
+name: Compare Camera.UI CLI bundles on HomeKit 4K 0.6.61
+
+on:
+  push:
+    branches:
+      - diagnostic/v0.6.61-runtime-matrix
+    paths:
+      - '.github/workflows/diagnose-cli-bundle.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-bundles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.9
+          run_install: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: pnpm
+
+      - name: Install v0.6.61 baseline
+        run: pnpm install --frozen-lockfile
+
+      - name: Build source once
+        run: pnpm build
+
+      - name: Bundle with Camera.UI CLI 0.1.1
+        run: |
+          set -euo pipefail
+          rm -rf bundle
+          pnpm exec cui bundle
+          node scripts/finalize-camera-ui-bundle.mjs
+          mkdir -p "$RUNNER_TEMP/cli-011"
+          cp -R bundle/. "$RUNNER_TEMP/cli-011/"
+          unzip -q "$RUNNER_TEMP/cli-011/bundle.zip" -d "$RUNNER_TEMP/cli-011/unpacked"
+
+      - name: Switch only Camera.UI CLI to 0.1.9
+        run: |
+          set -euo pipefail
+          pnpm add --save-dev --save-exact @camera.ui/cli@0.1.9
+          test "$(node -p 'require("./node_modules/@camera.ui/cli/package.json").version')" = "0.1.9"
+
+      - name: Bundle the same source with Camera.UI CLI 0.1.9
+        run: |
+          set -euo pipefail
+          rm -rf bundle
+          pnpm exec cui bundle
+          node scripts/finalize-camera-ui-bundle.mjs
+          mkdir -p "$RUNNER_TEMP/cli-019"
+          cp -R bundle/. "$RUNNER_TEMP/cli-019/"
+          unzip -q "$RUNNER_TEMP/cli-019/bundle.zip" -d "$RUNNER_TEMP/cli-019/unpacked"
+
+      - name: Compare executable bundle contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/cli-011/unpacked"
+          b="$RUNNER_TEMP/cli-019/unpacked"
+          test -f "$a/dist/index.js"
+          test -f "$b/dist/index.js"
+          echo "CLI 0.1.1 dist/index.js:"
+          sha256sum "$a/dist/index.js"
+          echo "CLI 0.1.9 dist/index.js:"
+          sha256sum "$b/dist/index.js"
+          if cmp -s "$a/dist/index.js" "$b/dist/index.js"; then
+            echo "RUNTIME_JS_IDENTICAL=true"
+          else
+            echo "RUNTIME_JS_IDENTICAL=false"
+            diff -u <(sed -n '1,240p' "$a/dist/index.js") <(sed -n '1,240p' "$b/dist/index.js") || true
+          fi
+
+          (cd "$a" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/manifest-011.txt"
+          (cd "$b" && find . -type f -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/manifest-019.txt"
+          echo "Bundle content manifest diff:"
+          diff -u "$RUNNER_TEMP/manifest-011.txt" "$RUNNER_TEMP/manifest-019.txt" || true
+
+      - name: Smoke-test CLI 0.1.9 bundle
+        run: pnpm smoke:bundle
