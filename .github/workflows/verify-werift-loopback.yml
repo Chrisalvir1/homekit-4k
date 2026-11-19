@@ -34,9 +34,16 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           node -p 'require("./node_modules/werift/package.json").version'
+          test "$(node -p 'require("./package.json").dependencies.werift')" = '0.27.0'
       - name: Run complete tests including real ICE/DTLS loopback
         run: pnpm check
       - name: Create and verify distributable bundle
         run: |
           pnpm bundle:camera-ui
           pnpm smoke:bundle
+      - name: Validate controlled H.264/HEVC and fixture reproducibility
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pnpm test:media
+          pnpm test:fixture-determinism
