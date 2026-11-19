@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.64-beta.2] - 2026-11-19
+
+- HKSV H.264 recupera la grabación si la fuente baja de resolución. El reintento ajusta la salida a la resolución negociada con Apple Home.
+
 ## [0.6.64-beta.1] - 2026-11-19
 
 - Beta de HomeKit 4K basada en el commit 59c2567 para Camera.UI 2.5.1 y Node 26.13.1 LTS.

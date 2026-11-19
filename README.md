@@ -6,7 +6,7 @@
 **Versión estable recomendada:** **v0.6.61** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
-**Versión beta para el piloto:** **v0.6.64-beta.1** · Camera.UI 2.5.1 y Node 26.13.1 LTS.
+**Versión beta para el piloto:** **v0.6.64-beta.2** · Camera.UI 2.5.1 y Node 26.13.1 LTS.
 
 **Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
 
