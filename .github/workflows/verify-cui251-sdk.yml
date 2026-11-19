@@ -52,7 +52,7 @@ jobs:
           const plugin = JSON.parse(fs.readFileSync('package.json', 'utf8'));
           assert.equal(plugin.dependencies['@camera.ui/sdk'], '1.4.12');
           assert.equal(plugin.dependencies.werift, '0.27.0');
-          assert.match(plugin.engines.node, /26\\.13\\.1/);
+          assert.match(plugin.engines.node, /26\.13\.1/);
           assert.equal(host.dependencies['@camera.ui/sdk'], '~1.4.12');
           assert.equal(host.dependencies.werift, '^0.27.0');
           const rtp = fs.readFileSync('host-camera-ui-251/server/src/camera/streaming/rtp-session.ts', 'utf8');
