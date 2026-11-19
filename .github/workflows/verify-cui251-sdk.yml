@@ -1,0 +1,94 @@
+name: Verify Camera.UI 2.5.1 SDK 1.4.12 and Node 26 LTS
+
+on:
+  push:
+    branches: [compat/cui251-sdk1412-node26]
+    paths:
+      - '.github/workflows/verify-cui251-sdk.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'src/hksv3/MicrophoneRouting.ts'
+      - 'src/hksv3/WebRtcSecureVideoSession.ts'
+      - 'tests/hksv3-microphone-routing.test.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-host-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: cameraui/camera.ui
+          ref: server-v2.5.1
+          path: host-camera-ui-251
+
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.12
+          run_install: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: pnpm
+
+      - name: Confirm Node v26.13.1 LTS and upstream host API versions
+        run: |
+          node - <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          assert.equal(process.version, 'v26.13.1');
+          assert.equal(process.release.lts, 'Lithium');
+          const host = JSON.parse(fs.readFileSync('host-camera-ui-251/server/package.json','utf8'));
+          assert.equal(host.version, '2.5.1');
+          const plugin = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          assert.equal(plugin.dependencies['@camera.ui/sdk'], '1.4.12');
+          assert.equal(plugin.dependencies.werift, '0.27.0');
+          assert.match(plugin.engines.node, /26\.13\.1/);
+          assert.equal(host.dependencies['@camera.ui/sdk'], '~1.4.12');
+          assert.equal(host.dependencies.werift, '^0.27.0');
+          const rtp = fs.readFileSync('host-camera-ui-251/server/src/camera/streaming/rtp-session.ts', 'utf8');
+          assert.match(rtp, /rtpflags: 'skip_rtcp'/);
+          assert.match(rtp, /Backchannel summary:/);
+          assert.match(rtp, /startBackchannel\(config: RtpSessionBackchannelOptions\)/);
+          console.log('Camera.UI 2.5.1: SDK 1.4.12, Werift 0.27 and fixed backchannel RTCP confirmed');
+          NODE
+
+      - name: Assert original HomeKit persistence, HAP and accessory configuration still unchanged
+        run: |
+          set -euo pipefail
+          git diff --exit-code v0.6.61 HEAD -- \
+            src/identity/ src/persistence/ src/mqtt/ \
+            src/accessories/AccessoryConfigStore.ts \
+            src/config/FeatureFlagStore.ts \
+            vendor/hap-nodejs/ contract.ts cameraui.config.ts
+
+      - name: Test full application with Camera.UI 2.5.1 aligned SDK
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+
+      - name: Verify actual Camera.UI distributable bundle
+        run: |
+          pnpm bundle:camera-ui
+          pnpm smoke:bundle
+
+      - name: Exercise FFmpeg media and H.264/HEVC recording fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pnpm test:media
+          pnpm test:fixture-determinism
+
+      - name: Report physical-test boundary
+        run: |
+          echo 'CI verifies Node 26.13.1 LTS, Camera.UI 2.5.1 host source contract, Talk routing, media and bundle.'
+          echo 'Apple Home / real cameras / iCloud recording upload require physical integration tests before stable release.'
