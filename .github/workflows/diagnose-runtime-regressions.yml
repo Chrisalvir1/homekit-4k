@@ -6,6 +6,7 @@ on:
       - diagnostic/v0.6.61-runtime-matrix
     paths:
       - '.github/workflows/diagnose-runtime-regressions.yml'
+      - 'scripts/media-lab/test-controlled-transcode.mjs'
   workflow_dispatch:
 
 permissions:
