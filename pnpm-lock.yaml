@@ -14,8 +14,8 @@ importers:
   .:
     dependencies:
       '@camera.ui/sdk':
-        specifier: 1.4.11
-        version: 1.4.11
+        specifier: 1.4.12
+        version: 1.4.12
       '@homebridge/hap-nodejs':
         specifier: file:vendor/hap-nodejs
         version: file:vendor/hap-nodejs
@@ -73,8 +73,8 @@ packages:
     resolution: {integrity: sha512-XXJLNizon0bh1tzFrAg6Pd0ZvdORppGxN2hFWsq40LHiYYqRIuCiRNQcS7sPFPplozJmOztVg6D4vScY9uwbdg==}
     hasBin: true
 
-  '@camera.ui/sdk@1.4.11':
-    resolution: {integrity: sha512-I5iyqDExn/DunKfdBIX4gd/0QSWL1jUeamN/vvx4mZhbyk6PT3ITxaQ/WkoO1CLPyoOV/0wuH8KiXa7LON6TZg==}
+  '@camera.ui/sdk@1.4.12':
+    resolution: {integrity: sha512-mDQzmrqCSsJcw0XO6qy4TgF372Dkt0hognZLu2sAXj4TR2JGdvFT472iGTn+aOJITRK2MXdpoaQqviKzZc/J6g==}
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
@@ -951,7 +951,7 @@ snapshots:
 
   '@camera.ui/cli@0.1.9':
     dependencies:
-      '@camera.ui/sdk': 1.4.11
+      '@camera.ui/sdk': 1.4.12
       '@clack/prompts': 1.9.0
       adm-zip: 0.6.1
       commander: 15.1.0
@@ -961,7 +961,7 @@ snapshots:
       semver: 7.8.6
       ts-import: 5.0.0-beta.1
 
-  '@camera.ui/sdk@1.4.11': {}
+  '@camera.ui/sdk@1.4.12': {}
 
   '@clack/core@1.6.0':
     dependencies:
