@@ -7,6 +7,9 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { encode as msgpackEncode, decode as msgpackDecode } from '@msgpack/msgpack';
 import type { CameraDeviceSource, DeviceStorage } from '@camera.ui/sdk';
+import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
+import { HapCameraStreamDelegate } from '../src/accessories/HapCameraAccessory.ts';
+import { SFrameRtpPacketizer, SFrameRtpDepacketizer } from '../src/hksv3/SFrameRtp.ts';
 import { WebRtcSecureVideoSession } from '../src/hksv3/WebRtcSecureVideoSession.ts';
 import { SrtpContext } from '../src/hap/SrtpContext.ts';
 import { IdentityStore } from '../src/identity/IdentityStore.ts';
@@ -112,6 +115,43 @@ async function snapshot() {
     const protectedRtp = new SrtpContext(key, salt).protect(plainRtp);
     const restored = new SrtpContext(key, salt).unprotect(protectedRtp);
 
+    const selected = { source: { backchannelAudioCodec: 'PCMA', backchannelDisabled: false },
+      inspection: { sourceId: 'source-1',
+        codec: { value: 'H264', provenance: 'PROBED' },
+        width: { value: 1920, provenance: 'PROBED' },
+        height: { value: 1080, provenance: 'PROBED' },
+        fps: { value: 30, provenance: 'PROBED' } } } as never;
+    let requestedSnapshot: unknown;
+    const host = { snapshotJpeg: async (id: string, width: number, height: number) => {
+      requestedSnapshot = { id, width, height };
+      return Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    } } as unknown as CameraUiAdapter;
+    const h264Delegate = new HapCameraStreamDelegate(host, cameraId, selected);
+    const h264Advertised = h264Delegate.options();
+    const snapshotHash = await new Promise<string>((resolve, reject) => {
+      h264Delegate.handleSnapshotRequest({ width: 1280, height: 720 },
+        (error, bytes) => error ? reject(error) : bytes ? resolve(hash(bytes)) : reject(new Error('No snapshot')));
+    });
+    const noTalkSource = { backchannelAudioCodec: 'PCMA', backchannelDisabled: true };
+    const noTalkDelegate = new HapCameraStreamDelegate(host, cameraId,
+      { ...selected as object, source: noTalkSource } as never);
+    const h264 = { advertised: h264Advertised, talkDisabled: noTalkDelegate.options().audio?.twoWayAudio,
+      snapshotHash, requestedSnapshot };
+
+    const ciphertext = Buffer.alloc(220, 0x5a);
+    const packetizer = new SFrameRtpPacketizer({ ssrc: 0x11223344, payloadType: 99, maxPayload: 100 });
+    const packets = packetizer.packetize(ciphertext, 90_000);
+    const reassembler = new SFrameRtpDepacketizer();
+    let reassembled: Buffer | undefined;
+    for (const pkt of packets) reassembled = reassembler.push(pkt) ?? reassembled;
+    const sequenceStart = packets[0]!.header.sequenceNumber;
+    const rtpFragments = { frames: packets.length, reassembledHash: reassembled ? hash(reassembled) : null,
+      originalHash: hash(ciphertext), packets: packets.map(pkt => ({
+        payloadType: pkt.header.payloadType, ssrc: pkt.header.ssrc, marker: pkt.header.marker,
+        timestamp: pkt.header.timestamp, payloadHash: hash(pkt.payload),
+        relativeSequence: (pkt.header.sequenceNumber - sequenceStart + 65536) % 65536,
+      })) };
+
     const source = { backchannelAudioCodec: 'PCMA', backchannelDisabled: false } as unknown as CameraDeviceSource;
     const session = new WebRtcSecureVideoSession(source);
     let offer;
@@ -124,6 +164,7 @@ async function snapshot() {
       fileHashes, afterHashes, unchanged: Object.keys(fileHashes).every(rel => fileHashes[rel] === afterHashes[rel]),
       msgpack: { bytesHash: hash(encoded), decoded, imported, values: storage.values, writes },
       srtp: { protectedHash: hash(protectedRtp), decryptedMatch: restored.equals(plainRtp) },
+      h264, rtpFragments,
       webrtc: { offer: mediaOffer(offer.sdpOffer), hasFingerprint: offer.sdpOffer.includes('a=fingerprint:'),
         sframe: { kid: offer.sframe?.kid?.toString(), keyBytes: offer.sframe?.key?.length },
         candidateTypes: [...new Set(offer.candidates.map(c => / typ ([a-z]+)/u.exec(c.candidate)?.[1] ?? 'unknown'))].sort() },
