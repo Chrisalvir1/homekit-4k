@@ -28,8 +28,11 @@ jobs:
           cache: pnpm
       - name: Install FFmpeg with HEVC encoder and OPUS/AAC decoders
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo DEBIAN_FRONTEND=noninteractive timeout 180 apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive timeout 180 apt-get install -y -qq ffmpeg
+          fi
+          ffmpeg -version | head -n 1
           ffmpeg -hide_banner -encoders | grep -F 'libx265'
           ffmpeg -hide_banner -encoders | grep -E 'libopus|aac'
       - name: Generate deterministic native HEVC + AAC input on the CI runner
