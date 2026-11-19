@@ -33,6 +33,7 @@ export function h264SenderReport(track: { ssrc: number; stats: Stats }, clock: n
 export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   private readonly sessions = new Map<string, Session>();
   private readonly preparing = new Map<string, { abort: AbortController; done: Promise<PrepareStreamResponse> }>();
+  private readonly stopping = new Map<string, Promise<void>>();
   private closing?: Promise<void>;
   private lastSnapshot?: Buffer;
   private controller?: { forceStopStreamingSession(sessionId: string): void };
@@ -183,7 +184,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   }
   prepareStream(request: PrepareStreamRequest, callback: (error?: Error, response?: PrepareStreamResponse) => void): void {
     const id = request.sessionID;
-    if (this.closing || this.sessions.has(id) || this.preparing.has(id)) {
+    if (this.closing || this.sessions.has(id) || this.preparing.has(id) || this.stopping.has(id)) {
       callback(new Error(this.closing ? 'H264 live delegate is closed' : 'Duplicate H264 live session'));
       return;
     }
@@ -192,7 +193,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       .finally(() => { this.preparing.delete(id); });
     this.preparing.set(id, { abort, done });
     void done.then(response => {
-      if (this.closing || !this.sessions.has(id)) {
+      if (this.closing || this.stopping.has(id) || !this.sessions.has(id)) {
         callback(new Error('H264 live preparation cancelled'));
         return;
       }
@@ -301,7 +302,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     });
   }
   private async start(request: Extract<StreamingRequest, { type: 'start' }>): Promise<void> {
-    const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
+    const session = this.sessions.get(request.sessionID);
+    if (this.closing || this.stopping.has(request.sessionID) || !session || session.media) throw new Error('H264 session is not prepared or is already started');
     try {
       const codec = request.audio.codec === 'OPUS'
         ? 'OPUS'
@@ -427,7 +429,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       this.report(`HomeKit negotiated H264 live: audio=${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; requestedVideo=${request.video.width}x${request.video.height}; sourceVideo=${sourceWidth}x${sourceHeight}; outputVideo=${videoPlan.outputWidth}x${videoPlan.outputHeight}; videoMode=${videoPlan.mode}; videoEncoder=${videoPlan.encoder ?? 'none'}; transport=${isNative ? 'CAMERA_UI_RTP_PASSTHROUGH' : 'FFMPEG_RTP'}; videoReencode=${videoPlan.mode !== 'passthrough'} (target=${session.address})`, undefined, request.sessionID);
     } catch (error) { await this.stopSession(request.sessionID); throw safeError(error); }
   }
-  async stopSession(id: string): Promise<void> {
+  stopSession(id: string): Promise<void> {
+    const pending = this.stopping.get(id);
+    if (pending) return pending;
+    const stopping = Promise.resolve().then(() => this.stopSessionResources(id))
+      .finally(() => { this.stopping.delete(id); });
+    this.stopping.set(id, stopping);
+    return stopping;
+  }
+
+  private async stopSessionResources(id: string): Promise<void> {
     const preparing = this.preparing.get(id);
     if (preparing) {
       preparing.abort.abort(new Error('H264 live preparation cancelled'));
@@ -455,7 +466,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   }
   close(): Promise<void> {
     this.closing ??= Promise.resolve().then(async () => {
-      const ids = new Set([...this.preparing.keys(), ...this.sessions.keys()]);
+      const ids = new Set([...this.preparing.keys(), ...this.sessions.keys(), ...this.stopping.keys()]);
       await Promise.all([...ids].map(id => this.stopSession(id)));
     });
     return this.closing;

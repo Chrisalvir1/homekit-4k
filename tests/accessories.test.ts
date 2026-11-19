@@ -685,3 +685,30 @@ test('plugin shutdown stops PTZ movement and preserves the enabled patrol prefer
     await t.close();
   }
 });
+
+test('camera unassignment leaves the entire saved PTZ configuration intact', async () => {
+  const t = await temporary();
+  const fixture = hostFixture();
+  const adapter = { available: true, module: fakeHap } as unknown as InspectableHapAdapter;
+  const manager = new CameraAccessoryManager(fixture.host, adapter, new IdentityStore(t.root), fixture.video, new Diagnostics(), t.root);
+  try {
+    await manager.setPtzEnabled('lab-camera', true);
+    await manager.savePtzPreset('lab-camera', 0, 'Gate');
+    fixture.setPosition({ pan: -0.7, tilt: 0.5, zoom: 0.8 });
+    await manager.savePtzPreset('lab-camera', 1, 'Driveway');
+    await manager.setDefaultPtzPreset('lab-camera', 0);
+    await manager.setPtzPresetIncludedInPatrol('lab-camera', 1, true);
+    await manager.setPtzPatrolEnabled('lab-camera', true);
+    const before = await manager.config.get('lab-camera');
+    const states: boolean[] = [];
+    const unsubscribe = manager.onPtzPatrolStateChanged((_id, enabled) => { states.push(enabled); });
+    await manager.cameraUnavailable('lab-camera');
+    unsubscribe();
+    assert.deepEqual(await manager.config.get('lab-camera'), before);
+    assert.deepEqual(states, [false]);
+    assert.deepEqual(fixture.writes.at(-1), { property: 'velocity', value: { panSpeed: 0, tiltSpeed: 0, zoomSpeed: 0 } });
+  } finally {
+    await manager.close();
+    await t.close();
+  }
+});

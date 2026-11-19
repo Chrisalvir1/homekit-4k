@@ -103,10 +103,10 @@ Los tres casos se reprodujeron también en el código de v0.6.61. CMAF libera el
 
 ### Cierre, reconexión y preferencias de patrulla
 
-- H.264 registra los PREPARE pendientes, rechaza duplicados y cierra los sockets que terminan de abrirse tras un STOP o cierre del delegado.
+- H.264 registra los PREPARE pendientes, rechaza duplicados y cierra los sockets que terminan de abrirse tras un STOP o cierre del delegado. STOP y el cierre global esperan la misma limpieza aunque el medio ya haya salido del registro de sesiones activas.
 - HKSV3 libera el cupo del registro HAP al completar un cierre local de WebRTC por desconexión, incluso sin un EndSession del controlador.
 - HKSV HDS comparte el cierre y cancela la espera de apertura o inicialización para poder solicitar la parada del productor.
-- El apagado detiene la patrulla y conserva la preferencia guardada para el siguiente arranque. La desactivación explícita sigue guardando el estado deshabilitado.
+- El apagado detiene la patrulla y conserva la preferencia guardada para el siguiente arranque. La desasignación detiene el movimiento y conserva el registro PTZ completo, incluidos los presets. La desactivación explícita sigue guardando el estado deshabilitado.
 
 ### H.264, host y dependencias
 

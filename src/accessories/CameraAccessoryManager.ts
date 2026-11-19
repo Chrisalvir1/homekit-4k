@@ -379,8 +379,6 @@ export class CameraAccessoryManager {
         await activeJob?.inFlight?.catch(() => undefined);
         await this.pendingPositionMoves.get(cameraId)?.catch(() => undefined);
         try { await this.stopPtzMovement(cameraId); } catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-stop' }); }
-        try { await this.config.update(cameraId, current => ({ ...current, ptzEnabled: false, patrolEnabled: false })); }
-        catch (error) { this.diagnostics.error(error, { cameraId, component: 'ptz', stage: 'camera-unavailable-persist' }); }
       } finally {
         this.stoppingPtz.delete(cameraId);
         if (notifyStopped) for (const listener of this.ptzStateListeners) {

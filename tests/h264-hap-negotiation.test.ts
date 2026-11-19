@@ -405,3 +405,31 @@ test('closing H264 during endpoint preparation cancels the pending session', asy
     await assert.rejects(prepare(), /delegate is closed/);
   } finally { await delegate.close(); }
 });
+
+test('H264 global close waits for a STOP that is already releasing media', async () => {
+  const delegate = new H264CameraStreamDelegate({} as CameraUiAdapter, 'stopping',
+    { source: {} as CameraDeviceSource, inspection }, () => undefined, runtime);
+  const rtp = { port: 12345, srtpCryptoSuite: 0 };
+  const request = { sessionID: 'stopping', sourceAddress: '127.0.0.1', targetAddress: '127.0.0.1',
+    addressVersion: 'ipv4', video: rtp, audio: rtp } as PrepareStreamRequest;
+  await new Promise<PrepareStreamResponse>((resolve, reject) =>
+    delegate.prepareStream(request, (error, response) => error ? reject(error) : resolve(response!)));
+  const session = delegate['sessions'].get(request.sessionID)!;
+  let release!: () => void;
+  const mediaClosed = new Promise<void>(resolve => { release = resolve; });
+  session.media = { async start() {}, close: () => mediaClosed };
+  const stopping = delegate.stopSession(request.sessionID);
+  assert.equal(delegate.stopSession(request.sessionID), stopping);
+  await Promise.resolve();
+  let closed = false;
+  const closing = delegate.close().then(() => { closed = true; });
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(closed, false);
+  } finally {
+    release();
+    await Promise.all([stopping, closing]);
+  }
+  assert.throws(() => session.video.socket.address());
+  assert.throws(() => session.audio.socket.address());
+});
