@@ -1,0 +1,66 @@
+name: Verify HEVC Opus CMAF and HKSV upload with FFmpeg on Node LTS
+
+on:
+  push:
+    branches: [compat/cui251-sdk1412-node26]
+    paths:
+      - '.github/workflows/verify-cui251-recording.yml'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recording-with-real-ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.12
+          run_install: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: pnpm
+      - name: Install FFmpeg with HEVC encoder and OPUS/AAC decoders
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -encoders | grep -F 'libx265'
+          ffmpeg -hide_banner -encoders | grep -E 'libopus|aac'
+      - name: Generate deterministic native HEVC + AAC input on the CI runner
+        run: |
+          set -euo pipefail
+          ffmpeg -hide_banner -loglevel error -y -threads 2 \
+            -f lavfi -i 'testsrc2=size=960x540:rate=25' \
+            -f lavfi -i 'sine=frequency=440:sample_rate=16000' \
+            -t 12 -map 0:v -map 1:a \
+            -c:v libx265 -preset ultrafast -x265-params 'log-level=error:keyint=25:min-keyint=25:scenecut=0:frame-threads=2' \
+            -pix_fmt yuv420p -tag:v hvc1 \
+            -c:a aac -b:a 48k -ar 16000 -ac 1 \
+            -movflags +faststart "$RUNNER_TEMP/hevc-aac-original.mp4"
+          ffprobe -v error -show_entries stream=codec_name,codec_type,width,height,sample_rate \
+            -of json "$RUNNER_TEMP/hevc-aac-original.mp4"
+      - name: Build HomeKit 4K with frozen dependencies under Node 26.13.1 LTS
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm exec tsc -p tsconfig.tests.json || node node_modules/typescript-7/bin/tsc -p tsconfig.tests.json
+      - name: Run previously skipped HEVC AAC, HEVC Opus and CMAF real media tests
+        env:
+          HK4K_FFMPEG: /usr/bin/ffmpeg
+        run: |
+          set -euo pipefail
+          export HK4K_RECORDING_FIXTURE="$RUNNER_TEMP/hevc-aac-original.mp4"
+          node --test \
+            .test-dist/tests/hevc-recording-process.test.js \
+            .test-dist/tests/cmaf-upload-contract.test.js \
+            .test-dist/tests/hksv-recording.test.js
+      - name: Explain verification boundary
+        run: |
+          echo 'Validates source HEVC bitstream hashes, AAC/Opus audio decode and CMAF/HAP mock upload.'
+          echo 'Apple iCloud ingest and the host Camera.UI 2.5.1 FFmpeg 8.1.3 binary remain unverified outside real integration.'
