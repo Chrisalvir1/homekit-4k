@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.64-beta.1] - 2026-11-19
+
+- Beta de HomeKit 4K basada en el commit 59c2567 para Camera.UI 2.5.1 y Node 26.13.1 LTS.
+- Mejora la recuperación de Talk, WebRTC y grabaciones, el cierre de H.264 y MQTT, y la conservación de ajustes PTZ.
+- El piloto requiere validar Apple Home, iCloud y cámaras físicas. La versión estable recomendada sigue siendo v0.6.61.
+
 ## [0.6.63] - 2026-11-18
 
 - Restaura la compatibilidad de Camera.UI con Node 24 LTS desde 24.22.2 y conserva Node 26 desde 26.13.1.

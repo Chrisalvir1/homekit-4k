@@ -29,7 +29,7 @@ jobs:
           }
           const readme = readFileSync('README.md', 'utf8');
           const changelog = readFileSync('CHANGELOG.md', 'utf8');
-          const withdrawn = ['0.6.62', '0.6.63'].includes(pkg.version);
+          const withdrawn = ['0.6.62', '0.6.63'].includes(pkg.version) || pkg.homekit4k?.releaseChannel === 'beta';
           const readmeVersion = withdrawn ? '**Versión estable recomendada:** **v0.6.61**'
             : `**Versión actual:** **v${pkg.version}**`;
           if (!readme.includes(readmeVersion)) {

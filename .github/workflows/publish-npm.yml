@@ -79,4 +79,8 @@ jobs:
             echo "${package_name}@${package_version} is already published; immutable version retained."
             exit 0
           fi
-          npm publish --access public --tag latest
+          case "$package_version" in
+            *-beta.*) npm publish --access public --tag beta ;;
+            *-*) echo "Unsupported prerelease version: $package_version" >&2; exit 1 ;;
+            *) npm publish --access public --tag latest ;;
+          esac
