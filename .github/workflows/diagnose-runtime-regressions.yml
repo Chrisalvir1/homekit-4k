@@ -1,0 +1,97 @@
+name: Diagnose runtime regressions after HomeKit 4K 0.6.61
+
+on:
+  push:
+    branches:
+      - diagnostic/v0.6.61-runtime-matrix
+    paths:
+      - '.github/workflows/diagnose-runtime-regressions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-matrix:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline-0.6.61
+            sdk: '1.4.6'
+            werift: '0.26.0'
+            msgpack: '3.1.2'
+          - label: camera-ui-sdk-1.4.11-only
+            sdk: '1.4.11'
+            werift: '0.26.0'
+            msgpack: '3.1.2'
+          - label: werift-0.27.0-only
+            sdk: '1.4.6'
+            werift: '0.27.0'
+            msgpack: '3.1.2'
+          - label: msgpack-3.1.3-only
+            sdk: '1.4.6'
+            werift: '0.26.0'
+            msgpack: '3.1.3'
+          - label: runtime-updates-combined
+            sdk: '1.4.11'
+            werift: '0.27.0'
+            msgpack: '3.1.3'
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.9
+          run_install: false
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: pnpm
+
+      - name: Install v0.6.61 baseline
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply isolated runtime dependency combination
+        run: |
+          pnpm add --save-exact             "@camera.ui/sdk@${{ matrix.sdk }}"             "werift@${{ matrix.werift }}"             "@msgpack/msgpack@${{ matrix.msgpack }}"
+          node - <<'NODE'
+          const p = require('./package.json');
+          console.log({
+            sdk: p.dependencies['@camera.ui/sdk'],
+            werift: p.dependencies.werift,
+            msgpack: p.dependencies['@msgpack/msgpack']
+          });
+          NODE
+
+      - name: Build, lint, typecheck and full unit suite
+        run: pnpm check
+
+      - name: Build and smoke-test Camera.UI bundle
+        run: |
+          pnpm bundle:camera-ui
+          pnpm smoke:bundle
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -encoders | grep -E 'libx264|libx265'
+
+      - name: Exercise controlled video/media paths
+        run: |
+          pnpm test:media
+          pnpm test:fixture-determinism
+
+      - name: Record diagnostic combination
+        if: always()
+        run: |
+          echo "Combination: ${{ matrix.label }}"
+          echo "Camera.UI SDK: ${{ matrix.sdk }}"
+          echo "Werift: ${{ matrix.werift }}"
+          echo "msgpack: ${{ matrix.msgpack }}"
