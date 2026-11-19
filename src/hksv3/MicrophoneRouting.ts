@@ -33,9 +33,11 @@ export function installUnknownMicrophoneRoute(
 }
 
 const PRIMARY_PROBE_PACKETS = 5;
+const MAX_PROBE_PACKETS = 15;
 interface MicrophoneStreamStats {
   packets: number;
   bytes: number;
+  sequenceNumber?: number;
   lastTimestamp?: number;
   timestampDelta?: number;
 }
@@ -54,25 +56,39 @@ export interface MicrophoneSelection {
 export class MicrophoneStreamSelector {
   private readonly streams = new Map<number, MicrophoneStreamStats>();
   private primary?: number;
+  private probePackets = 0;
   private clockRate = 48_000;
 
   record(packet: RtpPacket): MicrophoneSelection {
-    const { ssrc, timestamp } = packet.header;
+    const { ssrc, timestamp, sequenceNumber } = packet.header;
+    if (this.primary !== undefined) {
+      return { primary: this.primary === ssrc, newlySelected: false, clockRate: this.clockRate, ssrc: this.primary };
+    }
     let stats = this.streams.get(ssrc);
+    if (!stats && this.streams.size >= MAX_PROBE_PACKETS) {
+      return { primary: false, newlySelected: false, clockRate: this.clockRate };
+    }
     if (!stats) {
       stats = { packets: 0, bytes: 0 };
       this.streams.set(ssrc, stats);
     }
-    if (stats.lastTimestamp !== undefined && stats.lastTimestamp !== timestamp) {
+    const sequenceDelta = stats.sequenceNumber === undefined ? 1 : (sequenceNumber - stats.sequenceNumber) & 0xffff;
+    if (sequenceDelta === 0 || sequenceDelta >= 0x8000) {
+      return { primary: false, newlySelected: false, clockRate: this.clockRate };
+    }
+    if (stats.lastTimestamp !== undefined && stats.lastTimestamp !== timestamp && sequenceDelta === 1) {
       stats.timestampDelta = (timestamp - stats.lastTimestamp) >>> 0;
     }
+    stats.sequenceNumber = sequenceNumber;
     stats.lastTimestamp = timestamp;
     stats.packets++;
     stats.bytes += packet.payload.length;
+    this.probePackets++;
 
     let newlySelected = false;
-    if (this.primary === undefined && [...this.streams.values()].every(s => s.packets >= PRIMARY_PROBE_PACKETS)) {
-      const selected = [...this.streams.entries()].reduce((best, next) =>
+    const candidates = [...this.streams.entries()].filter(([, candidate]) => candidate.packets >= PRIMARY_PROBE_PACKETS);
+    if (candidates.length && (candidates.length === this.streams.size || this.probePackets >= MAX_PROBE_PACKETS)) {
+      const selected = candidates.reduce((best, next) =>
         (next[1].bytes / next[1].packets > best[1].bytes / best[1].packets ? next : best));
       this.primary = selected[0];
       this.clockRate = clockRateFromDelta(selected[1].timestampDelta);
@@ -84,6 +100,7 @@ export class MicrophoneStreamSelector {
 
   reset(): void {
     this.streams.clear();
+    this.probePackets = 0;
     this.primary = undefined;
     this.clockRate = 48_000;
   }

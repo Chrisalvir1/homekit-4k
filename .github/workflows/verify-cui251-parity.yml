@@ -2,12 +2,7 @@ name: Validate 0.6.61 functional parity with Camera.UI 2.5.1 SDK
 
 on:
   push:
-    branches: ['compat/cui251-sdk1412-node26']
-    paths:
-      - '.github/workflows/verify-cui251-parity.yml'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/verify-cui251-sdk.yml'
+    branches: [compat/cui251-sdk1412-node26, codex/cui251-final-audit]
   workflow_dispatch:
 
 permissions:
@@ -21,7 +16,7 @@ jobs:
       - name: Checkout audit harness
         uses: actions/checkout@v7.0.1
         with:
-          ref: audit/behavior-parity-061-063
+          ref: 9923b2a1128c007217ad8f4839a4208c3e364f53
           path: audit
       - name: Checkout 0.6.61 baseline
         uses: actions/checkout@v7.0.1
@@ -31,7 +26,7 @@ jobs:
       - name: Checkout Camera.UI 2.5.1 aligned candidate
         uses: actions/checkout@v7.0.1
         with:
-          ref: compat/cui251-sdk1412-node26
+          ref: ${{ github.sha }}
           path: candidate
       - uses: pnpm/action-setup@v6.1.1
         with:

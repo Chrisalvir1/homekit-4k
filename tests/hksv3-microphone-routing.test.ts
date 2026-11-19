@@ -81,3 +81,21 @@ test('Apple relay SFrame fragments from distinct microphone SSRCs never corrupt 
   assert.deepEqual(recovered.get(100), payloadA);
   assert.deepEqual(recovered.get(200), payloadB);
 });
+
+test('a silent companion SSRC cannot block a live microphone indefinitely', () => {
+  const selector = new MicrophoneStreamSelector();
+  selector.record(packet(200, 112, 0, 0, 10));
+  for (let n = 0; n < 13; n++) {
+    assert.equal(selector.record(packet(100, 111, n, n * 320, 100)).newlySelected, false);
+  }
+  const chosen = selector.record(packet(100, 111, 13, 13 * 320, 100));
+  assert.deepEqual(chosen, { primary: true, newlySelected: true, clockRate: 16_000, ssrc: 100 });
+});
+
+test('duplicates and reordered packets do not count toward the microphone probe', () => {
+  const selector = new MicrophoneStreamSelector();
+  for (const n of [65534, 65535, 0, 65535, 0, 1]) {
+    assert.equal(selector.record(packet(100, 111, n, n * 160, 100)).newlySelected, false);
+  }
+  assert.equal(selector.record(packet(100, 111, 2, 320, 100)).clockRate, 8_000);
+});

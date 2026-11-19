@@ -81,3 +81,35 @@ Esos tests comparan: identidad, configuración, MQTT, hash bytes, app flags, msg
 
 **Ningún sistema de tests garantiza ausencia absoluta de errores futuros.** No fusionar ni publicar como `latest` hasta la validación física controlada; no tocar Mac productivo ni servicios críticos de Camera.UI.
 
+
+## Auditoría final de la rama experimental
+
+Se revisaron las puntas de los PR #17 a #21 y se confirmaron por GitHub los resultados históricos de #19, Talk, SDK, paridad y ambas ejecuciones de grabación citadas arriba. El host se inspeccionó en el tag `server-v2.5.1` (`ca4b1c44c7ccc525e79dcdf844a3126f8dc9fd25`). La referencia HomeKit oficial se inspeccionó en `bb4aee534b21fbec8666ffe73498218548ed7e2c`.
+
+| Estado | Observación |
+|---|---|
+| Corregido | Si un SSRC aparecía y dejaba de emitir antes de cinco paquetes, todos los demás podían esperar indefinidamente. El sondeo tiene presupuesto de 15 paquetes y descarta duplicados o paquetes fuera de orden durante la medición. |
+| Corregido | Reemplazar la clave de un KID conservaba el cifrador derivado de la clave anterior. Se invalida al cambiar material y se conserva al reenviar la misma clave. La validación precede a la mutación. |
+| Corregido | El arranque nativo podía empezar antes de abrir la fuente o coincidir con su cierre. Se espera a la apertura y se deja terminar el inicio en curso antes de llamar a `stop`. |
+| Pendiente | Un SSRC de voz que llega después de la selección, un cambio de SSRC durante la sesión o una duración de trama distinta de 20 ms requieren capturas reales. La heurística de tamaño y reloj no permite garantizar esos casos. |
+| Pendiente | Durante el inicio del backchannel se descartan paquetes. Registre el tiempo desde el primer RTP hasta el primer audio audible y compruebe si se pierde la primera sílaba. Verifique también cierre ante un inicio nativo bloqueado y reconexión durante Talk. |
+
+### H.264, host y dependencias
+
+Al comparar con ambos tags, el diff de aplicación se limita a Talk WebRTC HKSV3. El HAP vendorizado y las rutas de H.264, negociación AAC-ELD/Opus, SRTP clásico, Talk con proveedores especiales, sensores, MQTT y HDS permanecen iguales en código. La paridad de ejecución se mide con el mismo fixture compilado contra cada lockfile. El flujo clásico abre el backchannel del SDK con sus parámetros de audio negociados. En Camera.UI 2.5.1, el host decodifica el RTP recibido, adapta formato y frecuencia al códec anunciado por la cámara y escribe RTP de vuelta por RTSP. El muxer del host aplica `skip_rtcp`; sus contadores permiten comprobar recepción, codificación y entrega por cámara.
+
+SDK 1.4.12 y Werift 0.27.0 se resuelven desde el lockfile de la candidata. El smoke test carga el bundle e inyecta el contrato de SDK. El intercambio ICE/DTLS local usa dos extremos Werift. Node oficial v26.13.1 devolvió Lithium y ABI 147, y el bundle usó el proveedor criptográfico nativo de Node para HAP. La prueba de FFmpeg usa el ejecutable macOS arm64 de `@seydx/node-av-ffmpeg-light-darwin-arm64@7.1.1-beta.1`, versión fijada por el lockfile del host, que se identifica como 8.1.3-Jellyfin. El ensayo ejecutó 11 pruebas de grabación, todas aprobadas. La decodificación AAC/Opus y la identidad de unidades VCL HEVC se verificaron sobre archivos reales. HDS usa una fuente SDK simulada y CMAF un receptor HTTP/2 simulado. El worker completo del host y su ruta nativa RTSP son pruebas distintas.
+
+### Respaldo y restauración en un entorno de ensayo
+
+1. Anotar la ruta `HOME_PATH` efectiva del servidor, la versión exacta del host/plugin y el artefacto de 0.6.61. Identificar también volúmenes o montajes externos. Preparar una copia consistente de todo `HOME_PATH` con Camera.UI detenido en el entorno autorizado o mediante un snapshot consistente. Preservar permisos, propietarios, symlinks y atributos. Proteger el respaldo porque contiene claves privadas y credenciales.
+2. Verificar que el respaldo incluye `volume/camera.ui.yaml`, `volume/database/`, `volume/certs/`, `volume/users/`, todo `volume/plugins/storage/` y los artefactos de `plugins/`. Dentro del directorio efectivo del plugin conservar íntegros `hap/` (emparejamientos e identificadores HAP), `identity/`, `accessories/`, `config/`, `mqtt/`, `speaker-alerts/` si existe y `volume` del store del host. Corroborar la ruta de la instancia por los registros del servidor. Verificar hashes del respaldo y practicar una restauración en una ruta aislada antes del ensayo.
+3. Instalar el bundle de ensayo como actualización del mismo paquete y del mismo ID mediante Camera.UI. Mantener una única instancia activa por identidad de HomeKit durante el ensayo. Verificar que el servidor conserva la asignación de cámaras, bridges y sensores y que Apple Home abre los accesorios existentes.
+4. Para volver, detener la instancia de ensayo y reinstalar el artefacto exacto 0.6.61 conservando su almacenamiento. Si se detectan cambios incompatibles, conservar aparte el estado posterior y recuperar el snapshot coherente completo con el servidor detenido. Comparar hashes del respaldo restaurado, corregir permisos si procede y comprobar las mismas identidades, emparejamientos, preferencias y estados al arrancar.
+
+### Validación física pendiente
+
+- H.264 local y remoto, live y snapshots con las mismas resoluciones, AAC-ELD y Opus, audio al teléfono y micrófono hacia cámaras PCMA/PCMU y proveedores especiales. Probar reaperturas, pérdida de red, segundo intento y continuidad de audio y vídeo.
+- HEVC local y por relé, captura de SSRC/PT desconocidos y dobles, selección de voz, relojes RTP, SFrame y cambio de clave. Comprobar ICE/DTLS, reconexión y audio audible desde el primer segundo.
+- Eventos H.264 HKSV y HEVC HKSV3 con prebuffer, directo simultáneo y corte de red durante la grabación. Verificar clips visibles en Casa, duración, reproducción, audio, continuidad y recuperación.
+- Repetir con unas 18 cámaras mixtas y registrar CPU, RSS, sockets, workers, FFmpeg, suscripciones y contadores RTSP antes, durante y después. Reiniciar host y worker en el entorno de ensayo, provocar desconexión/reconexión de fuentes y cotejar sensores, MQTT, preferencias e identidades.
