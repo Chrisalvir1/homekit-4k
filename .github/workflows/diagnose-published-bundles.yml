@@ -1,0 +1,79 @@
+name: Compare published HomeKit 4K bundles
+
+on:
+  push:
+    branches:
+      - diagnostic/v0.6.61-runtime-matrix
+    paths:
+      - '.github/workflows/diagnose-published-bundles.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare-published:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download published npm packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg='@chrisalvir1/camera-ui-homekit-4k'
+          for version in 0.6.61 0.6.62 0.6.63; do
+            mkdir -p "$RUNNER_TEMP/$version/tar" "$RUNNER_TEMP/$version/pkg" "$RUNNER_TEMP/$version/unpacked"
+            npm pack "$pkg@$version" --pack-destination "$RUNNER_TEMP/$version/tar" >/dev/null
+            tarball="$(find "$RUNNER_TEMP/$version/tar" -name '*.tgz' -print -quit)"
+            tar -xzf "$tarball" -C "$RUNNER_TEMP/$version/pkg"
+            unzip -q "$RUNNER_TEMP/$version/pkg/package/bundle.zip" -d "$RUNNER_TEMP/$version/unpacked"
+            echo "Downloaded $version"
+          done
+
+      - name: Compare 0.6.61 and 0.6.62 executable contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/0.6.61/unpacked"
+          b="$RUNNER_TEMP/0.6.62/unpacked"
+          echo "=== dist/index.js hashes ==="
+          sha256sum "$a/dist/index.js" "$b/dist/index.js"
+          if cmp -s "$a/dist/index.js" "$b/dist/index.js"; then
+            echo "APP_RUNTIME_JS_IDENTICAL=true"
+          else
+            echo "APP_RUNTIME_JS_IDENTICAL=false"
+          fi
+          echo "=== Changed files 0.6.61 -> 0.6.62 ==="
+          diff -qr "$a" "$b" || true
+          echo "=== Diff stat 0.6.61 -> 0.6.62 ==="
+          git diff --no-index --stat -- "$a" "$b" || true
+          echo "=== package.json ==="
+          diff -u "$a/package.json" "$b/package.json" || true
+
+      - name: Compare vendored HAP runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/0.6.61/unpacked"
+          b="$RUNNER_TEMP/0.6.62/unpacked"
+          echo "=== HAP candidates changed ==="
+          diff -qr "$a" "$b" | grep -E 'hap-nodejs|SecureVideo|hapCrypto|CMAF|ControllerStorage|AccessoryInfo' || true
+
+      - name: Confirm 0.6.63 is runtime-equivalent to 0.6.62 except metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/0.6.62/unpacked"
+          b="$RUNNER_TEMP/0.6.63/unpacked"
+          echo "=== 0.6.62 -> 0.6.63 changed files ==="
+          diff -qr "$a" "$b" || true
+          echo "=== dist/index.js 0.6.62 vs 0.6.63 ==="
+          sha256sum "$a/dist/index.js" "$b/dist/index.js"
+          cmp -s "$a/dist/index.js" "$b/dist/index.js" && echo "062_063_RUNTIME_IDENTICAL=true" || echo "062_063_RUNTIME_IDENTICAL=false"
