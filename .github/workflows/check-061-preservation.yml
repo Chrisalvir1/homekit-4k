@@ -1,0 +1,81 @@
+name: Verify HomeKit 4K v0.6.61 configuration preservation
+
+on:
+  push:
+    branches: ['safe/homekit-4k-061-deps']
+    paths:
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safe-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.12
+          run_install: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: pnpm
+
+      - name: Ensure no changes to v0.6.61 persisted configuration or HomeKit code
+        run: |
+          set -euo pipefail
+          git diff --exit-code v0.6.61 HEAD -- src/ vendor/hap-nodejs/ contract.ts cameraui.config.ts
+          echo 'Configuration, identity, HAP, SRTP and camera pipeline sources are exactly unchanged from 0.6.61'
+
+      - name: Verify incremental dependency scope
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const p = JSON.parse(readFileSync('package.json', 'utf8'));
+          const expected = {
+            '@camera.ui/sdk':'1.4.11',
+            '@msgpack/msgpack':'3.1.3',
+            'werift':'0.26.0',
+          };
+          for (const [name, version] of Object.entries(expected)) {
+            if (p.dependencies[name] !== version) throw new Error(`${name}: expected ${version}, got ${p.dependencies[name]}`);
+          }
+          if (p.dependencies['@homebridge/hap-nodejs'] !== 'file:vendor/hap-nodejs') {
+            throw new Error('Vendored HAP altered');
+          }
+          if (p.homekit4k.releaseChannel !== 'stable') throw new Error('Persistent channel altered');
+          console.log('Dependency staging preserves Werift 0.26; next stage requires physical validation');
+          NODE
+
+      - name: Install exact locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and validate all unit, types and lint checks
+        run: pnpm check
+
+      - name: Package Camera.UI and smoke-test HAP integration
+        run: |
+          pnpm bundle:camera-ui
+          pnpm smoke:bundle
+
+      - name: Prepare FFmpeg for controlled media regression
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -hide_banner -encoders | grep -E 'libx264|libx265'
+
+      - name: Verify controlled media and deterministic H.264/HEVC fixtures
+        run: |
+          pnpm test:media
+          pnpm test:fixture-determinism
+
+      - name: Explain validation boundary
+        run: |
+          echo 'CI validates saved configuration, tests, snapshots, HKSV/HKSV3 fixtures and installable bundle.'
+          echo 'Physical Camera.UI + Apple Home/iCloud + actual cameras remain mandatory before stable release.'
