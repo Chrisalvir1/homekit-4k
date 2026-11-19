@@ -1,0 +1,100 @@
+name: Audit observable behavior parity 0.6.61 vs 0.6.63
+
+on:
+  push:
+    branches: ['audit/behavior-parity-061-063']
+    paths:
+      - '.github/workflows/audit-functional-parity.yml'
+      - 'tests/functional-parity-snapshot.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  differential-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout audit harness
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: audit/behavior-parity-061-063
+          path: audit
+      - name: Checkout 0.6.61 baseline
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: v0.6.61
+          path: baseline
+      - name: Checkout 0.6.63 candidate
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: v0.6.63
+          path: candidate
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.12
+          run_install: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+      - name: Force the exact same audit fixture in both builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp audit/tests/functional-parity-snapshot.ts baseline/tests/functional-parity-snapshot.ts
+          cp audit/tests/functional-parity-snapshot.ts candidate/tests/functional-parity-snapshot.ts
+          cmp baseline/tests/functional-parity-snapshot.ts candidate/tests/functional-parity-snapshot.ts
+
+      - name: Compile 0.6.61 with frozen historical dependencies
+        working-directory: baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm build
+          node node_modules/typescript/bin/tsc -p tsconfig.tests.json
+          node .test-dist/tests/functional-parity-snapshot.js > "$RUNNER_TEMP/parity-061.json"
+
+      - name: Compile 0.6.63 with frozen published dependencies
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm build
+          node node_modules/typescript-7/bin/tsc -p tsconfig.tests.json
+          node .test-dist/tests/functional-parity-snapshot.js > "$RUNNER_TEMP/parity-063.json"
+
+      - name: Compare observable results, no version-number masking
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          a = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "parity-061.json")))
+          b = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "parity-063.json")))
+          def walk(x, y, path="$"):
+            differences = []
+            if type(x) is not type(y):
+              return [f"{path}: type differs: {type(x).__name__} vs {type(y).__name__}"]
+            if isinstance(x, dict):
+              for k in sorted(set(x)|set(y)):
+                if k not in x or k not in y:
+                  differences.append(f"{path}.{k}: missing from one version")
+                else:
+                  differences += walk(x[k],y[k],path+"."+str(k))
+            elif isinstance(x, list):
+              if len(x)!=len(y): differences.append(f"{path}: lengths {len(x)} vs {len(y)}")
+              for i,(u,v) in enumerate(zip(x,y)):
+                differences += walk(u,v,f"{path}[{i}]")
+            elif x!=y:
+              differences.append(f"{path}: 061={x!r}, 063={y!r}")
+            return differences
+          diffs = walk(a,b)
+          print("Compared sections:", ', '.join(a.keys()))
+          print("0.6.61 preserved config:", a["unchanged"], "0.6.63 preserved config:", b["unchanged"])
+          print("DIFFERENCES:",len(diffs))
+          for item in diffs[:80]: print(item)
+          if diffs: sys.exit(1)
+          print("OBSERVABLE_TEST_FIXTURES_IDENTICAL=true")
+          PY
