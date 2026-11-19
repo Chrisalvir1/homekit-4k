@@ -10,7 +10,7 @@ import { SourceBitstreamExtractor } from '../src/media/SourceBitstreamExtractor.
 import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
 import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts';
 import { temporary } from './helpers.ts';
-import { makeFmp4Init } from './fmp4-fixture.ts';
+import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 import { HevcOpusCmafDelegate } from '../src/recording/HevcOpusCmafDelegate.ts';
 
 test('Camera.UI probe codecs map only to RTSP audio routes the SDK supports', () => {
@@ -116,4 +116,23 @@ test('CMAF close interrupts pending producer startup and stops it once', { timeo
   assert.equal(delegate.close(), closing);
   await closing;
   assert.equal(stops, 1);
+});
+
+test('CMAF discards a fragment arriving from a stopped producer', async () => {
+  const source = {} as CameraDeviceSource;
+  let giveFragment!: () => void;
+  const fragmentReady = new Promise<void>(resolve => { giveFragment = resolve; });
+  const fragment = makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x26, 0x01])]);
+  const delegate = new HevcOpusCmafDelegate(source, () => undefined, () => ({
+    initSegment: Promise.resolve(makeFmp4Init('hevc')),
+    async startStream() {},
+    async *streamBoxes() { await fragmentReady; yield fragment; },
+    async stop() {},
+  }));
+  delegate.updateRecordingActive(true, false);
+  await delegate['lifecycle'];
+  await delegate.close();
+  giveFragment();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(delegate['buffered'], []);
 });

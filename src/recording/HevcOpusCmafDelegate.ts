@@ -77,6 +77,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       void (async () => {
         try {
           for await (const data of session.streamBoxes(abort.signal)) {
+            if (abort.signal.aborted || this.session !== session) return;
             let samples;
             try { samples = Fmp4Inspector.inspectFragment(data, video); }
             catch { continue; }

@@ -99,7 +99,7 @@ Se revisaron las puntas de los PR #17 a #21 y se confirmaron por GitHub los resu
 
 ### Recuperación de grabación, altas y MQTT
 
-Los tres casos se reprodujeron también en el código de v0.6.61. CMAF libera el productor al finalizar o fallar y permite abrir otro al solicitar el siguiente clip. El cierre aborta la apertura pendiente antes de esperar el trabajo en curso. El lote de cámaras registra el error con el ID y continúa con las demás. MQTT comparte la desconexión en curso e invalida las conexiones pendientes al cerrar. La validación incluye cinco regresiones de ciclo de vida. Los formatos y archivos persistentes de MQTT siguen protegidos por la comparación con v0.6.61.
+Los tres casos se reprodujeron también en el código de v0.6.61. CMAF libera el productor al finalizar o fallar y permite abrir otro al solicitar el siguiente clip. El cierre aborta la apertura pendiente antes de esperar el trabajo en curso. El lote de cámaras registra el error con el ID y continúa con las demás. MQTT comparte la desconexión en curso e invalida las conexiones pendientes al cerrar. La validación incluye seis regresiones de ciclo de vida. Los formatos y archivos persistentes de MQTT siguen protegidos por la comparación con v0.6.61.
 
 ### H.264, host y dependencias
 
