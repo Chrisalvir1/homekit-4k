@@ -16,7 +16,7 @@ test('HKSV3 completes a real local ICE/DTLS offer-answer and opens a Camera.UI s
       async stop() { sourceStops++; },
     }),
   } as unknown as CameraDeviceSource;
-  const camera = new WebRtcSecureVideoSession(source, (stage, error, details) => {
+  const camera = new WebRtcSecureVideoSession(source, (stage, error) => {
     reports.push({ stage, ...(error ? { error: error.message } : {}) });
   });
   const address = resolveLanIpv4Address();
