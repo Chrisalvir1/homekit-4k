@@ -1,0 +1,49 @@
+name: Exercise Werift WebRTC loopback before staged upgrade
+
+on:
+  push:
+    branches: ['experimental/homekit-4k-werift027']
+    paths:
+      - '.github/workflows/verify-werift-loopback.yml'
+      - 'tests/werift-local-interoperability.test.ts'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-webrtc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6.1.1
+        with:
+          version: 11.28.12
+          run_install: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.13.1'
+          cache: pnpm
+      - name: Guard immutable v0.6.61 HomeKit source and persistent state code
+        run: git diff --exit-code v0.6.61 HEAD -- src/ vendor/hap-nodejs/ contract.ts cameraui.config.ts
+      - name: Reproducible install and report Werift version
+        run: |
+          pnpm install --frozen-lockfile
+          node -p 'require("./node_modules/werift/package.json").version'
+          test "$(node -p 'require("./package.json").dependencies.werift')" = '0.27.0'
+      - name: Run complete tests including real ICE/DTLS loopback
+        run: pnpm check
+      - name: Create and verify distributable bundle
+        run: |
+          pnpm bundle:camera-ui
+          pnpm smoke:bundle
+      - name: Validate controlled H.264/HEVC and fixture reproducibility
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pnpm test:media
+          pnpm test:fixture-determinism
