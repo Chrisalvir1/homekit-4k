@@ -93,15 +93,32 @@ export class SFrameRtpPacketizer {
 /** Reassembles SFrame RTP fragments. Invalid/incomplete frames are discarded. */
 export class SFrameRtpDepacketizer {
   private fragments: Buffer[] = [];
+  private timestamp?: number;
+  private sequence?: number;
+
   push(packet: RtpPacket): Buffer | undefined {
-    if (!packet.payload.length) { this.fragments = []; return undefined; }
+    if (!packet.payload.length) { this.reset(); return undefined; }
+    const { timestamp, sequenceNumber } = packet.header;
     const descriptor = packet.payload[0]!;
-    if (descriptor & 0x80) this.fragments = [];
-    else if (!this.fragments.length) return undefined;
+    if (timestamp === this.timestamp && sequenceNumber === this.sequence) return undefined;
+    if (descriptor & 0x80) this.reset();
+    else if (this.sequence === undefined || timestamp !== this.timestamp ||
+      sequenceNumber !== ((this.sequence + 1) & 0xffff)) {
+      this.reset();
+      return undefined;
+    }
+    this.timestamp = timestamp;
+    this.sequence = sequenceNumber;
     this.fragments.push(Buffer.from(packet.payload.subarray(1)));
     if (!(descriptor & 0x40)) return undefined;
-    const output = Buffer.concat(this.fragments); this.fragments = [];
+    const output = Buffer.concat(this.fragments);
+    this.reset();
     return output.length ? output : undefined;
   }
-  reset(): void { this.fragments = []; }
+
+  reset(): void {
+    this.fragments = [];
+    this.timestamp = undefined;
+    this.sequence = undefined;
+  }
 }

@@ -7,9 +7,11 @@ import { CameraUiTalkbackSession } from '../h264/LiveRtpSession.ts';
 import { HomeKitSFrameCipher, HomeKitSFrameSession, HomeKitSFrameSuite, decodeSFrameHeader,
   deriveHomeKitSFrameStreamBaseKey } from './SFrame.ts';
 import { SFrameRtpDepacketizer, SFrameRtpPacketizer, VideoAccessUnitAssembler } from './SFrameRtp.ts';
+import { installUnknownMicrophoneRoute, MicrophoneStreamSelector, type RtpRouterPort } from './MicrophoneRouting.ts';
 
 const VIDEO_PT = 99;
 const AUDIO_PT = 111;
+const BACKCHANNEL_CLOSE_GRACE_MS = 750;
 const RTP_STREAM_ID_EXT = 'urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id';
 const RID = '1';
 
@@ -22,6 +24,7 @@ export interface WebRtcSessionOptions {
   /** Controller preference retained for diagnostics. HKSV3 send media always carries the sender SFrame key. */
   sframeEnabled?: boolean;
   backchannelAvailable?: boolean;
+  onClosed?: () => void;
   vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
   acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
   audioTranscoderFactory?: (onPacket: (packet: Buffer) => void, onError: (error: Error) => void) => OpusRtpTranscoderPort;
@@ -129,7 +132,12 @@ export class WebRtcSecureVideoSession {
   private readonly backchannelAvailable: boolean;
   private readonly receiveSFrameKeys = new Map<bigint, Buffer>();
   private readonly receiveAudioCiphers = new Map<string, HomeKitSFrameCipher>();
-  private readonly microphoneDepacketizer = new SFrameRtpDepacketizer();
+  private readonly microphoneDepacketizers = new Map<number, SFrameRtpDepacketizer>();
+  private readonly microphoneSelector = new MicrophoneStreamSelector();
+  private microphoneBackchannelReady = false;
+  private closing?: Promise<void>;
+  private microphoneBackchannelStart?: Promise<void>;
+  private sourceReady = false;
   private starting = false;
   private closed = false;
   private videoInputPackets = 0;
@@ -195,6 +203,12 @@ export class WebRtcSecureVideoSession {
     });
     this.disposers.push(() => stateSub.unSubscribe());
     if (this.backchannelAvailable) {
+      // Apple's relay may send mic audio using SSRC and PT values absent from SDP.
+      // Werift can discard that RTP before onTrack; match Camera.UI's official
+      // HomeKit routing fallback while leaving known tracks/video untouched.
+      const router = (this.pc as unknown as { router?: RtpRouterPort }).router;
+      if (router) this.disposers.push(installUnknownMicrophoneRoute(router, VIDEO_PT,
+        packet => this.receiveMicrophoneRtp(packet), () => !this.closed && this.backchannelAvailable));
       const remoteTrackSub = this.pc.onTrack.subscribe(track => {
         if (track.kind !== 'audio') return;
         const microphoneSub = track.onReceiveRtp.subscribe(packet => this.receiveMicrophoneRtp(packet));
@@ -271,25 +285,62 @@ export class WebRtcSecureVideoSession {
     if (!this.backchannelAvailable && (keysToAdd.length || kidsToRemove.length)) {
       throw new Error('HomeKit sent SFrame receive keys but Camera.UI declared no camera backchannel');
     }
-    for (const kid of kidsToRemove) {
-      this.receiveSFrameKeys.get(kid)?.fill(0);
-      this.receiveSFrameKeys.delete(kid);
-      for (const [key, cipher] of this.receiveAudioCiphers) if (key.startsWith(`${kid}:`)) {
-        cipher.close(); this.receiveAudioCiphers.delete(key);
-      }
-    }
     for (const item of keysToAdd) {
       if (!Buffer.isBuffer(item.key) || item.key.length !== 32 || item.kid < 0n) throw new Error('Invalid HomeKit SFrame receive key');
-      this.receiveSFrameKeys.get(item.kid)?.fill(0);
-      this.receiveSFrameKeys.set(item.kid, Buffer.from(item.key));
+    }
+    for (const kid of kidsToRemove) this.retireReceiveKey(kid);
+    for (const { kid, key } of keysToAdd) {
+      if (this.receiveSFrameKeys.get(kid)?.equals(key)) continue;
+      this.retireReceiveKey(kid);
+      this.receiveSFrameKeys.set(kid, Buffer.from(key));
     }
     if (keysToAdd.length || kidsToRemove.length) this.reportInfo('microphone-sframe-keys-updated', { added: keysToAdd.length, removed: kidsToRemove.length });
+  }
+
+  private retireReceiveKey(kid: bigint): void {
+    this.receiveSFrameKeys.get(kid)?.fill(0);
+    this.receiveSFrameKeys.delete(kid);
+    for (const [key, cipher] of this.receiveAudioCiphers) {
+      if (!key.startsWith(`${kid}:`)) continue;
+      cipher.close();
+      this.receiveAudioCiphers.delete(key);
+    }
   }
 
   private receiveMicrophoneRtp(packet: WeriftRtpPacket): void {
     if (this.closed || !this.stream || !this.backchannelAvailable) return;
     try {
-      const ciphertext = this.microphoneDepacketizer.push(packet);
+      if (!packet.payload.length) return;
+      const selection = this.microphoneSelector.record(packet);
+      if (selection.newlySelected) {
+        this.reportInfo('microphone-primary-selected',
+          { ssrc: selection.ssrc, clockRate: selection.clockRate });
+      }
+      // Camera.UI 2.5.1 starts a native backchannel with the mic RTP
+      // clock, not always 48 kHz. Defer until Apple's primary mic is known.
+      if (selection.primary && this.sourceReady && !this.microphoneBackchannelStart && !this.options.vimtagTalkUrlProvider) {
+        const stream = this.stream;
+        this.microphoneBackchannelStart = stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT,
+          clockRate: selection.clockRate, channels: 1, fmtp: 'minptime=20;useinbandfec=0' })
+          .then(() => {
+            if (this.closed || this.stream !== stream) return;
+            this.microphoneBackchannelReady = stream.hasBackchannel !== false;
+            if (!this.microphoneBackchannelReady) this.report('microphone-backchannel-unavailable',
+              new Error('Camera.UI RTSP source has no sendonly backchannel track'));
+            else this.reportInfo('microphone-backchannel-ready',
+              { cameraCodec: this.source.backchannelAudioCodec, clockRate: selection.clockRate });
+          })
+          .catch(error => {
+            if (!this.closed) this.report('microphone-backchannel-unavailable', toError(error));
+          });
+      }
+      if (!selection.primary || (!this.talkback && !this.microphoneBackchannelReady)) return;
+      let depacketizer = this.microphoneDepacketizers.get(packet.header.ssrc);
+      if (!depacketizer) {
+        depacketizer = new SFrameRtpDepacketizer();
+        this.microphoneDepacketizers.set(packet.header.ssrc, depacketizer);
+      }
+      const ciphertext = depacketizer.push(packet);
       if (!ciphertext) return;
       const { kid } = decodeSFrameHeader(ciphertext);
       let cipher = this.receiveAudioCiphers.get(`${kid}:${packet.header.ssrc}`);
@@ -313,9 +364,14 @@ export class WebRtcSecureVideoSession {
 
   async addIceCandidate(candidate: WebRtcIceCandidate): Promise<void> { this.assertOpen(); await this.pc.addIceCandidate(candidate); }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
+  close(): Promise<void> {
     this.closed = true;
+    this.closing ??= Promise.resolve().then(() => this.closeResources())
+      .finally(() => this.options.onClosed?.());
+    return this.closing;
+  }
+
+  private async closeResources(): Promise<void> {
     this.reportInfo('session-summary', {
       connectionState: this.pc.connectionState, iceState: this.pc.iceConnectionState,
       durationMs: this.mediaStartedAt ? Date.now() - this.mediaStartedAt : 0,
@@ -325,6 +381,20 @@ export class WebRtcSecureVideoSession {
     for (const dispose of this.disposers.splice(0)) { try { dispose(); } catch (error) { this.report('unsubscribe', toError(error)); } }
     if (this.talkback) { const talkback = this.talkback; this.talkback = undefined;
       await talkback.close().catch(error => this.report('talkback-cleanup', toError(error))); }
+    // Let a normal open finish so stop can clean up native resources already
+    // allocated by the host. A stalled SDK call must not block local teardown.
+    const opening = this.microphoneBackchannelStart;
+    if (opening) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timedOut = await Promise.race([
+          opening.then(() => false),
+          new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), BACKCHANNEL_CLOSE_GRACE_MS); }),
+        ]);
+        if (timedOut) this.report('microphone-backchannel-stop-timeout',
+          new Error('Camera.UI backchannel is still opening; stopping the source'));
+      } finally { clearTimeout(timer); }
+    }
     if (this.stream) { const stream = this.stream; this.stream = undefined; await stream.stop().catch(error => this.report('source-cleanup', toError(error))); }
     if (this.audioTranscoder) { const transcoder = this.audioTranscoder; this.audioTranscoder = undefined;
       await transcoder.close().catch(error => this.report('audio-transcoder-cleanup', toError(error))); }
@@ -332,7 +402,10 @@ export class WebRtcSecureVideoSession {
     this.receiveSFrameKeys.clear();
     for (const cipher of this.receiveAudioCiphers.values()) cipher.close();
     this.receiveAudioCiphers.clear();
-    this.microphoneDepacketizer.reset();
+    for (const depacketizer of this.microphoneDepacketizers.values()) depacketizer.reset();
+    this.microphoneDepacketizers.clear();
+    this.microphoneSelector.reset();
+    this.microphoneBackchannelReady = false;
     this.videoTrack.stop(); this.audioTrack.stop();
     this.sframe.close();
     await this.pc.close().catch(error => this.report('webrtc-cleanup', toError(error)));
@@ -427,6 +500,8 @@ export class WebRtcSecureVideoSession {
           ssrc: audioIsTranscoded ? 0 : this.audioSsrc,
         },
       });
+      if (this.closed) return;
+      this.sourceReady = true;
       if (this.backchannelAvailable) {
         if (this.options.vimtagTalkUrlProvider) {
           try {
@@ -448,9 +523,10 @@ export class WebRtcSecureVideoSession {
           } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
         } else {
           try {
-            await stream.startBackchannel({ decoderCodec: 'libopus', payloadType: AUDIO_PT, clockRate: 48_000, channels: 1 });
-            if (stream.hasBackchannel === false) throw new Error('Camera.UI declared a talkback codec but the active RTSP session has no sendonly track');
-            this.reportInfo('microphone-backchannel-ready', { cameraCodec: this.source.backchannelAudioCodec });
+            // Camera.UI 2.5.1's official HomeKit adapter starts talkback
+            // only after probing Apple's primary microphone SSRC/clock.
+            // Doing it eagerly at 48 kHz can make 8/16/24 kHz audio silent.
+            this.reportInfo('microphone-backchannel-awaiting-audio', {});
           } catch (error) { this.report('microphone-backchannel-unavailable', toError(error)); }
         }
       }

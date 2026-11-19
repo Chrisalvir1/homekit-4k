@@ -10,6 +10,7 @@ import { SourceBitstreamExtractor } from '../src/media/SourceBitstreamExtractor.
 import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
 import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts';
 import { temporary } from './helpers.ts';
+import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 import { HevcOpusCmafDelegate } from '../src/recording/HevcOpusCmafDelegate.ts';
 
 test('Camera.UI probe codecs map only to RTSP audio routes the SDK supports', () => {
@@ -68,4 +69,70 @@ test('HKSV3 CMAF delegate produces a native HEVC/Opus init and timed media throu
     abort.abort(); await clip.return(undefined);
   } finally { await delegate.close(); }
   assert.deepEqual(errors, []);
+});
+
+
+for (const failure of [undefined, new Error('camera disconnected')]) {
+  test(`CMAF stops and replaces a producer after ${failure ? 'a stream error' : 'EOF'}`, async () => {
+    const source = {} as CameraDeviceSource;
+    const stops: number[] = [];
+    let starts = 0;
+    const delegate = new HevcOpusCmafDelegate(source, () => undefined, () => {
+      const id = ++starts;
+      return {
+        initSegment: Promise.resolve(makeFmp4Init('hevc')),
+        async startStream() {},
+        async *streamBoxes() { if (failure && id === 1) throw failure; },
+        async stop() { stops.push(id); },
+      };
+    });
+    try {
+      delegate.updateRecordingActive(true, false);
+      await delegate['lifecycle'];
+      assert.equal(delegate['session'], undefined);
+      await delegate['ensureStarted']();
+      assert.deepEqual(stops, [1, 2]);
+    } finally { await delegate.close(); }
+  });
+}
+
+test('CMAF close interrupts pending producer startup and stops it once', { timeout: 2000 }, async () => {
+  const source = {} as CameraDeviceSource;
+  let announceStart!: () => void;
+  const started = new Promise<void>(resolve => { announceStart = resolve; });
+  let stops = 0;
+  const delegate = new HevcOpusCmafDelegate(source, () => undefined, () => ({
+    initSegment: Promise.resolve(makeFmp4Init('hevc')),
+    startStream() {
+      announceStart();
+      return new Promise<void>(() => undefined);
+    },
+    async *streamBoxes() {},
+    async stop() { stops++; },
+  }));
+  delegate.updateRecordingActive(true, false);
+  await started;
+  const closing = delegate.close();
+  assert.equal(delegate.close(), closing);
+  await closing;
+  assert.equal(stops, 1);
+});
+
+test('CMAF discards a fragment arriving from a stopped producer', async () => {
+  const source = {} as CameraDeviceSource;
+  let giveFragment!: () => void;
+  const fragmentReady = new Promise<void>(resolve => { giveFragment = resolve; });
+  const fragment = makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x26, 0x01])]);
+  const delegate = new HevcOpusCmafDelegate(source, () => undefined, () => ({
+    initSegment: Promise.resolve(makeFmp4Init('hevc')),
+    async startStream() {},
+    async *streamBoxes() { await fragmentReady; yield fragment; },
+    async stop() {},
+  }));
+  delegate.updateRecordingActive(true, false);
+  await delegate['lifecycle'];
+  await delegate.close();
+  giveFragment();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(delegate['buffered'], []);
 });

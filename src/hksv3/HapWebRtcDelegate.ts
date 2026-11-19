@@ -32,7 +32,7 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
   }
 
   async handleSolicitOffer(request: WebRTCSolicitOfferRequest) {
-    let created = false;
+    let created: WebRtcSessionPort | undefined;
     try {
       this.assertOpen();
       this.report('solicit-offer', undefined, request.sessionIdentifier);
@@ -41,14 +41,17 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       const session = this.factory(this.source, (stage, error, details) => this.report(stage, error, request.sessionIdentifier, details),
         { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory,
           backchannelAvailable: this.backchannelAvailable, vimtagTalkUrlProvider: this.vimtagTalkUrlProvider,
-          acquireSpeakerForTalk: this.acquireSpeakerForTalk });
+          acquireSpeakerForTalk: this.acquireSpeakerForTalk, onClosed: () => {
+            if (this.sessions.get(request.sessionIdentifier) === session) this.sessions.delete(request.sessionIdentifier);
+          } });
       this.sessions.set(request.sessionIdentifier, session);
-      created = true;
+      created = session;
       const offer = await session.createOffer();
+      if (this.sessions.get(request.sessionIdentifier) !== session) throw new Error('WebRTC session closed while creating its offer');
       return { sessionIdentifier: request.sessionIdentifier, sdpOffer: offer.sdpOffer, candidates: offer.candidates,
         ...(offer.sframe ? { sframe: offer.sframe } : {}), status: 0 as const };
     } catch (error) {
-      if (created) await this.handleEndSession(request.sessionIdentifier);
+      if (created && this.sessions.get(request.sessionIdentifier) === created) await this.handleEndSession(request.sessionIdentifier);
       const failure = asError(error);
       this.report('solicit-offer-failed', failure, request.sessionIdentifier);
       throw failure;

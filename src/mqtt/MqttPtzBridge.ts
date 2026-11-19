@@ -56,6 +56,8 @@ export class MqttPtzBridge {
   private mediaPlayers = new Map<string, string>();
   private readonly mediaStates = new Map<string, 'buffering' | 'playing'>();
   private generation = 0;
+  private closed = false;
+  private clientStop?: Promise<void>;
   private ptzSwitches = 0;
   private discoveryReconciliation?: { client: MqttClient; promise: Promise<void> };
   private readonly sensorSubscriptions = new Map<string, { sensor: SensorLike; subscriptions: Array<{ dispose(): void }> }>();
@@ -78,19 +80,34 @@ export class MqttPtzBridge {
     });
   }
 
-  async start(): Promise<void> { this.syncSensorSubscriptions(); await this.configure(await this.settings.get(), false); }
+  async start(): Promise<void> {
+    if (this.closed) return;
+    this.syncSensorSubscriptions();
+    await this.configure({}, false);
+  }
 
   async refresh(): Promise<void> {
+    if (this.closed) return;
     this.syncSensorSubscriptions();
-    if (!this.client || !this.connected) return;
-    try { await this.reconcileDiscovery(await this.settings.get(), this.client); }
-    catch { this.markFailure('MQTT Home Assistant discovery update failed'); }
+    const client = this.client;
+    const generation = this.generation;
+    if (!client || !this.connected) return;
+    try {
+      const settings = await this.settings.get();
+      if (generation !== this.generation || !this.connected) return;
+      await this.reconcileDiscovery(settings, client);
+    } catch {
+      if (generation === this.generation) this.markFailure('MQTT Home Assistant discovery update failed');
+    }
   }
 
   async configure(input: Partial<MqttSettings>, persist = true): Promise<void> {
+    if (this.closed) return;
     const settings = persist ? await this.settings.update(input) : await this.settings.get();
+    if (this.closed) return;
     const generation = ++this.generation;
     await this.stopClient();
+    if (generation !== this.generation) return;
     this.lastError = undefined;
     if (!settings.host) return;
     const options: IClientOptions = { host: settings.host, port: settings.port, protocol: settings.tls ? 'mqtts' : 'mqtt',
@@ -147,6 +164,7 @@ export class MqttPtzBridge {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     this.listener?.(); this.listener = undefined; this.generation++;
     this.speakerListener?.(); this.speakerListener = undefined; this.speakerButtons.clear();
     for (const value of this.sensorSubscriptions.values()) for (const subscription of value.subscriptions) subscription.dispose();
@@ -159,6 +177,7 @@ export class MqttPtzBridge {
   }
 
   async clearPasswordAndConfigure(input: Omit<Partial<MqttSettings>, 'password'>): Promise<void> {
+    if (this.closed) return;
     const settings = await this.settings.update(input, true);
     await this.configure(settings, false);
   }
@@ -420,18 +439,23 @@ export class MqttPtzBridge {
     };
   }
 
-  private async stopClient(): Promise<void> {
+  private stopClient(): Promise<void> {
+    this.clientStop ??= this.disconnectClient().finally(() => { this.clientStop = undefined; });
+    return this.clientStop;
+  }
+
+  private async disconnectClient(): Promise<void> {
     this.nooieExporter.stopTimer();
     const client = this.client;
     this.client = undefined; this.connected = false; this.ptzSwitches = 0;
-    if (!client) return;
     const settings = this.activeSettings;
+    this.activeSettings = undefined;
+    if (!client) return;
     if (settings && client.connected) {
       await this.publish(client, `${settings.baseTopic}/status`, 'offline', true).catch(() => undefined);
       await this.publish(client, 'nooie_bridge/account/availability', 'offline', true).catch(() => undefined);
     }
     await new Promise<void>(resolve => client.end(true, () => resolve()));
-    this.activeSettings = undefined;
   }
 
   private markFailure(message: string): void {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { RtpHeader, RtpPacket } from 'werift';
 import type { CameraDeviceSource } from '@camera.ui/sdk';
 import { WebRtcSecureVideoSession, enrichSdpOffer, resolveLanIpv4Address } from '../src/hksv3/WebRtcSecureVideoSession.ts';
 
@@ -73,3 +74,71 @@ test('WebRtcSecureVideoSession with tier config enriches SDP offer automatically
   } finally { await session.close(); }
 });
 
+
+test('HKSV3 key replacement retires the cached receiver and repeated keys preserve it', async () => {
+  const source = { backchannelAudioCodec: 'PCMA' } as unknown as CameraDeviceSource;
+  const session = new WebRtcSecureVideoSession(source);
+  const firstKey = Buffer.alloc(32, 1);
+  const nextKey = Buffer.alloc(32, 2);
+  const ciphers = session['receiveAudioCiphers'];
+  let retired = 0;
+  const receiver = { close() { retired++; } } as unknown as NonNullable<ReturnType<typeof ciphers.get>>;
+  try {
+    session.updateReceiveKeys([{ kid: 1n, key: firstKey }], []);
+    ciphers.set('1:123', receiver);
+    session.updateReceiveKeys([{ kid: 1n, key: firstKey }], []);
+    assert.equal(ciphers.get('1:123'), receiver);
+    assert.throws(() => session.updateReceiveKeys([{ kid: 1n, key: Buffer.alloc(1) }], [1n]));
+    assert.equal(ciphers.get('1:123'), receiver);
+    session.updateReceiveKeys([{ kid: 1n, key: nextKey }], []);
+    assert.equal(ciphers.has('1:123'), false);
+    assert.equal(retired, 1);
+  } finally { await session.close(); }
+});
+
+test('HKSV3 closes the source after an in-flight native backchannel finishes opening', async () => {
+  const source = { backchannelAudioCodec: 'PCMA' } as unknown as CameraDeviceSource;
+  const session = new WebRtcSecureVideoSession(source);
+  let finishOpening!: () => void;
+  const opened = new Promise<void>(resolve => { finishOpening = resolve; });
+  const events: string[] = [];
+  session['stream'] = {
+    startBackchannel() { events.push('opening'); return opened; },
+    async stop() { events.push('stop'); },
+    hasBackchannel: true,
+  } as unknown as NonNullable<(typeof session)['stream']>;
+  session['sourceReady'] = true;
+  for (let n = 0; n < 16; n++) {
+    session['receiveMicrophoneRtp'](new RtpPacket(new RtpHeader({
+      ssrc: 100, payloadType: 111, sequenceNumber: n, timestamp: n * 960,
+    }), Buffer.alloc(20)));
+  }
+  const closing = session.close();
+  try {
+    assert.deepEqual(events, ['opening']);
+  } finally {
+    finishOpening();
+    await closing;
+  }
+  assert.deepEqual(events, ['opening', 'stop']);
+  assert.equal(session['microphoneBackchannelReady'], false);
+});
+
+
+test('HKSV3 closes a source whose native backchannel never finishes opening', { timeout: 3000 }, async () => {
+  const source = { backchannelAudioCodec: 'PCMA' } as unknown as CameraDeviceSource;
+  const stages: string[] = [];
+  const session = new WebRtcSecureVideoSession(source, stage => { stages.push(stage); });
+  let stops = 0;
+  session['stream'] = {
+    async stop() { stops++; },
+  } as unknown as NonNullable<(typeof session)['stream']>;
+  session['microphoneBackchannelStart'] = new Promise<void>(() => undefined);
+
+  const closing = session.close();
+  assert.equal(session.close(), closing);
+  await closing;
+  assert.equal(stops, 1);
+  assert.equal(session['pc'].connectionState, 'closed');
+  assert.ok(stages.includes('microphone-backchannel-stop-timeout'));
+});

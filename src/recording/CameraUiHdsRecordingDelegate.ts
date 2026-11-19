@@ -11,6 +11,7 @@ interface TimedFragment { data: Buffer; at: number }
 export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private active = false;
   private stopped = false;
+  private closing?: Promise<void>;
   private configuration?: CameraRecordingConfiguration;
   private session?: RecordingFmp4Session;
   private audioEnabled = true;
@@ -53,7 +54,10 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.active = active;
     this.diagnostic('recording-active', { active });
     if (active) void this.ensureSession().catch(error => this.report('start', asError(error)));
-    else void this.enqueue(() => this.stopSession());
+    else {
+      this.collectorAbort?.abort();
+      void this.enqueue(() => this.stopSession());
+    }
   }
 
   updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void {
@@ -128,11 +132,13 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
   }
 
-  async close(): Promise<void> {
-    if (this.stopped) return;
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
     this.stopped = true; this.active = false;
+    this.closing = this.enqueue(() => this.stopSession());
+    this.collectorAbort?.abort();
     for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
-    await this.enqueue(() => this.stopSession());
+    return this.closing;
   }
 
   private async ensureSession(): Promise<void> {
@@ -172,10 +178,10 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.session = session;
     const collector = new AbortController(); this.collectorAbort = collector;
     try {
-      await session.startStream({ boxMode: true,
+      await waitFor(session.startStream({ boxMode: true,
         fragDuration: configuration.mediaContainerConfiguration.fragmentLength * 1000,
-        supportedVideoCodecs: [codec], supportedAudioCodecs: ['aac'] });
-      const init = await waitFor(session.initSegment, undefined, 45_000, 'Init segment timeout');
+        supportedVideoCodecs: [codec], supportedAudioCodecs: ['aac'] }), collector.signal, 45_000, 'Recording startup timeout');
+      const init = await waitFor(session.initSegment, collector.signal, 45_000, 'Init segment timeout');
       if (codec === 'hevc' ? !containsBoxType(init, 'hvc1') && !containsBoxType(init, 'hev1')
         : !containsBoxType(init, 'avc1') && !containsBoxType(init, 'avc3')) throw new Error(`FMP4 recording output has no ${codec} sample entry`);
       if (this.audioEnabled && !containsBoxType(init, 'mp4a')) throw new Error('FMP4 recording output has no AAC sample entry');
@@ -203,6 +209,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       if (this.session === session) this.session = undefined;
       this.collectorAbort = undefined;
       await session.stop().catch(stopError => this.report('failed-start-cleanup', asError(stopError)));
+      if (collector.signal.aborted) return;
       this.scheduleRecovery();
       throw error;
     }

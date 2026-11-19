@@ -153,3 +153,26 @@ test('a stalled producer is stopped before a refreshed producer can start', asyn
     assert.equal(fake.stopped(), 1);
   } finally { await recorder.close(); context.mock.timers.reset(); }
 });
+
+test('HDS close cancels a stalled producer and concurrent closes await its stop', { timeout: 2000 }, async () => {
+  let announceStart!: () => void;
+  const starting = new Promise<void>(resolve => { announceStart = resolve; });
+  let stops = 0;
+  const source = { createFmp4Session: () => ({
+    startStream() {
+      announceStart();
+      return new Promise<void>(() => undefined);
+    },
+    initSegment: Promise.resolve(Buffer.from('....avc1....mp4a....')),
+    async *streamBoxes() {},
+    async stop() { stops++; },
+  }) } as unknown as CameraDeviceSource;
+  const delegate = new CameraUiHdsRecordingDelegate(source);
+  delegate.updateRecordingConfiguration(configuration);
+  delegate.updateRecordingActive(true);
+  await starting;
+  const close = delegate.close();
+  assert.equal(delegate.close(), close);
+  await close;
+  assert.equal(stops, 1);
+});

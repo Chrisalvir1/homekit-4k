@@ -32,6 +32,9 @@ export function h264SenderReport(track: { ssrc: number; stats: Stats }, clock: n
 
 export class H264CameraStreamDelegate implements CameraStreamingDelegate {
   private readonly sessions = new Map<string, Session>();
+  private readonly preparing = new Map<string, { abort: AbortController; done: Promise<PrepareStreamResponse> }>();
+  private readonly stopping = new Map<string, Promise<void>>();
+  private closing?: Promise<void>;
   private lastSnapshot?: Buffer;
   private controller?: { forceStopStreamingSession(sessionId: string): void };
   setController(controller: { forceStopStreamingSession(sessionId: string): void }): void {
@@ -180,7 +183,20 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     });
   }
   prepareStream(request: PrepareStreamRequest, callback: (error?: Error, response?: PrepareStreamResponse) => void): void {
-    void this.prepare(request).then(response => {
+    const id = request.sessionID;
+    if (this.closing || this.sessions.has(id) || this.preparing.has(id) || this.stopping.has(id)) {
+      callback(new Error(this.closing ? 'H264 live delegate is closed' : 'Duplicate H264 live session'));
+      return;
+    }
+    const abort = new AbortController();
+    const done = Promise.resolve().then(() => this.prepare(request, abort.signal))
+      .finally(() => { this.preparing.delete(id); });
+    this.preparing.set(id, { abort, done });
+    void done.then(response => {
+      if (this.closing || this.stopping.has(id) || !this.sessions.has(id)) {
+        callback(new Error('H264 live preparation cancelled'));
+        return;
+      }
       this.report('prepare-ready', undefined, request.sessionID);
       callback(undefined, response);
     }, error => {
@@ -189,9 +205,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     });
   }
 
-  private async prepare(request: PrepareStreamRequest): Promise<PrepareStreamResponse> {
-    if (this.sessions.has(request.sessionID)) throw new Error('Duplicate H264 live session');
+  private async prepare(request: PrepareStreamRequest, signal: AbortSignal): Promise<PrepareStreamResponse> {
+    signal.throwIfAborted();
+    if (this.closing) throw new Error('H264 live delegate is closed');
     if (request.audio.srtpCryptoSuite !== 0 || request.video.srtpCryptoSuite !== 0) throw new Error('Unsupported H264 SRTP suite');
+    const sockets: Socket[] = [];
     const tracks: Track[] = []; const keys: Array<{ key: Buffer; salt: Buffer }> = [];
     const cleanTarget = request.targetAddress.startsWith('::ffff:') ? request.targetAddress.slice(7) : request.targetAddress;
     const targetAddress = cleanTarget;
@@ -201,6 +219,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       for (let i = 0; i < 2; i++) {
         const endpoint = await h264RouteEndpoint(cleanTarget, i === 0 ? request.video.port : request.audio.port);
         const socket = endpoint.socket;
+        sockets.push(socket);
+        signal.throwIfAborted();
         localAddress = endpoint.address;
         // The HAP connection can arrive on a different local interface from
         // the route to the controller. Advertise the address the RTP socket
@@ -249,7 +269,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         video: { port: tracks[0]!.port, ssrc: tracks[0]!.ssrc, srtp_key: Buffer.from(keys[0]!.key), srtp_salt: Buffer.from(keys[0]!.salt) },
         audio: { port: tracks[1]!.port, ssrc: tracks[1]!.ssrc, srtp_key: Buffer.from(keys[1]!.key), srtp_salt: Buffer.from(keys[1]!.salt) }
       };
-    } catch (error) { for (const track of tracks) { track.crypto.close(); try { track.socket.close(); } catch { /* Not bound. */ } } throw error; }
+    } catch (error) {
+      for (const track of tracks) track.crypto.close();
+      for (const socket of sockets) { try { socket.close(); } catch { /* Already closed. */ } }
+      throw error;
+    }
     finally { for (const entry of keys) { entry.key.fill(0); entry.salt.fill(0); } }
   }
   handleStreamRequest(request: StreamingRequest, callback: (error?: Error) => void): void {
@@ -278,7 +302,8 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     });
   }
   private async start(request: Extract<StreamingRequest, { type: 'start' }>): Promise<void> {
-    const session = this.sessions.get(request.sessionID); if (!session || session.media) throw new Error('H264 session is not prepared or is already started');
+    const session = this.sessions.get(request.sessionID);
+    if (this.closing || this.stopping.has(request.sessionID) || !session || session.media) throw new Error('H264 session is not prepared or is already started');
     try {
       const codec = request.audio.codec === 'OPUS'
         ? 'OPUS'
@@ -404,7 +429,21 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       this.report(`HomeKit negotiated H264 live: audio=${codec} ${profile.sampleRate}kHz mono ${profile.bitrateKbps}kbps; requestedVideo=${request.video.width}x${request.video.height}; sourceVideo=${sourceWidth}x${sourceHeight}; outputVideo=${videoPlan.outputWidth}x${videoPlan.outputHeight}; videoMode=${videoPlan.mode}; videoEncoder=${videoPlan.encoder ?? 'none'}; transport=${isNative ? 'CAMERA_UI_RTP_PASSTHROUGH' : 'FFMPEG_RTP'}; videoReencode=${videoPlan.mode !== 'passthrough'} (target=${session.address})`, undefined, request.sessionID);
     } catch (error) { await this.stopSession(request.sessionID); throw safeError(error); }
   }
-  async stopSession(id: string): Promise<void> {
+  stopSession(id: string): Promise<void> {
+    const pending = this.stopping.get(id);
+    if (pending) return pending;
+    const stopping = Promise.resolve().then(() => this.stopSessionResources(id))
+      .finally(() => { this.stopping.delete(id); });
+    this.stopping.set(id, stopping);
+    return stopping;
+  }
+
+  private async stopSessionResources(id: string): Promise<void> {
+    const preparing = this.preparing.get(id);
+    if (preparing) {
+      preparing.abort.abort(new Error('H264 live preparation cancelled'));
+      await preparing.done.catch(() => undefined);
+    }
     const session = this.sessions.get(id); if (!session) return;
     this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp);
     this.report(`h264-session-stopped: videoPackets=${session.video.stats?.packets ?? 0} audioPackets=${session.audio.stats?.packets ?? 0} videoFeedback=${session.video.received} audioFeedback=${session.audio.received}`, undefined, id);
@@ -425,5 +464,11 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       this.controller?.forceStopStreamingSession(id);
     }
   }
-  async close(): Promise<void> { await Promise.all([...this.sessions.keys()].map(id => this.stopSession(id))); }
+  close(): Promise<void> {
+    this.closing ??= Promise.resolve().then(async () => {
+      const ids = new Set([...this.preparing.keys(), ...this.sessions.keys(), ...this.stopping.keys()]);
+      await Promise.all([...ids].map(id => this.stopSession(id)));
+    });
+    return this.closing;
+  }
 }

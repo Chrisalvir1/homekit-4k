@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CameraDeviceSource } from '@camera.ui/sdk';
 import { HapWebRtcDelegate, type WebRtcSessionPort } from '../src/hksv3/HapWebRtcDelegate.ts';
+import { WebRtcSecureVideoSession } from '../src/hksv3/WebRtcSecureVideoSession.ts';
 
 function port(closed: string[], id: string, sframeEnabled = true): WebRtcSessionPort {
   return {
@@ -46,4 +47,22 @@ test('failed offer cleans its WebRTC session and source can be retried', async (
   const offer = await delegate.handleSolicitOffer({ sessionIdentifier: 'session-a', options: { sframeEnabled: true } });
   assert.equal(offer.sdpOffer, 'offer-session-a'); await delegate.close();
   assert.deepEqual(closed, ['session-a', 'session-a']);
+});
+
+test('transport disconnect frees its HAP offer slot without EndSession', async () => {
+  const transports: WebRtcSecureVideoSession[] = [];
+  const delegate = new HapWebRtcDelegate({} as CameraDeviceSource, 1, undefined, (source, report, options) => {
+    const transport = new WebRtcSecureVideoSession(source, report, options);
+    transports.push(transport);
+    return transport;
+  });
+  const offer = (sessionIdentifier: string) => delegate.handleSolicitOffer({ sessionIdentifier, options: { sframeEnabled: true } });
+  try {
+    await offer('before-disconnect');
+    const first = transports[0]!;
+    first['pc'].connectionStateChange.execute('disconnected');
+    await first.close();
+    assert.deepEqual(delegate.activeSessionIds, []);
+    assert.equal((await offer('after-disconnect')).status, 0);
+  } finally { await delegate.close(); }
 });
