@@ -5,6 +5,9 @@ on:
     branches: ['safe/homekit-4k-061-deps']
     paths:
       - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'tests/upgrade-v061-config-preservation.test.ts'
+      - '.github/workflows/check-061-preservation.yml'
   workflow_dispatch:
 
 permissions:
