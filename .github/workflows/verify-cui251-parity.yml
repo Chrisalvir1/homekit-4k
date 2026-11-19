@@ -74,7 +74,7 @@ jobs:
           python3 - <<'PY'
           import json, os, sys
           a = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "parity-061.json")))
-          b = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "parity-063.json")))
+          b = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "parity-cui251.json")))
           def walk(x, y, path="$"):
             differences = []
             if type(x) is not type(y):
