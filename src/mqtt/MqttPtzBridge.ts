@@ -267,7 +267,7 @@ export class MqttPtzBridge {
         object_id: `homekit4k_${id}_patrol`, command_topic: setTopic, state_topic: stateTopic,
         availability_topic: `${settings.baseTopic}/status`, payload_on: 'ON', payload_off: 'OFF', state_on: 'ON', state_off: 'OFF',
         payload_available: 'online', payload_not_available: 'offline', retain: true,
-        device: { identifiers: [`homekit4k_${id}`], name: safeName(camera.name), manufacturer: 'Chrisalvir', model: 'HomeKit 4K Camera' } };
+        device: this.cameraDiscoveryDevice(camera.cameraId, camera.name) };
       await this.publish(client, discoveryTopic, JSON.stringify(payload), true);
       await this.publish(client, stateTopic, camera.ptz!.patrolEnabled ? 'ON' : 'OFF', true);
     }
@@ -279,7 +279,6 @@ export class MqttPtzBridge {
       await this.publishEntityState(entity, settings, client);
     }
     for (const [id, cameraId] of buttons) {
-      const camera = this.host.cameraDevice(cameraId);
       const payload = {
         name: 'Reproducir aviso de movimiento',
         unique_id: `homekit4k_${id}`,
@@ -289,8 +288,7 @@ export class MqttPtzBridge {
         payload_press: 'PRESS',
         retain: false,
         availability_topic: `${settings.baseTopic}/status`,
-        device: { identifiers: [`homekit4k_camera_${topicId(cameraId)}`],
-          name: safeName(camera?.name ?? cameraId), manufacturer: 'Chrisalvir', model: 'Camera.UI camera entity' },
+        device: this.cameraDiscoveryDevice(cameraId, cameraId),
       };
       await this.publish(client, `${settings.discoveryPrefix}/button/${id}/config`, JSON.stringify(payload), true);
     }
@@ -316,14 +314,25 @@ export class MqttPtzBridge {
     }
   }
 
+  private cameraDiscoveryDevice(cameraId: string, fallbackName: string) {
+    const camera = this.host.cameraDevice(cameraId);
+    return {
+      identifiers: [`homekit4k_camera_${topicId(cameraId)}`],
+      name: safeName(camera?.name ?? fallbackName),
+      manufacturer: camera?.info?.manufacturer || 'Chrisalvir',
+      model: camera?.info?.model || 'Camera.UI camera entity',
+    };
+  }
+
   private discoveryPayload(settings: MqttSettings, entity: CameraUiMqttEntity, id: string, stateTopic: string): Record<string, unknown> {
     const commandTopic = `${settings.baseTopic}/entities/${id}/set`;
     const availabilityTopic = `${settings.baseTopic}/entities/${id}/availability`;
     const cameraId = entity.sensor.assignedCameraIds[0];
-    const camera = cameraId ? this.host.cameraDevice(cameraId) : undefined;
-    const deviceId = cameraId ? `homekit4k_camera_${topicId(cameraId)}` : `homekit4k_sensor_${topicId(entity.sensor.id)}`;
-    const device = { identifiers: [deviceId], name: safeName(camera?.name ?? entity.sensor.displayName ?? entity.sensor.name),
-      manufacturer: 'Chrisalvir', model: camera ? 'Camera.UI camera entity' : 'Camera.UI sensor entity' };
+    const name = entity.sensor.displayName ?? entity.sensor.name;
+    const device = cameraId ? this.cameraDiscoveryDevice(cameraId, name) : {
+      identifiers: [`homekit4k_sensor_${topicId(entity.sensor.id)}`],
+      name: safeName(name), manufacturer: 'Chrisalvir', model: 'Camera.UI sensor entity',
+    };
     const common: Record<string, unknown> = { name: safeName(entity.name), unique_id: `homekit4k_${id}`,
       object_id: `homekit4k_${id}`, state_topic: stateTopic, availability_topic: availabilityTopic,
       payload_available: 'online', payload_not_available: 'offline', device };

@@ -138,6 +138,10 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
 
     const button = client.published.find(item => item.topic.startsWith('homeassistant/button/'))!;
     const alert = JSON.parse(button.payload) as { command_topic: string; payload_press: string; retain: boolean };
+    const identifiedDevices = client.published
+      .filter(item => item.topic.startsWith('homeassistant/') && item.topic.endsWith('/config') && item.payload)
+      .map(item => JSON.parse(item.payload).device.identifiers);
+    assert.deepEqual([...new Set(identifiedDevices.flat())], [JSON.parse(button.payload).device.identifiers[0]]);
     assert.equal(button.retain, true);
     assert.equal(alert.retain, false);
     assert.equal(alert.payload_press, 'PRESS');
