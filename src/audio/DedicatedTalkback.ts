@@ -1,3 +1,6 @@
+import { open } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isIPv4 } from 'node:net';
 import { Go2RtcBackchannelClient, type BackchannelTrackInfo } from './Go2RtcBackchannelClient.ts';
 
 export function dedicatedTalkbackUrl(cameraId: string, config?: string): string | undefined {
@@ -14,6 +17,29 @@ export function dedicatedTalkbackUrl(cameraId: string, config?: string): string 
   }
   if (!url.search) url.search = 'backchannel=1';
   return url.href;
+}
+
+/** Direct speaker overrides are provisioned locally and never exposed in the Hub schema. */
+export async function configuredDirectTalkback(storagePath: string, cameraId: string, sourceId: string): Promise<string | undefined> {
+  const file = await open(join(storagePath, 'direct-talkback.json'), 'r').catch(error => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (!file) return undefined;
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || (stat.mode & 0o077) || stat.size > 32_768) return undefined;
+    const routes = JSON.parse(await file.readFile('utf8'));
+    const configured = routes?.[cameraId];
+    if (configured?.sourceId !== sourceId || typeof configured?.url !== 'string') return undefined;
+    const url = new URL(configured.url);
+    if (url.protocol !== 'rtsp:' || !isIPv4(url.hostname) ||
+        !/^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/u.test(url.hostname) ||
+        !url.username || !url.password || url.hash) return undefined;
+    return url.href;
+  } finally {
+    await file.close();
+  }
 }
 
 export function supportsDedicatedTalkback(track: BackchannelTrackInfo): boolean {

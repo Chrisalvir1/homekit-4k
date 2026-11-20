@@ -3,7 +3,7 @@ import { RingMediaSpeaker } from '../audio/RingMediaSpeaker.ts';
 import { isNooieCamera, NooieSpeaker, resolveNooieControlEndpoint } from '../nooie/NooieSpeaker.ts';
 import { VimtagSpeaker } from '../vimtag/VimtagSpeaker.ts';
 import { isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
-import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
+import { configuredDirectTalkback, dedicatedTalkbackUrl, discoverDedicatedTalkback, verifyDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1105,7 +1105,15 @@ export class CameraAccessoryManager {
           const candidate = configuredSpeaker ?? (!backchannel.supported && canDiscoverSpeaker
             ? source.generateRTSPUrl?.({ video: false, audio: false, backchannel: true, gop: false })
             : undefined);
-          if (candidate) {
+          if (!configuredSpeaker && /\bezviz\b/iu.test(cameraModelName)) {
+            const direct = await configuredDirectTalkback(this.storagePath, cameraId, sourceId);
+            if (direct && await verifyDedicatedTalkback(direct).catch(() => false)) {
+              talkbackRtspUrl = direct;
+              this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui',
+                stage: 'dedicated-talkback-probe', cameraId, sourceId, message: 'Direct camera RTSP speaker negotiation succeeded' });
+            }
+          }
+          if (!talkbackRtspUrl && candidate) {
             talkbackRtspUrl = await discoverDedicatedTalkback(candidate);
             this.diagnostics.logger.log({ severity: talkbackRtspUrl ? 'INFO' : 'WARN', component: 'camera-ui',
               stage: 'dedicated-talkback-probe', cameraId, sourceId,
