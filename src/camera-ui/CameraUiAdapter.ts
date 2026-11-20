@@ -1,3 +1,5 @@
+import { capture } from '../h264/AudioRuntime.ts';
+import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 import { API_EVENT } from '@camera.ui/sdk';
 import type { CameraDevice, PluginAPI, LoggerService, SensorLike, Disposable, RtpPacket } from '@camera.ui/sdk';
 import type { CameraDeviceSource, ProbeStream } from '@camera.ui/sdk';
@@ -251,6 +253,27 @@ export class CameraUiAdapter {
     void tracked.catch(() => undefined);
     return await withTimeout(() => tracked, timeoutMs, options.signal);
   }
+  async measureH264Frame(cameraId: string, sourceId: string): Promise<{ width: number; height: number } | undefined> {
+    const source = this.cameraSource(cameraId, sourceId);
+    if (!source || this.activeVideoProbes >= 2) return undefined;
+    this.activeVideoProbes++;
+    try {
+      const input = source.generateRTSPUrl({ video: true, audio: false, backchannel: false, gop: true });
+      if (!/^rtsps?:\/\//iu.test(input)) return undefined;
+      const configured = await this.api.coreManager?.getFFmpegPath?.().catch(() => undefined);
+      const binary = configured || process.env.CAMERAUI_FFMPEG_PATH || await resolveCameraUiFfmpegPath();
+      const output = await capture(binary, ['-hide_banner', '-loglevel', 'info', '-rtsp_transport', 'tcp',
+        '-analyzeduration', '4000000', '-probesize', '5000000', '-i', input, '-map', '0:v:0',
+        '-frames:v', '1', '-an', '-vf', 'showinfo', '-f', 'null', '-'], 7_000);
+      const match = output.match(/Parsed_showinfo[^\n]+\bs:(\d+)x(\d+)\b/u);
+      return match ? { width: Number(match[1]), height: Number(match[2]) } : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      this.activeVideoProbes--;
+    }
+  }
+
   /** Audio-only probe for secure-video eligibility; raw SDP is discarded before returning. */
   async probeAudioSource(cameraId: string, sourceId: string, options: { signal?: AbortSignal; refresh?: boolean; timeoutMs?: number } = {}): Promise<AudioProbeSummary[]> {
     const camera = this.assigned.get(cameraId);

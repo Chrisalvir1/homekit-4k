@@ -725,3 +725,18 @@ test('camera unassignment leaves the entire saved PTZ configuration intact', asy
     await t.close();
   }
 });
+
+test('a failed manual rescan preserves a working camera and its saved export', async context => {
+  const t = await temporary();
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const before = await f.manager.config.get('lab-camera');
+    context.mock.method(f.video, 'inspectCamera', async () => []);
+    await assert.rejects(f.manager.enable('lab-camera', 'loopback-h264'), /could not confirm/);
+    assert.deepEqual(await f.manager.config.get('lab-camera'), before);
+    const [camera] = await f.manager.snapshot();
+    assert.equal(camera?.published, true);
+    assert.equal(camera?.videoCodec, 'H264');
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); }
+});

@@ -240,3 +240,26 @@ test('CameraUiAdapter probe wrapper is source-scoped, limited, bounded and cance
     adapter.clear();
   } finally { await t.close(); }
 });
+
+test('a fresh H.264 probe missing dimensions measures a decoded frame of the selected source', async () => {
+  const measured: string[] = [];
+  const host = {
+    videoSources: () => [{ sourceId: 'p2p', role: 'HIGH', roles: ['HIGH'] }],
+    probeVideoSource: async () => ({
+      ...probe('H264', 'High', 40),
+      sdp: 'v=0\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n',
+    }),
+    measureH264Frame: async (_id: string, source: string) => {
+      measured.push(source);
+      return { width: 640, height: 360 };
+    },
+    reportDiagnostic: () => undefined,
+  } as unknown as CameraUiAdapter;
+  const engine = new NativeVideoEngine(host);
+  const [result] = await engine.inspectCamera('ring', { probeSourceId: 'p2p', refresh: true });
+  assert.deepEqual(measured, ['p2p']);
+  assert.equal(result?.codec?.value, 'H264');
+  assert.equal(result?.width?.value, 640);
+  assert.equal(result?.height?.value, 360);
+  assert.equal(result?.width?.provenance, 'PROBED');
+});

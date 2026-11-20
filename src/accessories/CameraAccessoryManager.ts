@@ -428,6 +428,7 @@ export class CameraAccessoryManager {
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
     let effectiveMode: HomeKitVideoMode | undefined;
+    let measured: VideoSourceInspection | undefined;
     let probeFailure: unknown;
     for (const refresh of [false, true]) {
       try {
@@ -435,7 +436,11 @@ export class CameraAccessoryManager {
           .find(item => item.sourceId === sourceId);
         const measuredMode = probe?.probeStatus === 'AVAILABLE' && probe.codec?.provenance === 'PROBED'
           ? modeForCameraMedia({ probedCodec: probe.codec.value }) : undefined;
-        if (measuredMode) { effectiveMode = measuredMode; break; }
+        if (measuredMode && (measuredMode !== 'CLASSIC_H264' || (probe?.width?.provenance === 'PROBED' && probe.height?.provenance === 'PROBED'))) {
+          effectiveMode = measuredMode;
+          measured = probe;
+          break;
+        }
         // A source declaration can identify the intended route, but it cannot
         // replace a fresh probe. Keep it only as a candidate while retrying.
 
@@ -449,6 +454,11 @@ export class CameraAccessoryManager {
       // A late result must not clear a stop persisted while the probe was pending.
       await this.queue(cameraId, async () => {
         if (this.closed || !this.host.cameraDevice(cameraId) || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
+        const live = this.live.get(cameraId);
+        if (live) {
+          live.error = error.message;
+          throw error;
+        }
         await this.config.update(cameraId, current => ({ ...current, sourceId, exportEnabled: false, exportStoppedByUser: false }));
         this.setPublicationError(cameraId, sourceId, error);
         this.schedulePublicationRetry(cameraId, sourceId);
@@ -469,7 +479,7 @@ export class CameraAccessoryManager {
           exportEnabled: true, exportStoppedByUser: false }));
         await this.identities.getOrCreate(cameraId);
         await this.unpublish(cameraId);
-        await this.publish(cameraId, config.sourceId);
+        await this.publish(cameraId, config.sourceId, measured);
         this.cancelPublicationRetry(cameraId);
       } catch (error) {
         const live = this.live.get(cameraId);
@@ -820,7 +830,7 @@ export class CameraAccessoryManager {
     this.live.clear();
   }
 
-  private async publish(cameraId: string, sourceId?: string): Promise<void> {
+  private async publish(cameraId: string, sourceId?: string, measured?: VideoSourceInspection): Promise<void> {
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
     if (!sourceId) {
@@ -1030,9 +1040,10 @@ export class CameraAccessoryManager {
           throw new Error('No snapshot available from go2rtc or Camera.UI');
         } });
     } else {
-      let h264Measured: VideoSourceInspection | undefined;
+      let h264Measured = measured?.sourceId === sourceId && measured?.codec?.value === 'H264' &&
+        measured.width?.provenance === 'PROBED' && measured.height?.provenance === 'PROBED' ? measured : undefined;
       let initial: VideoSourceInspection | undefined;
-      for (const refresh of [false, true, true]) {
+      for (const refresh of h264Measured ? [] : [false, true, true]) {
         try {
           initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh }))
             .find(item => item.sourceId === sourceId);
@@ -1772,7 +1783,9 @@ export class CameraAccessoryManager {
       }
       if (next?.probeStatus !== 'AVAILABLE' || next.codec?.provenance !== 'PROBED') return;
       const nextMode = modeForCameraMedia({ probedCodec: next.codec.value });
-      if (!next || !nextMode) return;
+      if (!nextMode) return;
+      if (nextMode === 'CLASSIC_H264' && live.videoMode !== nextMode &&
+        (next.width?.provenance !== 'PROBED' || next.height?.provenance !== 'PROBED')) return;
       // A reconnect probe can identify the codec before Camera.UI has emitted
       // dimensions. Missing fields are incomplete evidence, not a source change:
       // retain the last confirmed values and wait for a later complete probe.
@@ -1797,7 +1810,7 @@ export class CameraAccessoryManager {
       await this.unpublish(cameraId);
       await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: false }));
       try {
-        await this.publish(cameraId, live.sourceId);
+        await this.publish(cameraId, live.sourceId, next);
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
       } catch (error) {
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));

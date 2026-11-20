@@ -6,7 +6,7 @@ function videoCompatibilityMessage(view: { videoMode?: string; videoCodec?: stri
   const sourceWidth = view?.sourceWidth ?? view?.width;
   const sourceHeight = view?.sourceHeight ?? view?.height;
   if (!view?.videoCodec || !sourceWidth || !sourceHeight) {
-    return 'La fuente todavía no tiene un códec y resolución confirmados. Camera.UI volverá a sondearla tras una reconexión; no se cambia el emparejamiento HomeKit.';
+    return 'Sondeo incompleto: aún falta confirmar el códec o medir la resolución de la fuente seleccionada.';
   }
   const size = `${sourceWidth}×${sourceHeight}`;
   if (view.videoMode === 'HKSV3_LOCAL_HEVC') {
