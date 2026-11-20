@@ -49,8 +49,8 @@ export class NativeVideoEngine {
       let value = this.inspector.inspect({ sourceId: source.sourceId, role: source.role, roles: source.roles,
         declaredCodec: source.declaredCodec, probe });
       if (options.refresh && options.probeSourceId === source.sourceId && status === 'AVAILABLE' &&
-        value.codec?.value === 'H264' && value.codec.provenance === 'PROBED' && (!value.width || !value.height)) {
-        const measured = await this.host.measureH264Frame?.(cameraId, source.sourceId);
+        value.codec?.provenance === 'PROBED' && (!value.width || !value.height)) {
+        const measured = await this.host.measureVideoFrame?.(cameraId, source.sourceId);
         options.signal?.throwIfAborted();
         if (measured) {
           const observedAt = new Date(this.now()).toISOString();

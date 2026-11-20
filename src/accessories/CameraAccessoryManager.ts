@@ -421,7 +421,7 @@ export class CameraAccessoryManager {
     return () => { this.ptzStateListeners.delete(listener); };
   }
 
-  async enable(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode, retrying = false): Promise<void> {
+  async enable(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode, retrying = false, preferHigh = false): Promise<void> {
     if (this.closed) throw new Error('HomeKit accessory manager is stopped');
     if (!cameraId.trim() || !sourceId.trim()) throw new Error('Camera ID and source ID are required');
     if (!retrying) this.cancelPublicationRetry(cameraId);
@@ -430,26 +430,30 @@ export class CameraAccessoryManager {
     let effectiveMode: HomeKitVideoMode | undefined;
     let measured: VideoSourceInspection | undefined;
     let probeFailure: unknown;
-    for (const refresh of [false, true]) {
-      try {
-        const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh }))
-          .find(item => item.sourceId === sourceId);
-        const measuredMode = probe?.probeStatus === 'AVAILABLE' && probe.codec?.provenance === 'PROBED'
-          ? modeForCameraMedia({ probedCodec: probe.codec.value }) : undefined;
-        if (measuredMode && (measuredMode !== 'CLASSIC_H264' || (probe?.width?.provenance === 'PROBED' && probe.height?.provenance === 'PROBED'))) {
-          effectiveMode = measuredMode;
-          measured = probe;
-          break;
-        }
-        // A source declaration can identify the intended route, but it cannot
-        // replace a fresh probe. Keep it only as a candidate while retrying.
-
-      } catch (error) { probeFailure = error; }
+    const highSourceId = preferHigh ? camera.highResolutionSource?._id : undefined;
+    const candidates = highSourceId && highSourceId !== sourceId ? [highSourceId, sourceId] : [sourceId];
+    for (const candidate of candidates) {
+      for (const refresh of preferHigh ? [true, true] : [false, true]) {
+        try {
+          const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: candidate, refresh }))
+            .find(item => item.sourceId === candidate);
+          const measuredMode = probe?.probeStatus === 'AVAILABLE' && probe.codec?.provenance === 'PROBED'
+            ? modeForCameraMedia({ probedCodec: probe.codec.value }) : undefined;
+          const hasDimensions = probe?.width?.provenance === 'PROBED' && probe.height?.provenance === 'PROBED';
+          if (measuredMode && (hasDimensions || (!preferHigh && measuredMode === 'HKSV3_LOCAL_HEVC'))) {
+            effectiveMode = measuredMode;
+            measured = probe;
+            sourceId = candidate;
+            break;
+          }
+        } catch (error) { probeFailure = error; }
+      }
+      if (measured) break;
     }
     if (this.closed || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
     if (!effectiveMode) {
       const cause = probeFailure instanceof Error ? ` (${probeFailure.message})` : '';
-      const error = new Error(`Camera.UI could not confirm H.264 or HEVC for source ${sourceId}; HomeKit export was not started${cause}`);
+      const error = new Error(`Camera.UI could not confirm the codec and required dimensions for source ${sourceId}; HomeKit export was not started${cause}`);
       // Serialize failed probes with user stops as well as successful publication.
       // A late result must not clear a stop persisted while the probe was pending.
       await this.queue(cameraId, async () => {

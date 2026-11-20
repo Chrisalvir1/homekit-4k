@@ -253,7 +253,7 @@ export class CameraUiAdapter {
     void tracked.catch(() => undefined);
     return await withTimeout(() => tracked, timeoutMs, options.signal);
   }
-  async measureH264Frame(cameraId: string, sourceId: string): Promise<{ width: number; height: number } | undefined> {
+  async measureVideoFrame(cameraId: string, sourceId: string): Promise<{ width: number; height: number } | undefined> {
     const source = this.cameraSource(cameraId, sourceId);
     if (!source || this.activeVideoProbes >= 2) return undefined;
     this.activeVideoProbes++;

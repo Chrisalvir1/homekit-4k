@@ -116,7 +116,7 @@ export class AdminController {
   queueHomeKitPublication(cameraId: string, sourceId: string): void {
     if (!this.accessories) throw new Error('HomeKit accessory publication is unavailable');
     if (this.publicationJobs.has(cameraId)) return;
-    const job = Promise.resolve().then(() => this.enableHomeKitCamera(cameraId, sourceId))
+    const job = Promise.resolve().then(() => this.accessories!.enable(cameraId, sourceId, undefined, false, true))
       .catch(error => this.diagnostics.error(error, { cameraId, sourceId, component: 'hap', stage: 'publication-job' }))
       .finally(() => { this.publicationJobs.delete(cameraId); });
     this.publicationJobs.set(cameraId, job);

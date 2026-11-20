@@ -249,7 +249,7 @@ test('a fresh H.264 probe missing dimensions measures a decoded frame of the sel
       ...probe('H264', 'High', 40),
       sdp: 'v=0\r\nm=video 9 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n',
     }),
-    measureH264Frame: async (_id: string, source: string) => {
+    measureVideoFrame: async (_id: string, source: string) => {
       measured.push(source);
       return { width: 640, height: 360 };
     },

@@ -131,7 +131,7 @@ export function cameraSettingsSchema(
       key: 'homekit4kRetryPublication',
       title: 'Reintentar sondeo y publicación',
       group: 'HOMEKIT 4K',
-      description: 'Vuelve a detectar el códec y la resolución de la fuente seleccionada. Si el accesorio no está emparejado, genera un QR nuevo al publicarlo.',
+      description: 'Sondea primero la fuente de alta resolución de Camera.UI. Usa la fuente seleccionada si la de alta resolución no se puede confirmar.',
       onClick: async () => {
         if (!selected) throw new Error('Esta cámara no tiene una fuente de video seleccionable.');
         const configuredSource = (await admin.snapshot()).accessories.find(item => item.cameraId === camera.id)?.sourceId;
