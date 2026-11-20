@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.64-beta.3] - 2026-11-19
+
+- Corrige la detección de movimiento en cámaras Ring y flujos continuos: levanta el bloqueo de episodio tras 45s mediante un cooldown de 2s para encadenar clips sucesivos sin perder movimiento.
+- Evita el bloqueo permanente de eventos visuales (`segment-start`, actualizaciones sin ID) en `completedMotionEventIds`.
+- Corrige la grabación H.264 HKSV ante cambios de resolución: reintento in-line inmediato con transcodificación normalizada sin invocar la sonda lenta de stream que causaba timeouts en cámaras Ring.
+- Elimina el ciclo de reinicio de grabación redundante en `updateRecordingConfiguration` para prevenir abortos de sesión en vuelo.
+
 ## [0.6.64-beta.2] - 2026-11-19
 
 - HKSV H.264 recupera la grabación si la fuente baja de resolución. El reintento ajusta la salida a la resolución negociada con Apple Home.
