@@ -433,7 +433,9 @@ export class CameraAccessoryManager {
     const highSourceId = preferHigh ? camera.highResolutionSource?._id : undefined;
     const candidates = highSourceId && highSourceId !== sourceId ? [highSourceId, sourceId] : [sourceId];
     for (const candidate of candidates) {
-      for (const refresh of preferHigh ? [true, true] : [false, true]) {
+      for (const [attempt, refresh] of (preferHigh ? [true, true] : [false, true]).entries()) {
+        if (preferHigh && attempt > 0) await new Promise(resolve => setTimeout(resolve, 4_000));
+        if (this.closed) return;
         try {
           const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: candidate, refresh }))
             .find(item => item.sourceId === candidate);
@@ -477,6 +479,15 @@ export class CameraAccessoryManager {
     await this.queue(cameraId, async () => {
       if (this.closed || !this.host.cameraDevice(cameraId) || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
       try {
+        const current = this.live.get(cameraId);
+        if (preferHigh && current?.sourceId === sourceId && current.videoMode === effectiveMode &&
+          current.inspection.width?.value === measured?.width?.value &&
+          current.inspection.height?.value === measured?.height?.value) {
+          current.inspection = measured!;
+          delete current.error;
+          this.refreshStatus(cameraId);
+          return;
+        }
         // Stage durable intent and identity before touching a working accessory.
         // Full storage must not take its existing stream down during a switch.
         const config = await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode: effectiveMode,
