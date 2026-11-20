@@ -29,7 +29,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private fragmentWatchdog?: ReturnType<typeof setInterval>;
   private lastFragmentAt = 0;
 
-  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void = () => undefined,
+  constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
     private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
     private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; sessionFactory?: (audioEnabled: boolean) => RecordingFmp4Session } = {},
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
@@ -156,7 +156,14 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     return next;
   }
 
-  private async startSession(): Promise<void> {
+  protected async restartSession(): Promise<void> {
+    await this.enqueue(async () => {
+      await this.stopSession();
+      if (this.active && this.configuration) await this.startSession();
+    });
+  }
+
+  private async startSession(isResolutionRetry = false): Promise<void> {
     if (this.stopped || !this.active || !this.configuration || this.session) return;
     const configuration = this.configuration;
     if (configuration.videoCodec.type !== 0) throw new Error('Unsupported HAP recording configuration');
@@ -210,6 +217,12 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       this.collectorAbort = undefined;
       await session.stop().catch(stopError => this.report('failed-start-cleanup', asError(stopError)));
       if (collector.signal.aborted) return;
+      if (!isResolutionRetry && asError(error).message.includes('output dimensions')) {
+        this.refreshSource = false;
+        if (!this.stopped && this.active && this.configuration) {
+          return await this.startSession(true);
+        }
+      }
       this.scheduleRecovery();
       throw error;
     }

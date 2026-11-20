@@ -176,3 +176,44 @@ test('HDS close cancels a stalled producer and concurrent closes await its stop'
   await close;
   assert.equal(stops, 1);
 });
+
+test('resolution mismatch immediately retries with normalized session without source probe', async () => {
+  let starts = 0; let probes = 0;
+  const fake = fakeSource();
+  const source = {
+    ...fake.source,
+    probeStream: async () => { probes++; },
+    createFmp4Session: () => {
+      starts++;
+      const isFirst = starts === 1;
+      return {
+        startStream: async () => undefined,
+        initSegment: isFirst
+          ? Promise.reject(new Error('H.264 HKSV output dimensions 640x360 do not match selected 1280x720'))
+          : Promise.resolve(Buffer.from('....avc1....mp4a....')),
+        async *streamBoxes(signal?: AbortSignal) {
+          yield Buffer.from('moof+mdat-1');
+          await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+        async stop() {},
+      };
+    },
+  } as unknown as CameraDeviceSource;
+  const delegate = new CameraUiHdsRecordingDelegate(source);
+  try {
+    delegate.updateRecordingConfiguration(configuration);
+    delegate.updateRecordingActive(true);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const abort = new AbortController();
+    const stream = delegate.handleRecordingStreamRequest(1, abort.signal);
+    const firstPacket = await stream.next();
+    assert.equal(starts, 2, 'Must have immediately retried without delay');
+    assert.equal(probes, 0, 'Must not probe host source on pure resolution mismatch');
+    assert.equal(firstPacket.value?.data.toString(), '....avc1....mp4a....');
+    abort.abort();
+    delegate.closeRecordingStream(1);
+    await stream.return(undefined);
+  } finally {
+    await delegate.close();
+  }
+});

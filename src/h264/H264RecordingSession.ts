@@ -172,9 +172,9 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
   override updateRecordingActive(active: boolean): void { this.recordingActive = active; super.updateRecordingActive(active); }
   override updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void {
     const key = configuration ? JSON.stringify(configuration) : undefined;
-    const restart = this.selectedKey !== undefined && key !== this.selectedKey && this.recordingActive;
-    if (restart) super.updateRecordingActive(false);
-    this.selectConfiguration(configuration); this.selectedKey = key; super.updateRecordingConfiguration(configuration);
-    if (restart) super.updateRecordingActive(true);
+    const changed = this.selectedKey !== undefined && key !== this.selectedKey && this.recordingActive;
+    this.selectConfiguration(configuration); this.selectedKey = key;
+    super.updateRecordingConfiguration(configuration);
+    if (changed) void this.restartSession().catch(error => this.report('reconfigure', error instanceof Error ? error : new Error(String(error))));
   }
 }
