@@ -1,0 +1,53 @@
+name: One-time removal of superseded HomeKit 4K releases and tags
+on:
+  push:
+    branches:
+      - maintenance/purge-releases-from-062-20261121
+    paths:
+      - .github/workflows/one-time-purge-obsolete-062-plus.yml
+permissions:
+  contents: write
+jobs:
+  remove-superseded:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove exactly five superseded refs while protecting stable v0.6.61
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}"
+          stable="$(gh api "repos/$repo/releases/latest" --jq .tag_name)"
+          if [[ "$stable" != "v0.6.61" ]]; then
+            echo "::error::Refusing cleanup: latest release is $stable, expected v0.6.61."
+            exit 1
+          fi
+          # Explicit allowlist: no other tag/release/branch may be touched.
+          tags=(v0.6.62 v0.6.63 v0.6.64-beta.1 v0.6.64-beta.2 v0.6.64-beta.3)
+          for tag in "${tags[@]}"; do
+            echo "::group::Removing $tag"
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release delete "$tag" --repo "$repo" --yes
+            fi
+            # Remove the Git tag even when it had no GitHub release.
+            if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+              gh api -X DELETE "repos/$repo/git/refs/tags/$tag"
+            fi
+            if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+              echo "::error::Git tag $tag still exists."
+              exit 1
+            fi
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              echo "::error::GitHub release $tag still exists."
+              exit 1
+            fi
+            echo "::endgroup::"
+          done
+          current="$(gh api "repos/$repo/releases/latest" --jq .tag_name)"
+          if [[ "$current" != "v0.6.61" ]]; then
+            echo "::error::Latest release unexpectedly changed to $current."
+            exit 1
+          fi
+          gh api "repos/$repo/git/ref/tags/v0.6.61" --jq .ref
+          echo "Cleanup complete: only explicitly listed tags removed; v0.6.61 is still latest."
