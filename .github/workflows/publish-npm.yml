@@ -79,8 +79,7 @@ jobs:
           # Never publish withdrawn builds or let experimental tags claim npm latest.
           case "$package_version" in
             0.6.61) npm_tag=latest ;;
-            0.6.64-beta.*) npm_tag=beta ;;
-            *) echo "Publication blocked: only stable v0.6.61 and v0.6.64-beta.* are approved." >&2; exit 1 ;;
+            *) echo "Publication blocked: only stable v0.6.61 is approved; all later releases are withdrawn." >&2; exit 1 ;;
           esac
           if npm view "${package_name}@${package_version}" version --registry=https://registry.npmjs.org/ > /dev/null 2>&1; then
             echo "${package_name}@${package_version} is already published; immutable version retained."
