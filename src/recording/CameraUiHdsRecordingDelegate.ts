@@ -11,6 +11,7 @@ interface TimedFragment { data: Buffer; at: number }
 export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private active = false;
   private stopped = false;
+  private closing?: Promise<void>;
   private configuration?: CameraRecordingConfiguration;
   private session?: RecordingFmp4Session;
   private audioEnabled = true;
@@ -25,12 +26,13 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private recoveryAttempts = 0;
   private recoveryProbe?: Promise<unknown>;
   private refreshSource = false;
+  private useManagedRecordingInput = false;
   private fragmentWatchdog?: ReturnType<typeof setInterval>;
   private lastFragmentAt = 0;
 
-  constructor(private readonly source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void = () => undefined,
+  constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
     private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
-    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; sessionFactory?: (audioEnabled: boolean) => RecordingFmp4Session } = {},
+    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; sessionFactory?: (audioEnabled: boolean, inputOverride?: string) => RecordingFmp4Session } = {},
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
     if (!Number.isSafeInteger(maxPrebufferMs) || maxPrebufferMs < 0 || maxPrebufferMs > 30_000 ||
       !Number.isSafeInteger(maxQueue) || maxQueue < 1 || maxQueue > 32) throw new RangeError('Invalid HDS recording buffer limits');
@@ -53,7 +55,10 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.active = active;
     this.diagnostic('recording-active', { active });
     if (active) void this.ensureSession().catch(error => this.report('start', asError(error)));
-    else void this.enqueue(() => this.stopSession());
+    else {
+      this.collectorAbort?.abort();
+      void this.enqueue(() => this.stopSession());
+    }
   }
 
   updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void {
@@ -128,11 +133,13 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
   }
 
-  async close(): Promise<void> {
-    if (this.stopped) return;
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
     this.stopped = true; this.active = false;
+    this.closing = this.enqueue(() => this.stopSession());
+    this.collectorAbort?.abort();
     for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
-    await this.enqueue(() => this.stopSession());
+    return this.closing;
   }
 
   private async ensureSession(): Promise<void> {
@@ -150,14 +157,22 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     return next;
   }
 
-  private async startSession(): Promise<void> {
+  protected async restartSession(): Promise<void> {
+    await this.enqueue(async () => {
+      await this.stopSession();
+      if (this.active && this.configuration) await this.startSession();
+    });
+  }
+
+  private async startSession(isResolutionRetry = false): Promise<void> {
     if (this.stopped || !this.active || !this.configuration || this.session) return;
     const configuration = this.configuration;
     if (configuration.videoCodec.type !== 0) throw new Error('Unsupported HAP recording configuration');
     if (configuration.audioCodec.type !== 0) throw new Error('Camera.UI FMP4 AAC route is verified only for AAC-LC recording');
     const codec = this.options.videoCodec ?? 'h264';
     const source = this.options.sourceProvider?.() ?? this.source;
-    if (this.refreshSource && source.probeStream) {
+    const canSwitchInput = codec === 'hevc' && !!this.options.inputOverride;
+    if (this.refreshSource && source.probeStream && !canSwitchInput) {
       // A failed local RTSP route must be refreshed through Camera.UI before
       // opening it again. Keep one host probe in flight even after timeout.
       this.recoveryProbe ??= Promise.resolve().then(() => source.probeStream(
@@ -166,16 +181,17 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       await waitFor(this.recoveryProbe, undefined, 8_000, 'Recovery source probe timeout');
       if (this.stopped || !this.active || !this.configuration) return;
     }
-    const session = this.options.sessionFactory?.(this.audioEnabled) ?? (codec === 'hevc'
-      ? new AudioOnlyFmp4Session(source, codec, this.audioEnabled, undefined, this.options.inputOverride, 'aac', (stage, details) => this.diagnostic?.(stage, details), this.options.inputAudioCodec ?? 'auto', this.options.audioSourceProvider?.() ?? this.options.audioSource)
+    const inputOverride = this.useManagedRecordingInput ? undefined : this.options.inputOverride;
+    const session = this.options.sessionFactory?.(this.audioEnabled, inputOverride) ?? (codec === 'hevc'
+      ? new AudioOnlyFmp4Session(source, codec, this.audioEnabled, undefined, inputOverride, 'aac', (stage, details) => this.diagnostic?.(stage, details), this.options.inputAudioCodec ?? 'auto', this.options.audioSourceProvider?.() ?? this.options.audioSource)
       : source.createFmp4Session({ video: true, audio: this.audioEnabled, backchannel: false, gop: true }));
     this.session = session;
     const collector = new AbortController(); this.collectorAbort = collector;
     try {
-      await session.startStream({ boxMode: true,
+      await waitFor(session.startStream({ boxMode: true,
         fragDuration: configuration.mediaContainerConfiguration.fragmentLength * 1000,
-        supportedVideoCodecs: [codec], supportedAudioCodecs: ['aac'] });
-      const init = await waitFor(session.initSegment, undefined, 45_000, 'Init segment timeout');
+        supportedVideoCodecs: [codec], supportedAudioCodecs: ['aac'] }), collector.signal, 45_000, 'Recording startup timeout');
+      const init = await waitFor(session.initSegment, collector.signal, 45_000, 'Init segment timeout');
       if (codec === 'hevc' ? !containsBoxType(init, 'hvc1') && !containsBoxType(init, 'hev1')
         : !containsBoxType(init, 'avc1') && !containsBoxType(init, 'avc3')) throw new Error(`FMP4 recording output has no ${codec} sample entry`);
       if (this.audioEnabled && !containsBoxType(init, 'mp4a')) throw new Error('FMP4 recording output has no AAC sample entry');
@@ -194,7 +210,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         void this.enqueue(async () => {
           if (this.session !== session) return;
           await this.stopSession();
-          this.scheduleRecovery();
+          this.recoverProducer();
         }).catch(error => this.report('recovery-cleanup', asError(error)));
       }, 5_000);
       this.fragmentWatchdog.unref?.();
@@ -203,9 +219,33 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       if (this.session === session) this.session = undefined;
       this.collectorAbort = undefined;
       await session.stop().catch(stopError => this.report('failed-start-cleanup', asError(stopError)));
+      if (collector.signal.aborted) return;
+      if (canSwitchInput && inputOverride) {
+        this.switchRecordingInput();
+        return await this.startSession();
+      }
+      if (canSwitchInput) this.switchRecordingInput();
+      if (!isResolutionRetry && codec === 'h264' && asError(error).message.includes('output dimensions')) {
+        this.refreshSource = false;
+        if (!this.stopped && this.active && this.configuration) {
+          return await this.startSession(true);
+        }
+      }
       this.scheduleRecovery();
       throw error;
     }
+  }
+
+  private switchRecordingInput(): void {
+    this.useManagedRecordingInput = !this.useManagedRecordingInput;
+    this.diagnostic('recording-input-fallback', { route: this.useManagedRecordingInput ? 'camera-ui' : 'direct' });
+  }
+
+  private recoverProducer(): void {
+    if (this.options.videoCodec === 'hevc' && this.options.inputOverride && this.active && !this.stopped) {
+      this.switchRecordingInput();
+    }
+    this.scheduleRecovery();
   }
 
   private scheduleRecovery(): void {
@@ -254,7 +294,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         await this.enqueue(async () => {
           if (this.session !== session) return;
           await this.stopSession();
-          this.scheduleRecovery();
+          this.recoverProducer();
         });
       }
     }

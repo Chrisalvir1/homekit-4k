@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CameraDeviceSource } from '@camera.ui/sdk';
 import type { CameraRecordingConfiguration } from '@homebridge/hap-nodejs';
+import { makeFmp4Fragment, makeFmp4Init } from './fmp4-fixture.ts';
 import { CameraUiHdsRecordingDelegate } from '../src/recording/CameraUiHdsRecordingDelegate.ts';
 
 const configuration = { prebufferLength: 4_000, eventTriggerTypes: [1], mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
@@ -152,4 +153,109 @@ test('a stalled producer is stopped before a refreshed producer can start', asyn
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(fake.stopped(), 1);
   } finally { await recorder.close(); context.mock.timers.reset(); }
+});
+
+test('HDS close cancels a stalled producer and concurrent closes await its stop', { timeout: 2000 }, async () => {
+  let announceStart!: () => void;
+  const starting = new Promise<void>(resolve => { announceStart = resolve; });
+  let stops = 0;
+  const source = { createFmp4Session: () => ({
+    startStream() {
+      announceStart();
+      return new Promise<void>(() => undefined);
+    },
+    initSegment: Promise.resolve(Buffer.from('....avc1....mp4a....')),
+    async *streamBoxes() {},
+    async stop() { stops++; },
+  }) } as unknown as CameraDeviceSource;
+  const delegate = new CameraUiHdsRecordingDelegate(source);
+  delegate.updateRecordingConfiguration(configuration);
+  delegate.updateRecordingActive(true);
+  await starting;
+  const close = delegate.close();
+  assert.equal(delegate.close(), close);
+  await close;
+  assert.equal(stops, 1);
+});
+
+test('resolution mismatch immediately retries with normalized session without source probe', async () => {
+  let starts = 0; let probes = 0;
+  const fake = fakeSource();
+  const source = {
+    ...fake.source,
+    probeStream: async () => { probes++; },
+    createFmp4Session: () => {
+      starts++;
+      const isFirst = starts === 1;
+      return {
+        startStream: async () => undefined,
+        initSegment: isFirst
+          ? Promise.reject(new Error('H.264 HKSV output dimensions 640x360 do not match selected 1280x720'))
+          : Promise.resolve(Buffer.from('....avc1....mp4a....')),
+        async *streamBoxes(signal?: AbortSignal) {
+          yield Buffer.from('moof+mdat-1');
+          await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+        async stop() {},
+      };
+    },
+  } as unknown as CameraDeviceSource;
+  const delegate = new CameraUiHdsRecordingDelegate(source);
+  try {
+    delegate.updateRecordingConfiguration(configuration);
+    delegate.updateRecordingActive(true);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const abort = new AbortController();
+    const stream = delegate.handleRecordingStreamRequest(1, abort.signal);
+    const firstPacket = await stream.next();
+    assert.equal(starts, 2, 'Must have immediately retried without delay');
+    assert.equal(probes, 0, 'Must not probe host source on pure resolution mismatch');
+    assert.equal(firstPacket.value?.data.toString(), '....avc1....mp4a....');
+    abort.abort();
+    delegate.closeRecordingStream(1);
+    await stream.return(undefined);
+  } finally {
+    await delegate.close();
+  }
+});
+
+test('HEVC falls back from a dead direct input and delivers managed recording fragments', { timeout: 2000 }, async () => {
+  const inputs: Array<string | undefined> = [];
+  const stoppedInputs: Array<string | undefined> = [];
+  const direct = 'rtsp://example.test/direct';
+  const init = makeFmp4Init('hevc');
+  const fragment = makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x26, 0x01])]);
+  const fake = fakeSource();
+  const recorder = new CameraUiHdsRecordingDelegate(fake.source, undefined, 8_000, 8, {
+    videoCodec: 'hevc',
+    inputOverride: direct,
+    sessionFactory: (_audio, input) => {
+      inputs.push(input);
+      return {
+        async startStream() { if (input) throw new Error('Invalid data found when processing input'); },
+        initSegment: Promise.resolve(init),
+        async *streamBoxes(signal?: AbortSignal) {
+          yield fragment;
+          if (!signal?.aborted) await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+        async stop() { stoppedInputs.push(input); },
+      };
+    },
+  });
+  const abort = new AbortController();
+  try {
+    recorder.setAudioEnabled(false);
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    const stream = recorder.handleRecordingStreamRequest(1, abort.signal);
+    assert.deepEqual((await stream.next()).value?.data, init);
+    assert.ok((await stream.next()).value?.data.includes(Buffer.from('mdat')));
+    assert.deepEqual(inputs, [direct, undefined]);
+    assert.deepEqual(stoppedInputs, [direct]);
+    abort.abort();
+    await stream.return(undefined);
+  } finally {
+    abort.abort();
+    await recorder.close();
+  }
 });

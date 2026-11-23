@@ -159,3 +159,39 @@ test('real FFmpeg normalizes seven input codecs to Opus RTP and AAC-LC fMP4 with
     });
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('HKSV retries a 640x360 Ring-style input at its negotiated 1280x720 resolution', {
+  skip: !binary, timeout: 30_000,
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'homekit4k-ring-hksv-'));
+  const input = join(directory, 'camera.mp4');
+  const config = { ...configuration, videoCodec: { ...configuration.videoCodec,
+    resolution: [1280, 720, 10] } } as CameraRecordingConfiguration;
+  const plan = resolveH264VideoPlan(1280, 720);
+  const recovery = { normalize: false };
+  const session = () => new H264RecordingSession({} as CameraDeviceSource, true, config, binary, input,
+    () => undefined, plan, recovery);
+  try {
+    await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=10',
+      '-f', 'lavfi', '-i', 'sine=frequency=997:sample_rate=48000', '-t', '3',
+      '-c:v', 'libx264', '-g', '10', '-c:a', 'aac', input]);
+    const first = session();
+    try {
+      await first.startStream({ fragDuration: 500_000 });
+      await assert.rejects(first.initSegment, /640x360 do not match selected 1280x720/);
+    } finally { await first.stop(); }
+    assert.equal(recovery.normalize, true);
+
+    const retry = session();
+    try {
+      await retry.startStream({ fragDuration: 500_000 });
+      const init = await retry.initSegment;
+      const video = Fmp4Inspector.inspectInit(init);
+      const audio = AudioRecordingInspector.inspectInit(init);
+      assert.deepEqual([video.codec, video.width, video.height], ['h264', 1280, 720]);
+      assert.equal(audio.config.profile, 'AAC_LC');
+      assert.equal(audio.config.sampleRate, 48_000);
+      assert.ok((await retry.streamBoxes().next()).value);
+    } finally { await retry.stop(); }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});

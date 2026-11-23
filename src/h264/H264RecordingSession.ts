@@ -31,7 +31,8 @@ export class H264RecordingSession implements RecordingFmp4Session {
   constructor(private readonly source: CameraDeviceSource, private readonly audioEnabled: boolean,
     private readonly configuration: CameraRecordingConfiguration, private readonly binaryPath?: string,
     private readonly inputOverride?: string, private readonly report: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
-    private readonly videoPlan?: H264VideoPlan) {
+    private readonly videoPlan?: H264VideoPlan,
+    private readonly resolutionRecovery?: { normalize: boolean }) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; }); void this.initSegment.catch(() => undefined);
   }
   async startStream(options: Fmp4SessionOptions): Promise<void> {
@@ -58,7 +59,12 @@ export class H264RecordingSession implements RecordingFmp4Session {
         throw new Error(`H.264 HKSV negotiated ${resolution[0]}x${resolution[1]}, expected selected output ${this.videoPlan.outputWidth}x${this.videoPlan.outputHeight}`);
       }
       const videoBitrate = this.configuration.videoCodec.parameters?.bitRate || 2500;
-      const child = spawn(runtime.binary, h264RecordingArgs(input, this.audioEnabled, bitrate, fragmentUs, this.videoPlan,
+      let plan = this.videoPlan;
+      if (this.resolutionRecovery?.normalize && plan?.mode === 'passthrough') {
+        if (!runtime.h264VideoEncoder) throw new Error('H.264 HKSV resolution recovery requires a verified H.264 encoder');
+        plan = { ...plan, mode: 'transcode-1080p', encoder: runtime.h264VideoEncoder };
+      }
+      const child = spawn(runtime.binary, h264RecordingArgs(input, this.audioEnabled, bitrate, fragmentUs, plan,
         videoBitrate, resolution[2]), { stdio: ['ignore', 'pipe', 'pipe'] });
       this.child = child; this.lastOutput = Date.now();
       this.watchdog = setInterval(() => { if (Date.now() - this.lastOutput > 30_000) this.fail(new Error('H264 HKSV produced no media for 30 seconds')); }, 1000); this.watchdog.unref();
@@ -70,8 +76,8 @@ export class H264RecordingSession implements RecordingFmp4Session {
         child.once('close', code => { if (!this.stopping) this.fail(safeError(new Error(`H264 HKSV FFmpeg exited ${String(code)}: ${stderr}`))); resolve(); });
       });
       await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
-      this.report('h264-recording-started', { video: this.videoPlan?.mode ?? 'passthrough', outputWidth: this.videoPlan?.outputWidth ?? 0,
-        outputHeight: this.videoPlan?.outputHeight ?? 0, videoEncoder: this.videoPlan?.encoder ?? 'none',
+      this.report('h264-recording-started', { video: plan?.mode ?? 'passthrough', outputWidth: this.videoPlan?.outputWidth ?? 0,
+        outputHeight: this.videoPlan?.outputHeight ?? 0, videoEncoder: plan?.encoder ?? 'none',
         audio: this.audioEnabled ? 'AAC_LC' : 'disabled', sampleRate: 48000, channels: 1, bitrateKbps: bitrate });
     } catch (error) { this.fail(safeError(error)); await this.stop(); throw safeError(error); }
   }
@@ -93,6 +99,13 @@ export class H264RecordingSession implements RecordingFmp4Session {
           if (this.video.codec !== 'h264') throw new Error('H264 recording refuses a non-H264 source');
           if (!this.video.width || !this.video.height) throw new Error('Native H264 dimensions are missing');
           if (this.videoPlan && (this.video.width !== this.videoPlan.outputWidth || this.video.height !== this.videoPlan.outputHeight)) {
+            if (this.videoPlan.mode === 'passthrough' && this.resolutionRecovery && !this.resolutionRecovery.normalize) {
+              this.resolutionRecovery.normalize = true;
+              this.report('h264-recording-resolution-recovery', {
+                width: this.video.width, height: this.video.height,
+                expectedWidth: this.videoPlan.outputWidth, expectedHeight: this.videoPlan.outputHeight,
+              });
+            }
             throw new Error(`H.264 HKSV output dimensions ${this.video.width}x${this.video.height} do not match selected ${this.videoPlan.outputWidth}x${this.videoPlan.outputHeight}`);
           }
           if (this.audioEnabled) {
@@ -149,18 +162,19 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
     diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
     inputOverride?: string, videoPlan?: H264VideoPlan, sourceProvider?: () => CameraDeviceSource) {
     let selected: CameraRecordingConfiguration | undefined;
+    const resolutionRecovery = { normalize: false };
     super(source, report, 8_000, 8, { videoCodec: 'h264', sourceProvider, sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
-      return new H264RecordingSession(sourceProvider?.() ?? source, audio, selected, undefined, inputOverride, diagnostic, videoPlan);
+      return new H264RecordingSession(sourceProvider?.() ?? source, audio, selected, undefined, inputOverride, diagnostic, videoPlan, resolutionRecovery);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
   }
   override updateRecordingActive(active: boolean): void { this.recordingActive = active; super.updateRecordingActive(active); }
   override updateRecordingConfiguration(configuration: CameraRecordingConfiguration | undefined): void {
     const key = configuration ? JSON.stringify(configuration) : undefined;
-    const restart = this.selectedKey !== undefined && key !== this.selectedKey && this.recordingActive;
-    if (restart) super.updateRecordingActive(false);
-    this.selectConfiguration(configuration); this.selectedKey = key; super.updateRecordingConfiguration(configuration);
-    if (restart) super.updateRecordingActive(true);
+    const changed = this.selectedKey !== undefined && key !== this.selectedKey && this.recordingActive;
+    this.selectConfiguration(configuration); this.selectedKey = key;
+    super.updateRecordingConfiguration(configuration);
+    if (changed) void this.restartSession().catch(error => this.report('reconfigure', error instanceof Error ? error : new Error(String(error))));
   }
 }

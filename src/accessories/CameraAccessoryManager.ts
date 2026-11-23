@@ -53,6 +53,7 @@ interface LiveAccessory {
   activeMotionEvents: Set<string>;
   completedMotionEventIds: Set<string>;
   motionEpisodeMaxTimer?: ReturnType<typeof setTimeout>;
+  motionEpisodeCooldownTimer?: ReturnType<typeof setTimeout>;
   hostSensorCapped?: boolean;
   motionActive?: boolean;
   motionStartedAt?: number;
@@ -1209,13 +1210,20 @@ export class CameraAccessoryManager {
       if (!live.controller?.motionService) return;
       const eventKey = event.id || 'unidentified-camera-event';
       if (type === 'end' || event.state === 'ended') {
-        if (event.id) live.completedMotionEventIds.delete(event.id);
-        else live.completedMotionEventIds.clear();
+        if (event.id) {
+          live.completedMotionEventIds.delete(event.id);
+          live.activeMotionEvents.delete(event.id);
+        } else {
+          live.completedMotionEventIds.clear();
+          live.activeMotionEvents.clear();
+        }
         if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
         this.updateMotionState(live, runtime, cameraId);
         return;
       }
-      if (type === 'start') live.completedMotionEventIds.delete(eventKey);
+      if (type === 'start' || type === 'segment-start') {
+        live.completedMotionEventIds.delete(eventKey);
+      }
       if (live.completedMotionEventIds.has(eventKey)) return;
       if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
       const categories = detectionCategories(event);
@@ -1383,22 +1391,33 @@ export class CameraAccessoryManager {
     if (!live.controller?.motionService) return;
     const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
       .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
-    if (!hostSensorsDetected) live.hostSensorCapped = false;
-    const isMotion = live.activeMotionEvents.size > 0 || (hostSensorsDetected && !live.hostSensorCapped);
+    if (!hostSensorsDetected && !live.motionEpisodeCooldownTimer) live.hostSensorCapped = false;
+    const isMotion = !live.hostSensorCapped && (live.activeMotionEvents.size > 0 || hostSensorsDetected);
     if (isMotion) {
       if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
       if (!live.motionEpisodeMaxTimer) {
         live.motionEpisodeMaxTimer = setTimeout(() => {
           live.motionEpisodeMaxTimer = undefined;
           for (const activeId of live.activeMotionEvents) {
-            if (live.completedMotionEventIds.size >= 64) {
-              const oldest = live.completedMotionEventIds.values().next().value;
-              if (oldest !== undefined) live.completedMotionEventIds.delete(oldest);
+            if (activeId !== 'unidentified-camera-event') {
+              if (live.completedMotionEventIds.size >= 64) {
+                const oldest = live.completedMotionEventIds.values().next().value;
+                if (oldest !== undefined) live.completedMotionEventIds.delete(oldest);
+              }
+              live.completedMotionEventIds.add(activeId);
             }
-            live.completedMotionEventIds.add(activeId);
           }
           live.activeMotionEvents.clear();
           live.hostSensorCapped = true;
+          live.motionEpisodeCooldownTimer = setTimeout(() => {
+            live.motionEpisodeCooldownTimer = undefined;
+            live.hostSensorCapped = false;
+            live.completedMotionEventIds.clear();
+            if (!this.closed && this.live.get(cameraId) === live) {
+              this.updateMotionState(live, hap, cameraId);
+            }
+          }, 2_000);
+          live.motionEpisodeCooldownTimer.unref?.();
           if (!this.closed && this.live.get(cameraId) === live) {
             this.updateMotionState(live, hap, cameraId);
           }
@@ -1615,6 +1634,7 @@ export class CameraAccessoryManager {
   private async disposeLive(live: LiveAccessory): Promise<void> {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     if (live.motionEpisodeMaxTimer) { clearTimeout(live.motionEpisodeMaxTimer); live.motionEpisodeMaxTimer = undefined; }
+    if (live.motionEpisodeCooldownTimer) { clearTimeout(live.motionEpisodeCooldownTimer); live.motionEpisodeCooldownTimer = undefined; }
     live.completedMotionEventIds.clear();
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }

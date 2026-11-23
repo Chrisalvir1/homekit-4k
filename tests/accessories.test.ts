@@ -464,6 +464,19 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(1);
     assert.equal(updatedValue, false, 'The brief-event latch must release after one second');
 
+    // Continuous episode cap: after 45s, pulses false for 2s then resumes for ongoing motion
+    let hostMotionActive = true;
+    (motion as unknown as { getValue: () => boolean }).getValue = () => hostMotionActive;
+    motionChanges.emit({ property: 'detected', value: true });
+    assert.equal(updatedValue, true, 'Host motion triggers MotionDetected: true');
+    context.mock.timers.tick(45_000);
+    assert.equal(updatedValue, false, 'Continuous motion episode must cap after 45s to let HomeKit finalize clip');
+    context.mock.timers.tick(2_000);
+    assert.equal(updatedValue, true, 'Ongoing motion resumes MotionDetected: true after 2s cooldown');
+    hostMotionActive = false;
+    motionChanges.emit({ property: 'detected', value: false });
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false, 'Host motion release restores MotionDetected: false');
 
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
