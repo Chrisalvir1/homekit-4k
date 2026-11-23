@@ -306,3 +306,32 @@ test('motion end finalizes a live media fragment and the hub can acknowledge the
     await nextStream.return(undefined);
   } finally { await delegate.close(); }
 });
+
+test('recording resumes when the source probe fails after an outage', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const fake = fakeSource();
+  let attempts = 0;
+  const errors: string[] = [];
+  const source = {
+    probeStream: async () => { throw new Error('probe unavailable after reconnect'); },
+    createFmp4Session: () => {
+      const session = fake.source.createFmp4Session();
+      if (++attempts === 1) session.startStream = async () => { throw new Error('source disconnected'); };
+      return session;
+    },
+  } as unknown as CameraDeviceSource;
+  const recorder = new CameraUiHdsRecordingDelegate(source, stage => errors.push(stage));
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(1_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const stream = recorder.handleRecordingStreamRequest(1);
+    assert.equal((await stream.next()).value?.data.toString(), '....avc1....mp4a....');
+    assert.equal((await stream.next()).value?.data.toString(), 'moof+mdat-1');
+    await stream.return(undefined);
+    assert.equal(attempts, 2);
+    assert.ok(errors.includes('recovery-source-probe-failed'));
+  } finally { await recorder.close(); context.mock.timers.reset(); }
+});

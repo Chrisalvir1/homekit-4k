@@ -187,12 +187,16 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     const source = this.options.sourceProvider?.() ?? this.source;
     const canSwitchInput = codec === 'hevc' && !!this.options.inputOverride;
     if (this.refreshSource && source.probeStream && !canSwitchInput) {
-      // A failed local RTSP route must be refreshed through Camera.UI before
-      // opening it again. Keep one host probe in flight even after timeout.
+      // Refresh the host route when possible. The recording producer can
+      // still recover when the separate probe fails or remains in flight.
       this.recoveryProbe ??= Promise.resolve().then(() => source.probeStream(
         { video: true, audio: false, microphone: false }, true))
         .finally(() => { this.recoveryProbe = undefined; });
-      await waitFor(this.recoveryProbe, undefined, 8_000, 'Recovery source probe timeout');
+      try {
+        await waitFor(this.recoveryProbe, undefined, 8_000, 'Recovery source probe timeout');
+      } catch (error) {
+        this.report('recovery-source-probe-failed', asError(error));
+      }
       if (this.stopped || !this.active || !this.configuration) return;
     }
     const inputOverride = this.useManagedRecordingInput ? undefined : this.options.inputOverride;
