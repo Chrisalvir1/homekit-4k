@@ -259,3 +259,50 @@ test('HEVC falls back from a dead direct input and delivers managed recording fr
     await recorder.close();
   }
 });
+
+test('motion end finalizes a live media fragment and the hub can acknowledge the clip', { timeout: 2000 }, async () => {
+  let emit!: (data: Buffer) => void;
+  const source = { createFmp4Session: () => ({
+    async startStream() {},
+    initSegment: Promise.resolve(Buffer.from('....avc1....mp4a....')),
+    async *streamBoxes(signal?: AbortSignal) {
+      while (!signal?.aborted) {
+        const fragment = await new Promise<Buffer | undefined>(resolve => {
+          const onAbort = () => resolve(undefined);
+          signal?.addEventListener('abort', onAbort, { once: true });
+          emit = data => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve(data);
+          };
+        });
+        if (!fragment) return;
+        yield fragment;
+      }
+    },
+    async stop() {},
+  }) } as unknown as CameraDeviceSource;
+  const stages: string[] = [];
+  const delegate = new CameraUiHdsRecordingDelegate(source, undefined, 8000, 8, {},
+    stage => stages.push(stage));
+  try {
+    delegate.updateRecordingConfiguration(configuration);
+    delegate.updateRecordingActive(true);
+    const firstStream = delegate.handleRecordingStreamRequest(1);
+    assert.equal((await firstStream.next()).value?.isLast, false);
+    const first = firstStream.next();
+    emit(Buffer.from('first'));
+    assert.equal((await first).value?.isLast, false);
+    delegate.finishMotionRecording();
+    const last = firstStream.next();
+    emit(Buffer.from('last'));
+    assert.deepEqual((await last).value, { data: Buffer.from('last'), isLast: true });
+    assert.equal((await firstStream.next()).done, true);
+    delegate.acknowledgeStream(1);
+    assert.ok(stages.includes('hds-stream-acknowledged'));
+
+    const nextStream = delegate.handleRecordingStreamRequest(2);
+    assert.equal((await nextStream.next()).value?.isLast, false);
+    assert.equal((await nextStream.next()).value?.isLast, false);
+    await nextStream.return(undefined);
+  } finally { await delegate.close(); }
+});

@@ -154,15 +154,15 @@ export class H264RecordingSession implements RecordingFmp4Session {
   }
 }
 
-/** Reuse the existing HDS lifecycle through its factory; never modify the HEVC producer or shared delegate. */
+/** H.264 recording producer backed by the shared HDS lifecycle. */
 export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
   private readonly selectConfiguration: (configuration: CameraRecordingConfiguration | undefined) => void;
   private selectedKey?: string; private recordingActive = false;
   constructor(source: CameraDeviceSource, report: (stage: string, error: Error) => void,
     diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
-    inputOverride?: string, videoPlan?: H264VideoPlan, sourceProvider?: () => CameraDeviceSource) {
+    inputOverride?: string, videoPlan?: H264VideoPlan, sourceProvider?: () => CameraDeviceSource, normalizeVideo = false) {
     let selected: CameraRecordingConfiguration | undefined;
-    const resolutionRecovery = { normalize: false };
+    const resolutionRecovery = { normalize: normalizeVideo };
     super(source, report, 8_000, 8, { videoCodec: 'h264', sourceProvider, sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
       return new H264RecordingSession(sourceProvider?.() ?? source, audio, selected, undefined, inputOverride, diagnostic, videoPlan, resolutionRecovery);

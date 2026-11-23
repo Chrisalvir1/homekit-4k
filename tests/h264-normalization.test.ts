@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -194,4 +194,52 @@ test('HKSV retries a 640x360 Ring-style input at its negotiated 1280x720 resolut
       assert.ok((await retry.streamBoxes().next()).value);
     } finally { await retry.stop(); }
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('normalized Ring recording decodes full-frame across a midstream resolution change', {
+  skip: !binary, timeout: 30_000,
+}, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'homekit4k-ring-dynamic-'));
+  const input = join(directory, 'changing.h264');
+  const config = { ...configuration, videoCodec: { ...configuration.videoCodec,
+    resolution: [1920, 1080, 10] } } as CameraRecordingConfiguration;
+  const plan = resolveH264VideoPlan(1920, 1080);
+  const session = new H264RecordingSession({} as CameraDeviceSource, false, config, binary, input,
+    () => undefined, plan, { normalize: true });
+  try {
+    const parts = [];
+    for (const [color, size] of [['red', '1920x1080'], ['blue', '640x360']]) {
+      const part = join(directory, color + '.h264');
+      await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=${color}:s=${size}:r=10`,
+        '-t', '4', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '10', '-bf', '0', '-f', 'h264', part]);
+      parts.push(await readFile(part));
+    }
+    await writeFile(input, Buffer.concat(parts));
+    await session.startStream({ fragDuration: 500_000 });
+    const init = await session.initSegment;
+    const summary = Fmp4Inspector.inspectInit(init);
+    assert.deepEqual([summary.width, summary.height], [1920, 1080]);
+    const fragments: Buffer[] = [];
+    for await (const fragment of session.streamBoxes()) {
+      fragments.push(fragment);
+      if (fragments.length === 3) break;
+    }
+    const output = join(directory, 'recording.mp4');
+    await writeFile(output, Buffer.concat([init, ...fragments]));
+    await session.stop();
+    // Sample the lower-right corner, where the misplaced 640x360 picture leaves green.
+    const { stdout: pixels } = await exec(binary!, ['-hide_banner', '-loglevel', 'error', '-xerror',
+      '-i', output, '-vf', 'crop=2:2:iw-4:ih-4,format=rgb24', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
+    const colors = new Set<string>();
+    for (let i = 0; i < pixels.length; i += 12) {
+      const [r, g, b] = pixels.subarray(i, i + 3);
+      if (r! > 180 && g! < 30 && b! < 30) colors.add('red');
+      else if (b! > 180 && r! < 30 && g! < 30) colors.add('blue');
+      else assert.fail(`Unexpected lower-right pixel ${r},${g},${b}`);
+    }
+    assert.deepEqual(colors, new Set(['red', 'blue']));
+  } finally {
+    await session.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

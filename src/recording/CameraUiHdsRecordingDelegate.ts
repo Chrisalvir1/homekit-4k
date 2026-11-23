@@ -22,6 +22,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private readonly receivedAt = new WeakMap<Buffer, number>();
   private readonly consumers = new Set<RecordingConsumer>();
   private activeStreamId?: number;
+  private motionRecordingEndedAt?: number;
   private recoveryTimer?: ReturnType<typeof setTimeout>;
   private recoveryAttempts = 0;
   private recoveryProbe?: Promise<unknown>;
@@ -75,10 +76,16 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       .catch(error => this.report('reconfigure', asError(error)));
   }
 
+  finishMotionRecording(): void {
+    if (this.activeStreamId !== undefined) this.motionRecordingEndedAt ??= Date.now();
+  }
+
   async *handleRecordingStreamRequest(streamId: number, signal?: AbortSignal): AsyncGenerator<RecordingPacket> {
     if (this.stopped || !this.active || !this.configuration) throw new Error('HKSV recording is not active or configured');
     if (this.activeStreamId !== undefined) throw new Error(`HDS stream ${this.activeStreamId} is already active`);
     this.activeStreamId = streamId;
+    this.motionRecordingEndedAt = undefined;
+    let finalized = false;
     let emittedFragments = 0;
     let emittedBytes = 0;
     let consumer: RecordingConsumer | undefined;
@@ -113,21 +120,28 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         const fragment = await this.nextFragment(consumer, signal);
         if (!fragment) return;
         const data = prepare(fragment); emittedFragments++; emittedBytes += data.length;
-        yield { data, isLast: false };
+        const endedAt = this.motionRecordingEndedAt;
+        finalized = endedAt !== undefined && (this.receivedAt.get(fragment) ?? 0) >= endedAt;
+        yield { data, isLast: finalized };
+        if (finalized) return;
       }
     } catch (error) {
       if (signal?.aborted) return;
       throw error;
     } finally {
-      this.diagnostic('hds-stream-end', { streamId, emittedFragments, emittedBytes, aborted: signal?.aborted ?? false });
+      this.diagnostic('hds-stream-end', { streamId, emittedFragments, emittedBytes, finalized, aborted: signal?.aborted ?? false });
       if (consumer) this.closeConsumer(consumer);
       if (this.activeStreamId === streamId) this.activeStreamId = undefined;
     }
   }
 
-  acknowledgeStream(streamId: number): void { if (this.activeStreamId === streamId) this.activeStreamId = undefined; }
+  acknowledgeStream(streamId: number): void {
+    this.diagnostic('hds-stream-acknowledged', { streamId });
+    if (this.activeStreamId === streamId) this.activeStreamId = undefined;
+  }
 
-  closeRecordingStream(streamId: number): void {
+  closeRecordingStream(streamId: number, reason?: number): void {
+    this.diagnostic('hds-stream-closed', { streamId, reason: reason ?? 'connection-closed' });
     if (this.activeStreamId !== streamId) return;
     this.activeStreamId = undefined;
     for (const consumer of [...this.consumers]) this.closeConsumer(consumer);

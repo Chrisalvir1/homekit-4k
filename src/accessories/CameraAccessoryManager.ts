@@ -1114,14 +1114,21 @@ export class CameraAccessoryManager {
           component: 'hap', stage: message.startsWith('HomeKit negotiated ') ? 'audio-negotiated' : 'stream',
           cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), h264Runtime,
         undefined, h264Go2rtcStreamName, h264DirectRtspUrl);
+      // Ring can change its encoded dimensions during startup or midstream.
+      // Keep the recording capabilities stable so HAP can restore the saved selection.
+      const recordingResolution: [number, number, number] = isRing
+        ? [1920, 1080, 30]
+        : [h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))];
+      const recordingVideoPlan = isRing
+        ? { ...h264VideoPlan, outputWidth: recordingResolution[0], outputHeight: recordingResolution[1] }
+        : h264VideoPlan;
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
-          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, h264VideoPlan,
-        () => this.host.cameraSource(cameraId, sourceId) ?? source);
-      controller = makeCameraController(runtime, delegate, true, recordingDelegate,
-        [[h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))]]);
+          message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, recordingVideoPlan,
+        () => this.host.cameraSource(cameraId, sourceId) ?? source, isRing);
+      controller = makeCameraController(runtime, delegate, true, recordingDelegate, [recordingResolution]);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }
@@ -1446,6 +1453,7 @@ export class CameraAccessoryManager {
     }
     live.motionActive = isMotion;
     if (isMotion) live.motionStartedAt = Date.now();
+    else live.recordingDelegate?.finishMotionRecording();
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
     this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-state', cameraId,
       message: isMotion ? 'HomeKit motion active' : 'HomeKit motion inactive',
@@ -1491,7 +1499,14 @@ export class CameraAccessoryManager {
         }
         on.onSet(async value => {
           if (typeof value !== 'boolean') throw new Error('Camera.UI light expects a boolean on/off value');
-          await sensor.updateValue('on', value);
+          try {
+            await sensor.updateValue('on', value);
+          } catch (error) {
+            this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage: 'light-command-failed' });
+            throw error;
+          }
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'hap', stage: 'light-command-sent',
+            cameraId: live.cameraId, message: 'HomeKit light command completed', details: { sensorId: sensor.id, on: value } });
         });
         brightness?.onSet(async value => {
           if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Camera.UI light expects a numeric brightness value');
