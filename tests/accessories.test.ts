@@ -478,6 +478,18 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(1_000);
     assert.equal(updatedValue, false, 'Host motion release restores MotionDetected: false');
 
+    hostMotionActive = true;
+    const longEvent = { id: 'continuing-detection', types: ['person'] };
+    events.emit({ type: 'start', event: longEvent });
+    assert.equal(updatedValue, true);
+    context.mock.timers.tick(45_000);
+    assert.equal(updatedValue, false);
+    context.mock.timers.tick(2_000);
+    events.emit({ type: 'update', event: longEvent });
+    assert.equal(updatedValue, false, 'A capped SDK event and held motion sensor must not reopen the clip');
+    events.emit({ type: 'segment-start', event: longEvent });
+    assert.equal(updatedValue, true, 'A new segment still rearms while the motion sensor is held');
+
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
 });

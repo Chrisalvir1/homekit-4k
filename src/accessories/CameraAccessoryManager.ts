@@ -1406,12 +1406,14 @@ export class CameraAccessoryManager {
     const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
       .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
     if (!hostSensorsDetected && !live.motionEpisodeCooldownTimer) live.hostSensorCapped = false;
-    const isMotion = !live.hostSensorCapped && (live.activeMotionEvents.size > 0 || hostSensorsDetected);
+    const isMotion = !live.motionEpisodeCooldownTimer &&
+      (live.activeMotionEvents.size > 0 || (hostSensorsDetected && !live.hostSensorCapped));
     if (isMotion) {
       if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
       if (!live.motionEpisodeMaxTimer) {
         live.motionEpisodeMaxTimer = setTimeout(() => {
           live.motionEpisodeMaxTimer = undefined;
+          const hadIdentifiedEvent = [...live.activeMotionEvents].some(id => id !== 'unidentified-camera-event');
           for (const activeId of live.activeMotionEvents) {
             if (activeId !== 'unidentified-camera-event') {
               if (live.completedMotionEventIds.size >= 64) {
@@ -1425,8 +1427,7 @@ export class CameraAccessoryManager {
           live.hostSensorCapped = true;
           live.motionEpisodeCooldownTimer = setTimeout(() => {
             live.motionEpisodeCooldownTimer = undefined;
-            live.hostSensorCapped = false;
-            live.completedMotionEventIds.clear();
+            if (!hadIdentifiedEvent) live.hostSensorCapped = false;
             if (!this.closed && this.live.get(cameraId) === live) {
               this.updateMotionState(live, hap, cameraId);
             }
