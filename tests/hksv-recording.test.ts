@@ -16,6 +16,7 @@ function fakeSource() {
     async startStream(options: unknown) { startedOptions = options; },
     async *streamBoxes(signal?: AbortSignal) {
       yield Buffer.from('moof+mdat-1');
+      yield Buffer.from('moof+mdat-2');
       await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
     },
     async stop() { stopped++; },
@@ -34,6 +35,7 @@ test('HDS recording delegate starts Camera.UI FMP4, sends init then buffered fra
   const stream = recorder.handleRecordingStreamRequest(9, abort.signal);
   const init = await stream.next(); assert.equal(init.value?.data.toString(), '....avc1....mp4a....');
   const fragment = await stream.next(); assert.equal(fragment.value?.data.toString(), 'moof+mdat-1');
+  assert.equal((await stream.next()).value?.data.toString(), 'moof+mdat-2');
   abort.abort(); await stream.next();
   await recorder.close(); await recorder.close();
   assert.equal(fake.stopped(), 1); assert.deepEqual(errors, []);

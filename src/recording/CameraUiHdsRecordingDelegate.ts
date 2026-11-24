@@ -104,7 +104,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       this.diagnostic('hds-stream-start', { streamId, initBytes: initial.length, videoCodec: this.options.videoCodec ?? 'h264',
         audioCodec: this.audioEnabled ? 'aac-lc' : 'none', bufferedFragments: this.prebuffer.length });
       const now = Date.now();
-      const buffered = this.prebuffer.filter(f => now - f.at <= this.maxPrebufferMs);
+      const buffered = this.prebuffer.filter(f => now - f.at <= this.prebufferDuration());
       consumer = { queue: [], closed: false }; this.consumers.add(consumer);
       const offsets = new Map<number, bigint>();
       const video = this.options.videoCodec === 'hevc' || this.options.normalizeTiming ? Fmp4Inspector.inspectInit(initial) : undefined;
@@ -288,6 +288,10 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.recoveryTimer.unref?.();
   }
 
+  private prebufferDuration(): number {
+    return Math.max(0, Math.min(this.configuration?.prebufferLength ?? this.maxPrebufferMs, this.maxPrebufferMs));
+  }
+
   private async collect(session: RecordingFmp4Session, abort: AbortController): Promise<void> {
     try {
       for await (const fragment of session.streamBoxes(abort.signal)) {
@@ -296,11 +300,9 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         this.lastFragmentAt = now; this.recoveryAttempts = 0;
         this.receivedAt.set(copy, now);
         this.prebuffer.push({ data: copy, at: now });
-        const prebufferLength = Math.max(0, Math.min(this.configuration?.prebufferLength ?? this.maxPrebufferMs, this.maxPrebufferMs));
-        const fragmentLength = Math.max(500, this.configuration?.mediaContainerConfiguration.fragmentLength ?? 4_000);
-        const maxPrebufferFragments = Math.max(1, Math.ceil(prebufferLength / fragmentLength));
-        while (this.prebuffer.length && (this.prebuffer.length > maxPrebufferFragments ||
-          now - this.prebuffer[0]!.at > this.maxPrebufferMs ||
+        // Keyframes can close fragments earlier than the negotiated maximum.
+        const prebufferLength = this.prebufferDuration();
+        while (this.prebuffer.length && (now - this.prebuffer[0]!.at > prebufferLength ||
           this.prebuffer.reduce((sum, part) => sum + part.data.length, 0) > 64 * 1024 * 1024)) this.prebuffer.shift();
         for (const consumer of this.consumers) this.push(consumer, copy);
       }
