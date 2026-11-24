@@ -65,7 +65,7 @@
     "test:audio": "npm run build && node scripts/audio-lab/test-audio.mjs"
   },
   "dependencies": {
-    "@camera.ui/sdk": "1.4.6",
+    "@camera.ui/sdk": "1.4.12",
     "@homebridge/hap-nodejs": "file:vendor/hap-nodejs",
     "@msgpack/msgpack": "3.1.2",
     "@noble/ciphers": "2.4.0",
