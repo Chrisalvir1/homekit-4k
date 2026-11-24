@@ -51,10 +51,6 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
-  completedMotionEventIds: Set<string>;
-  motionEpisodeMaxTimer?: ReturnType<typeof setTimeout>;
-  motionEpisodeCooldownTimer?: ReturnType<typeof setTimeout>;
-  hostSensorCapped?: boolean;
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
@@ -1173,7 +1169,7 @@ export class CameraAccessoryManager {
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
-      sensorSubscriptions: [], activeMotionEvents: new Set(), completedMotionEventIds: new Set(),
+      sensorSubscriptions: [], activeMotionEvents: new Set(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
@@ -1224,30 +1220,7 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
-      const eventKey = event.id || 'unidentified-camera-event';
-      if (type === 'end' || event.state === 'ended') {
-        if (event.id) {
-          live.completedMotionEventIds.delete(event.id);
-          live.activeMotionEvents.delete(event.id);
-        } else {
-          live.completedMotionEventIds.clear();
-          live.activeMotionEvents.clear();
-        }
-        if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
-        this.updateMotionState(live, runtime, cameraId);
-        return;
-      }
-      if (type === 'start' || type === 'segment-start') {
-        live.completedMotionEventIds.delete(eventKey);
-      }
-      if (live.completedMotionEventIds.has(eventKey)) return;
-      const alreadyTracked = live.activeMotionEvents.has(eventKey);
       if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
-      if (!alreadyTracked && live.motionEpisodeMaxTimer) {
-        // A host sensor can go high well before a visual event reaches the bridge.
-        clearTimeout(live.motionEpisodeMaxTimer);
-        live.motionEpisodeMaxTimer = undefined;
-      }
       const categories = detectionCategories(event);
       if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
         message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
@@ -1413,43 +1386,10 @@ export class CameraAccessoryManager {
     if (!live.controller?.motionService) return;
     const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
       .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
-    if (!hostSensorsDetected && !live.motionEpisodeCooldownTimer) live.hostSensorCapped = false;
-    const isMotion = !live.motionEpisodeCooldownTimer &&
-      (live.activeMotionEvents.size > 0 || (hostSensorsDetected && !live.hostSensorCapped));
-    if (isMotion) {
-      if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
-      if (!live.motionEpisodeMaxTimer) {
-        live.motionEpisodeMaxTimer = setTimeout(() => {
-          live.motionEpisodeMaxTimer = undefined;
-          const hadIdentifiedEvent = [...live.activeMotionEvents].some(id => id !== 'unidentified-camera-event');
-          for (const activeId of live.activeMotionEvents) {
-            if (activeId !== 'unidentified-camera-event') {
-              if (live.completedMotionEventIds.size >= 64) {
-                const oldest = live.completedMotionEventIds.values().next().value;
-                if (oldest !== undefined) live.completedMotionEventIds.delete(oldest);
-              }
-              live.completedMotionEventIds.add(activeId);
-            }
-          }
-          live.activeMotionEvents.clear();
-          live.hostSensorCapped = true;
-          live.motionEpisodeCooldownTimer = setTimeout(() => {
-            live.motionEpisodeCooldownTimer = undefined;
-            if (!hadIdentifiedEvent) live.hostSensorCapped = false;
-            if (!this.closed && this.live.get(cameraId) === live) {
-              this.updateMotionState(live, hap, cameraId);
-            }
-          }, 2_000);
-          live.motionEpisodeCooldownTimer.unref?.();
-          if (!this.closed && this.live.get(cameraId) === live) {
-            this.updateMotionState(live, hap, cameraId);
-          }
-        }, 45_000);
-        live.motionEpisodeMaxTimer.unref?.();
-      }
-    } else if (live.motionEpisodeMaxTimer) {
-      clearTimeout(live.motionEpisodeMaxTimer);
-      live.motionEpisodeMaxTimer = undefined;
+    const isMotion = hostSensorsDetected || live.activeMotionEvents.size > 0;
+    if (isMotion && live.motionReleaseTimer) {
+      clearTimeout(live.motionReleaseTimer);
+      live.motionReleaseTimer = undefined;
     }
     if (live.motionActive === isMotion) return;
     // HAP can batch notifications: an SDK start/end in the same tick must
@@ -1472,7 +1412,7 @@ export class CameraAccessoryManager {
       live.motionStartedAt = Date.now();
       live.recordingDelegate?.resumeMotionRecording();
     } else {
-      live.recordingDelegate?.finishMotionRecording(live.motionEpisodeCooldownTimer ? 0 : 4_000);
+      live.recordingDelegate?.finishMotionRecording(4_000);
     }
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
     this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-state', cameraId,
@@ -1668,9 +1608,6 @@ export class CameraAccessoryManager {
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
-    if (live.motionEpisodeMaxTimer) { clearTimeout(live.motionEpisodeMaxTimer); live.motionEpisodeMaxTimer = undefined; }
-    if (live.motionEpisodeCooldownTimer) { clearTimeout(live.motionEpisodeCooldownTimer); live.motionEpisodeCooldownTimer = undefined; }
-    live.completedMotionEventIds.clear();
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
     const attempt = async (stage: string, close: () => void | Promise<void>) => {

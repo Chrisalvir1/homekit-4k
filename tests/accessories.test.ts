@@ -464,31 +464,20 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(1);
     assert.equal(updatedValue, false, 'The brief-event latch must release after one second');
 
-    // Continuous episode cap: after 45s, pulses false for 2s then resumes for ongoing motion
     let hostMotionActive = true;
     (motion as unknown as { getValue: () => boolean }).getValue = () => hostMotionActive;
     motionChanges.emit({ property: 'detected', value: true });
-    assert.equal(updatedValue, true, 'Host motion triggers MotionDetected: true');
-    context.mock.timers.tick(45_000);
-    assert.equal(updatedValue, false, 'Continuous motion episode must cap after 45s to let HomeKit finalize clip');
-    context.mock.timers.tick(2_000);
-    assert.equal(updatedValue, true, 'Ongoing motion resumes MotionDetected: true after 2s cooldown');
+    context.mock.timers.tick(90_000);
+    assert.equal(updatedValue, true, 'Host motion must keep recording beyond 45 seconds');
+
+    const longEvent = { id: 'continuing-detection', types: ['person', 'vehicle', 'animal'] };
+    events.emit({ type: 'start', event: longEvent });
     hostMotionActive = false;
     motionChanges.emit({ property: 'detected', value: false });
-    context.mock.timers.tick(1_000);
-    assert.equal(updatedValue, false, 'Host motion release restores MotionDetected: false');
-
-    hostMotionActive = true;
-    const longEvent = { id: 'continuing-detection', types: ['person'] };
-    events.emit({ type: 'start', event: longEvent });
-    assert.equal(updatedValue, true);
-    context.mock.timers.tick(45_000);
-    assert.equal(updatedValue, false);
-    context.mock.timers.tick(2_000);
-    events.emit({ type: 'update', event: longEvent });
-    assert.equal(updatedValue, false, 'A capped SDK event and held motion sensor must not reopen the clip');
-    events.emit({ type: 'segment-start', event: longEvent });
-    assert.equal(updatedValue, true, 'A new segment still rearms while the motion sensor is held');
+    context.mock.timers.tick(90_000);
+    assert.equal(updatedValue, true, 'An active visual event must keep recording after the sensor clears');
+    events.emit({ type: 'end', event: { ...longEvent, state: 'ended' } });
+    assert.equal(updatedValue, false, 'Recording can finish when all motion sources clear');
 
     await manager.close();
   } finally { await t.close(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = []; }
