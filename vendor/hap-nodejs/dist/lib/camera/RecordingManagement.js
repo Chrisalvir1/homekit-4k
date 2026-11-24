@@ -731,7 +731,9 @@ class CameraRecordingStream extends EventEmitter {
     handleDataSendAck(message) {
         const streamId = message.streamId;
         const endOfStream = message.endOfStream;
-        if (streamId !== this.streamId || endOfStream !== true || !this.endOfStreamSent) return;
+        // Some controllers omit endOfStream from the ACK. The final packet sent
+        // locally and matching stream ID still delimit the acknowledgment.
+        if (streamId !== this.streamId || endOfStream === false || !this.endOfStreamSent) return;
         // The HomeKit Controller will send a DATA_SEND ACK if we set the `endOfStream` flag in the last packet
         // of our DATA_SEND DATA packet.
         // To my testing the session is then considered complete and the HomeKit controller will close the HDS Connection after 5 seconds.
