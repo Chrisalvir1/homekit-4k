@@ -1143,6 +1143,8 @@ export class CameraAccessoryManager {
     const username = accessoryUsername(identity.accessoryId);
     const hapUuid = runtime.uuid.generate(identity.accessoryId);
     const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
+    // Keep service/characteristic IDs reserved when a media graph temporarily omits them.
+    accessory.disableUnusedIDPurge?.();
     accessory.category = 17; // HAP Categories.IP_CAMERA
     const info = accessory.getService(runtime.Service.AccessoryInformation) ?? accessory.addService(runtime.Service.AccessoryInformation);
     const cameraManufacturer = camera.info?.manufacturer?.trim();
@@ -1818,6 +1820,13 @@ export class CameraAccessoryManager {
           height: next.height?.value === undefined ? live.inspection.height : next.height,
         };
         this.refreshStatus(cameraId);
+        return;
+      }
+      if (nextMode !== live.videoMode && (live.paired || await this.storedPairingState(cameraId))) {
+        this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'paired-source-mode-change-deferred',
+          cameraId, sourceId: live.sourceId,
+          message: 'Automatic source reconciliation preserved the paired camera controller.',
+          details: { previousMode: live.videoMode, nextMode } });
         return;
       }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'camera-ui', stage: 'source-media-changed', cameraId, sourceId: live.sourceId,

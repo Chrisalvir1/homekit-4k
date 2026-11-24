@@ -2,6 +2,8 @@
 
 ## Próxima actualización
 
+- Reserva los identificadores HAP de servicios y características y evita sustituir automáticamente el controlador clásico o HEVC de una cámara emparejada cuando cambia el códec detectado.
+
 - Conserva los fragmentos previos al movimiento según la duración negociada, incluso si las cámaras producen fragmentos más breves.
 - Da tiempo a un evento visual nuevo aunque el sensor físico haya disparado antes y añade cuatro segundos al cierre normal de una grabación.
 - Valida que la confirmación HDS corresponda a la sesión y llegue después del fragmento final.
