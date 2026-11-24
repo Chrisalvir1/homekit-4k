@@ -33,7 +33,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
 
   constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
     private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
-    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; sessionFactory?: (audioEnabled: boolean, inputOverride?: string) => RecordingFmp4Session } = {},
+    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; normalizeTiming?: boolean; sessionFactory?: (audioEnabled: boolean, inputOverride?: string) => RecordingFmp4Session } = {},
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
     if (!Number.isSafeInteger(maxPrebufferMs) || maxPrebufferMs < 0 || maxPrebufferMs > 30_000 ||
       !Number.isSafeInteger(maxQueue) || maxQueue < 1 || maxQueue > 32) throw new RangeError('Invalid HDS recording buffer limits');
@@ -101,11 +101,11 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       const buffered = this.prebuffer.filter(f => now - f.at <= this.maxPrebufferMs);
       consumer = { queue: [], closed: false }; this.consumers.add(consumer);
       const offsets = new Map<number, bigint>();
-      const video = this.options.videoCodec === 'hevc' ? Fmp4Inspector.inspectInit(initial) : undefined;
+      const video = this.options.videoCodec === 'hevc' || this.options.normalizeTiming ? Fmp4Inspector.inspectInit(initial) : undefined;
       const prepare = (data: Buffer) => {
         if (!video) return data;
         const samples = Fmp4Inspector.inspectFragment(data, video);
-        if (!samples.keyframeIndices.includes(0)) throw new Error('HDS HEVC fragment must start on a keyframe');
+        if (!samples.keyframeIndices.includes(0)) throw new Error('HDS video fragment must start on a keyframe');
         const duration = samples.durations.reduce((sum, value) => sum + value, 0) / video.timescale * 1000;
         return prependProducerReferenceTime(normalizeFragmentTfdt(data, offsets), (this.receivedAt.get(data) ?? Date.now()) - duration);
       };

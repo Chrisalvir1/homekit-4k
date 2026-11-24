@@ -335,3 +335,33 @@ test('recording resumes when the source probe fails after an outage', async cont
     assert.ok(errors.includes('recovery-source-probe-failed'));
   } finally { await recorder.close(); context.mock.timers.reset(); }
 });
+
+test('classic H.264 rebases a warm producer timestamp at the start of each clip', { timeout: 2000 }, async () => {
+  const init = makeFmp4Init();
+  const frame = Buffer.from([0, 0, 0, 2, 0x65, 0x01]);
+  const fragment = makeFmp4Fragment([frame]);
+  const source = { createFmp4Session: () => ({
+    async startStream() {},
+    initSegment: Promise.resolve(init),
+    async *streamBoxes(signal?: AbortSignal) {
+      yield fragment;
+      if (!signal?.aborted) await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+    },
+    async stop() {},
+  }) } as unknown as CameraDeviceSource;
+  const recorder = new CameraUiHdsRecordingDelegate(source, undefined, 8_000, 8, { normalizeTiming: true });
+  try {
+    recorder.setAudioEnabled(false);
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    const stream = recorder.handleRecordingStreamRequest(1);
+    assert.deepEqual((await stream.next()).value?.data, init);
+    const data = (await stream.next()).value?.data;
+    assert.ok(data);
+    assert.equal(data.toString('ascii', 4, 8), 'prft');
+    const tfdt = data.indexOf('tfdt');
+    assert.ok(tfdt >= 0);
+    assert.equal(data.readUInt32BE(tfdt + 8), 0);
+    await stream.return(undefined);
+  } finally { await recorder.close(); }
+});

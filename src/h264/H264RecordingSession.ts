@@ -5,7 +5,7 @@ import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingD
 import type { RecordingFmp4Session } from '../recording/AudioOnlyFmp4Session.ts';
 import { Fmp4Inspector, type Fmp4InitSummary } from '../media/Fmp4Inspector.ts';
 import { AudioRecordingInspector, type AudioTrackInfo } from '../audio/AudioRecordingInspector.ts';
-import { inputArgs, inspectH264AudioRuntime, probeH264Audio, safeError, stopChild } from './AudioRuntime.ts';
+import { inspectH264AudioRuntime, safeError, stopChild } from './AudioRuntime.ts';
 import { h264VideoEncoderArgs, h264VideoFilter, type H264VideoPlan } from './VideoProcessing.ts';
 
 export function h264RecordingArgs(input: string, audio: boolean, bitrate: number, fragmentUs: number, videoPlan?: H264VideoPlan,
@@ -13,7 +13,11 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
   const video = videoPlan?.mode === 'transcode-1080p'
     ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, videoBitrateKbps, fps)]
     : ['-c:v', 'copy'];
-  return ['-hide_banner', '-loglevel', 'error', ...(!/^rtsps?:/iu.test(input) ? ['-re'] : []), ...inputArgs(input), '-map', '0:v:0', ...video,
+  const source = /^rtsps?:/iu.test(input)
+    ? ['-fflags', '+discardcorrupt', '-rtsp_transport', 'tcp', '-timeout', '10000000',
+      '-probesize', '1000000', '-analyzeduration', '2000000', '-i', input]
+    : ['-re', '-i', input];
+  return ['-hide_banner', '-loglevel', 'error', ...source, '-map', '0:v:0', ...video,
     ...(audio ? ['-map', '0:a:0?', '-c:a', 'aac', '-profile:a', 'aac_low', '-ar', '48000', '-ac', '1',
       '-b:a', `${bitrate}k`, '-af', 'aresample=async=1:first_pts=0'] : ['-an']),
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
@@ -43,14 +47,6 @@ export class H264RecordingSession implements RecordingFmp4Session {
       if (!Number.isFinite(bitrate) || bitrate <= 0 || bitrate > 512) throw new Error('Invalid negotiated HKSV audio bitrate');
       const runtime = await inspectH264AudioRuntime(this.binaryPath);
       const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: true });
-      if (this.audioEnabled) {
-        try {
-          const observed = await probeH264Audio(input, runtime.binary);
-          this.report('h264-audio-input', { codec: observed.codec, sampleRate: observed.sampleRate, channels: observed.channels });
-        } catch (probeError) {
-          this.report('h264-audio-input-fallback', { message: probeError instanceof Error ? probeError.message : String(probeError) });
-        }
-      }
       if (this.stopping) throw new Error('H264 recording startup cancelled');
       const fragmentUs = options.fragDuration ?? 4_000_000;
       if (!Number.isFinite(fragmentUs) || fragmentUs <= 0 || fragmentUs > 10_000_000) throw new Error('Invalid HKSV fragment duration');
@@ -163,7 +159,7 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
     inputOverride?: string, videoPlan?: H264VideoPlan, sourceProvider?: () => CameraDeviceSource, normalizeVideo = false) {
     let selected: CameraRecordingConfiguration | undefined;
     const resolutionRecovery = { normalize: normalizeVideo };
-    super(source, report, 8_000, 8, { videoCodec: 'h264', sourceProvider, sessionFactory: audio => {
+    super(source, report, 8_000, 8, { videoCodec: 'h264', sourceProvider, normalizeTiming: true, sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
       return new H264RecordingSession(sourceProvider?.() ?? source, audio, selected, undefined, inputOverride, diagnostic, videoPlan, resolutionRecovery);
     } }, diagnostic);
