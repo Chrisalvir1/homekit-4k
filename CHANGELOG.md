@@ -1,5 +1,13 @@
 # Changelog
 
+## Próxima actualización
+
+- Conserva los fragmentos previos al movimiento según la duración negociada, incluso si las cámaras producen fragmentos más breves.
+- Da tiempo a un evento visual nuevo aunque el sensor físico haya disparado antes y añade cuatro segundos al cierre normal de una grabación.
+- Valida que la confirmación HDS corresponda a la sesión y llegue después del fragmento final.
+- Auditoría de instalación del 24 de noviembre. Las 15 cámaras quedaron con análisis de movimiento alto, confianza mínima de 30 % para personas, vehículos y animales y supresión estática desactivada. Estos ajustes de Camera.UI se guardan por cámara.
+- Verificación pendiente en Casa. Revisar la reproducción de clips anteriores y nuevos, en especial los cierres prematuros de la Tapo C402, y repetir la comprobación después de reiniciar.
+
 ## [0.7.0] — Recuperación de grabación en HomeKit
 
 - Estabiliza el formato H.264 de grabación de Ring ante cambios de resolución, conserva los paquetes iniciales y corrige las marcas de tiempo de cada clip.

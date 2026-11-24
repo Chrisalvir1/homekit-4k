@@ -673,6 +673,7 @@ class CameraRecordingStream extends EventEmitter {
                             : undefined,
                     };
                     debug('[HDS %s] Sending DATA_SEND DATA for stream %d with metadata: %o and length %d; EoS: %s', this.connection.remoteAddress, this.streamId, event.packets[0].metadata, data.length, event.endOfStream);
+                    if (event.endOfStream === true) this.endOfStreamSent = true;
                     this.connection.sendEvent("dataSend" /* Protocols.DATA_SEND */, "data" /* Topics.DATA */, event);
                     dataChunkSequenceNumber++;
                     initialization = false;
@@ -730,6 +731,7 @@ class CameraRecordingStream extends EventEmitter {
     handleDataSendAck(message) {
         const streamId = message.streamId;
         const endOfStream = message.endOfStream;
+        if (streamId !== this.streamId || endOfStream !== true || !this.endOfStreamSent) return;
         // The HomeKit Controller will send a DATA_SEND ACK if we set the `endOfStream` flag in the last packet
         // of our DATA_SEND DATA packet.
         // To my testing the session is then considered complete and the HomeKit controller will close the HDS Connection after 5 seconds.
