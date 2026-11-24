@@ -84,7 +84,7 @@ export class OpusRtpTranscoder {
   constructor(private readonly binaryPath: string,
     private readonly onPacket: (packet: Buffer) => void,
     private readonly onError: (error: Error) => void = () => undefined,
-    private readonly rtspInput?: string) {}
+    private readonly rtspInput?: string, private readonly audioFilter?: string) {}
 
   async start(outputSsrc?: number): Promise<void> {
     if (this.child || this.socket) throw new Error('Opus RTP transcoder has already been started');
@@ -120,7 +120,7 @@ export class OpusRtpTranscoder {
       ...(this.rtspInput ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144',
         '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-i', this.rtspInput, '-map', '0:a:0']
         : ['-f', 's16le', '-ar', String(G711_PCM_SAMPLE_RATE), '-ac', '1', '-i', 'pipe:0', '-vn']),
-      '-af', this.rtspInput ? 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1' : 'aresample=async=1:first_pts=0',
+      '-af', this.audioFilter ?? (this.rtspInput ? 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1' : 'aresample=async=1:first_pts=0'),
       '-ac', '1', '-ar', String(OPUS_RTP_SAMPLE_RATE), '-c:a', 'libopus', '-application', 'voip', '-frame_duration', String(OPUS_PACKET_DURATION_MS),
       '-b:a', '48k', '-vbr', 'off', '-flush_packets', '1', '-rtpflags', 'skip_rtcp', '-f', 'rtp', '-payload_type', '111',
       ...(outputSsrc === undefined ? [] : ['-ssrc', String(outputSsrc >>> 0)]), `rtp://127.0.0.1:${address.port}?rtcpport=${address.port}&pkt_size=1200`];

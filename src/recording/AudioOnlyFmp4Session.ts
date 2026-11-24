@@ -48,7 +48,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     private readonly audioCodec: 'aac' | 'opus' = 'aac',
     private readonly diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void,
     private readonly inputAudioCodec: CameraUiRtspAudioCodec = 'auto',
-    private readonly audioSource?: CameraDeviceSource) {
+    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; });
     void this.initSegment.catch(() => undefined);
   }
@@ -90,7 +90,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       ...(this.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
       ...(this.audioEnabled ? [...(this.audioCodec === 'opus' ? ['-c:a', 'libopus', '-frame_duration', '20', '-b:a', '24k']
         : ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '64k']), '-ar', '48000', '-ac', '1',
-        ...(silentAudioFallback ? [] : ['-af', 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1'])] : ['-an']),
+        ...(silentAudioFallback ? [] : ['-af', this.audioFilter ?? 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1'])] : ['-an']),
       '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1',
       ...(silentAudioFallback ? [] : ['-min_frag_duration', String(Math.min(2_000_000, options.fragDuration ?? 2_000_000))]),
       '-f', 'mp4', 'pipe:1'];

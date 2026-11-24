@@ -949,11 +949,16 @@ export class CameraAccessoryManager {
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-direct-rtsp', stage: 'resolve',
         cameraId, sourceId: high.sourceId,
         message: `Direct camera RTSP: ${directCameraRtspUrl ? 'RESOLVED' : 'UNAVAILABLE'}` });
+      const gardenAudio = cameraId === 'c47abc56-42a1-47d5-9c99-fafa2bba5193';
+      const audioFilter = gardenAudio ? 'highpass=f=100,volume=24dB,alimiter=limit=0.8,aresample=48000:first_pts=0:async=1' : undefined;
+      const liveAudioUrl = gardenAudio
+        ? high.source.generateRTSPUrl({ video: false, audio: true, backchannel: false, gop: false })
+        : directCameraRtspUrl;
       delegate = new LocalSecureVideoRtpDelegate(this.host, cameraId, secureProfile.tiers, secureProfile.audioSourceId,
         (stage, error, sessionId, details) => this.diagnostics.logger.log({ severity: error ? 'ERROR' : 'INFO', component: 'hap-hksv3',
           stage, cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video ${stage}`,
           errorCode: error ? 'HKSV3_RTP_FAILED' : undefined, details }),
-        undefined, undefined, directCameraRtspUrl, secureBackchannel.supported || !!vimtagTalkUrlProvider, vimtagTalkUrlProvider, ringSpeaker?.acquire);
+        undefined, undefined, liveAudioUrl, secureBackchannel.supported || !!vimtagTalkUrlProvider, vimtagTalkUrlProvider, ringSpeaker?.acquire, audioFilter);
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
@@ -972,7 +977,7 @@ export class CameraAccessoryManager {
           cameraId, sourceId: high.sourceId, sessionId, message: error?.message ?? `Secure Video WebRTC ${stage}`,
           errorCode: error ? 'HKSV3_WEBRTC_FAILED' : undefined, details }),
         undefined, defaultTier,
-        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError, directCameraRtspUrl),
+        (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError, liveAudioUrl, audioFilter),
         secureBackchannel.supported || !!vimtagTalkUrlProvider,
         vimtagTalkUrlProvider,
         ringSpeaker?.acquire);
@@ -983,7 +988,8 @@ export class CameraAccessoryManager {
           videoCodec: 'hevc',
           inputAudioCodec: secureProfile.audioInputCodec,
           audioSource,
-          inputOverride: directCameraRtspUrl,
+          inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
+          audioFilter,
           sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
           audioSourceProvider: () => this.host.cameraSource(cameraId, secureProfile!.audioSourceId) ?? audioSource,
         },

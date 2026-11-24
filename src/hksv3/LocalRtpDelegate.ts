@@ -127,7 +127,7 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
     private readonly directAudioRtspUrl?: string,
     private readonly talkbackAvailable = false,
     private readonly vimtagTalkUrlProvider?: VimtagTalkUrlProvider,
-    private readonly acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>) {}
+    private readonly acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>, private readonly audioFilter?: string) {}
 
   private attachTalkbackSocketListener(audioSocket: ReturnType<typeof createSocket>, sessionId: string, targetAddress: string): void {
     const cleanTarget = targetAddress.startsWith('::ffff:') ? targetAddress.slice(7) : targetAddress;
@@ -492,7 +492,7 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       if (!isCurrent()) throw new Error('HKSV3 RTP session was stopped while resolving its audio encoder');
       running.audioTranscoder = this.transcoderFactory
         ? this.transcoderFactory(onTranscodedPacket, onTranscodeError)
-        : new OpusRtpTranscoder(binaryPath!, onTranscodedPacket, onTranscodeError, this.directAudioRtspUrl);
+        : new OpusRtpTranscoder(binaryPath!, onTranscodedPacket, onTranscodeError, this.directAudioRtspUrl, this.audioFilter);
       const videoOptions = { video: { mtu: 1200, payloadType: VIDEO_PAYLOAD_TYPE, ssrc: running.video.ssrc } };
       const audioOptions = { audio: { codec: 'pcma' as const, mtu: 1200, payloadType: 8, ssrc: running.audio.ssrc,
         sampleRate: 8_000, channels: 1, frameDuration: 20 } };

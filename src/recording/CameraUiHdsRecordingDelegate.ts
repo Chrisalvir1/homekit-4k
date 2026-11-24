@@ -33,7 +33,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
 
   constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
     private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
-    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; sessionFactory?: (audioEnabled: boolean, inputOverride?: string) => RecordingFmp4Session } = {},
+    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; sessionFactory?: (audioEnabled: boolean, inputOverride?: string) => RecordingFmp4Session } = {},
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
     if (!Number.isSafeInteger(maxPrebufferMs) || maxPrebufferMs < 0 || maxPrebufferMs > 30_000 ||
       !Number.isSafeInteger(maxQueue) || maxQueue < 1 || maxQueue > 32) throw new RangeError('Invalid HDS recording buffer limits');
@@ -201,7 +201,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     }
     const inputOverride = this.useManagedRecordingInput ? undefined : this.options.inputOverride;
     const session = this.options.sessionFactory?.(this.audioEnabled, inputOverride) ?? (codec === 'hevc'
-      ? new AudioOnlyFmp4Session(source, codec, this.audioEnabled, undefined, inputOverride, 'aac', (stage, details) => this.diagnostic?.(stage, details), this.options.inputAudioCodec ?? 'auto', this.options.audioSourceProvider?.() ?? this.options.audioSource)
+      ? new AudioOnlyFmp4Session(source, codec, this.audioEnabled, undefined, inputOverride, 'aac', (stage, details) => this.diagnostic?.(stage, details), this.options.inputAudioCodec ?? 'auto', this.options.audioSourceProvider?.() ?? this.options.audioSource, this.options.audioFilter)
       : source.createFmp4Session({ video: true, audio: this.audioEnabled, backchannel: false, gop: true }));
     this.session = session;
     const collector = new AbortController(); this.collectorAbort = collector;
