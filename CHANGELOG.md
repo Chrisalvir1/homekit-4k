@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0] — Recuperación de grabación en HomeKit
+
+- Estabiliza el formato H.264 de grabación de Ring ante cambios de resolución, conserva los paquetes iniciales y corrige las marcas de tiempo de cada clip.
+- Reabre la fuente de grabación tras fallos de entrada o del sondeo de Camera.UI. En HEVC, prueba la fuente administrada si falla el RTSP directo.
+- Finaliza las sesiones HDS al terminar el movimiento y registra la confirmación de cierre del hub.
+- Corrige la ruta de audio de Vimtag Jardín. La entrada de audio silenciosa de Nooie IPC100D sigue pendiente.
+
 ## [0.6.61] — Talkback y media_player para Nooie IPC100D y límite de episodios HKSV3
 
 - **Soporte Nooie IPC100D (`src/nooie/`)**: integra talkback UDP en tiempo real para Casa y reproductor `media_player` en Home Assistant vía MQTT para reproducir TTS y clips de audio.
