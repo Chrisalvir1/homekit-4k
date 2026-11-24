@@ -1,12 +1,15 @@
 # Changelog
 
-## Próxima actualización
+## [0.7.1] — Continuidad de grabación e identidad HomeKit
 
 - Reserva los identificadores HAP de servicios y características y evita sustituir automáticamente el controlador clásico o HEVC de una cámara emparejada cuando cambia el códec detectado.
 
 - Conserva los fragmentos previos al movimiento según la duración negociada, incluso si las cámaras producen fragmentos más breves.
 - Da tiempo a un evento visual nuevo aunque el sensor físico haya disparado antes y añade cuatro segundos al cierre normal de una grabación.
-- Valida que la confirmación HDS corresponda a la sesión y llegue después del fragmento final.
+- Valida que la confirmación HDS corresponda a la sesión y llegue después del fragmento final. Acepta una confirmación final válida cuando la central omite el campo de fin.
+- Usa una sola entrada de grabación para vídeo y audio en Vimtag Jardín y amplía a 20 segundos el plazo de lectura RTSP H.264.
+- Elimina el corte fijo de 45 segundos. El plugin conserva la sesión mientras dure la detección.
+- Copia vídeo H.264 de Ring en grabación cuando la fuente coincide con los 1080p negociados. Cocina y Lavandería siguen entregando 360p desde Ring WebRTC.
 - Auditoría de instalación del 24 de noviembre. Las 15 cámaras quedaron con análisis de movimiento alto, confianza mínima de 30 % para personas, vehículos y animales y supresión estática desactivada. Estos ajustes de Camera.UI se guardan por cámara.
 - Verificación pendiente en Casa. Revisar la reproducción de clips anteriores y nuevos, en especial los cierres prematuros de la Tapo C402, y repetir la comprobación después de reiniciar.
 
