@@ -76,8 +76,14 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       .catch(error => this.report('reconfigure', asError(error)));
   }
 
-  finishMotionRecording(): void {
-    if (this.activeStreamId !== undefined) this.motionRecordingEndedAt ??= Date.now();
+  finishMotionRecording(postrollMs: number): void {
+    if (this.activeStreamId !== undefined) this.motionRecordingEndedAt ??= Date.now() + postrollMs;
+  }
+
+  resumeMotionRecording(): void {
+    if (this.motionRecordingEndedAt !== undefined && Date.now() < this.motionRecordingEndedAt) {
+      this.motionRecordingEndedAt = undefined;
+    }
   }
 
   async *handleRecordingStreamRequest(streamId: number, signal?: AbortSignal): AsyncGenerator<RecordingPacket> {

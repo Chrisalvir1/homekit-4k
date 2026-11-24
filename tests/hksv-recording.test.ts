@@ -292,7 +292,12 @@ test('motion end finalizes a live media fragment and the hub can acknowledge the
     const first = firstStream.next();
     emit(Buffer.from('first'));
     assert.equal((await first).value?.isLast, false);
-    delegate.finishMotionRecording();
+    delegate.finishMotionRecording(4_000);
+    const postroll = firstStream.next();
+    emit(Buffer.from('postroll'));
+    assert.equal((await postroll).value?.isLast, false);
+    delegate.resumeMotionRecording();
+    delegate.finishMotionRecording(0);
     const last = firstStream.next();
     emit(Buffer.from('last'));
     assert.deepEqual((await last).value, { data: Buffer.from('last'), isLast: true });

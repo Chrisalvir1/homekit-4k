@@ -1239,7 +1239,13 @@ export class CameraAccessoryManager {
         live.completedMotionEventIds.delete(eventKey);
       }
       if (live.completedMotionEventIds.has(eventKey)) return;
+      const alreadyTracked = live.activeMotionEvents.has(eventKey);
       if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
+      if (!alreadyTracked && live.motionEpisodeMaxTimer) {
+        // A host sensor can go high well before a visual event reaches the bridge.
+        clearTimeout(live.motionEpisodeMaxTimer);
+        live.motionEpisodeMaxTimer = undefined;
+      }
       const categories = detectionCategories(event);
       if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
         message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
@@ -1460,8 +1466,12 @@ export class CameraAccessoryManager {
       }
     }
     live.motionActive = isMotion;
-    if (isMotion) live.motionStartedAt = Date.now();
-    else live.recordingDelegate?.finishMotionRecording();
+    if (isMotion) {
+      live.motionStartedAt = Date.now();
+      live.recordingDelegate?.resumeMotionRecording();
+    } else {
+      live.recordingDelegate?.finishMotionRecording(live.motionEpisodeCooldownTimer ? 0 : 4_000);
+    }
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
     this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-state', cameraId,
       message: isMotion ? 'HomeKit motion active' : 'HomeKit motion inactive',
