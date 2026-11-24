@@ -1130,7 +1130,9 @@ export class CameraAccessoryManager {
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'h264-hksv', stage, cameraId, sourceId,
           message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, recordingVideoPlan,
-        () => this.host.cameraSource(cameraId, sourceId) ?? source, isRing);
+        () => this.host.cameraSource(cameraId, sourceId) ?? source,
+        isRing && (h264VideoPlan.sourceWidth !== recordingResolution[0] ||
+          h264VideoPlan.sourceHeight !== recordingResolution[1]));
       controller = makeCameraController(runtime, delegate, true, recordingDelegate, [recordingResolution]);
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
