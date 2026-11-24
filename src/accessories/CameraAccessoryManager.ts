@@ -981,7 +981,8 @@ export class CameraAccessoryManager {
         secureBackchannel.supported || !!vimtagTalkUrlProvider,
         vimtagTalkUrlProvider,
         ringSpeaker?.acquire);
-      const audioSource = this.host.cameraSource(cameraId, secureProfile.audioSourceId);
+      const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
+      const audioSource = this.host.cameraSource(cameraId, audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
@@ -991,7 +992,7 @@ export class CameraAccessoryManager {
           inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
           audioFilter,
           sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
-          audioSourceProvider: () => this.host.cameraSource(cameraId, secureProfile!.audioSourceId) ?? audioSource,
+          audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));

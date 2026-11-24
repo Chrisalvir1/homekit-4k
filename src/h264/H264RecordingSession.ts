@@ -14,7 +14,7 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
     ? ['-vf', h264VideoFilter(videoPlan.outputWidth, videoPlan.outputHeight), ...h264VideoEncoderArgs(videoPlan.encoder!, videoBitrateKbps, fps)]
     : ['-c:v', 'copy'];
   const source = /^rtsps?:/iu.test(input)
-    ? ['-fflags', '+discardcorrupt', '-rtsp_transport', 'tcp', '-timeout', '10000000',
+    ? ['-fflags', '+discardcorrupt', '-rtsp_transport', 'tcp', '-timeout', '20000000',
       '-probesize', '1000000', '-analyzeduration', '2000000', '-i', input]
     : ['-re', '-i', input];
   return ['-hide_banner', '-loglevel', 'error', ...source, '-map', '0:v:0', ...video,
