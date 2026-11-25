@@ -18,7 +18,13 @@ import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
 import type { Diagnostics } from '../diagnostics/Diagnostics.ts';
 import type { InspectableHapAdapter, HapRuntimeModule } from '../hap/HapAdapter.ts';
 import { AccessoryConfigStore, RECORDING_AUDIO_POLICY_VERSION, type HomeKitVideoMode } from './AccessoryConfigStore.ts';
-import { makeCameraController, makeSecureVideoController, type SelectedCameraStream } from './HapCameraAccessory.ts';
+import {
+  buildH264RecordingResolutions,
+  buildHevcRecordingResolutions,
+  makeCameraController,
+  makeSecureVideoController,
+  type SelectedCameraStream,
+} from './HapCameraAccessory.ts';
 import { H264CameraStreamDelegate as HapCameraStreamDelegate } from '../h264/H264CameraStreamDelegate.ts';
 import { H264HksvRecordingDelegate } from '../h264/H264RecordingSession.ts';
 import type { H264AudioRuntime } from '../h264/AudioRuntime.ts';
@@ -460,6 +466,25 @@ export class CameraAccessoryManager {
     if (effectiveMode !== 'CLASSIC_H264' && effectiveMode !== 'HKSV3_LOCAL_HEVC') throw new Error('Unsupported HomeKit video mode');
     await this.queue(cameraId, async () => {
       if (this.closed || !this.host.cameraDevice(cameraId) || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
+      const existingConfig = await this.config.get(cameraId);
+      const currentLive = this.live.get(cameraId);
+      const isPaired = Boolean(currentLive?.paired || await this.storedPairingState(cameraId));
+      const establishedMode = currentLive?.videoMode ?? (existingConfig.sourceId || existingConfig.exportEnabled ? existingConfig.videoMode : undefined);
+      if (isPaired && establishedMode && effectiveMode !== establishedMode) {
+        this.diagnostics.logger.log({
+          severity: 'WARN',
+          component: 'camera-ui',
+          stage: 'paired-controller-switch-blocked',
+          cameraId,
+          sourceId,
+          message: 'Blocked HomeKit controller mode change on a paired camera to preserve Apple Home pairing and HKSV recordings.',
+          details: { currentMode: establishedMode, requestedMode: effectiveMode },
+        });
+        throw new Error(`Esta cámara ya está emparejada en Apple Home como ${establishedMode}; cambiar a ${effectiveMode} requiere desvincularla primero para proteger el historial HKSV.`);
+      }
+      if (retrying && currentLive && currentLive.sourceId === sourceId && currentLive.videoMode === effectiveMode) {
+        return;
+      }
       try {
         // Stage durable intent and identity before touching a working accessory.
         // Full storage must not take its existing stream down during a switch.
@@ -510,7 +535,7 @@ export class CameraAccessoryManager {
       const hap = this.runtime();
       hap.AccessoryInfo.remove(username);
       hap.Accessory.cleanupAccessoryData(username);
-      await this.config.update(cameraId, current => ({ ...current, exportEnabled: false, exportStoppedByUser: false }));
+      await this.config.update(cameraId, current => ({ ...current, exportEnabled: false, exportStoppedByUser: false, recordingResolution: undefined }));
       this.statuses.delete(cameraId);
     });
     if (!sourceId) throw new Error('Pairing data was cleared, but no Camera.UI video source is available to republish this camera.');
@@ -995,11 +1020,28 @@ export class CameraAccessoryManager {
       this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
         message: 'Direct CMAF ingest is disabled after Apple rejected its init segment; HEVC recording uses the Camera.UI FMP4 HDS path',
         errorCode: 'HKSV3_CMAF_UNVERIFIED' });
+      const measuredHevcTop: [number, number, number] = [
+        high.inspection.width!.value,
+        high.inspection.height!.value,
+        Math.min(30, Math.max(1, Math.round(high.inspection.fps?.value ?? 20))),
+      ];
+      const currentlyPairedHevc = Boolean(runtime.AccessoryInfo.load(accessoryUsername(identity.accessoryId))?.paired());
+      const storedHevcTop = config.recordingResolution;
+      const hevcRecordingTop: [number, number, number] = currentlyPairedHevc && storedHevcTop
+        ? storedHevcTop
+        : measuredHevcTop;
+      const hevcTopChanged = !storedHevcTop ||
+        storedHevcTop[0] !== hevcRecordingTop[0] ||
+        storedHevcTop[1] !== hevcRecordingTop[1] ||
+        storedHevcTop[2] !== hevcRecordingTop[2];
+      if (!storedHevcTop || (!currentlyPairedHevc && hevcTopChanged)) {
+        await this.config.update(cameraId, current => ({ ...current, recordingResolution: hevcRecordingTop }));
+      }
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
         twoWayAudio: secureBackchannel.supported || !!vimtagTalkUrlProvider,
         webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
-        recordingResolutions: [[1920, 1080, 30], [1280, 720, 30]],
+        recordingResolutions: buildHevcRecordingResolutions(hevcRecordingTop[0], hevcRecordingTop[1]),
         snapshot: async request => {
           const width = request?.width ?? high.inspection.width!.value;
           const height = request?.height ?? high.inspection.height!.value;
@@ -1118,10 +1160,24 @@ export class CameraAccessoryManager {
           cameraId, sourceId, sessionId, message: error ? `${message}: ${error.message}` : message, errorCode: error ? 'HAP_STREAM_FAILED' : undefined }), h264Runtime,
         undefined, h264Go2rtcStreamName, h264DirectRtspUrl);
       // Ring can change its encoded dimensions during startup or midstream.
-      // Keep the recording capabilities stable so HAP can restore the saved selection.
-      const recordingResolution: [number, number, number] = isRing
+      // For all H.264 cameras, lock the negotiated recording dimensions once
+      // paired and advertise dynamic 15/20/25/30 fps so FPS changes neither
+      // lock the camera to a single rate nor alter RecordingManagement's hash.
+      const measuredRecordingResolution: [number, number, number] = isRing
         ? [1920, 1080, 30]
         : [h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))];
+      const currentlyPaired = Boolean(runtime.AccessoryInfo.load(accessoryUsername(identity.accessoryId))?.paired());
+      const storedResolution = config.recordingResolution;
+      const recordingResolution: [number, number, number] = currentlyPaired && storedResolution
+        ? storedResolution
+        : measuredRecordingResolution;
+      const resolutionChanged = !storedResolution ||
+        storedResolution[0] !== recordingResolution[0] ||
+        storedResolution[1] !== recordingResolution[1] ||
+        storedResolution[2] !== recordingResolution[2];
+      if (!storedResolution || (!currentlyPaired && resolutionChanged)) {
+        await this.config.update(cameraId, current => ({ ...current, recordingResolution }));
+      }
       const recordingVideoPlan = isRing
         ? { ...h264VideoPlan, outputWidth: recordingResolution[0], outputHeight: recordingResolution[1] }
         : h264VideoPlan;
@@ -1133,7 +1189,8 @@ export class CameraAccessoryManager {
         () => this.host.cameraSource(cameraId, sourceId) ?? source,
         isRing && (h264VideoPlan.sourceWidth !== recordingResolution[0] ||
           h264VideoPlan.sourceHeight !== recordingResolution[1]));
-      controller = makeCameraController(runtime, delegate, true, recordingDelegate, [recordingResolution]);
+      controller = makeCameraController(runtime, delegate, true, recordingDelegate,
+        buildH264RecordingResolutions(recordingResolution[0], recordingResolution[1]));
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
         (delegate as unknown as { setController: (c: unknown) => void }).setController(controller);
       }

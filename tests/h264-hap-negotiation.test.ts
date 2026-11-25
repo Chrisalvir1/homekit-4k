@@ -6,6 +6,11 @@ import type { CameraDeviceSource } from '@camera.ui/sdk';
 import type { PrepareStreamRequest, PrepareStreamResponse, StreamingRequest } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../src/camera-ui/CameraUiAdapter.ts';
 import { H264CameraStreamDelegate, type H264LiveFactory } from '../src/h264/H264CameraStreamDelegate.ts';
+import {
+  buildH264RecordingResolutions,
+  buildHevcRecordingResolutions,
+  buildHevcStreamingResolutions,
+} from '../src/accessories/HapCameraAccessory.ts';
 import { deriveSrtpSessionKeys, SrtpContext } from '../src/hap/SrtpContext.ts';
 import { safeError } from '../src/h264/AudioRuntime.ts';
 
@@ -124,13 +129,49 @@ test('H264 retains native output and advertises classic HomeKit negotiation pres
   const options = delegate.options();
   const primary = options.video.resolutions[0]!;
   assert.deepEqual(primary, [1920, 1080, 15], 'H.264 camera must advertise standard 1080p to HomeKit');
-  for (const preset of [[1920, 1080, 30], [1280, 720, 30], [640, 360, 30], [320, 240, 15]]) {
+  for (const preset of [
+    [1920, 1080, 30], [1920, 1080, 25], [1920, 1080, 20], [1920, 1080, 15],
+    [1280, 720, 30], [640, 360, 30], [320, 240, 15],
+  ]) {
     assert.ok(options.video.resolutions.some(value => value.every((part, index) => part === preset[index])),
       `Missing HomeKit negotiation preset ${preset.join('x')}`);
   }
   assert.equal(new Set(options.video.resolutions.map(value => value.join(':'))).size, options.video.resolutions.length);
   assert.equal(options.audio?.codecs[0]?.type, 'OPUS');
   assert.deepEqual(options.video.codec.profiles, [0], 'H.264 must advertise Baseline profile only for HomeKit live streaming');
+});
+
+test('H264 and HEVC ladders step down cleanly from 4K/2K/1080p across 15, 20, 25, and 30 fps', () => {
+  assert.deepEqual(buildH264RecordingResolutions(1920, 1080), [
+    [1920, 1080, 30],
+    [1920, 1080, 25],
+    [1920, 1080, 20],
+    [1920, 1080, 15],
+  ]);
+
+  assert.deepEqual(buildHevcRecordingResolutions(3840, 2160), [
+    [3840, 2160, 30], [3840, 2160, 25], [3840, 2160, 20], [3840, 2160, 15],
+    [2560, 1440, 30], [2560, 1440, 25], [2560, 1440, 20], [2560, 1440, 15],
+    [1920, 1080, 30], [1920, 1080, 25], [1920, 1080, 20], [1920, 1080, 15],
+    [1280, 720, 30], [1280, 720, 25], [1280, 720, 20], [1280, 720, 15],
+  ]);
+
+  assert.deepEqual(buildHevcRecordingResolutions(2560, 1440), [
+    [2560, 1440, 30], [2560, 1440, 25], [2560, 1440, 20], [2560, 1440, 15],
+    [1920, 1080, 30], [1920, 1080, 25], [1920, 1080, 20], [1920, 1080, 15],
+    [1280, 720, 30], [1280, 720, 25], [1280, 720, 20], [1280, 720, 15],
+  ]);
+
+  assert.deepEqual(buildHevcRecordingResolutions(1920, 1080), [
+    [1920, 1080, 30], [1920, 1080, 25], [1920, 1080, 20], [1920, 1080, 15],
+    [1280, 720, 30], [1280, 720, 25], [1280, 720, 20], [1280, 720, 15],
+  ]);
+
+  const hevc2kStreaming = buildHevcStreamingResolutions(2560, 1440);
+  assert.ok(!hevc2kStreaming.some(([width]) => width > 2560), '2K HEVC camera must not upscale to 4K');
+  assert.ok(hevc2kStreaming.some(([w, h, fps]) => w === 2560 && h === 1440 && fps === 20));
+  assert.ok(hevc2kStreaming.some(([w, h, fps]) => w === 1920 && h === 1080 && fps === 25));
+  assert.ok(hevc2kStreaming.some(([w, h, fps]) => w === 1280 && h === 720 && fps === 15));
 });
 
 test('H264 refuses unmeasured sources and exposes measured high-resolution sources at 1080p', () => {

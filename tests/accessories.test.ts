@@ -674,3 +674,47 @@ test('an unavailable probe cannot rebuild a working accessory from declared meta
     assert.equal(FakeAccessory.instances.at(-1), original);
   } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
 });
+
+test('paired camera blocks controller mode switches via enable and locks its H.264 recording resolution across FPS jitter', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    const original = FakeAccessory.instances.at(-1)!;
+    const record = FakeAccessoryInfo.records.values().next().value as FakeAccessoryInfo;
+    record.setPaired(true);
+    const savedBefore = await f.manager.config.get('lab-camera');
+    assert.deepEqual(savedBefore.recordingResolution, [1280, 720, 30]);
+
+    // Retrying publication on an already-satisfied paired live camera must not tear it down.
+    await f.manager.enable('lab-camera', 'loopback-h264', undefined, true);
+    assert.equal(original.unpublished, 0);
+    assert.equal(FakeAccessory.instances.at(-1), original);
+
+    // Switching a paired H.264 camera to an HEVC source must be rejected without unpublishing.
+    const hevcSource = { ...f.camera.sources[0], _id: 'hevc-source', videoCodec: 'HEVC' } as unknown as CameraDeviceSource;
+    f.camera.sources.push(hevcSource);
+    f.host.cameraSource = (id, sourceId) => id === f.camera.id ? f.camera.sources.find(source => source._id === sourceId) : undefined;
+    const inspect = f.video.inspectCamera.bind(f.video);
+    context.mock.method(f.video, 'inspectCamera', async (cameraId: string, options: { probeSourceId: string }) => {
+      if (options.probeSourceId === 'hevc-source') {
+        return [{ sourceId: 'hevc-source', role: 'DEFAULT', codec: { value: 'HEVC', provenance: 'PROBED' },
+          width: { value: 2560, provenance: 'PROBED' }, height: { value: 1440, provenance: 'PROBED' },
+          fps: { value: 20, provenance: 'PROBED' }, inspectedAt: new Date().toISOString(), probeStatus: 'AVAILABLE', warnings: [] }];
+      }
+      const values = await inspect(cameraId, options);
+      return values.map(value => ({ ...value, width: { ...value.width!, value: 1920 },
+        height: { ...value.height!, value: 1080 }, fps: { ...value.fps!, value: 15 } }));
+    });
+
+    await assert.rejects(f.manager.enable('lab-camera', 'hevc-source'), /emparejada en Apple Home/u);
+    assert.equal(original.unpublished, 0, 'blocked mode switch must leave paired accessory running');
+    assert.equal((await f.manager.config.get('lab-camera')).videoMode, 'CLASSIC_H264');
+    assert.equal((await f.manager.config.get('lab-camera')).sourceId, 'loopback-h264');
+
+    // A normal H.264 repair/re-publish with different FPS/dimensions keeps the locked recordingResolution.
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    assert.deepEqual((await f.manager.config.get('lab-camera')).recordingResolution, [1280, 720, 30]);
+    assert.equal(FakeAccessory.instances.at(-1)!.UUID, original.UUID);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});

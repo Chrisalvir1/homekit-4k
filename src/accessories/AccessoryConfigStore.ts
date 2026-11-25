@@ -23,6 +23,8 @@ export interface CameraAccessoryConfig {
   recordingAudioPolicyVersion: number;
   sourceId?: string;
   videoMode: HomeKitVideoMode;
+  /** Locked H.264 recording tuple [width, height, fps] so HAP keeps selectedConfiguration across probe jitter. */
+  recordingResolution?: [number, number, number];
   ptzEnabled: boolean;
   patrolEnabled: boolean;
   patrolIntervalSeconds: number;
@@ -36,6 +38,15 @@ const initialCamera = (): CameraAccessoryConfig => ({ exportEnabled: false, expo
   recordingAudioPolicyVersion: 0, videoMode: 'CLASSIC_H264', ptzEnabled: false, patrolEnabled: false, patrolIntervalSeconds: 15,
   presets: [null, null, null, null, null],
   tracking: { person: false, animal: false, vehicle: false } });
+
+function parseRecordingResolution(raw: unknown): [number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 3) return undefined;
+  const [width, height, fps] = raw;
+  if (typeof width !== 'number' || typeof height !== 'number' || typeof fps !== 'number') return undefined;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || !Number.isInteger(fps)) return undefined;
+  if (width <= 0 || height <= 0 || fps < 1 || fps > 120) return undefined;
+  return [width, height, fps];
+}
 
 function decode(value: unknown): State {
   if (!record(value) || value.schemaVersion !== 1 || !record(value.cameras)) throw new Error('Invalid accessory configuration schema');
@@ -79,6 +90,7 @@ function decode(value: unknown): State {
       recordingAudioPolicyVersion: typeof raw.recordingAudioPolicyVersion === 'number' && Number.isInteger(raw.recordingAudioPolicyVersion) &&
         raw.recordingAudioPolicyVersion >= 0 ? raw.recordingAudioPolicyVersion : raw.recordingAudioDefaultInitialized === true ? 1 : 0,
       videoMode: raw.videoMode === 'HKSV3_LOCAL_HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264', ptzEnabled: raw.ptzEnabled,
+      ...(parseRecordingResolution(raw.recordingResolution) ? { recordingResolution: parseRecordingResolution(raw.recordingResolution) } : {}),
       patrolEnabled: typeof raw.patrolEnabled === 'boolean' ? raw.patrolEnabled : false,
       ...(typeof raw.sourceId === 'string' && raw.sourceId ? { sourceId: raw.sourceId } : {}), presets,
       patrolIntervalSeconds: typeof raw.patrolIntervalSeconds === 'number' && Number.isInteger(raw.patrolIntervalSeconds) &&

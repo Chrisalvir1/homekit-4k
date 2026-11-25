@@ -3,8 +3,10 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.7.1** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.7.2** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
+
+**Novedades de v0.7.2.** Blindaje de historial HKSV e `iid`s permanentes, escalera HEVC 4K → 2K → 1080p → 720p y FPS dinámicos (`15/20/25/30 fps`) en H.264/HEVC, manteniendo passthrough puro (`-c:v copy`) salvo H.264 >1080p. Consulta el [Changelog](CHANGELOG.md) y el [resumen técnico](docs/DEPENDENCY_UPDATE_2026-11-25.md).
 
 **Novedades de v0.7.1.** Grabación basada en la detección activa, protección de los emparejamientos y passthrough H.264 de Ring al coincidir con 1080p. Consulta las [notas de v0.7.1](docs/RELEASE_NOTES_0.7.1.md).
 

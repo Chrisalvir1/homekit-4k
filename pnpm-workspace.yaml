@@ -1,4 +1,6 @@
 allowBuilds:
   esbuild: true
+minimumReleaseAgeExclude:
+  - '@types/node@26.6.10'
 overrides:
   minimatch: 11.0.4

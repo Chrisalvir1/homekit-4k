@@ -69,6 +69,10 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
       [640, 360, 30], [640, 480, 30], [1280, 720, 30], [1280, 960, 30], [1920, 1080, 30],
     ];
     const resolutions: Array<[number, number, number]> = [[plan.outputWidth, plan.outputHeight, fps]];
+    for (const candidateFps of [30, 25, 20, 15]) {
+      const tuple: [number, number, number] = [plan.outputWidth, plan.outputHeight, candidateFps];
+      if (!resolutions.some(value => value.every((part, index) => part === tuple[index]))) resolutions.push(tuple);
+    }
     for (const preset of presets) {
       if (preset[0] <= plan.outputWidth && preset[1] <= plan.outputHeight &&
         !resolutions.some(value => value.every((part, index) => part === preset[index]))) resolutions.push(preset);

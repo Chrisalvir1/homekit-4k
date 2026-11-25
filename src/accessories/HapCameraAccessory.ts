@@ -276,6 +276,57 @@ export class HapCameraStreamDelegate implements CameraStreamingDelegate {
   }
 }
 
+export const DYNAMIC_HOMEKIT_FPS = [30, 25, 20, 15] as const;
+
+const HEVC_LADDER: ReadonlyArray<readonly [number, number]> = [
+  [3840, 2160],
+  [2560, 1440],
+  [1920, 1080],
+  [1280, 720],
+  [640, 360],
+];
+
+function expandDynamicFps(pairs: ReadonlyArray<readonly [number, number]>): Array<[number, number, number]> {
+  const seen = new Set<string>();
+  const result: Array<[number, number, number]> = [];
+  for (const [width, height] of pairs) {
+    for (const fps of DYNAMIC_HOMEKIT_FPS) {
+      const key = `${width}x${height}@${fps}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push([width, height, fps]);
+    }
+  }
+  return result;
+}
+
+/** Build H.264 recording tuples supporting 15, 20, 25 and 30 fps dynamically for the active output size. */
+export function buildH264RecordingResolutions(width: number, height: number): Array<[number, number, number]> {
+  return expandDynamicFps([[width, height]]);
+}
+
+/** Build HEVC recording tuples stepping down from the camera's measured 4K/2K/1080p native size. */
+export function buildHevcRecordingResolutions(maxWidth: number, maxHeight: number): Array<[number, number, number]> {
+  const pairs: Array<readonly [number, number]> = [[maxWidth, maxHeight]];
+  for (const [width, height] of HEVC_LADDER) {
+    if (width <= maxWidth && height <= maxHeight && height >= 720) {
+      pairs.push([width, height]);
+    }
+  }
+  return expandDynamicFps(pairs);
+}
+
+/** Build HEVC streaming options stepping down from 4K/2K/1080p to 360p across dynamic FPS. */
+export function buildHevcStreamingResolutions(maxWidth: number, maxHeight: number): Array<[number, number, number]> {
+  const pairs: Array<readonly [number, number]> = [[maxWidth, maxHeight]];
+  for (const [width, height] of HEVC_LADDER) {
+    if (width <= maxWidth && height <= maxHeight) {
+      pairs.push([width, height]);
+    }
+  }
+  return expandDynamicFps(pairs);
+}
+
 export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStreamingDelegate & { options(): CameraStreamingOptions }, hasMotion: boolean,
   recordingDelegate: CameraRecordingDelegate, recordingResolutions?: Array<[number, number, number]>): CameraController {
   const streamingOptions = delegate.options();
@@ -283,7 +334,7 @@ export function makeCameraController(hap: HapRuntimeModule, delegate: CameraStre
     recording: { delegate: recordingDelegate, options: {
       prebufferLength: 8_000,
       mediaContainerConfiguration: { type: 0, fragmentLength: 4_000 },
-      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: recordingResolutions ?? [[1920, 1080, 30], [1280, 720, 30]] },
+      video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: recordingResolutions ?? buildH264RecordingResolutions(1920, 1080) },
       audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
     } } });
 }
@@ -313,12 +364,7 @@ export function makeSecureVideoController(hap: HapRuntimeModule, input: {
       supportedCryptoSuites: [SRTP_AES_CM_128_HMAC_SHA1_80],
       video: {
         codec: { profiles: [0, 1, 2], levels: [0, 1, 2] },
-        resolutions: [
-          [input.width, input.height, 30],
-          [1920, 1080, 30],
-          [1280, 720, 30],
-          [640, 360, 30],
-        ],
+        resolutions: buildHevcStreamingResolutions(input.width, input.height),
       },
       audio: {
         twoWayAudio: Boolean(input.twoWayAudio),

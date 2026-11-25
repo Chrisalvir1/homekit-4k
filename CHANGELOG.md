@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.2] — Continuidad HKSV, escalera HEVC 4K/2K y FPS dinámicos
+
+> **IMPORTANTE — ARQUITECTURA DE PASSTHROUGH EN HOMEKIT 4K:**
+> En **HomeKit 4K no existe transcodificación de video innecesaria: TODO trabaja en *passthrough* puro (`-c:v copy` / reenvío RTP directo)**, **EXCEPTO** cuando una cámara en **H.264** envía resolución **2K o 4K** (`> 1920×1080`), o cuando una cámara Ring cambia de tamaño a mitad de grabación.
+>
+> **¿Por qué?** Apple HomeKit **solo admite resoluciones 4K y 2K mediante el códec HEVC / H.265** en su controlador Secure Video (`HKSV3`). El controlador clásico **H.264** de HomeKit está limitado como máximo a **1080p (`1920×1080`)**. Por eso, si tu cámara entrega **2K o 4K en H.264**, **SE DEBE transcodificar a 1080p** (lo cual HomeKit 4K hace automáticamente con `h264_videotoolbox` / `libx264`), **o bien bajar la resolución del stream a 1080p directamente desde la app de la cámara** para conservar **100 % *passthrough*** sin carga de CPU/GPU ni latencia adicional.
+
+- **Preservación de grabaciones e `iid`s permanentes:** bloquea cambios de controlador entre H.264 y HEVC en cámaras ya emparejadas, omite desmontajes innecesarios en reintentos coincidentes y fija por cámara la resolución base de grabación para conservar el estado de `RecordingManagement` e `IdentifierCache` tras reinicios o reparaciones.
+- **Escalera HEVC / H.265 4K → 2K → 1080p → 720p sin tope fijo a 1080p:** `SecureVideoController` publica en streaming y grabación las resoluciones descendentes reales desde la resolución nativa de cada cámara (4K, 2K o 1080p) en *passthrough* puro, sin escalado artificial y con soporte dinámico de 15, 20, 25 y 30 fps.
+- **H.264 multi-FPS dinámico (`15/20/25/30 fps`):** mantiene en H.264 el *passthrough* a `<= 1920×1080` (y transcodifica a `1080p` solo si la fuente H.264 supera `1080p`) ofreciendo dinámicamente 15, 20, 25 y 30 fps tanto en directo como en grabación HKSV sin invalidar la configuración guardada cuando fluctúa el framerate del RTSP.
+- **Audio, Talkback, Ring (Opus) y Passthrough intactos:** conserva sin cambios las rutas de audio en vivo y grabación (Opus, AAC-eld y AAC-LC), el altavoz/grabación Opus de Ring (con normalización solo cuando Ring cambia de tamaño midstream) y el talkback en H.264 y HEVC.
+- **Actualización segura de dependencias:** actualiza `@camera.ui/sdk` (`1.4.12`), `@msgpack/msgpack` (`3.1.3`), `@camera.ui/cli` (`0.1.11`), `@types/node` (`26.6.10`), `eslint` (`10.15.0`) y `typescript-eslint` (`8.74.0`), manteniendo `werift` en `0.26.0`, `typescript` en `5.9.3` y el runtime HAP vendorizado `2.3.0-homekit4k.1`.
+
 ## [0.7.1] — Continuidad de grabación e identidad HomeKit
 
 - Reserva los identificadores HAP de servicios y características y evita sustituir automáticamente el controlador clásico o HEVC de una cámara emparejada cuando cambia el códec detectado.
