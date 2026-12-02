@@ -1,6 +1,6 @@
 # HomeKit 4K 0.8.0-beta.1
 
-**Fecha** 2 de diciembre de 2026, Costa Rica. Candidata local sin publicar ni desplegar. Rama `feat/v0.8.0-beta.1` en `/tmp/homekit-beta-080`. Se verificó que GitHub `main` y `v0.7.2` apuntan a `a89848e5537a0437613af9a44ae3d16ffbbefa3c`. Se copiaron las mejoras de Antigravity a un commit de base local separado, `792280d`, sin modificar el checkout de origen. El commit de código y paquete de la beta es `a21eb39`.
+**Fecha** 2 de diciembre de 2026, Costa Rica. Preparada para el canal beta. Validación física pendiente. Rama `feat/v0.8.0-beta.1` en `/tmp/homekit-beta-080`. Se verificó que GitHub `main` y `v0.7.2` apuntan a `a89848e5537a0437613af9a44ae3d16ffbbefa3c`. Se copiaron las mejoras de Antigravity a un commit de base local separado, `792280d`, sin modificar el checkout de origen. El commit de código y paquete de la beta es `a21eb39`.
 
 ## Cambios frente a v0.7.2
 

@@ -3,8 +3,10 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.7.2** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.0-beta.1** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
+
+Esta compilación pertenece al canal npm `beta`. La versión estable del canal `latest` es **v0.7.2**. La prueba física de clips y audio en Casa sigue pendiente. [Informe de la beta](BETA_0.8.0_REPORT.md)
 
 **Novedades de v0.7.2.** Blindaje de historial HKSV e `iid`s permanentes, escalera HEVC 4K → 2K → 1080p → 720p y FPS dinámicos (`15/20/25/30 fps`) en H.264/HEVC, manteniendo passthrough puro (`-c:v copy`) salvo H.264 >1080p. Consulta el [Changelog](CHANGELOG.md) y el [resumen técnico](docs/DEPENDENCY_UPDATE_2026-11-25.md).
 

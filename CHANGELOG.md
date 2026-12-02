@@ -5,7 +5,7 @@
 - Integra los cambios locales de recuperación de audio HEVC, luces MQTT y Talk Vimtag con apertura bajo demanda.
 - Fija Werift 0.29.2 y mantiene DTLS 1.2 como predeterminado. Permite probar DTLS 1.3 con negociación de 1.2 en una cámara de laboratorio.
 - Añade pruebas de negociación ICE/DTLS y retorno de micrófono SFrame en loopback.
-- Candidata sin publicación. Validación física de Casa e iCloud pendiente.
+- Canal beta de npm. Validación física de Casa e iCloud pendiente.
 
 
 ## [0.7.2] — Continuidad HKSV, escalera HEVC 4K/2K y FPS dinámicos
