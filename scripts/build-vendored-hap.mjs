@@ -251,11 +251,75 @@ if (manifest.version.startsWith('2.3.0-homekit4k.')) await prepare230();
 else if (manifest.version.startsWith('2.2.3-homekit4k.')) await prepareLegacy223();
 else throw new Error(`Unsupported vendored HAP version ${manifest.version}`);
 
+const IGNORED_BUNDLE_ASSET_DIRS = new Set([
+  'node_modules',
+  'test',
+  'tests',
+  '__tests__',
+  'docs',
+  'doc',
+  'coverage',
+  'example',
+  'examples',
+  '.github',
+]);
+
+const IGNORED_BUNDLE_ASSET_FILES = new Set([
+  'README.md',
+  'readme.md',
+  'CHANGELOG.md',
+  'changelog.md',
+  'HISTORY.md',
+  'SECURITY.md',
+  'Makefile',
+  'tsconfig.json',
+  'tsconfig.build.json',
+  'xml2js.bc.js',
+  'source-map.debug.js',
+  'source-map.min.js',
+]);
+
+function shouldCopyBundleAsset(sourcePath) {
+  const name = basename(sourcePath);
+  // Skip iCloud conflict duplicates (e.g. "Accessory 2.js") and non-runtime dev/doc artifacts.
+  if (/ \d+(?:\.[^.]+)*$/.test(name)) return false;
+  if (IGNORED_BUNDLE_ASSET_DIRS.has(name)) return false;
+  if (IGNORED_BUNDLE_ASSET_FILES.has(name)) return false;
+  if (
+    name.startsWith('.eslint')
+    || name.startsWith('.prettier')
+    || name === '.npmignore'
+    || name === '.editorconfig'
+  ) {
+    return false;
+  }
+  const lower = name.toLowerCase();
+  if (
+    lower.endsWith('.map')
+    || lower.endsWith('.d.ts')
+    || lower.endsWith('.d.mts')
+    || lower.endsWith('.d.cts')
+    || lower.endsWith('.ts')
+    || lower.endsWith('.mts')
+    || lower.endsWith('.cts')
+    || lower.endsWith('.md')
+    || lower.endsWith('.markdown')
+    || lower.endsWith('.tsbuildinfo')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const bundlePackageRoot = fileURLToPath(new URL('../.bundle-assets/hap-nodejs/', import.meta.url));
 await rm(bundlePackageRoot, { recursive: true, force: true });
 await mkdir(bundlePackageRoot, { recursive: true });
-for (const file of ['package.json', 'LICENSE', 'README.md']) await cp(join(packageRoot, file), join(bundlePackageRoot, file));
-await cp(join(packageRoot, 'dist'), join(bundlePackageRoot, 'dist'), { recursive: true });
+for (const file of ['package.json', 'LICENSE']) await cp(join(packageRoot, file), join(bundlePackageRoot, file));
+const bundleDistRoot = join(packageRoot, 'dist');
+await cp(bundleDistRoot, join(bundlePackageRoot, 'dist'), {
+  recursive: true,
+  filter: candidate => candidate === bundleDistRoot || shouldCopyBundleAsset(candidate),
+});
 
 const installedHapLink = fileURLToPath(new URL('../node_modules/@homebridge/hap-nodejs/', import.meta.url));
 const installedHapRoot = await realpath(installedHapLink);
@@ -308,7 +372,7 @@ async function copyDependencies(sourceRoot, destinationRoot) {
       recursive: true,
       dereference: true,
       preserveTimestamps: true,
-      filter: candidate => basename(candidate) !== 'node_modules',
+      filter: candidate => candidate === dependencySource || shouldCopyBundleAsset(candidate),
     });
     await copyDependencies(dependencySource, dependencyDestination);
   }

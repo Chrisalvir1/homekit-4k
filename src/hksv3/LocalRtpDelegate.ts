@@ -475,15 +475,24 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       this.forward(packet, running.video, running, false);
     }));
 
-    for (const input of new Set(running.inputs)) {
-      running.subscriptions.push(input.onError.subscribe((error: Error) => {
-        this.report('source', error, sessionId);
-        void this.stop(sessionId).catch(stopError => this.report('cleanup', stopError instanceof Error ? stopError : new Error(String(stopError)), sessionId));
-      }));
-      running.subscriptions.push(input.onEnded.subscribe(() => {
+    running.subscriptions.push(videoInput.onError.subscribe((error: Error) => {
+      this.report('source', error, sessionId);
+      void this.stop(sessionId).catch(stopError => this.report('cleanup', stopError instanceof Error ? stopError : new Error(String(stopError)), sessionId));
+    }));
+    running.subscriptions.push(videoInput.onEnded.subscribe(() => {
+      if (!isCurrent()) return;
+      this.report('source-ended', new Error('Camera.UI RTP source ended unexpectedly'), sessionId);
+      void this.stop(sessionId).catch(stopError => this.report('cleanup', stopError instanceof Error ? stopError : new Error(String(stopError)), sessionId));
+    }));
+    if (audioInput && audioInput !== videoInput) {
+      running.subscriptions.push(audioInput.onError.subscribe((error: Error) => {
         if (!isCurrent()) return;
-        this.report('source-ended', new Error('Camera.UI RTP source ended unexpectedly'), sessionId);
-        void this.stop(sessionId).catch(stopError => this.report('cleanup', stopError instanceof Error ? stopError : new Error(String(stopError)), sessionId));
+        this.report('audio-source', error, sessionId);
+        void audioInput.stop().catch(() => undefined);
+      }));
+      running.subscriptions.push(audioInput.onEnded.subscribe(() => {
+        if (!isCurrent()) return;
+        this.report('audio-source-ended', new Error('Camera.UI separate audio RTP source ended'), sessionId);
       }));
     }
 
@@ -496,8 +505,9 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       const videoOptions = { video: { mtu: 1200, payloadType: VIDEO_PAYLOAD_TYPE, ssrc: running.video.ssrc } };
       const audioOptions = { audio: { codec: 'pcma' as const, mtu: 1200, payloadType: 8, ssrc: running.audio.ssrc,
         sampleRate: 8_000, channels: 1, frameDuration: 20 } };
-      if (audioInput) {
-        running.subscriptions.push(audioInput.onAudioRtp.subscribe(packet => {
+      const activeAudioInput = audioInput;
+      if (activeAudioInput) {
+        running.subscriptions.push(activeAudioInput.onAudioRtp.subscribe(packet => {
           if (!isCurrent()) return;
           try { running.audioTranscoder?.pushRtp(packet.payload, 'PCMA'); }
           catch (error) { onTranscodeError(error instanceof Error ? error : new Error(String(error))); }
@@ -505,7 +515,28 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
       }
       const audioStart = running.audioTranscoder.start(prepared.audio.ssrc);
       const videoStart = videoInput.startStream({ ...videoOptions, ...(sameSource && needHostAudio ? audioOptions : {}) });
-      const separateAudioStart = needHostAudio && !sameSource && audioInput ? audioInput.startStream(audioOptions) : Promise.resolve();
+      const separateAudioStart = needHostAudio && !sameSource && activeAudioInput
+        ? activeAudioInput.startStream(audioOptions).catch(async primaryError => {
+          this.report('audio-source-fallback', primaryError instanceof Error ? primaryError : new Error(String(primaryError)), sessionId);
+          await activeAudioInput!.stop().catch(() => undefined);
+          if (!isCurrent() || typeof source.generateRTSPUrl !== 'function') return;
+          const fallbackUrl = source.generateRTSPUrl({ video: false, audio: 'pcma', backchannel: false });
+          const fallbackAudioInput = source.createRtpSession(fallbackUrl);
+          running.inputs.push(fallbackAudioInput);
+          running.subscriptions.push(fallbackAudioInput.onAudioRtp.subscribe(packet => {
+            if (!isCurrent()) return;
+            try { running.audioTranscoder?.pushRtp(packet.payload, 'PCMA'); }
+            catch (error) { onTranscodeError(error instanceof Error ? error : new Error(String(error))); }
+          }));
+          running.subscriptions.push(fallbackAudioInput.onError.subscribe((error: Error) => {
+            if (!isCurrent()) return;
+            this.report('audio-source-fallback-error', error, sessionId);
+          }));
+          await fallbackAudioInput.startStream(audioOptions).catch(fallbackError => {
+            this.report('audio-source-fallback-failed', fallbackError instanceof Error ? fallbackError : new Error(String(fallbackError)), sessionId);
+          });
+        })
+        : Promise.resolve();
       await Promise.all([audioStart, videoStart, separateAudioStart]);
       if (running.cancelled || this.running.get(sessionId) !== running) {
         throw new Error('HKSV3 RTP session was stopped while its media inputs were starting');
@@ -524,7 +555,7 @@ export class LocalSecureVideoRtpDelegate implements MultiTierRTPStreamingDelegat
           {
             fallbackSession: talkbackTarget,
             ...(this.acquireSpeakerForTalk ? { acquireSpeakerForTalk: this.acquireSpeakerForTalk } : {}),
-            ...(this.vimtagTalkUrlProvider ? { vimtagTalkUrlProvider: this.vimtagTalkUrlProvider } : {}),
+            ...(this.vimtagTalkUrlProvider ? { vimtagTalkUrlProvider: this.vimtagTalkUrlProvider, lazyVimtagTalkback: true } : {}),
           },
         );
         running.talkback = talkback;

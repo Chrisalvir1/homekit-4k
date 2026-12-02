@@ -476,6 +476,11 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     motionChanges.emit({ property: 'detected', value: false });
     context.mock.timers.tick(90_000);
     assert.equal(updatedValue, true, 'An active visual event must keep recording after the sensor clears');
+    context.mock.timers.tick(95_000);
+    assert.equal(updatedValue, false, 'Continuous multi-minute events must pulse MotionDetected false briefly to rearm HKSV clips');
+    context.mock.timers.tick(1_500);
+    assert.equal(updatedValue, true, 'Continuous active events must re-assert MotionDetected true after the 1.5s refresh pulse');
+    context.mock.timers.tick(1_000);
     events.emit({ type: 'end', event: { ...longEvent, state: 'ended' } });
     assert.equal(updatedValue, false, 'Recording can finish when all motion sources clear');
 
@@ -717,4 +722,132 @@ test('paired camera blocks controller mode switches via enable and locks its H.2
     assert.deepEqual((await f.manager.config.get('lab-camera')).recordingResolution, [1280, 720, 30]);
     assert.equal(FakeAccessory.instances.at(-1)!.UUID, original.UUID);
   } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('paired camera publishes from persisted verified profile after outage even if exportEnabled was cleared and probe is offline', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f1 = storageManagerFixture(t.root);
+  let f2: ReturnType<typeof storageManagerFixture> | undefined;
+  try {
+    await f1.manager.enable('lab-camera', 'loopback-h264');
+    const [record] = [...FakeAccessoryInfo.records.values()];
+    record!.setPaired(true);
+    // Simulate prior v0.7.2 outage state where exportEnabled was cleared to false while not stopped by user.
+    await f1.manager.config.update('lab-camera', current => ({ ...current, exportEnabled: false, exportStoppedByUser: false }));
+    await f1.manager.close();
+
+    FakeAccessory.instances = [];
+    f2 = storageManagerFixture(t.root);
+    let cameraOnline = false;
+    const inspect = f2.video.inspectCamera.bind(f2.video);
+    context.mock.method(f2.video, 'inspectCamera', async (...args: Parameters<typeof inspect>) => {
+      if (!cameraOnline) return [{ sourceId: args[1]?.probeSourceId ?? 'loopback-h264', role: 'DEFAULT', inspectedAt: new Date().toISOString(), probeStatus: 'UNAVAILABLE', warnings: [] }];
+      return await inspect(...args);
+    });
+
+    await f2.manager.start();
+    const afterBoot = (await f2.manager.snapshot())[0]!;
+    assert.equal(afterBoot.published, true, 'paired camera must stay published in HomeKit while booting');
+    assert.equal(afterBoot.paired, true);
+    assert.equal((await f2.manager.config.get('lab-camera')).exportEnabled, true);
+    const bootAccessory = FakeAccessory.instances.at(-1)!;
+
+    // Once camera comes online with matching H.264 profile, reconcile confirms in place without unpublishing.
+    cameraOnline = true;
+    await (f2.manager as unknown as { reconcileSourceMedia(id: string): Promise<void> }).reconcileSourceMedia('lab-camera');
+    assert.equal(bootAccessory.unpublished, 0);
+    assert.equal((await f2.manager.snapshot())[0]!.published, true);
+  } finally {
+    context.mock.restoreAll();
+    await f1.manager.close();
+    if (f2) await f2.manager.close();
+    await t.close();
+    FakeAccessoryInfo.records.clear();
+  }
+});
+
+test('transient recovery failure preserves previously enabled exportEnabled state on disk', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f = storageManagerFixture(t.root);
+  try {
+    await f.manager.enable('lab-camera', 'loopback-h264');
+    assert.equal((await f.manager.config.get('lab-camera')).exportEnabled, true);
+    context.mock.method(f.video, 'inspectCamera', async () => [{ sourceId: 'loopback-h264', role: 'DEFAULT', inspectedAt: new Date().toISOString(), probeStatus: 'UNAVAILABLE', warnings: [] }]);
+    await assert.rejects(f.manager.enable('lab-camera', 'loopback-h264', undefined, true), /could not confirm/u);
+    assert.equal((await f.manager.config.get('lab-camera')).exportEnabled, true);
+  } finally { context.mock.restoreAll(); await f.manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('startup bounds concurrent probes to two host probes so multi-camera recovery never hits probe capacity errors', async () => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const diagnostics = new Diagnostics();
+  const identities = new IdentityStore(t.root);
+  let inFlight = 0; let peakInFlight = 0;
+  const cameras = [0, 1, 2, 3].map(i => {
+    const src = { _id: `src-${i}`, name: `Source ${i}`, videoCodec: 'H264',
+      generateRTSPUrl: () => `rtsp://127.0.0.1:18554/cam-${i}`, createRtpSession: () => ({}) } as unknown as CameraDeviceSource;
+    return { id: `cam-${i}`, name: `Camera ${i}`, info: { manufacturer: 'Fixture', model: 'Model', serialNumber: `SER-${i}` },
+      sources: [src], streamSource: src, onPropertyChange: () => new Observable(), onDetectionEvent: new Observable() } as unknown as CameraDevice;
+  });
+  const host = {
+    snapshot: () => cameras.map(c => ({ id: c.id, name: c.name })),
+    cameraDevice: (id: string) => cameras.find(c => c.id === id),
+    cameraSource: (id: string, sid: string) => cameras.find(c => c.id === id)?.sources.find(s => s._id === sid),
+    sensorsForCamera: () => [],
+  } as unknown as CameraUiAdapter;
+  const video = {
+    inspectCamera: async (_cameraId: string, options: { probeSourceId: string }) => {
+      inFlight++; peakInFlight = Math.max(peakInFlight, inFlight);
+      if (inFlight > 2) throw new Error('Video probe capacity reached');
+      await new Promise(resolve => setTimeout(resolve, 15));
+      inFlight--;
+      return [{ sourceId: options.probeSourceId, role: 'DEFAULT',
+        codec: { value: 'H264', provenance: 'PROBED' }, width: { value: 1280, provenance: 'PROBED' },
+        height: { value: 720, provenance: 'PROBED' }, fps: { value: 30, provenance: 'PROBED' },
+        inspectedAt: new Date().toISOString(), probeStatus: 'AVAILABLE', warnings: [] }];
+    },
+  } as unknown as NativeVideoEngine;
+  const manager = new CameraAccessoryManager(host,
+    { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+    identities, video, diagnostics, t.root,
+    async () => ({ binary: '/mock-only-ffmpeg', opus: true, aacLc: true, aacEld: true }));
+  try {
+    for (const c of cameras) {
+      await manager.config.update(c.id, current => ({ ...current, sourceId: `src-${c.id.split('-')[1]}`, videoMode: 'CLASSIC_H264', exportEnabled: true }));
+    }
+    await manager.start();
+    const statuses = await manager.snapshot();
+    assert.equal(statuses.filter(s => s.published).length, 4);
+    assert.equal(peakInFlight <= 2, true, `expected peak concurrent probes <= 2, got ${peakInFlight}`);
+  } finally { await manager.close(); await t.close(); FakeAccessoryInfo.records.clear(); }
+});
+
+test('paired camera retains persisted videoMode during startup publish even if host source declares conflicting codec', async context => {
+  const t = await temporary(); FakeAccessoryInfo.records.clear(); FakeAccessory.instances = [];
+  const f1 = storageManagerFixture(t.root);
+  let f2: ReturnType<typeof storageManagerFixture> | undefined;
+  try {
+    await f1.manager.enable('lab-camera', 'loopback-h264');
+    const [record] = [...FakeAccessoryInfo.records.values()];
+    record!.setPaired(true);
+    // Simulate a Ring camera paired as HKSV3_LOCAL_HEVC whose host declaration reports H264 before live probe settles.
+    await f1.manager.config.update('lab-camera', current => ({ ...current, videoMode: 'HKSV3_LOCAL_HEVC', recordingResolution: [1920, 1080, 20] }));
+    await f1.manager.close();
+
+    FakeAccessory.instances = [];
+    f2 = storageManagerFixture(t.root);
+    (f2.camera.sources[0] as { videoCodec?: string }).videoCodec = 'H264';
+    context.mock.method(f2.video, 'inspectCamera', async (_id: string, opts: { probeSourceId: string; refresh?: boolean }) => [{
+      sourceId: opts.probeSourceId, role: 'DEFAULT', inspectedAt: new Date().toISOString(),
+      probeStatus: 'UNAVAILABLE', warnings: [],
+    }]);
+    await f2.manager.start();
+    assert.equal((await f2.manager.config.get('lab-camera')).videoMode, 'HKSV3_LOCAL_HEVC');
+  } finally {
+    context.mock.restoreAll();
+    await f1.manager.close();
+    if (f2) await f2.manager.close();
+    await t.close();
+    FakeAccessoryInfo.records.clear();
+  }
 });

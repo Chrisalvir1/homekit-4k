@@ -372,3 +372,35 @@ test('classic H.264 rebases a warm producer timestamp at the start of each clip'
     await stream.return(undefined);
   } finally { await recorder.close(); }
 });
+
+test('HDS recording delegate schedules automatic restart when stuck on silent audio fallback', async () => {
+  const init = Buffer.from('....hvc1....mp4a....');
+  let starts = 0;
+  const stages: string[] = [];
+  const source = {} as unknown as CameraDeviceSource;
+  const recorder = new CameraUiHdsRecordingDelegate(source, undefined, 8_000, 8, {
+    videoCodec: 'hevc',
+    silentAudioRetryMs: 25,
+    sessionFactory: (_audioEnabled, _inputOverride, emitDiagnostic) => {
+      starts++;
+      const silent = starts === 1;
+      return {
+        async startStream() {
+          emitDiagnostic?.('ffmpeg-started', { silentAudioFallback: silent });
+        },
+        initSegment: Promise.resolve(init),
+        async *streamBoxes(signal?: AbortSignal) {
+          if (!signal?.aborted) await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+        async stop() {},
+      };
+    },
+  }, stage => { stages.push(stage); });
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise(resolve => setTimeout(resolve, 80));
+    assert.ok(starts >= 2, `expected silent-audio recovery restart, got ${starts} starts`);
+    assert.ok(stages.includes('silent-audio-recovery-restart'));
+  } finally { await recorder.close(); }
+});

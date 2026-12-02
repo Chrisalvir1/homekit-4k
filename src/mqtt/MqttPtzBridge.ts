@@ -52,7 +52,10 @@ export class MqttPtzBridge {
   private activeSettings?: MqttSettings;
   private listener?: () => void;
   private speakerListener?: () => void;
+  private vimtagLightListener?: () => void;
+  private vimtagLightStateListener?: () => void;
   private speakerButtons = new Map<string, string>();
+  private vimtagLights = new Map<string, { cameraId: string; enabled: boolean }>();
   private mediaPlayers = new Map<string, string>();
   private readonly mediaStates = new Map<string, 'buffering' | 'playing'>();
   private generation = 0;
@@ -72,6 +75,13 @@ export class MqttPtzBridge {
     this.speakerListener = accessories.onSpeakerAlertsChanged?.(() => {
       const pending = this.discoveryReconciliation?.promise ?? Promise.resolve();
       void pending.catch(() => undefined).then(() => this.refresh());
+    });
+    this.vimtagLightListener = accessories.onVimtagLightsChanged?.(() => {
+      const pending = this.discoveryReconciliation?.promise ?? Promise.resolve();
+      void pending.catch(() => undefined).then(() => this.refresh());
+    });
+    this.vimtagLightStateListener = accessories.onVimtagLightStateChanged?.((cameraId, enabled) => {
+      void this.publishVimtagLightState(cameraId, enabled).catch(() => this.markFailure('MQTT Vimtag light state publish failed'));
     });
     this.listener = accessories.onPtzPatrolStateChanged(cameraId => {
       void this.publishCameraState(cameraId).catch(() => this.markFailure('MQTT PTZ state publish failed'));
@@ -141,14 +151,20 @@ export class MqttPtzBridge {
     const cameraViews = await this.accessories.snapshot();
     this.ptzSwitches = settings.speakerAlertsOnly ? 0 : cameraViews.filter(patrolCapable).length;
     this.currentEntities = this.collectEntities();
+    const exportedEntities = settings.speakerAlertsOnly
+      ? [...this.currentEntities.values()].filter(entity => entity.domain === 'light').length
+      : this.currentEntities.size;
     return { configured: Boolean(settings.host), connected: this.connected, discoveryPrefix: settings.discoveryPrefix,
-      baseTopic: settings.baseTopic, entities: (settings.speakerAlertsOnly ? 0 : this.currentEntities.size) + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
+      baseTopic: settings.baseTopic, entities: exportedEntities + this.vimtagLights.size + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
       ...(this.lastError ? { error: this.lastError } : {}) };
   }
 
   async close(): Promise<void> {
     this.listener?.(); this.listener = undefined; this.generation++;
     this.speakerListener?.(); this.speakerListener = undefined; this.speakerButtons.clear();
+    this.vimtagLightListener?.(); this.vimtagLightListener = undefined;
+    this.vimtagLightStateListener?.(); this.vimtagLightStateListener = undefined;
+    this.vimtagLights.clear();
     for (const value of this.sensorSubscriptions.values()) for (const subscription of value.subscriptions) subscription.dispose();
     this.sensorSubscriptions.clear(); this.currentEntities.clear();
     const pendingDiscovery = this.discoveryReconciliation?.promise;
@@ -210,13 +226,17 @@ export class MqttPtzBridge {
     this.syncSensorSubscriptions();
     const cameras = await this.accessories.snapshot();
     const liveCameras = settings.speakerAlertsOnly ? [] : cameras.filter(patrolCapable);
-    const entities = settings.speakerAlertsOnly ? [] : [...this.currentEntities.entries()];
+    const entities = [...this.currentEntities.entries()].filter(([, entity]) => !settings.speakerAlertsOnly || entity.domain === 'light');
     const buttons = new Map((this.accessories.speakerAlertCameras?.() ?? []).map(cameraId =>
       [createHash('sha256').update(`vimtag-speaker-alert:${cameraId}`).digest('hex').slice(0, 16), cameraId]));
+    const vimtagLights = new Map((this.accessories.vimtagLightCameras?.() ?? []).map(item =>
+      [createHash('sha256').update(`vimtag-white-light:${item.cameraId}`).digest('hex').slice(0, 16), { ...item }]));
     const previousSpeakerButtons = this.speakerButtons;
     this.speakerButtons = buttons;
+    this.vimtagLights = vimtagLights;
     const currentIds = new Set([...liveCameras.map(item => patrolDiscoveryId(item.cameraId)),
-      ...entities.map(([, entity]) => entityDiscoveryKey(entity)), ...[...buttons.keys()].map(id => `entity--button--${id}`)]);
+      ...entities.map(([, entity]) => entityDiscoveryKey(entity)), ...[...buttons.keys()].map(id => `entity--button--${id}`),
+      ...[...vimtagLights.keys()].map(id => `entity--light--${id}`)]);
     for (const previousId of settings.discoveryIds) {
       if (currentIds.has(previousId)) continue;
       if (previousId.startsWith('entity--')) {
@@ -275,6 +295,31 @@ export class MqttPtzBridge {
       };
       await this.publish(client, `${settings.discoveryPrefix}/button/${id}/config`, JSON.stringify(payload), true);
     }
+    for (const [id, item] of vimtagLights) {
+      const camera = this.host.cameraDevice(item.cameraId);
+      const stateTopic = `${settings.baseTopic}/entities/${id}/state`;
+      const commandTopic = `${settings.baseTopic}/entities/${id}/set`;
+      const availabilityTopic = `${settings.baseTopic}/entities/${id}/availability`;
+      const payload = {
+        name: 'Luz blanca Vimtag',
+        unique_id: `homekit4k_${id}`,
+        object_id: `homekit4k_${id}`,
+        icon: 'mdi:flashlight',
+        schema: 'json',
+        command_topic: commandTopic,
+        state_topic: stateTopic,
+        availability_topic: availabilityTopic,
+        payload_available: 'online',
+        payload_not_available: 'offline',
+        brightness: false,
+        supported_color_modes: ['onoff'],
+        device: { identifiers: [`homekit4k_camera_${topicId(item.cameraId)}`],
+          name: safeName(camera?.name ?? item.cameraId), manufacturer: 'Chrisalvir', model: 'Camera.UI camera entity' },
+      };
+      await this.publish(client, `${settings.discoveryPrefix}/light/${id}/config`, JSON.stringify(payload), true);
+      await this.publish(client, availabilityTopic, 'online', true);
+      await this.publish(client, stateTopic, JSON.stringify({ state: item.enabled ? 'ON' : 'OFF' }), true);
+    }
     if (this.accessories.speakerMediaCameras) {
       this.mediaPlayers = new Map(this.accessories.speakerMediaCameras().map(cameraId =>
         [createHash('sha256').update(`speaker-media:${cameraId}`).digest('hex').slice(0, 16), cameraId]));
@@ -327,7 +372,7 @@ export class MqttPtzBridge {
     const target = client ?? this.client;
     if (!target || !this.connected) return;
     const active = settings ?? await this.settings.get();
-    if (active.speakerAlertsOnly) return;
+    if (active.speakerAlertsOnly && entity.domain !== 'light') return;
     const id = stableEntityId(entity);
     await this.publish(target, `${active.baseTopic}/entities/${id}/availability`, entity.sensor.connected ? 'online' : 'offline', true);
     const state = readMqttEntityState(entity);
@@ -384,13 +429,38 @@ export class MqttPtzBridge {
       if (payload === 'PRESS') await this.accessories.playSpeakerAlert(cameraId);
       return;
     }
-    if (settings.speakerAlertsOnly) return;
+    const vimtagLight = this.vimtagLights.get(id);
+    if (vimtagLight) {
+      let decoded: unknown;
+      try { decoded = JSON.parse(payload) as unknown; } catch { return; }
+      if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) return;
+      const state = (decoded as Record<string, unknown>).state;
+      if (typeof state !== 'string' || !['ON', 'OFF'].includes(state)) return;
+      const enabled = state === 'ON';
+      await this.accessories.setVimtagLight?.(vimtagLight.cameraId, enabled);
+      vimtagLight.enabled = enabled;
+      await this.publishVimtagLightState(vimtagLight.cameraId, enabled, settings);
+      return;
+    }
     const entity = this.currentEntities.get(id);
     if (!entity || !entity.sensor.connected) return;
+    if (settings.speakerAlertsOnly && entity.domain !== 'light') return;
     for (const command of parseMqttEntityCommand(entity, payload)) {
       await entity.sensor.updateValue(command.property, command.value);
     }
     await this.publishEntityState(entity, settings);
+  }
+
+  private async publishVimtagLightState(cameraId: string, enabled: boolean, settings?: MqttSettings): Promise<void> {
+    const client = this.client;
+    if (!client || !this.connected) return;
+    const active = settings ?? await this.settings.get();
+    for (const [id, item] of this.vimtagLights) {
+      if (item.cameraId !== cameraId) continue;
+      item.enabled = enabled;
+      await this.publish(client, `${active.baseTopic}/entities/${id}/availability`, 'online', true);
+      await this.publish(client, `${active.baseTopic}/entities/${id}/state`, JSON.stringify({ state: enabled ? 'ON' : 'OFF' }), true);
+    }
   }
 
   private async publishCameraState(cameraId: string): Promise<void> {

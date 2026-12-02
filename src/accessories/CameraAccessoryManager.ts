@@ -60,15 +60,24 @@ interface LiveAccessory {
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
+  motionRefreshTimer?: ReturnType<typeof setTimeout>;
+  motionRearmTimer?: ReturnType<typeof setTimeout>;
   boundSensorIds: Set<string>;
   paired: boolean;
   error?: string;
   cachedQr?: string;
   vimtagLight?: boolean;
+  vimtagLightControl?: {
+    enabled: boolean;
+    write: (value: boolean) => Promise<void>;
+    updateHomeKit: (value: boolean) => void;
+  };
   vimtagSpeaker?: VimtagSpeaker;
+  vimtagRetryTimer?: ReturnType<typeof setTimeout>;
   ringSpeaker?: RingMediaSpeaker;
   nooieSpeaker?: NooieSpeaker;
   vimtagLightPending?: boolean;
+  pendingMediaConfirmation?: boolean;
 }
 
 interface PtzPatrolJob { timer?: ReturnType<typeof setTimeout>; inFlight?: Promise<void>; route: number[]; nextIndex: number }
@@ -98,6 +107,22 @@ export interface AccessoryView {
 }
 
 export interface PairingView { setupUri: string; manualCode: string; paired: false }
+
+function persistedCameraInspection(sourceId: string, codec: 'H264' | 'HEVC',
+  [width, height, fps]: readonly [number, number, number]): VideoSourceInspection {
+  const observedAt = new Date().toISOString();
+  return {
+    sourceId,
+    role: 'DEFAULT',
+    codec: { value: codec, provenance: 'OBSERVED', observedAt },
+    width: { value: width, provenance: 'OBSERVED', observedAt },
+    height: { value: height, provenance: 'OBSERVED', observedAt },
+    fps: { value: fps, provenance: 'OBSERVED', observedAt },
+    inspectedAt: observedAt,
+    probeStatus: 'AVAILABLE',
+    warnings: ['Published from persisted verified profile while camera reconnects.'],
+  };
+}
 
 interface MeasuredSecureVideoProfile { tiers: MeasuredSecureVideoTier[]; audioSourceId: string; audioInputCodec: 'auto' | 'aac' | 'opus' | 'pcma' }
 
@@ -299,6 +324,8 @@ export class CameraAccessoryManager {
   private readonly stoppingPtz = new Set<string>();
   private readonly speakerAudio = new Map<string, SpeakerAlertAudioStore>();
   private readonly speakerListeners = new Set<() => void>();
+  private readonly vimtagLightListeners = new Set<() => void>();
+  private readonly vimtagLightStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   private readonly ptzStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
@@ -312,39 +339,50 @@ export class CameraAccessoryManager {
   }
 
   async start(): Promise<void> {
-    for (const camera of this.host.snapshot()) {
-      try { await this.cameraAvailable(camera.id); }
-      catch (error) {
-        this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'startup-camera' });
-        this.scheduleProvisionRetry(camera.id);
-      }
-      let config;
-      try { config = await this.config.get(camera.id); }
-      catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'startup-config' }); continue; }
-      if (config.patrolEnabled) {
-        try { await this.setPtzPatrolEnabled(camera.id, true); }
+    const cameras = this.host.snapshot();
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < cameras.length) {
+        const camera = cameras[nextIndex++]!;
+        try { await this.cameraAvailable(camera.id); }
         catch (error) {
-          try { await this.config.update(camera.id, current => ({ ...current, patrolEnabled: false })); }
-          catch (persistError) { this.diagnostics.error(persistError, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start-persist' }); }
-          this.diagnostics.error(error, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start' });
+          this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'startup-camera' });
+          this.scheduleProvisionRetry(camera.id);
+        }
+        let config;
+        try { config = await this.config.get(camera.id); }
+        catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'startup-config' }); continue; }
+        if (config.patrolEnabled) {
+          try { await this.setPtzPatrolEnabled(camera.id, true); }
+          catch (error) {
+            try { await this.config.update(camera.id, current => ({ ...current, patrolEnabled: false })); }
+            catch (persistError) { this.diagnostics.error(persistError, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start-persist' }); }
+            this.diagnostics.error(error, { cameraId: camera.id, component: 'ptz', stage: 'patrol-start' });
+          }
         }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(2, Math.max(1, cameras.length)) }, worker));
   }
 
   async cameraAvailable(cameraId: string): Promise<void> {
     await this.queue(cameraId, async () => {
       const config = await this.config.get(cameraId);
-      if (config.exportEnabled !== false && !config.exportStoppedByUser && !this.live.has(cameraId)) {
-        try { await this.publish(cameraId, config.sourceId); }
+      const paired = await this.storedPairingState(cameraId);
+      if ((config.exportEnabled !== false || paired) && !config.exportStoppedByUser && !this.live.has(cameraId)) {
+        if (config.exportEnabled === false && paired) {
+          await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
+        }
+        const sourceId = config.sourceId ?? this.host.cameraDevice(cameraId)?.streamSource?._id ?? this.host.cameraDevice(cameraId)?.sources[0]?._id;
+        try { await this.publish(cameraId, sourceId); }
         catch (error) {
-          const sourceId = config.sourceId ?? this.host.cameraDevice(cameraId)?.streamSource?._id;
           if (sourceId) this.schedulePublicationRetry(cameraId, sourceId);
           throw error;
         }
       }
       else this.refreshStatus(cameraId);
-      this.scheduleSourceReconcile(cameraId, 8_000);
+      const jitterMs = Math.floor(Math.random() * 4_000);
+      this.scheduleSourceReconcile(cameraId, (this.live.get(cameraId)?.pendingMediaConfirmation ? 15_000 : 8_000) + jitterMs);
     });
   }
 
@@ -447,13 +485,25 @@ export class CameraAccessoryManager {
     }
     if (this.closed || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
     if (!effectiveMode) {
+      const existing = await this.config.get(cameraId);
+      const paired = await this.storedPairingState(cameraId);
+      if (paired && !existing.exportStoppedByUser && existing.sourceId === sourceId && existing.videoMode && existing.recordingResolution) {
+        effectiveMode = existing.videoMode;
+        this.diagnostics.logger.log({ severity: 'WARN', component: 'hap', stage: 'publication-persisted-fallback', cameraId, sourceId,
+          message: 'Source probe unavailable during recovery; publishing paired accessory from persisted verified profile.',
+          details: { videoMode: existing.videoMode, recordingResolution: existing.recordingResolution } });
+      }
+    }
+    if (!effectiveMode) {
       const cause = probeFailure instanceof Error ? ` (${probeFailure.message})` : '';
       const error = new Error(`Camera.UI could not confirm H.264 or HEVC for source ${sourceId}; HomeKit export was not started${cause}`);
       // Serialize failed probes with user stops as well as successful publication.
       // A late result must not clear a stop persisted while the probe was pending.
       await this.queue(cameraId, async () => {
         if (this.closed || !this.host.cameraDevice(cameraId) || (retrying && (await this.config.get(cameraId)).exportStoppedByUser)) return;
-        await this.config.update(cameraId, current => ({ ...current, sourceId, exportEnabled: false, exportStoppedByUser: false }));
+        const paired = await this.storedPairingState(cameraId);
+        await this.config.update(cameraId, current => ({ ...current, sourceId: current.sourceId ?? sourceId,
+          exportEnabled: current.exportEnabled || paired, exportStoppedByUser: false }));
         this.setPublicationError(cameraId, sourceId, error);
         this.schedulePublicationRetry(cameraId, sourceId);
         throw error;
@@ -485,6 +535,7 @@ export class CameraAccessoryManager {
       if (retrying && currentLive && currentLive.sourceId === sourceId && currentLive.videoMode === effectiveMode) {
         return;
       }
+      const keepExportEnabled = Boolean(existingConfig.exportEnabled || isPaired);
       try {
         // Stage durable intent and identity before touching a working accessory.
         // Full storage must not take its existing stream down during a switch.
@@ -498,8 +549,10 @@ export class CameraAccessoryManager {
         const live = this.live.get(cameraId);
         if (live) live.error = error instanceof Error ? error.message : String(error);
         else {
-          try { await this.config.update(cameraId, current => ({ ...current, exportEnabled: false })); }
-          catch (persistError) { this.diagnostics.error(persistError, { cameraId, sourceId, component: 'hap', stage: 'publish-failure-persist' }); }
+          if (!keepExportEnabled) {
+            try { await this.config.update(cameraId, current => ({ ...current, exportEnabled: false })); }
+            catch (persistError) { this.diagnostics.error(persistError, { cameraId, sourceId, component: 'hap', stage: 'publish-failure-persist' }); }
+          }
           this.setPublicationError(cameraId, sourceId, error);
         }
         this.schedulePublicationRetry(cameraId, sourceId);
@@ -796,6 +849,32 @@ export class CameraAccessoryManager {
     return () => { this.speakerListeners.delete(listener); };
   }
 
+  vimtagLightCameras(): Array<{ cameraId: string; enabled: boolean }> {
+    return [...this.live.values()]
+      .filter(live => live.vimtagLight && live.vimtagLightControl && this.statuses.get(live.cameraId)?.published)
+      .map(live => ({ cameraId: live.cameraId, enabled: live.vimtagLightControl!.enabled }));
+  }
+
+  onVimtagLightsChanged(listener: () => void): () => void {
+    this.vimtagLightListeners.add(listener);
+    return () => { this.vimtagLightListeners.delete(listener); };
+  }
+
+  onVimtagLightStateChanged(listener: (cameraId: string, enabled: boolean) => void): () => void {
+    this.vimtagLightStateListeners.add(listener);
+    return () => { this.vimtagLightStateListeners.delete(listener); };
+  }
+
+  async setVimtagLight(cameraId: string, enabled: boolean): Promise<void> {
+    const live = this.live.get(cameraId);
+    const control = live?.vimtagLightControl;
+    if (!live || !control) throw new Error('Vimtag light is unavailable');
+    await control.write(enabled);
+    control.enabled = enabled;
+    control.updateHomeKit(enabled);
+    for (const listener of this.vimtagLightStateListeners) listener(cameraId, enabled);
+  }
+
   speakerMediaCameras(): string[] {
     return [...this.live.values()].filter(live =>
       (live.vimtagSpeaker || live.ringSpeaker || live.nooieSpeaker?.isMediaPlayerEnabled()) &&
@@ -881,16 +960,19 @@ export class CameraAccessoryManager {
         message: error instanceof Error ? error.message : String(error), details: { fallback: backchannel.supported ? 'SDK source metadata' : 'talkback disabled until verified' } });
     }
     const config = await this.config.get(cameraId);
-    let videoMode = config.videoMode;
-    try {
-      const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
-      const declared = camera.sources.find(s => s._id === sourceId);
-      videoMode = modeForCameraMedia({ probedCodec: probe?.codec?.value,
-        declaredCodec: declared?.videoCodec ?? (declared as unknown as { codec?: string } | undefined)?.codec }) ?? videoMode;
-    } catch { /* proceed with config.videoMode */ }
-    await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const runtime = this.runtime();
     const identity = await this.identities.getOrCreate(cameraId);
+    const currentlyPaired = Boolean(runtime.AccessoryInfo.load(accessoryUsername(identity.accessoryId))?.paired());
+    let videoMode = config.videoMode;
+    if (!currentlyPaired || !videoMode) {
+      try {
+        const probe = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
+        const declared = camera.sources.find(s => s._id === sourceId);
+        videoMode = modeForCameraMedia({ probedCodec: probe?.codec?.value,
+          declaredCodec: declared?.videoCodec ?? (declared as unknown as { codec?: string } | undefined)?.codec }) ?? videoMode;
+      } catch { /* proceed with config.videoMode */ }
+    }
+    await this.config.update(cameraId, current => ({ ...current, sourceId, videoMode, exportEnabled: true }));
     const vimtagFeatures = this.vimtagLights && isVimtag(camera)
       ? await this.resolveVimtagFeatures(camera).catch(() => undefined)
       : undefined;
@@ -909,7 +991,27 @@ export class CameraAccessoryManager {
           () => latestNooieMediaEnabled && process.env.NOOIE_DISABLE_MEDIA_PLAYER !== '1',
         )
       : undefined;
-    const vimtagTalkUrlProvider = vimtagSpeaker?.requestTalkUrl ?? nooieSpeaker?.requestTalkUrl;
+    const vimtagTalkUrlProvider: VimtagSpeaker['requestTalkUrl'] | undefined = isVimtag(camera) && this.vimtagLights
+      ? Object.assign(
+          async () => {
+            const current = this.live.get(cameraId)?.vimtagSpeaker;
+            if (current) return await current.requestTalkUrl();
+            const features = await this.resolveVimtagFeatures(camera);
+            if (!features?.requestTalkUrl) throw new Error('Vimtag talkback is unavailable');
+            const created = new VimtagSpeaker(features.requestTalkUrl, () => this.speakerAlertAudio(cameraId).read());
+            const liveEntry = this.live.get(cameraId);
+            if (liveEntry && !liveEntry.vimtagSpeaker) {
+              liveEntry.vimtagSpeaker = created;
+              for (const listener of this.speakerListeners) listener();
+            }
+            return await created.requestTalkUrl();
+          },
+          {
+            acquire: () => this.live.get(cameraId)?.vimtagSpeaker?.requestTalkUrl.acquire?.()
+              ?? { ready: Promise.resolve(), release: () => undefined },
+          },
+        )
+      : (vimtagSpeaker?.requestTalkUrl ?? nooieSpeaker?.requestTalkUrl);
     const isRing = /\bring\b/iu.test(`${camera.info?.manufacturer ?? ''} ${camera.name}`);
     const ringSpeaker = isRing && backchannel.supported && !backchannel.disabled &&
       backchannel.codec?.toLowerCase() === 'opus' && typeof source.generateRTSPUrl === 'function'
@@ -922,8 +1024,27 @@ export class CameraAccessoryManager {
     let recordingDelegate: CameraUiHdsRecordingDelegate | undefined;
     let controller: CameraController | SecureVideoController | undefined;
     let secureProfile: Awaited<ReturnType<CameraAccessoryManager['measuredSecureVideoTiers']>> | undefined;
+    let pendingMediaConfirmation = false;
     if (videoMode === 'HKSV3_LOCAL_HEVC') {
-      secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
+      try {
+        secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
+      } catch (error) {
+        if (!(currentlyPaired && !config.exportStoppedByUser && config.videoMode === 'HKSV3_LOCAL_HEVC' &&
+          config.sourceId === sourceId && config.recordingResolution)) {
+          throw error;
+        }
+        pendingMediaConfirmation = true;
+        secureProfile = this.persistedSecureVideoProfile(cameraId, sourceId, source, config.recordingResolution);
+        this.diagnostics.logger.log({
+          severity: 'WARN',
+          component: 'hap-hksv3',
+          stage: 'persisted-profile-fallback',
+          cameraId,
+          sourceId,
+          message: 'Camera stream unavailable during startup; publishing paired HEVC accessory from persisted verified profile.',
+          details: { recordingResolution: config.recordingResolution, error: error instanceof Error ? error.message : String(error) },
+        });
+      }
       const high = secureProfile.tiers.find(tier => tier.quality === 2);
       if (!high) throw new Error('Measured secure-video profile has no HIGH source');
       high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
@@ -1025,16 +1146,15 @@ export class CameraAccessoryManager {
         high.inspection.height!.value,
         Math.min(30, Math.max(1, Math.round(high.inspection.fps?.value ?? 20))),
       ];
-      const currentlyPairedHevc = Boolean(runtime.AccessoryInfo.load(accessoryUsername(identity.accessoryId))?.paired());
       const storedHevcTop = config.recordingResolution;
-      const hevcRecordingTop: [number, number, number] = currentlyPairedHevc && storedHevcTop
+      const hevcRecordingTop: [number, number, number] = currentlyPaired && storedHevcTop
         ? storedHevcTop
         : measuredHevcTop;
       const hevcTopChanged = !storedHevcTop ||
         storedHevcTop[0] !== hevcRecordingTop[0] ||
         storedHevcTop[1] !== hevcRecordingTop[1] ||
         storedHevcTop[2] !== hevcRecordingTop[2];
-      if (!storedHevcTop || (!currentlyPairedHevc && hevcTopChanged)) {
+      if (!storedHevcTop || (!currentlyPaired && hevcTopChanged)) {
         await this.config.update(cameraId, current => ({ ...current, recordingResolution: hevcRecordingTop }));
       }
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
@@ -1074,7 +1194,7 @@ export class CameraAccessoryManager {
     } else {
       let h264Measured: VideoSourceInspection | undefined;
       let initial: VideoSourceInspection | undefined;
-      for (const refresh of [false, true, true]) {
+      for (const refresh of [false, true]) {
         try {
           initial = (await this.video.inspectCamera(cameraId, { probeSourceId: sourceId, refresh }))
             .find(item => item.sourceId === sourceId);
@@ -1090,21 +1210,36 @@ export class CameraAccessoryManager {
         }
       }
       if (!h264Measured) {
-        const codec = initial?.codec?.value ?? 'UNKNOWN';
-        const probeStatus = initial?.probeStatus ?? 'NO_RESULT';
-        const error = new Error(`Camera.UI has not confirmed an H.264 codec and resolution for source ${sourceId} (codec=${codec}, probe=${probeStatus}); publication will retry.`);
-        this.diagnostics.logger.log({
-          severity: 'ERROR',
-          component: 'hap',
-          stage: 'h264-passthrough-rejected',
-          cameraId,
-          sourceId,
-          message: error.message,
-          details: { codec, probeStatus, width: initial?.width?.value, height: initial?.height?.value },
-        });
-        this.setPublicationError(cameraId, sourceId, error);
-        this.schedulePublicationRetry(cameraId, sourceId);
-        throw error;
+        if (currentlyPaired && !config.exportStoppedByUser && config.videoMode === 'CLASSIC_H264' &&
+          config.sourceId === sourceId && config.recordingResolution) {
+          pendingMediaConfirmation = true;
+          h264Measured = persistedCameraInspection(sourceId, 'H264', config.recordingResolution);
+          this.diagnostics.logger.log({
+            severity: 'WARN',
+            component: 'hap',
+            stage: 'persisted-profile-fallback',
+            cameraId,
+            sourceId,
+            message: 'H.264 stream probe unavailable during startup; publishing paired camera from persisted verified profile.',
+            details: { recordingResolution: config.recordingResolution },
+          });
+        } else {
+          const codec = initial?.codec?.value ?? 'UNKNOWN';
+          const probeStatus = initial?.probeStatus ?? 'NO_RESULT';
+          const error = new Error(`Camera.UI has not confirmed an H.264 codec and resolution for source ${sourceId} (codec=${codec}, probe=${probeStatus}); publication will retry.`);
+          this.diagnostics.logger.log({
+            severity: 'ERROR',
+            component: 'hap',
+            stage: 'h264-passthrough-rejected',
+            cameraId,
+            sourceId,
+            message: error.message,
+            details: { codec, probeStatus, width: initial?.width?.value, height: initial?.height?.value },
+          });
+          this.setPublicationError(cameraId, sourceId, error);
+          this.schedulePublicationRetry(cameraId, sourceId);
+          throw error;
+        }
       }
       inspection = h264Measured;
       const h264Runtime = await this.h264AudioRuntime();
@@ -1166,7 +1301,6 @@ export class CameraAccessoryManager {
       const measuredRecordingResolution: [number, number, number] = isRing
         ? [1920, 1080, 30]
         : [h264VideoPlan.outputWidth, h264VideoPlan.outputHeight, Math.max(1, Math.round(inspection.fps?.value ?? 15))];
-      const currentlyPaired = Boolean(runtime.AccessoryInfo.load(accessoryUsername(identity.accessoryId))?.paired());
       const storedResolution = config.recordingResolution;
       const recordingResolution: [number, number, number] = currentlyPaired && storedResolution
         ? storedResolution
@@ -1229,7 +1363,8 @@ export class CameraAccessoryManager {
       ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(),
-      boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: loadedInfo?.paired() ?? false };
+      boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
+      ...(pendingMediaConfirmation ? { pendingMediaConfirmation: true } : {}) };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
       const recorder = recordingDelegate;
@@ -1317,6 +1452,7 @@ export class CameraAccessoryManager {
       }
       this.refreshStatus(cameraId);
       if (vimtagSpeaker || ringSpeaker || nooieSpeaker) for (const listener of this.speakerListeners) listener();
+      if (live.vimtagLight) for (const listener of this.vimtagLightListeners) listener();
       try {
         const pairing = await this.pairing(cameraId);
         if (pairing) {
@@ -1333,11 +1469,40 @@ export class CameraAccessoryManager {
           videoCodec: inspection.codec?.value, width: inspection.width?.value, height: inspection.height?.value,
           audio: videoMode === 'CLASSIC_H264' ? 'H264_NORMALIZED_AUDIO_UNVERIFIED' : 'OPUS_48KHZ_OR_AAC_ELD_24KHZ_20MS_FROM_PCMA_8KHZ_UNVERIFIED',
           processing: 'UNKNOWN_NOT_VERIFIED' } });
+      if (pendingMediaConfirmation) {
+        this.scheduleSourceReconcile(cameraId, 15_000);
+      }
     } catch (error) {
       await this.disposeLive(live);
       if (this.live.get(cameraId) === live) this.live.delete(cameraId);
       throw error;
     }
+  }
+
+  private persistedSecureVideoProfile(cameraId: string, sourceId: string,
+    source: NonNullable<ReturnType<CameraUiAdapter['cameraSource']>>,
+    recordingResolution: readonly [number, number, number]): MeasuredSecureVideoProfile {
+    const [width, height, fps] = recordingResolution;
+    const highInspection = persistedCameraInspection(sourceId, 'HEVC', [width, height, fps]);
+    const high: MeasuredSecureVideoTier = {
+      identifier: 1, quality: 2, sourceId, source, inspection: highInspection,
+      width, height, fps, averageBitrateKbps: 1500, maxBitrateKbps: 1500,
+    };
+    const medium: MeasuredSecureVideoTier = {
+      identifier: 2, quality: 3, sourceId, source, inspection: highInspection,
+      width: 1920, height: 1080, fps, averageBitrateKbps: 1700, maxBitrateKbps: 1800,
+    };
+    const tiers: MeasuredSecureVideoTier[] = [high, medium];
+    const lowRef = this.host.videoSources(cameraId).find(item => item.roles.includes('LOW') && item.sourceId !== sourceId);
+    const lowSource = lowRef ? this.host.cameraSource(cameraId, lowRef.sourceId) : undefined;
+    if (lowRef && lowSource) {
+      tiers.push({
+        identifier: 3, quality: 4, sourceId: lowRef.sourceId, source: lowSource,
+        inspection: persistedCameraInspection(lowRef.sourceId, 'HEVC', [640, 360, fps]),
+        width: 640, height: 360, fps, averageBitrateKbps: 300, maxBitrateKbps: 300,
+      });
+    }
+    return { audioSourceId: lowSource && lowRef ? lowRef.sourceId : sourceId, audioInputCodec: 'auto', tiers };
   }
 
   private async measuredSecureVideoTiers(cameraId: string, sourceId: string): Promise<MeasuredSecureVideoProfile> {
@@ -1450,6 +1615,11 @@ export class CameraAccessoryManager {
       clearTimeout(live.motionReleaseTimer);
       live.motionReleaseTimer = undefined;
     }
+    if (!isMotion && live.motionRearmTimer) {
+      clearTimeout(live.motionRearmTimer);
+      live.motionRearmTimer = undefined;
+    }
+    if (isMotion && live.motionRearmTimer) return;
     if (live.motionActive === isMotion) return;
     // HAP can batch notifications: an SDK start/end in the same tick must
     // remain visible long enough for the hub to receive the true edge.
@@ -1466,10 +1636,32 @@ export class CameraAccessoryManager {
         return;
       }
     }
+    if (live.motionRefreshTimer) {
+      clearTimeout(live.motionRefreshTimer);
+      live.motionRefreshTimer = undefined;
+    }
     live.motionActive = isMotion;
     if (isMotion) {
       live.motionStartedAt = Date.now();
       live.recordingDelegate?.resumeMotionRecording();
+      // HomeKit SV caps individual motion clips (~3 min) and waits for a fresh
+      // false -> true edge before starting another clip. If Camera.UI leaves one
+      // aggregate event open for hours, emit a brief 1.5 s edge refresh every 185 s.
+      live.motionRefreshTimer = setTimeout(() => {
+        live.motionRefreshTimer = undefined;
+        if (this.closed || this.live.get(cameraId) !== live || !live.controller?.motionService || !live.motionActive) return;
+        live.motionActive = false;
+        live.recordingDelegate?.finishMotionRecording(0);
+        live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, false);
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-episode-refresh', cameraId,
+          message: 'Refreshing continuous HomeKit motion state so new HKSV clips can start' });
+        live.motionRearmTimer = setTimeout(() => {
+          live.motionRearmTimer = undefined;
+          if (!this.closed && this.live.get(cameraId) === live) this.updateMotionState(live, hap, cameraId);
+        }, 1_500);
+        live.motionRearmTimer.unref?.();
+      }, 185_000);
+      live.motionRefreshTimer.unref?.();
     } else {
       live.recordingDelegate?.finishMotionRecording(4_000);
     }
@@ -1585,6 +1777,12 @@ export class CameraAccessoryManager {
       if (this.host.sensorsForCamera(live.cameraId).some(sensor => sensor.type === 'light' && sensor.displayName === 'Luz blanca Vimtag')) return;
       const light = await this.resolveVimtagFeatures(camera);
       if (!light || this.live.get(live.cameraId) !== live) return;
+      if (light.requestTalkUrl && !live.vimtagSpeaker) {
+        live.vimtagSpeaker = new VimtagSpeaker(light.requestTalkUrl, () => this.speakerAlertAudio(live.cameraId).read());
+        if (this.statuses.get(live.cameraId)?.published) {
+          for (const listener of this.speakerListeners) listener();
+        }
+      }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'cloud-capabilities',
         cameraId: live.cameraId, message: 'Vimtag cloud capabilities read',
         details: { whiteLight: light.enabled !== undefined, speakerConfigured: light.speakerConfigured, match: light.match } });
@@ -1594,9 +1792,19 @@ export class CameraAccessoryManager {
         live.accessory.addService(new hap.Service.Lightbulb('Luz blanca Vimtag', 'hk4k-vimtag-white-light'));
       const on = service.getCharacteristic(hap.Characteristic.On);
       on.updateValue(light.enabled);
+      live.vimtagLightControl = {
+        enabled: light.enabled,
+        write,
+        updateHomeKit: value => on.updateValue(value),
+      };
       on.onGet(async () => {
         try {
-          return await read();
+          const value = await read();
+          if (live.vimtagLightControl && live.vimtagLightControl.enabled !== value) {
+            live.vimtagLightControl.enabled = value;
+            for (const listener of this.vimtagLightStateListeners) listener(live.cameraId, value);
+          }
+          return value;
         } catch (error) {
           this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'white-light-read-failed',
             cameraId: live.cameraId, message: `Vimtag light read failed: ${error instanceof Error ? error.message : String(error)}` });
@@ -1609,6 +1817,8 @@ export class CameraAccessoryManager {
           cameraId: live.cameraId, message: `HomeKit requested Vimtag white light -> ${value ? 'ON' : 'OFF'}` });
         try {
           await write(value);
+          if (live.vimtagLightControl) live.vimtagLightControl.enabled = value;
+          for (const listener of this.vimtagLightStateListeners) listener(live.cameraId, value);
           this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'white-light-set-success',
             cameraId: live.cameraId, message: `Vimtag white light successfully set to ${value ? 'ON' : 'OFF'}` });
         } catch (error) {
@@ -1619,11 +1829,21 @@ export class CameraAccessoryManager {
       });
       live.vimtagLight = true;
       this.refreshStatus(live.cameraId);
+      if (this.statuses.get(live.cameraId)?.published) {
+        for (const listener of this.vimtagLightListeners) listener();
+      }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'white-light-added',
         cameraId: live.cameraId, message: 'Vimtag white light added to the HomeKit camera accessory' });
     } catch {
       this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'white-light-unavailable',
         cameraId: live.cameraId, message: 'Vimtag light discovery failed; check account and camera native ID' });
+      if (isVimtag(camera) && !live.vimtagRetryTimer && this.live.get(live.cameraId) === live) {
+        live.vimtagRetryTimer = setTimeout(() => {
+          live.vimtagRetryTimer = undefined;
+          if (this.live.get(live.cameraId) === live) void this.attachVimtagLight(live, hap);
+        }, 30_000);
+        live.vimtagRetryTimer.unref?.();
+      }
     } finally {
       live.vimtagLightPending = false;
     }
@@ -1661,12 +1881,17 @@ export class CameraAccessoryManager {
     live.cachedQr = undefined;
     this.live.delete(cameraId);
     if (live.vimtagSpeaker || live.ringSpeaker || live.nooieSpeaker) for (const listener of this.speakerListeners) listener();
+    if (live.vimtagLight) for (const listener of this.vimtagLightListeners) listener();
+    live.vimtagLightControl = undefined;
     await this.disposeLive(live);
     this.refreshStatus(cameraId);
   }
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
+    if (live.motionRefreshTimer) { clearTimeout(live.motionRefreshTimer); live.motionRefreshTimer = undefined; }
+    if (live.motionRearmTimer) { clearTimeout(live.motionRearmTimer); live.motionRearmTimer = undefined; }
+    if (live.vimtagRetryTimer) { clearTimeout(live.vimtagRetryTimer); live.vimtagRetryTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
     const attempt = async (stage: string, close: () => void | Promise<void>) => {
@@ -1721,6 +1946,7 @@ export class CameraAccessoryManager {
       this.sourceReconcileTimers.delete(cameraId);
       void this.reconcileSourceMedia(cameraId).catch(error => this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'source-reconcile' }));
     }, delayMs);
+    timer.unref?.();
     this.sourceReconcileTimers.set(cameraId, timer);
   }
 
@@ -1796,11 +2022,18 @@ export class CameraAccessoryManager {
       } catch (error) {
         this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'source-reconcile-probe-failed', cameraId, sourceId: live.sourceId,
           message: error instanceof Error ? error.message : String(error) });
+        if (live.pendingMediaConfirmation) this.scheduleSourceReconcile(cameraId, 30_000);
         return;
       }
-      if (next?.probeStatus !== 'AVAILABLE' || next.codec?.provenance !== 'PROBED') return;
+      if (next?.probeStatus !== 'AVAILABLE' || next.codec?.provenance !== 'PROBED') {
+        if (live.pendingMediaConfirmation) this.scheduleSourceReconcile(cameraId, 30_000);
+        return;
+      }
       const nextMode = modeForCameraMedia({ probedCodec: next.codec.value });
-      if (!next || !nextMode) return;
+      if (!next || !nextMode) {
+        if (live.pendingMediaConfirmation) this.scheduleSourceReconcile(cameraId, 30_000);
+        return;
+      }
       // A reconnect probe can identify the codec before Camera.UI has emitted
       // dimensions. Missing fields are incomplete evidence, not a source change:
       // retain the last confirmed values and wait for a later complete probe.
@@ -1809,6 +2042,7 @@ export class CameraAccessoryManager {
       const heightChanged = next.height?.value !== undefined && next.height.value !== live.inspection.height?.value;
       const changed = nextMode !== live.videoMode || codecChanged || widthChanged || heightChanged;
       if (!changed) {
+        live.pendingMediaConfirmation = false;
         live.inspection = {
           ...live.inspection,
           ...next,
@@ -1819,6 +2053,7 @@ export class CameraAccessoryManager {
         return;
       }
       if (nextMode !== live.videoMode && (live.paired || await this.storedPairingState(cameraId))) {
+        live.pendingMediaConfirmation = false;
         this.diagnostics.logger.log({ severity: 'WARN', component: 'camera-ui', stage: 'paired-source-mode-change-deferred',
           cameraId, sourceId: live.sourceId,
           message: 'Automatic source reconciliation preserved the paired camera controller.',
@@ -1830,12 +2065,12 @@ export class CameraAccessoryManager {
         details: { previousMode: live.videoMode, nextMode, previousCodec: live.inspection.codec?.value, nextCodec: next.codec?.value,
           previousSize: [live.inspection.width?.value, live.inspection.height?.value], nextSize: [next.width?.value, next.height?.value] } });
       await this.unpublish(cameraId);
-      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode, exportEnabled: false }));
+      await this.config.update(cameraId, current => ({ ...current, sourceId: live.sourceId, videoMode: nextMode }));
       try {
         await this.publish(cameraId, live.sourceId);
         await this.config.update(cameraId, current => ({ ...current, exportEnabled: true }));
       } catch (error) {
-        await this.config.update(cameraId, current => ({ ...current, exportEnabled: false }));
+        this.schedulePublicationRetry(cameraId, live.sourceId);
         throw error;
       }
     });

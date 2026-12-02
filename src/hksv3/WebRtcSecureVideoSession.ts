@@ -438,6 +438,7 @@ export class WebRtcSecureVideoSession {
               undefined,
               {
                 vimtagTalkUrlProvider: this.options.vimtagTalkUrlProvider,
+                lazyVimtagTalkback: true,
                 ...(this.options.acquireSpeakerForTalk ? { acquireSpeakerForTalk: this.options.acquireSpeakerForTalk } : {}),
                 allowClearRtp: true,
               },
