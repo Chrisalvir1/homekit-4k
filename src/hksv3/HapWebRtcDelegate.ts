@@ -27,7 +27,8 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
     private readonly audioTranscoderFactory?: WebRtcSessionOptions['audioTranscoderFactory'],
     private readonly backchannelAvailable?: boolean,
     private readonly vimtagTalkUrlProvider?: VimtagTalkUrlProvider,
-    private readonly acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>) {
+    private readonly acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>,
+    private readonly preferDtls13 = false) {
     if (!Number.isSafeInteger(maxSessions) || maxSessions < 1 || maxSessions > 16) throw new RangeError('Invalid WebRTC session limit');
   }
 
@@ -41,7 +42,7 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       const session = this.factory(this.source, (stage, error, details) => this.report(stage, error, request.sessionIdentifier, details),
         { sframeEnabled: true, tier: this.defaultTier, audioTranscoderFactory: this.audioTranscoderFactory,
           backchannelAvailable: this.backchannelAvailable, vimtagTalkUrlProvider: this.vimtagTalkUrlProvider,
-          acquireSpeakerForTalk: this.acquireSpeakerForTalk });
+          acquireSpeakerForTalk: this.acquireSpeakerForTalk, preferDtls13: this.preferDtls13 });
       this.sessions.set(request.sessionIdentifier, session);
       created = true;
       const offer = await session.createOffer();

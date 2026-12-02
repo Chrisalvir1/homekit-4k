@@ -1122,7 +1122,8 @@ export class CameraAccessoryManager {
         (onPacket, onError) => new OpusRtpTranscoder(webRtcFfmpeg, onPacket, onError, liveAudioUrl, audioFilter),
         secureBackchannel.supported || !!vimtagTalkUrlProvider,
         vimtagTalkUrlProvider,
-        ringSpeaker?.acquire);
+        ringSpeaker?.acquire,
+        process.env.HOMEKIT4K_DTLS13_CAMERA_ID === cameraId);
       const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
       const audioSource = this.host.cameraSource(cameraId, audioSourceId);
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({

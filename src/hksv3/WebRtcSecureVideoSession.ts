@@ -16,6 +16,7 @@ const RID = '1';
 export interface WebRtcIceCandidate { candidate: string; sdpMid?: string; sdpMLineIndex?: number }
 export interface WebRtcOfferResult { sdpOffer: string; candidates: WebRtcIceCandidate[]; sframe?: { kid: bigint; key: Buffer } }
 export interface WebRtcSessionOptions {
+  preferDtls13?: boolean;
   iceAdditionalHostAddresses?: string[];
   iceInterfaceAddress?: string;
   tier?: { width: number; height: number; frameRate: number; peakBitrate: number };
@@ -74,37 +75,6 @@ export function enrichSdpOffer(sdp: string, tier: { width: number; height: numbe
   return lines.join('\r\n');
 }
 
-function replayEarlyDtls(pc: RTCPeerConnection, onReplay?: (count: number) => void): Array<() => void> {
-  const disposers: Array<() => void> = [];
-  for (const transport of pc.dtlsTransports) {
-    const earlyPackets: Buffer[] = [];
-    const dataSub = transport.iceTransport.connection.onData.subscribe((packet: Buffer) => {
-      if (transport.state === 'new' && packet.length > 0 && packet[0]! > 19 && packet[0]! < 64) {
-        earlyPackets.push(packet);
-      }
-    });
-    disposers.push(() => dataSub.unSubscribe());
-
-    const stateSub = transport.onStateChange.subscribe((state: string) => {
-      if (state !== 'new') {
-        dataSub.unSubscribe();
-        stateSub.unSubscribe();
-        if (state === 'connecting' && earlyPackets.length > 0) {
-          setImmediate(() => {
-            const socket = transport.dtls?.transport.socket;
-            if (!socket) return;
-            const handler = socket.onData as (data: Buffer) => void;
-            for (const pkt of earlyPackets) handler(pkt);
-            onReplay?.(earlyPackets.length);
-          });
-        }
-      }
-    });
-    disposers.push(() => stateSub.unSubscribe());
-  }
-  return disposers;
-}
-
 /** HKSV3 remote-stream transport. It owns WebRTC, SFrame and the Camera.UI RTP
  * subscription for one accessory session. This is a transport implementation;
  * the HAP SecureVideoController integration and Apple interoperability still
@@ -152,6 +122,7 @@ export class WebRtcSecureVideoSession {
     this.sframe = new HomeKitSFrameSession();
     const bindIpv4 = options.iceInterfaceAddress ?? resolveLanIpv4Address();
     this.pc = new RTCPeerConnection({
+      dtls: { protocolVersions: options.preferDtls13 ? ['1.3', '1.2'] : ['1.2'] },
       codecs: {
         video: [new RTCRtpCodecParameters({ mimeType: 'video/H265', clockRate: 90_000, payloadType: VIDEO_PT,
           parameters: 'profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST',
@@ -174,8 +145,8 @@ export class WebRtcSecureVideoSession {
     this.videoPacketizer = new SFrameRtpPacketizer({ ssrc: this.videoSsrc, payloadType: VIDEO_PT, maxPayload: 1200 });
     this.audioPacketizer = new SFrameRtpPacketizer({ ssrc: this.audioSsrc, payloadType: AUDIO_PT, maxPayload: 1200 });
 
-    const dtlsDisposers = replayEarlyDtls(this.pc);
-    this.disposers.push(...dtlsDisposers);
+    // Werift 0.29 validates DTLS against the nominated ICE pair and generation.
+    // Raw onData replay cannot preserve that metadata.
 
     const iceStateSub = this.pc.iceConnectionStateChange.subscribe(state => this.reportInfo('ice-state', { state }));
     this.disposers.push(() => iceStateSub.unSubscribe());
