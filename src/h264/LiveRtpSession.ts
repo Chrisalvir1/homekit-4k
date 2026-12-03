@@ -412,6 +412,10 @@ export class CameraUiTalkbackSession {
   private pcmaPeak = 0;
   private pcmaActivePackets = 0;
   private sendErrorReported = false;
+  private pendingLazyVimtag?: { payloadType: number; sampleRate: number; codec: 'OPUS' | 'AAC_ELD' };
+  private lazyStarting?: Promise<boolean>;
+  private lazyQueue: Buffer[] = [];
+  private lazyIdleTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private readonly source: CameraDeviceSource,
@@ -430,6 +434,7 @@ export class CameraUiTalkbackSession {
       dedicatedRtspUrl?: string;
       vimtagTalkUrlProvider?: VimtagTalkUrlProvider;
       acquireSpeakerForTalk?: NonNullable<VimtagTalkUrlProvider['acquire']>;
+      lazyVimtagTalkback?: boolean;
       allowClearRtp?: boolean;
     },
   ) {
@@ -482,82 +487,13 @@ export class CameraUiTalkbackSession {
       }
       const vimtagTalkUrlProvider = this.sessionOptions?.vimtagTalkUrlProvider;
       if (vimtagTalkUrlProvider) {
-        try {
-          const lease = vimtagTalkUrlProvider.acquire?.();
-          this.releaseSpeaker = lease?.release;
-          await lease?.ready;
-          if (this.closed) return;
-          const { publisherUrl } = await vimtagTalkUrlProvider();
-          if (this.closed) return;
-          const isNooie = /^nooie:/i.test(publisherUrl);
-          const isRtdp = /^rtdp:/i.test(publisherUrl);
-          const isAdts = isNooie || isRtdp;
-          const client = isNooie
-            ? new NooieTalkbackClient(publisherUrl, {
-                onDiagnostic: (_stage, msg) => this.report(msg),
-              })
-            : isRtdp
-              ? new VimtagRtdpTalkbackClient(publisherUrl, {
-                  sampleRate: 16_000,
-                  onDiagnostic: (_stage, msg) => this.report(msg),
-                })
-              : new VimtagRtspTalkbackClient(publisherUrl, {
-                  onDiagnostic: (_stage, msg) => this.report(msg),
-                });
-          this.rtspClient = client;
-          await client.start();
-          if (this.closed) {
-            await client.stop().catch(() => undefined);
-            return;
-          }
-          if (!this.srtp && !this.sessionOptions?.allowClearRtp) {
-            await client.stop().catch(() => undefined);
-            this.rtspClient = undefined;
-            this.releaseSpeaker?.();
-            this.releaseSpeaker = undefined;
-            return;
-          }
-          await this.startTranscoder(
-            payloadType,
-            sampleRate,
-            codec,
-            'aac',
-            97,
-            frameOrRtp => {
-              if (isAdts && (client instanceof NooieTalkbackClient || client instanceof VimtagRtdpTalkbackClient)) {
-                if (frameOrRtp.length >= 7 && frameOrRtp[0] === 0xff && (frameOrRtp[1]! & 0xf0) === 0xf0) {
-                  this.sendToAdts(client, frameOrRtp, isNooie ? 'Nooie' : 'Vimtag RTDP');
-                } else {
-                  this.sendToRtsp(client, frameOrRtp);
-                }
-              } else {
-                this.sendToRtsp(client, frameOrRtp);
-              }
-            },
-            16_000,
-            isAdts ? 'adts' : 'rtp',
-          );
-          if (this.closed) {
-            await this.close();
-            return;
-          }
+        if (this.sessionOptions?.lazyVimtagTalkback) {
+          this.pendingLazyVimtag = { payloadType, sampleRate, codec };
           this.ready = true;
-          this.report(
-            isNooie
-              ? `h264-talkback-nooie-ready: codec=${codec} decoder=aac/adts clock=16000 transport=nooie-webrtc`
-              : isRtdp
-                ? `h264-talkback-vimtag-ready: codec=${codec} decoder=aac/adts clock=16000 transport=vimtag-rtdp`
-                : `h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`,
-          );
           return;
-        } catch (error) {
-          await this.rtspClient?.stop().catch(() => undefined);
-          this.rtspClient = undefined;
-          this.releaseSpeaker?.();
-          this.releaseSpeaker = undefined;
-          if (this.closed) return;
-          this.report('h264-talkback-vimtag-failed', error instanceof Error ? error : new Error(String(error)));
         }
+        const ok = await this.openVimtagTalkback(vimtagTalkUrlProvider, payloadType, sampleRate, codec);
+        if (ok || this.closed) return;
       }
 
       // Prefer direct RTSP-over-TCP interleaved backchannel to go2rtc so packets bypass
@@ -783,9 +719,134 @@ export class CameraUiTalkbackSession {
     }
   }
 
+  private async openVimtagTalkback(
+    vimtagTalkUrlProvider: VimtagTalkUrlProvider,
+    payloadType: number,
+    sampleRate: number,
+    codec: 'OPUS' | 'AAC_ELD',
+  ): Promise<boolean> {
+    try {
+      const lease = vimtagTalkUrlProvider.acquire?.();
+      this.releaseSpeaker = lease?.release;
+      await lease?.ready;
+      if (this.closed) return false;
+      const { publisherUrl } = await vimtagTalkUrlProvider();
+      if (this.closed) return false;
+      const isNooie = /^nooie:/i.test(publisherUrl);
+      const isRtdp = /^rtdp:/i.test(publisherUrl);
+      const isAdts = isNooie || isRtdp;
+      const client = isNooie
+        ? new NooieTalkbackClient(publisherUrl, {
+            onDiagnostic: (_stage, msg) => this.report(msg),
+          })
+        : isRtdp
+          ? new VimtagRtdpTalkbackClient(publisherUrl, {
+              sampleRate: 16_000,
+              onDiagnostic: (_stage, msg) => this.report(msg),
+            })
+          : new VimtagRtspTalkbackClient(publisherUrl, {
+              onDiagnostic: (_stage, msg) => this.report(msg),
+            });
+      this.rtspClient = client;
+      await client.start();
+      if (this.closed) {
+        await client.stop().catch(() => undefined);
+        return false;
+      }
+      if (!this.srtp && !this.sessionOptions?.allowClearRtp) {
+        await client.stop().catch(() => undefined);
+        this.rtspClient = undefined;
+        this.releaseSpeaker?.();
+        this.releaseSpeaker = undefined;
+        return false;
+      }
+      await this.startTranscoder(
+        payloadType,
+        sampleRate,
+        codec,
+        'aac',
+        97,
+        frameOrRtp => {
+          if (isAdts && (client instanceof NooieTalkbackClient || client instanceof VimtagRtdpTalkbackClient)) {
+            if (frameOrRtp.length >= 7 && frameOrRtp[0] === 0xff && (frameOrRtp[1]! & 0xf0) === 0xf0) {
+              this.sendToAdts(client, frameOrRtp, isNooie ? 'Nooie' : 'Vimtag RTDP');
+            } else {
+              this.sendToRtsp(client, frameOrRtp);
+            }
+          } else {
+            this.sendToRtsp(client, frameOrRtp);
+          }
+        },
+        16_000,
+        isAdts ? 'adts' : 'rtp',
+      );
+      if (this.closed) {
+        await this.close();
+        return false;
+      }
+      this.ready = true;
+      this.report(
+        isNooie
+          ? `h264-talkback-nooie-ready: codec=${codec} decoder=aac/adts clock=16000 transport=nooie-webrtc`
+          : isRtdp
+            ? `h264-talkback-vimtag-ready: codec=${codec} decoder=aac/adts clock=16000 transport=vimtag-rtdp`
+            : `h264-talkback-vimtag-ready: codec=${codec} decoder=aac pt=97 clock=16000 transport=vimtag-rtsp`,
+      );
+      return true;
+    } catch (error) {
+      await this.rtspClient?.stop().catch(() => undefined);
+      this.rtspClient = undefined;
+      this.releaseSpeaker?.();
+      this.releaseSpeaker = undefined;
+      if (this.closed) return false;
+      this.report('h264-talkback-vimtag-failed', error instanceof Error ? error : new Error(String(error)));
+      return false;
+    }
+  }
+
+  private resetLazyIdleTimer(): void {
+    if (this.lazyIdleTimer) clearTimeout(this.lazyIdleTimer);
+    if (!this.sessionOptions?.lazyVimtagTalkback || !this.sessionOptions?.vimtagTalkUrlProvider || this.closed) return;
+    this.lazyIdleTimer = setTimeout(() => {
+      this.lazyIdleTimer = undefined;
+      if (this.closed || this.lazyStarting || !this.rtspClient) return;
+      const transcoder = this.aacTranscoder;
+      this.aacTranscoder = undefined;
+      const rtsp = this.rtspClient;
+      this.rtspClient = undefined;
+      this.pendingLazyVimtag ??= { payloadType: 111, sampleRate: 24, codec: 'OPUS' };
+      void Promise.allSettled([transcoder?.close(), rtsp.stop()]).finally(() => {
+        this.releaseSpeaker?.();
+        this.releaseSpeaker = undefined;
+      });
+    }, 15_000);
+    this.lazyIdleTimer.unref?.();
+  }
+
   sendAudio(packet: Buffer): void {
     if (this.closed || !this.ready) return;
+    if (this.pendingLazyVimtag && this.sessionOptions?.vimtagTalkUrlProvider && (!this.rtspClient || this.lazyStarting)) {
+      if (this.lazyQueue.length < 50) this.lazyQueue.push(Buffer.from(packet));
+      if (!this.lazyStarting) {
+        const params = this.pendingLazyVimtag;
+        const provider = this.sessionOptions.vimtagTalkUrlProvider;
+        this.lazyStarting = this.openVimtagTalkback(provider, params.payloadType, params.sampleRate, params.codec)
+          .then(ok => {
+            this.lazyStarting = undefined;
+            if (!ok || this.closed) {
+              this.lazyQueue.length = 0;
+              return false;
+            }
+            this.pendingLazyVimtag = undefined;
+            const queued = this.lazyQueue.splice(0);
+            for (const item of queued) this.sendAudio(item);
+            return true;
+          });
+      }
+      return;
+    }
     if (!this.rtspClient && !this.rtpSession?.sendAudioPacket) return;
+    if (this.sessionOptions?.lazyVimtagTalkback && this.rtspClient) this.resetLazyIdleTimer();
     this.packetsSent += 1;
     if (this.packetsSent === 1) {
       this.report(`h264-talkback-first-packet: bytes=${packet.length}`);
@@ -833,6 +894,9 @@ export class CameraUiTalkbackSession {
     if (this.closed) return;
     this.closed = true;
     this.ready = false;
+    if (this.lazyIdleTimer) { clearTimeout(this.lazyIdleTimer); this.lazyIdleTimer = undefined; }
+    this.pendingLazyVimtag = undefined;
+    this.lazyQueue.length = 0;
     this.srtp?.close();
     this.srtp = undefined;
     const transcoder = this.aacTranscoder;

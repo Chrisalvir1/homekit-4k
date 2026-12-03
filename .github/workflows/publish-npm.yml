@@ -24,7 +24,7 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - name: Check out release tag
@@ -44,7 +44,8 @@ jobs:
         with:
           version: 11.28.9
 
-      - name: Verify release tag matches package version
+      - name: Verify release tag and select npm channel
+        id: channel
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
@@ -54,6 +55,19 @@ jobs:
             echo "Tag $RELEASE_TAG does not match package version $expected" >&2
             exit 1
           }
+
+          version="${expected#v}"
+          case "$version" in
+            *-beta.*) npm_tag=beta ;;
+            *-*) echo "Unsupported prerelease channel: $version" >&2; exit 1 ;;
+            *) npm_tag=latest ;;
+          esac
+          declared_channel="$(node -p 'require("./package.json").homekit4k.releaseChannel')"
+          case "$npm_tag:$declared_channel" in
+            beta:beta|latest:stable) ;;
+            *) echo "Declared channel does not match $version" >&2; exit 1 ;;
+          esac
+          echo "npm_tag=$npm_tag" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -72,6 +86,8 @@ jobs:
 
       - name: Publish with npm trusted publishing
         working-directory: bundle
+        env:
+          NPM_TAG: ${{ steps.channel.outputs.npm_tag }}
         run: |
           package_name="$(node -p 'require("./package.json").name')"
           package_version="$(node -p 'require("./package.json").version')"
@@ -79,4 +95,17 @@ jobs:
             echo "${package_name}@${package_version} is already published; immutable version retained."
             exit 0
           fi
-          npm publish --access public --tag latest
+          npm publish --access public --tag "$NPM_TAG"
+
+      - name: Create GitHub prerelease
+        if: steps.channel.outputs.npm_tag == 'beta'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            awk '/^## \[/{if (section++) exit; next} section' CHANGELOG.md > "$RUNNER_TEMP/beta-release-notes.md"
+            test -s "$RUNNER_TEMP/beta-release-notes.md"
+            gh release create "$RELEASE_TAG" --verify-tag --prerelease --latest=false \
+              --title "HOMEKIT 4K $RELEASE_TAG" --notes-file "$RUNNER_TEMP/beta-release-notes.md"
+          fi

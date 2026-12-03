@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   sync:
+    if: "!startsWith(github.ref, 'refs/tags/') || !contains(github.ref_name, '-')"
     name: Keep main, README, changelog, tags and Releases aligned
     runs-on: ubuntu-latest
     steps:

@@ -204,3 +204,101 @@ test('MQTT bridge does not advertise patrol from native Camera.UI presets withou
     await bridge.close();
   } finally { await t.close(); }
 });
+
+test('MQTT bridge exports Vimtag white lights for Home Assistant, applies commands, syncs HomeKit changes, and clears removed lights', async () => {
+  const t = await temporary();
+  try {
+    const client = new FakeMqttClient();
+    let vimtagLights = [{ cameraId: 'vimtag-cam', enabled: false }];
+    const lightCommands: Array<{ cameraId: string; enabled: boolean }> = [];
+    const lightListeners = new Set<() => void>();
+    const lightStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
+    const accessoryManager = {
+      snapshot: async () => [],
+      onPtzPatrolStateChanged: () => () => undefined,
+      vimtagLightCameras: () => vimtagLights.map(item => ({ ...item })),
+      onVimtagLightsChanged: (listener: () => void) => {
+        lightListeners.add(listener); return () => { lightListeners.delete(listener); };
+      },
+      onVimtagLightStateChanged: (listener: (cameraId: string, enabled: boolean) => void) => {
+        lightStateListeners.add(listener); return () => { lightStateListeners.delete(listener); };
+      },
+      setVimtagLight: async (cameraId: string, enabled: boolean) => {
+        lightCommands.push({ cameraId, enabled });
+        vimtagLights = vimtagLights.map(item => item.cameraId === cameraId ? { ...item, enabled } : item);
+      },
+    } as unknown as CameraAccessoryManager;
+    const cameraUi = {
+      allSensors: () => [],
+      cameraDevice: (id: string) => id === 'vimtag-cam' ? { id, name: 'VIMTAG COCHERA' } : undefined,
+    } as unknown as CameraUiAdapter;
+    const injectedConnect = ((_options: unknown) => {
+      queueMicrotask(() => { client.setConnected(true); client.emit('connect'); });
+      return client;
+    }) as unknown as typeof mqttConnect;
+    const bridge = new MqttPtzBridge(cameraUi, accessoryManager, new Diagnostics(), t.root, injectedConnect);
+    await bridge.configure({ host: '127.0.0.1' });
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    const discovery = client.published.find(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config') && item.payload);
+    assert.ok(discovery, 'Vimtag white light discovery must be published');
+    const config = JSON.parse(discovery.payload) as {
+      name: string; schema: string; command_topic: string; state_topic: string; availability_topic: string;
+      brightness: boolean; supported_color_modes: string[];
+    };
+    assert.equal(config.name, 'Luz blanca Vimtag');
+    assert.equal(config.schema, 'json');
+    assert.equal(config.brightness, false);
+    assert.deepEqual(config.supported_color_modes, ['onoff']);
+    assert.ok(client.published.some(item => item.topic === config.availability_topic && item.payload === 'online' && item.retain));
+    assert.ok(client.published.some(item => item.topic === config.state_topic && item.payload === '{"state":"OFF"}' && item.retain));
+    assert.equal((await bridge.snapshot()).entities, 1);
+
+    client.emit('message', config.command_topic, Buffer.from('{"state":"ON"}'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(lightCommands, [{ cameraId: 'vimtag-cam', enabled: true }]);
+    assert.ok(client.published.some(item => item.topic === config.state_topic && item.payload === '{"state":"ON"}' && item.retain));
+
+    for (const listener of lightStateListeners) listener('vimtag-cam', false);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(client.published.filter(item => item.topic === config.state_topic).at(-1)?.payload, '{"state":"OFF"}');
+
+    vimtagLights = [];
+    for (const listener of lightListeners) listener();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(client.published.some(item => item.topic === discovery.topic && item.payload === '' && item.retain));
+    assert.equal((await bridge.snapshot()).entities, 0);
+
+    await bridge.close();
+  } finally { await t.close(); }
+});
+
+test('MQTT bridge still exports camera light entities and Vimtag white lights when speakerAlertsOnly is enabled', async () => {
+  const t = await temporary();
+  try {
+    const client = new FakeMqttClient();
+    const light = fakeSensor('camera-light', 'light', { on: false }, []);
+    const motion = fakeSensor('camera-motion', 'motion', { detected: false });
+    const accessoryManager = {
+      snapshot: async () => [],
+      onPtzPatrolStateChanged: () => () => undefined,
+      vimtagLightCameras: () => [{ cameraId: 'vimtag-cam', enabled: true }],
+    } as unknown as CameraAccessoryManager;
+    const cameraUi = {
+      allSensors: () => [light, motion],
+      cameraDevice: (id: string) => ({ id, name: id }),
+    } as unknown as CameraUiAdapter;
+    const injectedConnect = ((_options: unknown) => {
+      queueMicrotask(() => { client.setConnected(true); client.emit('connect'); });
+      return client;
+    }) as unknown as typeof mqttConnect;
+    const bridge = new MqttPtzBridge(cameraUi, accessoryManager, new Diagnostics(), t.root, injectedConnect);
+    await bridge.configure({ host: '127.0.0.1', speakerAlertsOnly: true });
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config')).length, 2);
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/binary_sensor/') && item.topic.endsWith('/config')).length, 0);
+    assert.equal((await bridge.snapshot()).entities, 2);
+    await bridge.close();
+  } finally { await t.close(); }
+});

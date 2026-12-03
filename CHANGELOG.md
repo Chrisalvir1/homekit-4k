@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0] — Talkback HEVC remoto (datos móviles), audio HEVC, luces MQTT y actualización de dependencias
+
+- **Talkback HEVC en datos móviles / Home Hub (`WebRtcSecureVideoSession`):** mantiene el receptor de audio WebRTC abierto (`currentDirection: 'sendrecv'`) tras `applyAnswer` y `applyReoffer` aunque el Home Hub responda o renegocie `a=recvonly` antes de pulsar Hablar, se suscribe directamente al track del transceiver además de `pc.onTrack`, y registra los Payload Types dinámicos de audio (`96–127`, excluyendo los de video) para aceptar el flujo SFrame Opus entrante (p. ej. `PT 97`) en todas las cámaras HEVC (Vimtag, Ring y futuras).
+- **Talk Vimtag bajo demanda sin carrera (`LiveRtpSession`):** abre la sesión RTDP/RTSP solo al recibir el primer audio real del micrófono (`lazyVimtagTalkback`) y mantiene encolados en `lazyQueue` los paquetes iniciales mientras `openVimtagTalkback` conecta (`lazyStarting`), evitando el error `RTSP backchannel socket failed writing packet`.
+- **Recuperación de audio HEVC silencioso (`CameraUiHdsRecordingDelegate`):** corrige la recuperación ante audio silencioso en grabaciones HKSV HEVC y mantiene intacta la conservación de grabaciones e `iid`s permanentes en HomeKit.
+- **Luces blancas y altavoz MQTT (`MqttPtzBridge`):** exporta las entidades de luz blanca Vimtag para todas las cámaras aunque `speakerAlertsOnly` esté activo, manteniendo intacto el control de altavoz (`speaker-media` / `speaker-alert`).
+- **Telemetría WebRTC (`HapWebRtcDelegate` / `WebRtcSecureVideoSession`):** añade eventos `reoffer`, `reoffer-ready`, `reoffer-failed`, `first-microphone-input`, `first-microphone-decrypted` y contadores en `session-summary`.
+- **Actualización explícita de dependencias:**
+  - `werift`: **`0.26.0` → `0.29.2`** (mantiene DTLS 1.2 como predeterminado; permite probar DTLS 1.3 opcionalmente por cámara con `HOMEKIT4K_DTLS13_CAMERA_ID`).
+  - SDK y toolchain alineados con Camera.UI `>=2.3.0`: `@camera.ui/sdk` (`1.4.12`), `@camera.ui/cli` (`0.1.11`), `@noble/ciphers` (`2.4.0`), `mqtt` (`5.16.1`), `@msgpack/msgpack` (`3.1.3`), `fflate` (`0.8.3`), `json5` (`2.2.3`), `qrcode` (`1.5.4`), `des.js` (`1.1.0`), `@types/node` (`26.6.10`), `eslint` (`10.15.0`), `typescript` (`5.9.3`), `typescript-eslint` (`8.74.0`) y runtime HAP vendorizado (`2.3.0-homekit4k.1`).
+
 ## [0.7.2] — Continuidad HKSV, escalera HEVC 4K/2K y FPS dinámicos
 
 > **IMPORTANTE — ARQUITECTURA DE PASSTHROUGH EN HOMEKIT 4K:**

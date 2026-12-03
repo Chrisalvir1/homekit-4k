@@ -383,3 +383,73 @@ test('registers local Multi-Tier RTP, advertises measured capability TLV, and ke
   assert.equal(await control.handleGetRequest(), encodeLocalRtpControlResponse(sessionId, 0), 'HAP write response must be readable');
   assert.ok(!accessory.services.some(service => /WebRTC|Recording|Buffer|Key Management/u.test(service.displayName)));
 });
+
+test('LocalSecureVideoRtpDelegate falls back to video source audio when separate audio source fails to start', async () => {
+  const reports: string[] = [];
+  const videoStarts: unknown[] = [];
+  const fallbackAudioStarts: unknown[] = [];
+  const videoSource = {
+    _id: 'lab-high',
+    generateRTSPUrl: (opts: unknown) => `rtsp://127.0.0.1/high?${JSON.stringify(opts)}`,
+    createRtpSession: (url: string) => ({
+      onVideoRtp: new Events<unknown>(),
+      onAudioRtp: new Events<unknown>(),
+      onError: new Events<Error>(),
+      onEnded: new Events<void>(),
+      startStream: async (opts: { video?: unknown; audio?: unknown }) => {
+        if (url.includes('"video":true')) videoStarts.push(opts);
+        else fallbackAudioStarts.push(opts);
+      },
+      stop: async () => undefined,
+    }),
+  } as unknown as CameraDeviceSource;
+  const brokenAudioSource = {
+    _id: 'lab-low',
+    generateRTSPUrl: () => 'rtsp://127.0.0.1/low',
+    createRtpSession: () => ({
+      onVideoRtp: new Events<unknown>(),
+      onAudioRtp: new Events<unknown>(),
+      onError: new Events<Error>(),
+      onEnded: new Events<void>(),
+      startStream: async () => { throw new Error('404 Not Found'); },
+      stop: async () => undefined,
+    }),
+  } as unknown as CameraDeviceSource;
+  const host = {
+    cameraSource: (_cameraId: string, sourceId: string) => sourceId === 'lab-high' ? videoSource : brokenAudioSource,
+  } as unknown as CameraUiAdapter;
+  const inspection = {
+    codec: { value: 'HEVC', provenance: 'PROBED' },
+    width: { value: 2560, provenance: 'PROBED' }, height: { value: 1440, provenance: 'PROBED' },
+    fps: { value: 25, provenance: 'PROBED' }, probeStatus: 'AVAILABLE',
+  } as never;
+  const tier: MeasuredSecureVideoTier = {
+    identifier: 1, quality: 1, averageBitrateKbps: 2500, maxBitrateKbps: 3000,
+    width: 2560, height: 1440, fps: 25, sourceId: 'lab-high', source: videoSource, inspection,
+  };
+  const delegate = new LocalSecureVideoRtpDelegate(
+    host, 'lab-camera', [tier], 'lab-low',
+    (stage, err) => { reports.push(`${stage}:${err?.message ?? ''}`); },
+    onPacket => fakeOpusTranscoder(onPacket),
+  );
+  const sessionId = '4a179bb0-1122-4455-8899-aabbccddeeff';
+  const endpoints = await Promise.all([udpReceiver(), udpReceiver()]);
+  try {
+    const request = Buffer.concat([
+      item(1, Buffer.from(sessionId.replaceAll('-', ''), 'hex')),
+      item(3, address(endpoints[0]!.port, endpoints[1]!.port)),
+      item(4, srtp(0x11)),
+      item(5, srtp(0x22)),
+    ]).toString('base64');
+    await delegate.setup(request, { getLocalAddress: () => '127.0.0.1' });
+    const response = await delegate.control(controlRequest(sessionId, 2, 1, 701, 1, 702));
+    assert.equal(readNumber(field(Buffer.from(response, 'base64'), 2)[0]!), 0, `reports=${reports.join(';')}`);
+    assert.equal(videoStarts.length, 1);
+    assert.equal(fallbackAudioStarts.length, 1);
+    assert.ok(reports.some(item => item.startsWith('audio-source-fallback:')));
+    await delegate.control(controlRequest(sessionId, 1));
+  } finally {
+    await delegate.close();
+    endpoints.forEach(endpoint => endpoint.socket.close());
+  }
+});

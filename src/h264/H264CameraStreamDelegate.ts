@@ -363,7 +363,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
         const talkbackOptions = {
           ...(this.selected.acquireSpeakerForTalk ? { acquireSpeakerForTalk: this.selected.acquireSpeakerForTalk } : {}),
           ...(this.selected.talkbackRtspUrl ? { dedicatedRtspUrl: this.selected.talkbackRtspUrl } : {}),
-          ...(this.selected.vimtagTalkUrlProvider ? { vimtagTalkUrlProvider: this.selected.vimtagTalkUrlProvider } : {}),
+          ...(this.selected.vimtagTalkUrlProvider ? { vimtagTalkUrlProvider: this.selected.vimtagTalkUrlProvider, lazyVimtagTalkback: true } : {}),
         };
         session.talkback = new CameraUiTalkbackSession(
           this.selected.source,

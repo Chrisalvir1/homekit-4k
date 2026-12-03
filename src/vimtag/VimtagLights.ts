@@ -98,12 +98,19 @@ export class VimtagLights {
       client.hasSpeakerConfiguration(id).catch(() => undefined),
     ]);
     const withSession = async <T>(run: (active: VimtagMipcClient, serial: string) => Promise<T>) => {
-      const active = await this.clientFor(camera, allowAlias);
-      if (!active || active.id !== id) throw new Error('Vimtag camera mapping changed; restart the plugin');
-      try { return await run(active.client, active.id); }
-      catch (error) { active.invalidate(); throw error; }
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const active = await this.clientFor(camera, allowAlias);
+        if (!active || active.id !== id) throw new Error('Vimtag camera mapping changed; restart the plugin');
+        try {
+          return await run(active.client, active.id);
+        } catch (error) {
+          active.invalidate();
+          if (attempt === 1) throw error;
+        }
+      }
+      throw new Error('Vimtag session retry exhausted');
     };
-    const requestTalkUrl = speakerConfigured
+    const requestTalkUrl = speakerConfigured !== false
       ? () => withSession((active, serial) => active.requestTalkStream(serial))
       : undefined;
     if (enabled === undefined) return { speakerConfigured, match, ...(requestTalkUrl ? { requestTalkUrl } : {}) };
