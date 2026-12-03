@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.1-beta.1] — Actualización de dependencias
+
+- **Actualización de dependencias en canal `beta`:**
+  - `werift`: **`0.29.2` → `0.29.3`** (mantiene DTLS 1.2 como predeterminado; DTLS 1.3 sigue disponible opcionalmente por cámara con `HOMEKIT4K_DTLS13_CAMERA_ID`).
+  - `@camera.ui/sdk`: **`1.4.12` → `1.5.2`**
+  - `@camera.ui/cli`: **`0.1.11` → `0.2.3`**
+  - `mqtt`: **`5.16.1` → `5.17.0`**
+  - `@types/node`: **`26.6.10` → `26.6.11`**
+  - `eslint`: **`10.15.0` → `10.16.0`**
+  - `typescript`: **`5.9.3` → `6.0.3`**
+- **Sin cambios funcionales respecto a `v0.8.0`:** conserva intactos el runtime HAP vendorizado (`2.3.0-homekit4k.1`), passthrough H.264/HEVC, HKSV/HKSV3, Talkback HEVC y puentes MQTT.
+
 ## [0.8.0] — Talkback HEVC remoto (datos móviles), audio HEVC, luces MQTT y actualización de dependencias
 
 - **Talkback HEVC en datos móviles / Home Hub (`WebRtcSecureVideoSession`):** mantiene el receptor de audio WebRTC abierto (`currentDirection: 'sendrecv'`) tras `applyAnswer` y `applyReoffer` aunque el Home Hub responda o renegocie `a=recvonly` antes de pulsar Hablar, se suscribe directamente al track del transceiver además de `pc.onTrack`, y registra los Payload Types dinámicos de audio (`96–127`, excluyendo los de video) para aceptar el flujo SFrame Opus entrante (p. ej. `PT 97`) en todas las cámaras HEVC (Vimtag, Ring y futuras).

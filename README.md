@@ -3,8 +3,10 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.0** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.1-beta.1** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
+
+Esta compilación pertenece al canal npm `beta` (actualización de dependencias sobre `v0.8.0`). La versión estable del canal `latest` es **v0.8.0**.
 
 **Novedades de v0.8.0.** Talkback HEVC por datos móviles (WebRTC vía Home Hub con `werift 0.29.2`, `sendrecv` persistente y Payload Types dinámicos `96–127`, incl. `PT 97`), corrección de carrera en Talk Vimtag bajo demanda (`lazyStarting`), recuperación de audio HEVC silencioso, luces blancas MQTT en todas las cámaras (`speakerAlertsOnly`) y actualización explícita de dependencias. Consulta el [Changelog](CHANGELOG.md) y las [notas de v0.8.0](docs/RELEASE_NOTES_0.8.0.md).
 
