@@ -2,5 +2,7 @@ allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
   - '@types/node@26.6.10'
+  - '@camera.ui/sdk@1.5.2'
+  - '@camera.ui/cli@0.2.3'
 overrides:
   minimatch: 11.0.4
