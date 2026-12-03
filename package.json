@@ -1,7 +1,7 @@
 {
   "name": "@chrisalvir1/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.8.1-beta.1",
+  "version": "0.8.1",
   "description": "Exports Camera.UI cameras to Apple Home with H.264/HKSV and HEVC/HKSV3 streaming paths.",
   "homepage": "https://github.com/Chrisalvir1/homekit-4k",
   "repository": {
@@ -61,7 +61,7 @@
     "smoke:bundle": "node scripts/smoke-bundle.mjs",
     "examples": "npm run build && node scripts/examples.mjs",
     "bundle:camera-ui": "npm run build && cui bundle && node scripts/finalize-camera-ui-bundle.mjs",
-    "publish:camera-ui": "npm run bundle:camera-ui && npm publish ./bundle --access public --tag beta --registry=https://registry.npmjs.org/",
+    "publish:camera-ui": "npm run bundle:camera-ui && npm publish ./bundle --access public --registry=https://registry.npmjs.org/",
     "test:audio": "npm run build && node scripts/audio-lab/test-audio.mjs"
   },
   "dependencies": {
@@ -85,7 +85,7 @@
     "typescript-eslint": "8.74.0"
   },
   "homekit4k": {
-    "releaseChannel": "beta"
+    "releaseChannel": "stable"
   },
   "packageManager": "pnpm@11.28.9",
   "keywords": [
