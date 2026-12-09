@@ -188,6 +188,7 @@ export interface SecureVideoControllerOptions {
      */
     ingest?: {
         delegate: CMAFRecordingDelegate;
+    diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void;
         /** common name placed into the client certificate signing request */
         certificateCommonName?: string;
     };

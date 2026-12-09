@@ -21,6 +21,7 @@ export interface CMAFMediaDescription {
  * @group Camera Secure Video
  */
 export interface CMAFIngestContext {
+    diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void;
     sensorUUID: string;
     media: CMAFMediaDescription;
     credentials(): SecureVideoIngestCredentials;
@@ -63,13 +64,13 @@ export declare function sealSessionValue(key: ClipKey, plaintext: string): strin
  *
  * @group Camera Secure Video
  */
-export declare function buildMultivariantPlaylist(key: ClipKey, startedAt: Date, sensorUUID: string, media: CMAFMediaDescription): string;
+export declare function buildMultivariantPlaylist(key: ClipKey | undefined, startedAt: Date, sensorUUID: string, media: CMAFMediaDescription): string;
 /**
  * Builds the HLS media playlist of a clip from the uploaded segment durations in seconds.
  *
  * @group Camera Secure Video
  */
-export declare function buildMediaPlaylist(key: ClipKey, durations: number[], ended: boolean): string;
+export declare function buildMediaPlaylist(key: ClipKey | undefined, durations: number[], ended: boolean): string;
 /**
  * Converts an NTP timestamp of the buffer upload command to a date, falling back to now.
  *
@@ -97,6 +98,5 @@ export declare class CMAFIngest {
     handleUploadCommand(request: BufferUploadCommandRequest): bigint;
     destroy(): void;
     private upload;
-    private putChecked;
 }
 //# sourceMappingURL=CMAFIngest.d.ts.map

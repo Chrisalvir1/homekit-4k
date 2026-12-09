@@ -313,6 +313,7 @@ export interface SecureVideoControllerOptions {
    */
   ingest?: {
     delegate: CMAFRecordingDelegate;
+    diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void;
     /** common name placed into the client certificate signing request */
     certificateCommonName?: string;
   };
@@ -726,6 +727,34 @@ export class SecureVideoController extends EventEmitter
 
     if (this.options.ingest) {
       this.configureCMAFIngestServices();
+      const writes: [Characteristic, string][] = [
+        [recording.getCharacteristic(Characteristic.Active), "RecordingActive"],
+        [recording.getCharacteristic(Characteristic.SelectedCameraRecordingConfiguration), "SelectedCameraRecordingConfiguration"],
+        [this.bufferManagementService!.getCharacteristic(Characteristic.BufferUploadCommand), "buffer-upload"],
+        [this.bufferManagementService!.getCharacteristic(Characteristic.BufferActivityCommand), "buffer-activity"],
+        [this.bufferManagementService!.getCharacteristic(Characteristic.BufferEventCommand), "buffer-event"],
+        [this.bufferManagementService!.getCharacteristic(Characteristic.CameraRecordingPublishingPoint), "publishing-point"],
+        [this.keyManagementService!.getCharacteristic(Characteristic.CameraKey), "key-provision"],
+        [this.clientCertificateManagementService!.getCharacteristic(Characteristic.CameraClientCSR), "csr"],
+        [this.clientCertificateManagementService!.getCharacteristic(Characteristic.CameraClientCertificate), "client-certificate"],
+      ];
+      const diagnostic = this.options.ingest.diagnostic;
+      if (diagnostic) for (const [characteristic, stage] of writes) {
+        const original = characteristic.handleSetRequest;
+        characteristic.handleSetRequest = async (value, connection, context) => {
+          if (!connection) return original.call(characteristic, value, connection, context);
+          diagnostic(stage, { outcome: "received" });
+          try {
+            const result = await original.call(characteristic, value, connection, context);
+            diagnostic(stage, { outcome: "accepted" });
+            return result;
+          } catch (error) {
+            diagnostic(stage, { outcome: "rejected", status: typeof error === "number" ? error : characteristic.statusCode });
+            throw error;
+          }
+        };
+        this.externalCleanups.push(() => { characteristic.handleSetRequest = original; });
+      }
     }
 
     if (!this.motionServiceExternallySupplied && this.motionService) {
@@ -758,6 +787,7 @@ export class SecureVideoController extends EventEmitter
     this.cmafIngest = new CMAFIngest(this.options.ingest!.delegate, {
       sensorUUID: this.options.sensor.uuid,
       media: this.ingestMediaDescription(),
+      diagnostic: this.options.ingest!.diagnostic,
       credentials: () => this.ingestCredentials(),
       reportSessionStart: cmafSessionId => this.pushEvent({ type: CameraBufferEventType.CMAF_SESSION_START, cmafSessionId }),
       reportSessionStop: (cmafSessionId, detail) => {

@@ -1,6 +1,7 @@
 import type { CameraDeviceSource } from '@camera.ui/sdk';
 import type { BufferActivityCommandRequest, CMAFClipRequest, CMAFRecordingDelegate, CMAFSegment } from '@homebridge/hap-nodejs';
 import { Fmp4Inspector } from '../media/Fmp4Inspector.ts';
+import { AudioRecordingInspector } from '../audio/AudioRecordingInspector.ts';
 import { fullBox, isoBoxes, isoChild, isoChildren } from '../audio/IsoBmff.ts';
 import { AudioOnlyFmp4Session, type RecordingFmp4Session } from './AudioOnlyFmp4Session.ts';
 import { normalizeFragmentTfdt } from './RecordingTiming.ts';
@@ -67,7 +68,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       const init = await deadline(session.initSegment, abort.signal);
       const video = Fmp4Inspector.inspectInit(init);
       if (video.codec !== 'hevc') throw new Error('HKSV3 CMAF source is not HEVC');
-      if (this.audio && !hasOpusTrack(init)) throw new Error('HKSV3 CMAF output has no valid mono Opus audio track');
+      opusTrack(init); // Validate an audio track when the muxer actually emits one.
       this.init = init;
       void (async () => {
         try {
@@ -114,8 +115,19 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       }
       const bitrate = Math.round(consumer.fragments.reduce((sum, fragment) => sum + fragment.data.length * 8, 0) /
         consumer.fragments.reduce((sum, fragment) => sum + fragment.duration, 0));
-      yield { type: 'init', data: this.init, startedAt: new Date(Math.max(Number.isFinite(start) ? start : 0, consumer.fragments[0]?.start ?? Date.now())),
-        media: { codecs: `${hevcCodec(this.init)}${this.audio ? ',opus' : ''}`, width: video.width, height: video.height, bitrate } };
+      const track = opusTrack(this.init);
+      const includeAudio = track && consumer.fragments.some(fragment => {
+        try { return AudioRecordingInspector.inspectFragment(fragment.data, track).count > 0; }
+        catch { return false; }
+      });
+      const clipInit = Buffer.from(this.init);
+      if (track && !includeAudio) {
+        // Retire the boxes in place so all container lengths and sample offsets remain valid.
+        clipInit.write('free', track.trak.start + 4);
+        if (track.trex) clipInit.write('free', track.trex.start + 4);
+      }
+      yield { type: 'init', data: clipInit, startedAt: new Date(Math.max(Number.isFinite(start) ? start : 0, consumer.fragments[0]?.start ?? Date.now())),
+        media: { codecs: `${hevcCodec(this.init)}${includeAudio ? ',opus' : ''}`, width: video.width, height: video.height, bitrate } };
       while (this.active && !request.signal.aborted) {
         if (consumer.error || this.failure) throw consumer.error ?? this.failure;
         const fragment = consumer.fragments.shift();
@@ -123,7 +135,16 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
         if (fragment.start >= stop) return;
         const last = fragment.end >= stop;
         this.diagnostic('clip-segment', { sessionId: String(request.cmafSessionId), bytes: fragment.data.length, durationMs: Math.round(fragment.duration * 1000), last });
-        yield { type: 'media', data: normalizeFragmentTfdt(fragment.data, offsets), duration: fragment.duration, last };
+        const data = normalizeFragmentTfdt(fragment.data, offsets);
+        if (track && !includeAudio) {
+          for (const moof of isoBoxes(data).filter(box => box.type === 'moof')) {
+            for (const traf of isoChildren(data, moof, 'traf')) {
+              const tfhd = isoChild(data, traf, 'tfhd');
+              if (data.readUInt32BE(tfhd.body + 4) === track.trackId) data.write('free', traf.start + 4);
+            }
+          }
+        }
+        yield { type: 'media', data, duration: fragment.duration, last };
         if (last) return;
       }
     } finally { request.signal.removeEventListener('abort', wake); this.consumers.delete(consumer); }
@@ -136,21 +157,26 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   }
 }
 
-function hasOpusTrack(init: Buffer): boolean {
-  const moov = isoBoxes(init).find(box => box.type === 'moov'); if (!moov) return false;
+function opusTrack(init: Buffer) {
+  const moov = isoBoxes(init).find(box => box.type === 'moov'); if (!moov) return;
   for (const trak of isoChildren(init, moov, 'trak')) {
     const mdia = isoChild(init, trak, 'mdia'); const hdlr = isoChild(init, mdia, 'hdlr');
     if (init.toString('ascii', hdlr.body + 8, hdlr.body + 12) !== 'soun') continue;
     const stsd = isoChild(init, isoChild(init, isoChild(init, mdia, 'minf'), 'stbl'), 'stsd');
     const entry = isoBoxes(init, stsd.body + 8, stsd.end)[0];
-    if (!entry || entry.type !== 'Opus' || entry.end - entry.body < 28) return false;
+    if (!entry || entry.type !== 'Opus' || entry.end - entry.body < 28) throw new Error('Invalid Opus track');
     const channels = init.readUInt16BE(entry.body + 16);
     const sampleRate = init.readUInt32BE(entry.body + 24) >>> 16;
     const dops = isoBoxes(init, entry.body + 28, entry.end).find(box => box.type === 'dOps');
-    return channels === 1 && sampleRate === 48000 && !!dops && dops.end - dops.body >= 11 &&
+    const valid = channels === 1 && sampleRate === 48000 && !!dops && dops.end - dops.body >= 11 &&
       init[dops.body] === 0 && init[dops.body + 1] === 1 && init[dops.body + 10] === 0;
+    if (!valid) throw new Error('Invalid mono Opus configuration');
+    const tkhd = fullBox(init, isoChild(init, trak, 'tkhd'));
+    const trackId = init.readUInt32BE(tkhd.cursor + (tkhd.version === 1 ? 16 : 8));
+    const trex = isoChildren(init, isoChild(init, moov, 'mvex'), 'trex').find(box => init.readUInt32BE(box.body + 4) === trackId);
+    return { trackId, trak, trex, timescale: sampleRate, defaultSize: trex ? init.readUInt32BE(trex.body + 16) : 0,
+      defaultDuration: trex ? init.readUInt32BE(trex.body + 12) : 0 };
   }
-  return false;
 }
 function hevcCodec(init: Buffer): string {
   const moov = isoBoxes(init).find(box => box.type === 'moov')!;

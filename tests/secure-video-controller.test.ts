@@ -5,7 +5,8 @@ import type { CameraRecordingDelegate, MultiTierRTPStreamingDelegate, WebRTCStre
 import { ed25519Sign, ed25519Verify } from '@homebridge/hap-nodejs/dist/lib/util/hapCrypto.js';
 import { makeSecureVideoController } from '../src/accessories/HapCameraAccessory.ts';
 
-test('real HAP accessory registers SecureVideoController with the WebRTC and RTP delegates connected', async () => {
+for (const pilot of [false, true]) test(`real HAP registers Secure Video streaming and scoped CMAF services (pilot=${pilot})`, async () => {
+  const writes: Array<{ stage: string; details: Record<string, string | number | boolean> }> = [];
   const webRtc: WebRTCStreamingDelegate = {
     async handleSolicitOffer() { throw new Error('not invoked by this construction test'); },
     async handleProvideAnswer() {}, async handleReoffer() { throw new Error('not invoked'); },
@@ -20,6 +21,8 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
     twoWayAudio: true,
     tiers: [{ identifier: 1, quality: 2, targetAverageBitrate: 2_800, peakBitrate: 3_000,
       width: 2560, height: 1440, frameRate: 30 }],
+    ...(pilot ? { ingest: { delegate: { async *streamClip() {} },
+      diagnostic: (stage: string, details: Record<string, string | number | boolean>) => writes.push({ stage, details }) } } : {}),
     webrtc: webRtc, rtp, recordingDelegate: {
       updateRecordingActive() {}, updateRecordingConfiguration() {},
       async *handleRecordingStreamRequest() {},
@@ -40,7 +43,20 @@ test('real HAP accessory registers SecureVideoController with the WebRTC and RTP
   assert.ok((controller as unknown as { speakerService?: unknown }).speakerService, 'HAP exposes its Speaker service for HomeKit talkback');
   assert.equal(options.webrtc.delegate, webRtc, 'HAP WebRTC signaling resolves to HapWebRtcDelegate');
   assert.equal(options.rtp.delegate, rtp, 'HAP multi-tier RTP resolves to the SRTP media delegate');
-  assert.equal(options.ingest, undefined, 'unverified CMAF direct upload stays unadvertised; recording uses HDS');
+  assert.equal(Boolean(options.ingest), pilot);
+  for (const service of [hap.Service.CameraBufferManagement, hap.Service.CameraClientCertificateManagement, hap.Service.CameraKeyManagement]) {
+    assert.equal(Boolean(accessory.getService(service)), pilot);
+  }
+  if (pilot) {
+    const connection = {} as hap.HAPConnection;
+    await controller.recordingManagementService!.getCharacteristic(hap.Characteristic.Active).handleSetRequest(1, connection);
+    const key = accessory.getService(hap.Service.CameraKeyManagement)!.getCharacteristic(hap.Characteristic.CameraKey);
+    await assert.rejects(key.handleSetRequest('AQEA', connection));
+    assert.deepEqual(writes.map(({ stage, details }) => [stage, details.outcome]), [
+      ['RecordingActive', 'received'], ['RecordingActive', 'accepted'], ['key-provision', 'received'], ['key-provision', 'rejected'],
+    ]);
+    assert.ok(writes.at(-1)!.details.status);
+  }
   assert.ok(accessory.getService(hap.Service.CameraOperatingMode));
   assert.ok(accessory.getService(hap.Service.DataStreamTransportManagement));
   const webrtc = (controller as unknown as { webrtcStreamManagementService: InstanceType<typeof hap.Service.CameraWebRTCStreamManagement> })

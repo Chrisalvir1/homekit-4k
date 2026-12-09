@@ -15,28 +15,31 @@ const KEY_TYPE_CMAF = 1n;
 const IV_LENGTH = 16;
 const TAG_LENGTH = 16;
 const NTP_EPOCH_OFFSET_SECONDS = 2_208_988_800;
-function put(client, path, body, contentType) {
+function put(client, path, body, contentType, duration) {
     return new Promise((resolve, reject) => {
         const request = client.request({
             ":method": "PUT",
             ":path": path,
             "content-type": contentType,
             "content-length": body.length,
+            "user-agent": "HKSV/3.0 HomeKit4K (Camera.UI; HEVC; 0.8.1)",
+            ...(duration === undefined ? {} : { "x-extinf-duration": duration.toFixed(5) }),
         });
         let status = 0;
-        const chunks = [];
-        request.on("response", headers => {
-            status = Number(headers[":status"]);
-        });
+        let prefix = Buffer.alloc(0);
+        request.on("response", headers => { status = Number(headers[":status"]); });
         request.on("data", (chunk) => {
-            chunks.push(chunk);
+            if (prefix.length < 512)
+                prefix = Buffer.concat([prefix, chunk.subarray(0, 512 - prefix.length)]);
         });
         request.on("end", () => {
-            const response = Buffer.concat(chunks).toString("utf8").slice(0, 512);
-            debug("PUT %s (%d bytes) -> %d %s", path.slice(path.indexOf("session_")), body.length, status, response);
+            // Only retain known protocol error descriptions. Arbitrary edge responses can echo credentials.
+            const response = prefix.toString("utf8").match(/unsupported media type|invalid init segment|bad request|unauthorized|forbidden|not found|invalid playlist/i)?.[0] ?? (prefix.length ? "[redacted]" : "");
             resolve({ status, body: response });
         });
         request.on("error", reject);
+        request.on("aborted", () => reject(new Error("CMAF request aborted")));
+        request.setTimeout?.(30_000, () => request.destroy(new Error("CMAF request timed out")));
         request.end(body);
     });
 }
@@ -48,7 +51,7 @@ function put(client, path, body, contentType) {
 export function deriveClipKey(keyNumber, cameraKey) {
     const keyId = (keyNumber << 16n) | (KEY_TYPE_CMAF << 14n);
     return {
-        keyIdString: keyId.toString(16).padStart(16, "0"),
+        keyIdString: keyId.toString(16).toUpperCase(),
         contentKey: Buffer.from(crypto.hkdfSync("sha256", cameraKey, Buffer.alloc(0), CONTENT_KEY_INFO, CONTENT_KEY_LENGTH)),
     };
 }
@@ -76,10 +79,10 @@ export function sealSessionValue(key, plaintext) {
     const { iv, ciphertext, tag } = seal(key, Buffer.from(plaintext, "utf8"));
     const value = {
         method: "AES-256-GCM",
-        initializationVector: iv.toString("base64"),
+        iv: iv.toString("base64"),
         ciphertext: ciphertext.toString("base64"),
         tag: tag.toString("base64"),
-        keyIDString: key.keyIdString,
+        kid: key.keyIdString,
     };
     return Buffer.from(JSON.stringify(value)).toString("base64");
 }
@@ -95,8 +98,10 @@ export function buildMultivariantPlaylist(key, startedAt, sensorUUID, media) {
         "#EXTM3U",
         "#EXT-X-VERSION:7",
         "#EXT-X-INDEPENDENT-SEGMENTS",
-        `#EXT-X-SESSION-KEY:METHOD=AES-256-GCM,URI="${key.keyIdString}"`,
-        `#EXT-X-SESSION-DATA:DATA-ID="com.apple.encrypted-datetime.timestamp",VALUE="${sealSessionValue(key, timestamp)}"`,
+        ...(key ? [
+            `#EXT-X-SESSION-KEY:METHOD=AES-256-GCM,URI="hksv3:${key.keyIdString}.key"`,
+            `#EXT-X-SESSION-DATA:DATA-ID="com.apple.encrypted-datetime.timestamp",VALUE="${sealSessionValue(key, timestamp)}"`,
+        ] : []),
         `#EXT-X-SESSION-DATA:DATA-ID="com.apple.homekit.sensor-id",VALUE="${sensorUUID}"`,
         `#EXT-X-STREAM-INF:BANDWIDTH=${bitrate},CODECS="${codecs}",RESOLUTION=${width}x${height}`,
         `${TRACK_NAME}/index.m3u8`,
@@ -117,11 +122,11 @@ export function buildMediaPlaylist(key, durations, ended) {
         `#EXT-X-MEDIA-SEQUENCE:${FIRST_SEGMENT_NUMBER}`,
         "#EXT-X-PLAYLIST-TYPE:EVENT",
         "#EXT-X-INDEPENDENT-SEGMENTS",
-        `#EXT-X-KEY:METHOD=AES-256-GCM,URI="${key.keyIdString}"`,
+        ...(key ? [`#EXT-X-KEY:METHOD=AES-256-GCM,URI="hksv3:${key.keyIdString}.key"`] : []),
         `#EXT-X-MAP:URI="${TRACK_NAME}.init"`,
     ];
     durations.forEach((duration, index) => {
-        lines.push(`#EXTINF:${duration.toFixed(3)},`, `segment_${FIRST_SEGMENT_NUMBER + index}.m4s`);
+        lines.push(`#EXTINF:${duration.toFixed(5)},`, `segment_${FIRST_SEGMENT_NUMBER + index}.m4s`);
     });
     if (ended) {
         lines.push("#EXT-X-ENDLIST");
@@ -174,7 +179,7 @@ export function mapStatus(status) {
     }
 }
 /**
- * Uploads HomeKit Secure Video clips to the CMAF publishing point. The media is supplied by a {@link CMAFRecordingDelegate}\n * as raw fMP4 segments and is uploaded unchanged over HTTP/2 Interface 1 with the client
+ * Uploads HomeKit Secure Video clips to the CMAF publishing point. The media is supplied by a {@link CMAFRecordingDelegate}\n * as raw fMP4 segments and is optionally sealed before HTTP/2 upload with the client
  * certificate the controller manages.
  *
  * @group Camera Secure Video
@@ -214,7 +219,9 @@ export class CMAFIngest {
         };
         this.sessions.set(request.sessionId, session);
         // the session ends with the hub's stop command, which may arrive after the upload itself ended
-        this.upload(request, session).finally(() => {
+        this.upload(request, session).catch(() => {
+            this.context.reportError(request.sessionId, CMAFError.CONNECTION_FAILED, "CMAF transport setup failed");
+        }).finally(() => {
             session.finished = true;
             if (session.finalize) {
                 this.sessions.delete(request.sessionId);
@@ -238,14 +245,16 @@ export class CMAFIngest {
             this.context.reportError(cmafSessionId, CMAFError.INVALID_STATE);
             return;
         }
-        const clipKey = deriveClipKey(cameraKey.keyNumber, cameraKey.key);
+        const clipKey = process.env.HOMEKIT4K_CMAF_ENCRYPT === "0" ? undefined : deriveClipKey(cameraKey.keyNumber, cameraKey.key);
         const url = new URL(publishingPoint.url);
         const client = http2.connect(url.origin, {
             key: privateKey,
             cert: [toPem(clientCertificate), ...(ca ? [toPem(ca)] : [])].join(""),
             ca: publishingPoint.serverCACertificates.map(toPem),
         });
-        client.on("error", error => debug("http2 session error: %s", error.message));
+        client.on("error", () => debug("http2 session failed"));
+        const abort = () => client.destroy();
+        session.abort.signal.addEventListener("abort", abort, { once: true });
         // the ingest edge routes exactly session_<N>/index.m3u8, session_<N>/<track>/index.m3u8,
         // session_<N>/<track>/<track>.init and session_<N>/<track>/segment_<n>.m4s
         const base = trailingSlash(url.pathname) + `session_${cmafSessionId}/`;
@@ -259,52 +268,69 @@ export class CMAFIngest {
             if (first.done || first.value.type !== "init") {
                 throw new Error("delegate did not yield an init segment first");
             }
-            if (!(await this.putChecked(cmafSessionId, client, initPath, first.value.data, "video/mp4"))) {
+            const durations = [];
+            let order = 0;
+            const upload = async (kind, path, data, mime, duration) => {
+                const details = { kind, order: ++order, bytes: data.length, session: String(cmafSessionId), encrypted: !!clipKey,
+                    ...(duration === undefined ? {} : { duration }) };
+                let result;
+                try {
+                    result = await put(client, path + url.search, data, mime, duration);
+                }
+                catch (error) {
+                    this.context.diagnostic?.("cmaf-put", { ...details, status: 0, error: "transport failed" });
+                    throw error;
+                }
+                this.context.diagnostic?.("cmaf-put", { ...details, status: result.status, error: result.status >= 300 ? result.body : "" });
+                if (result.status >= 200 && result.status < 300)
+                    return true;
+                this.context.reportError(cmafSessionId, mapStatus(result.status), `PUT ${kind}: HTTP ${result.status} ${result.body}`);
+                return false;
+            };
+            const playlistPath = `${base}${TRACK_NAME}/index.m3u8`;
+            const mediaPlaylist = (ended) => upload("media", playlistPath, Buffer.from(buildMediaPlaylist(clipKey, durations, ended)), PLAYLIST_CONTENT_TYPE);
+            const master = buildMultivariantPlaylist(clipKey, first.value.startedAt ?? ntpToDate(request.start), this.context.sensorUUID, first.value.media ?? this.context.media);
+            const seal = (data) => clipKey ? sealSegment(clipKey, data) : data;
+            if (!await upload("master", base + "index.m3u8", Buffer.from(master), PLAYLIST_CONTENT_TYPE)
+                || !await mediaPlaylist(false)
+                || !await upload("init", initPath, seal(first.value.data), "video/mp4"))
                 return;
-            }
             let finished = false;
             for await (const segment of clip) {
                 if (segment.type !== "media") {
                     continue;
                 }
                 const segmentPath = `${base}${TRACK_NAME}/segment_${FIRST_SEGMENT_NUMBER + index}.m4s`;
-                if (!(await this.putChecked(cmafSessionId, client, segmentPath, segment.data, "video/iso.segment"))) {
+                const duration = segment.duration ?? SEGMENT_DURATION_SECONDS;
+                if (!Number.isFinite(duration) || duration <= 0)
+                    throw new Error("Invalid CMAF duration");
+                if (!await upload("segment", segmentPath, seal(segment.data), "video/iso.segment", duration)) {
                     return;
                 }
+                durations.push(duration);
                 index++;
                 finished = session.stopRequested || !!segment.last;
                 if (finished) {
                     break;
                 }
             }
+            if (!index || session.abort.signal.aborted)
+                throw new Error("Incomplete CMAF clip");
+            if (!await mediaPlaylist(true))
+                return;
             this.context.reportSessionStop(cmafSessionId);
             debug("session %s finished after %d segments", cmafSessionId, index);
         }
         catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = "CMAF stream or transport failed";
             debug("session %s failed: %s", cmafSessionId, message);
             this.context.reportError(cmafSessionId, CMAFError.CONNECTION_FAILED, message);
         }
         finally {
             await clip.return?.(undefined).catch(() => undefined);
+            session.abort.signal.removeEventListener("abort", abort);
             client.close();
         }
-    }
-    async putOptional(client, path, body, contentType, notes) {
-        const result = await put(client, path, body, contentType);
-        const note = `PUT ${path.slice(path.indexOf("session_"))} -> ${result.status}${result.body ? ` ${result.body}` : ""}`;
-        if (!notes.includes(note)) {
-            notes.push(note);
-        }
-    }
-    async putChecked(cmafSessionId, client, path, body, contentType) {
-        const result = await put(client, path, body, contentType);
-        if (result.status >= 200 && result.status < 300) {
-            return true;
-        }
-        const detail = `PUT ${path.slice(path.indexOf("session_"))} (${body.length} bytes) -> ${result.status} ${result.body}`.trim();
-        this.context.reportError(cmafSessionId, mapStatus(result.status), detail);
-        return false;
     }
 }
 //# sourceMappingURL=CMAFIngest.js.map

@@ -44,7 +44,7 @@ export class AudioRecordingInspector {
     }
     throw new Error('AUDIO_MISSING: no audio track');
   }
-  static inspectFragment(data: Buffer, init: AudioTrackInfo) {
+  static inspectFragment(data: Buffer, init: Pick<AudioTrackInfo, 'trackId' | 'timescale' | 'defaultDuration' | 'defaultSize'>) {
     const top = isoBoxes(data), moof = top.find(b => b.type === 'moof'), mdats = top.filter(b => b.type === 'mdat');
     if (!moof || !mdats.length) throw new Error('Missing media fragment boxes');
     const digest = createHash('sha256'); let count = 0, bytes = 0, duration = 0, decodeTime: number | undefined;

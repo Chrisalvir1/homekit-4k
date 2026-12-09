@@ -48,7 +48,8 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     private readonly audioCodec: 'aac' | 'opus' = 'aac',
     private readonly diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void,
     private readonly inputAudioCodec: CameraUiRtspAudioCodec = 'auto',
-    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string) {
+    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string,
+    private readonly allowSilentFallback = true) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; });
     void this.initSegment.catch(() => undefined);
   }
@@ -98,7 +99,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     this.diagnostic?.('ffmpeg-started', { pid: child.pid ?? -1, codec: this.codec, audio: this.audioCodec, silentAudioFallback });
-    const canFallback = !silentAudioFallback && this.audioEnabled;
+    const canFallback = this.allowSilentFallback && !silentAudioFallback && this.audioEnabled;
     const triggerFallback = (reason: 'audio-timeout' | 'input-closed') => {
       if (this.stopping || this.initResolved || this.child !== child) return false;
       if (this.fallbackTimer) { clearTimeout(this.fallbackTimer); this.fallbackTimer = undefined; }

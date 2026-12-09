@@ -69,3 +69,53 @@ test('HKSV3 CMAF delegate produces a native HEVC/Opus init and timed media throu
   } finally { await delegate.close(); }
   assert.deepEqual(errors, []);
 });
+
+test('pilot recording invokes FFmpeg with native hvc1 copy and mono Opus', { skip: process.platform === 'win32' }, async () => {
+  const temp = await temporary();
+  const binary = join(temp.root, 'probe');
+  await writeFile(binary, '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\n', { mode: 0o755 });
+  const session = new AudioOnlyFmp4Session({} as CameraDeviceSource, 'hevc', true, binary, 'fixture.mp4', 'opus');
+  try {
+    await session.startStream({});
+    await assert.rejects(session.initSegment);
+    const args = (await readFile(binary + '.args', 'utf8')).trimEnd().split('\n');
+    assert.deepEqual(args.slice(args.indexOf('-c:v'), args.indexOf('-c:v') + 4), ['-c:v', 'copy', '-tag:v', 'hvc1']);
+    assert.equal(args[args.indexOf('-c:a') + 1], 'libopus');
+    assert.equal(args[args.indexOf('-ac') + 1], '1');
+  } finally { await session.stop(); await temp.close(); }
+});
+
+test('audio enabled with an empty Opus track emits a coherent video-only CMAF clip', {
+  skip: !process.env.HK4K_FFMPEG || !process.env.HK4K_RECORDING_FIXTURE, timeout: 30_000,
+}, async () => {
+  const { isoBoxes, isoChild, isoChildren } = await import('../src/audio/IsoBmff.ts');
+  const source = {} as CameraDeviceSource;
+  const session = new AudioOnlyFmp4Session(source, 'hevc', true, process.env.HK4K_FFMPEG, process.env.HK4K_RECORDING_FIXTURE, 'opus');
+  const delegate = new HevcOpusCmafDelegate(source, () => {}, () => ({
+    initSegment: session.initSegment, startStream: options => session.startStream(options), stop: () => session.stop(),
+    async *streamBoxes(signal) {
+      for await (const fragment of session.streamBoxes(signal)) {
+        const moof = isoBoxes(fragment).find(box => box.type === 'moof')!;
+        const audio = isoChildren(fragment, moof, 'traf').find(box =>
+          fragment.readUInt32BE(isoChild(fragment, box, 'tfhd').body + 4) === 2)!;
+        for (const run of isoChildren(fragment, audio, 'trun')) fragment.writeUInt32BE(0, run.body + 4);
+        yield fragment;
+      }
+    },
+  }));
+  try {
+    delegate.updateRecordingActive(true, true);
+    const clip = delegate.streamClip({ cmafSessionId: 1n, command: { sessionId: 1n, command: 1 }, signal: new AbortController().signal });
+    const init = (await clip.next()).value!;
+    assert.equal(init.type, 'init');
+    assert.doesNotMatch(init.media!.codecs, /opus/i);
+    const moov = isoBoxes(init.data).find(box => box.type === 'moov')!;
+    assert.equal(isoChildren(init.data, moov, 'trak').length, 1);
+    assert.equal(isoChildren(init.data, isoChild(init.data, moov, 'mvex'), 'trex').length, 1);
+    const fragment = (await clip.next()).value!.data;
+    const moof = isoBoxes(fragment).find(box => box.type === 'moof')!;
+    assert.equal(isoChildren(fragment, moof, 'traf').length, 1);
+    assert.ok(Fmp4Inspector.inspectFragment(fragment, Fmp4Inspector.inspectInit(init.data)).accessUnitDigests.length);
+    await clip.return(undefined);
+  } finally { await delegate.close(); }
+});
