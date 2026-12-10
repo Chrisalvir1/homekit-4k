@@ -69,3 +69,13 @@ test('HKSV3 CMAF delegate produces a native HEVC/Opus init and timed media throu
   } finally { await delegate.close(); }
   assert.deepEqual(errors, []);
 });
+
+test('AudioOnlyFmp4Session supports H.264 hardware transcode options for tvOS 27.3 HDS compatibility', async () => {
+  const { resolveH264HardwareEncoder } = await import('../src/recording/AudioOnlyFmp4Session.ts');
+  const encoder = await resolveH264HardwareEncoder('/nonexistent/ffmpeg');
+  assert.equal(encoder, 'libx264');
+  const source = { generateRTSPUrl: () => 'rtsp://127.0.0.1:1/test' } as unknown as CameraDeviceSource;
+  const session = new AudioOnlyFmp4Session(source, 'hevc', true, '/nonexistent/ffmpeg', undefined, 'aac',
+    undefined, 'auto', undefined, undefined, { encoder: 'h264_videotoolbox', bitrateKbps: 2000, maxWidth: 1920, maxHeight: 1080, fps: 20, gopSeconds: 4 });
+  await assert.rejects(session.startStream({ fragDuration: 4_000_000 }));
+});

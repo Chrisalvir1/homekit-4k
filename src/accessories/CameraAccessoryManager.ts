@@ -35,7 +35,7 @@ import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hk
 import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingDelegate.ts';
 import { HapWebRtcDelegate } from '../hksv3/HapWebRtcDelegate.ts';
 import { OpusRtpTranscoder, resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
-import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
+import { AudioOnlyFmp4Session, resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
 import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
@@ -1126,22 +1126,37 @@ export class CameraAccessoryManager {
         process.env.HOMEKIT4K_DTLS13_CAMERA_ID === cameraId);
       const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
       const audioSource = this.host.cameraSource(cameraId, audioSourceId);
-      recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
-        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
+      const h264Substream = (await this.video.inspectCamera(cameraId, { refresh: false }).catch(() => []))
+        .find(item => item.sourceId !== high.sourceId && item.probeStatus === 'AVAILABLE' && item.codec?.value === 'H264');
+      const h264SubstreamSource = h264Substream ? this.host.cameraSource(cameraId, h264Substream.sourceId) : undefined;
+      const recordingInputOverride = gardenAudio || h264SubstreamSource ? undefined : directCameraRtspUrl;
+      const recordingFps = Math.min(30, Math.max(1, Math.round(high.inspection.fps?.value ?? 20)));
+      recordingDelegate = new CameraUiHdsRecordingDelegate(h264SubstreamSource ?? high.source, (stage, error) => this.diagnostics.logger.log({
+        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: h264Substream?.sourceId ?? high.sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
-          videoCodec: 'hevc',
+          videoCodec: 'h264',
+          normalizeTiming: true,
           inputAudioCodec: secureProfile.audioInputCodec,
           audioSource,
-          inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
+          inputOverride: recordingInputOverride,
           audioFilter,
-          sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+          sourceProvider: () => this.host.cameraSource(cameraId, h264Substream?.sourceId ?? high.sourceId) ?? h264SubstreamSource ?? high.source,
           audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
+          sessionFactory: (audioEnabled, inputOverride, sessionDiagnostic) => h264SubstreamSource
+            ? new AudioOnlyFmp4Session(this.host.cameraSource(cameraId, h264Substream!.sourceId) ?? h264SubstreamSource,
+              'h264', audioEnabled, undefined, inputOverride, 'aac', sessionDiagnostic, secureProfile!.audioInputCodec,
+              this.host.cameraSource(cameraId, audioSourceId) ?? audioSource, audioFilter)
+            : new AudioOnlyFmp4Session(this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+              'hevc', audioEnabled, undefined, inputOverride, 'aac', sessionDiagnostic, secureProfile!.audioInputCodec,
+              this.host.cameraSource(cameraId, audioSourceId) ?? audioSource, audioFilter,
+              { bitrateKbps: 2_000, maxWidth: 1920, maxHeight: 1080, fps: recordingFps, gopSeconds: 4 }),
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
-      this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
-        message: 'Direct CMAF ingest is disabled after Apple rejected its init segment; HEVC recording uses the Camera.UI FMP4 HDS path',
-        errorCode: 'HKSV3_CMAF_UNVERIFIED' });
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage: 'recording-route', cameraId,
+        sourceId: h264Substream?.sourceId ?? high.sourceId,
+        message: h264SubstreamSource ? 'HEVC live passthrough; HDS recording uses H.264 substream copy' : 'HEVC live passthrough; HDS recording uses H.264 encoder for tvOS 27.3 compatibility',
+        details: { route: h264SubstreamSource ? 'h264-substream-copy' : 'hevc-to-h264-hw', videoCodec: 'h264' } });
       const measuredHevcTop: [number, number, number] = [
         high.inspection.width!.value,
         high.inspection.height!.value,

@@ -3,8 +3,10 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.1** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.2** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
+
+**Novedades de v0.8.2.** Compatibilidad de grabación HKSV en `tvOS 27.3 RC` para cámaras `HKSV3_LOCAL_HEVC`: el stream en vivo (WebRTC y Multi-Tier RTP) se mantiene en **HEVC passthrough**, mientras la grabación HDS entrega **H.264** (usando substream H.264 en passthrough cuando está disponible o `h264_videotoolbox` por hardware en macOS Apple Silicon / `libx264` como respaldo), conservando emparejamientos y clips anteriores sin Reset Pairing. Consulta el [Changelog](CHANGELOG.md) y las [notas de v0.8.2](docs/RELEASE_NOTES_0.8.2.md).
 
 **Novedades de v0.8.1.** Actualización de dependencias (`werift 0.29.3`, `@camera.ui/sdk 1.5.2`, `@camera.ui/cli 0.2.3`, `mqtt 5.17.0`, `@types/node 26.6.11`, `eslint 10.16.0` y `typescript 6.0.3`) manteniendo intactas todas las rutas de streaming, grabación HKSV, Talkback HEVC y MQTT de `v0.8.0`. Consulta el [Changelog](CHANGELOG.md) y las [notas de v0.8.1](docs/RELEASE_NOTES_0.8.1.md).
 

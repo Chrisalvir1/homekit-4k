@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.2] — Grabación HDS H.264 para cámaras HEVC en tvOS 27.3 RC
+
+- **Live HEVC passthrough intacto:** las cámaras `HKSV3_LOCAL_HEVC` conservan WebRTC y Multi-Tier RTP en HEVC passthrough sin transcodificación.
+- **Grabación HDS compatible con `tvOS 27.3 RC`:**
+  - Si la cámara expone un substream H.264 disponible en Camera.UI, la grabación HDS lo reutiliza con `-c:v copy` (0% transcodificación).
+  - Si todas las fuentes de la cámara son HEVC, `AudioOnlyFmp4Session` codifica únicamente la ruta HDS a H.264 (`avc1`, máx. `1920x1080`, GOP 4 s) mediante **`h264_videotoolbox`** en macOS Apple Silicon (con respaldo automático `libx264`).
+- **Cero pérdida de datos ni Reset Pairing:** mantiene intactos los emparejamientos HAP, identidades, `accessories/config.json` y clips previos en iCloud. Consulta las [notas de v0.8.2](docs/RELEASE_NOTES_0.8.2.md).
+
 ## [0.8.1] — Actualización de dependencias
 
 - **Actualización de dependencias (canal `latest`):**
