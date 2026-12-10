@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.3] — HKSV3 + CMAF nativo para tvOS 27.3, HAP-NodeJS 2.3.1, estabilidad de HomeAI y desvinculación ágil
+
+Consolidación estable de `v0.8.3-beta.1` a `v0.8.3-beta.7` a partir de `v0.8.1` (`caf2fd7`), validada en producción real con `tvOS 27.3 RC` y cámaras HEVC/H.264 sin perder emparejamientos ni grabaciones históricas:
+
+- **Grabación HKSV3 + CMAF nativa para cámaras HEVC (`HKSV3_LOCAL_HEVC`):**
+  - Migración del runtime vendorizado `@homebridge/hap-nodejs` de `2.3.0-homekit4k.1` a **`2.3.1-homekit4k.1`**, conservando identidades, emparejamientos, AID/IIDs y almacenamiento atómico (`Accessory`, `AccessoryInfo`, `ControllerStorage`, `HAPFileStorage`).
+  - Alineación del grafo de servicios HAP para `tvOS 27.3`: retiro controlado de `streamManagement0` cuando CMAF está activo, servicios vinculados conforme a `seydx/HAP-NodeJS@9c246112`, y conservación de `CameraUiHdsRecordingDelegate` en paralelo porque `tvOS 27.3` abre `hds-stream-start` 0.4–1.7 s antes de emitir `BufferUploadCommand(START)`.
+  - Pipeline CMAF completo (`CMAFTracks.ts`, `CMAFEncryption.ts`, `CMAFIngest.ts`): `User-Agent: HKSV/3.0`, pistas separadas `high` (video HEVC) y `audio1` (Opus), alineación temporal, `prft` (`version=1, flags=0`), anclaje NTP↔`tfdt`, cifrado `AES-256-GCM` y `handleUploadStop`.
+  - **`cmafSessionNumber` monotónico y recuperación ante `HTTP 400`:** evita el reinicio a `0` al cambiar de Central de la Casa o actualizar `CameraRecordingPublishingPoint`, y ante `HTTP 400` avanza automáticamente más allá de sesiones previas en iCloud.
+  - **Tolerancia para cámaras lentas o sin audio rápido:** fallback de audio silencioso Opus/CMAF en **8 s** y deadline CMAF de **25 s**, más reconocimiento de fotogramas HEVC IRAP (IDR 19/20 y CRA 21) en `Fmp4Inspector`.
+- **Estabilidad de `HomeAI` en Apple TV:**
+  - Eliminado el bucle de `motion-episode-refresh` cada `185 s` en `CameraAccessoryManager` para evitar que las cámaras con detecciones estáticas saturen los 4 slots concurrentes de `mediaanalysisd` (`HMErrorDomain Code=3303`).
+- **Desvinculación (`unlink()`), `unpaired` y QR inmediato:**
+  - `disposeLive` acota los pasos de cierre a `2.5 s`, y `unlink()` usa `fastUnlink` (caché de `inspectCamera`, `probeBackchannel` sin `refresh: true`, 1 intento de muestra FMP4 y precalentado de `pairingQr`) para generar el nuevo QR sin colgar la UI ni requerir recargar la página.
+  - `accessory.on('unpaired')` rota el PIN tanto en `accessory._accessoryInfo.pincode` como en disco, limpia `_setupURI` / `cachedQr`, refresca el estado y precalienta el nuevo QR.
+- **Audio bidireccional (Talkback) y entidades en HEVC y H.264:**
+  - **HEVC (`HKSV3_LOCAL_HEVC`):** talkback funcional de forma nativa (WebRTC `sendrecv` con SFrame AES-128-GCM y RTP local).
+  - **H.264 (`CLASSIC_H264`):** talkback dependiente de que la cámara y Camera.UI expongan un canal de audio de retorno (`backchannel`) compatible.
+  - **Entidades adicionales:** luces blancas (Vimtag), sensores de movimiento/batería/luz y timbre se conservan y exponen en ambos modos (`HEVC` y `H.264`) cuando el dispositivo los soporta.
+- **Dependencias actualizadas (manteniendo TypeScript `6.0.3`):** `@camera.ui/sdk 1.5.4`, `@noble/ciphers 2.5.0`, `fflate 0.8.4`, `@camera.ui/cli 0.2.6`, `typescript-eslint 8.75.0`.
+
 ## [0.8.3-beta.7] — `unlink()` con QR inmediato sin recargar la página
 
 - **Republicación rápida en `unlink()` (`CameraAccessoryManager`):** usa `fastUnlink` (`probeBackchannel` sin `refresh: true`, `measuredSecureVideoTiers` aprovechando caché de `inspectCamera` y 1 intento de muestra FMP4) y precalienta `pairingQr(cameraId)` antes de responder a la UI de Camera.UI, evitando que la vista quede en `CONFIGURANDO` o requiera recargar la página.

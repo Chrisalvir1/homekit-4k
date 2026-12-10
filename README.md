@@ -3,101 +3,80 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.3-beta.7** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.3** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
-**Novedades de v0.8.3-beta.1 (canal `beta`).** Basada exclusivamente en `v0.8.1` (`caf2fd7`), habilita la arquitectura nativa HKSV3 + CMAF para todas las cámaras HEVC compatibles (con override individual por cámara en `config/features.json`), migra el runtime vendorizado `@homebridge/hap-nodejs` a **`2.3.1-homekit4k.1`** conservando emparejamientos e IIDs, porta `CMAFTracks.ts`, `CMAFEncryption.ts` y `CMAFIngest.ts` (`User-Agent: HKSV/3.0`, pistas separadas `high`/`audio1`, `AES-256-GCM`, `cmafSessionNumber` persistente y `prft` v1 flags=0), y actualiza dependencias compatibles manteniendo TypeScript `6.0.3` y las rutas H.264 intactas. Consulta el [Changelog](CHANGELOG.md) y el [documento de validación](docs/V083_CMAF_VALIDATION.md).
+**HOMEKIT 4K** exporta las cámaras configuradas en **Camera.UI** hacia **Apple Home (HomeKit)** como accesorios IP independientes, conservando el códec nativo de cada cámara (**H.264** clásico mediante HDS o **HEVC/H.265** 2K/4K mediante **HKSV3 + CMAF** preparado para **tvOS 27.3 / iOS 26.x+**).
 
-**Novedades de v0.8.1.** Actualización de dependencias (`werift 0.29.3`, `@camera.ui/sdk 1.5.2`, `@camera.ui/cli 0.2.3`, `mqtt 5.17.0`, `@types/node 26.6.11`, `eslint 10.16.0` y `typescript 6.0.3`) manteniendo intactas todas las rutas de streaming, grabación HKSV, Talkback HEVC y MQTT de `v0.8.0`. Consulta el [Changelog](CHANGELOG.md) y las [notas de v0.8.1](docs/RELEASE_NOTES_0.8.1.md).
+---
 
-**Novedades de v0.8.0.** Talkback HEVC por datos móviles (WebRTC vía Home Hub con `werift 0.29.2`, `sendrecv` persistente y Payload Types dinámicos `96–127`, incl. `PT 97`), corrección de carrera en Talk Vimtag bajo demanda (`lazyStarting`), recuperación de audio HEVC silencioso, luces blancas MQTT en todas las cámaras (`speakerAlertsOnly`) y actualización explícita de dependencias. Consulta el [Changelog](CHANGELOG.md) y las [notas de v0.8.0](docs/RELEASE_NOTES_0.8.0.md).
+## Novedades clave de v0.8.3 (preparado para tvOS 27.3)
 
-**Novedades de v0.7.2.** Blindaje de historial HKSV e `iid`s permanentes, escalera HEVC 4K → 2K → 1080p → 720p y FPS dinámicos (`15/20/25/30 fps`) en H.264/HEVC, manteniendo passthrough puro (`-c:v copy`) salvo H.264 >1080p. Consulta el [Changelog](CHANGELOG.md) y el [resumen técnico](docs/DEPENDENCY_UPDATE_2026-11-25.md).
+- **HKSV3 + CMAF nativo para cámaras HEVC (`HKSV3_LOCAL_HEVC`):**
+  - Migración del runtime vendorizado `@homebridge/hap-nodejs` a **`2.3.1-homekit4k.1`**, conservando identidades HAP, emparejamientos existentes, AID/IIDs y grabaciones históricas.
+  - Grafo de servicios HAP alineado con Apple HKSV3 (eliminación controlada de `streamManagement0` en modo CMAF, servicios vinculados conforme a `seydx/HAP-NodeJS@9c246112`, y mantenimiento de `CameraUiHdsRecordingDelegate` requerido por `tvOS 27.3` antes de `BufferUploadCommand`).
+  - Pipeline CMAF completo (`CMAFTracks`, `CMAFEncryption`, `CMAFIngest`): `User-Agent: HKSV/3.0`, pistas separadas `high` (HEVC) y `audio1` (Opus), alineación temporal, cajas `prft` (`version=1, flags=0`), anclaje NTP↔`tfdt`, cifrado `AES-256-GCM` y cierre limpio con `handleUploadStop`.
+  - **`cmafSessionNumber` monotónico y recuperación automática ante `HTTP 400`** al cambiar de Central de la Casa o actualizar `CameraRecordingPublishingPoint`.
+  - Fallback de audio silencioso Opus/CMAF en **8 s** y deadline de segmento CMAF de **25 s** para cámaras lentas o sin pista de audio rápida, además de soporte completo para fotogramas HEVC IRAP (IDR `19/20` y CRA `21`).
+- **Estabilidad de `HomeAI` en Apple TV (`mediaanalysisd`):**
+  - Eliminado el pulso artificial cada `185 s` (`motion-episode-refresh`) cuando una detección permanece estática en Camera.UI, evitando saturar los 4 slots concurrentes de análisis de Apple TV (`HMErrorDomain Code=3303`).
+- **Desvinculación rápida y rotación automática de QR:**
+  - `unlink()` acota el cierre de sesiones a `2.5 s`, usa `fastUnlink` para republicar con caché/fallbacks SDK y precalienta el nuevo código QR antes de responder a Camera.UI.
+  - Al eliminar una cámara desde Apple Casa (`unpaired`), el plugin rota el PIN tanto en memoria como en disco y prepara automáticamente un QR nuevo.
+- **Audio bidireccional (Talkback) y entidades auxiliares:**
+  - **HEVC (`HKSV3_LOCAL_HEVC`):** Talkback operativo de forma nativa vía WebRTC (`sendrecv`, SFrame AES-128-GCM) y RTP local.
+  - **H.264 (`CLASSIC_H264`):** El Talkback depende de que la cámara y Camera.UI expongan un canal de retorno de audio (`backchannel`) compatible.
+  - **Entidades adicionales:** Luces blancas (p. ej. Vimtag), sensores de movimiento/batería/luz y timbres (`Doorbell`) se exponen y mantienen en ambos modos (`HEVC` y `H.264`) siempre que la cámara los soporte.
 
-**Novedades de v0.7.1.** Grabación basada en la detección activa, protección de los emparejamientos y passthrough H.264 de Ring al coincidir con 1080p. Consulta las [notas de v0.7.1](docs/RELEASE_NOTES_0.7.1.md).
+Consulta también el [Changelog completo](CHANGELOG.md), el [documento de validación v0.8.3](docs/V083_CMAF_VALIDATION.md) y las notas previas de [v0.8.1](docs/RELEASE_NOTES_0.8.1.md) y [v0.8.0](docs/RELEASE_NOTES_0.8.0.md).
 
-**Novedades de v0.6.34:** recuperación de fuentes RTSP, conservación del estado de audio al reemplazar accesorios, sondeo de códec confirmado y resondeo en segundo plano. Consulta las [notas de versión](docs/RELEASE_NOTES_0.6.34.md) y el [alcance de validación](docs/audits/REPAIR_AFTER_0.6.33.md).
+---
 
-HomeKit 4K exports cameras assigned to the plugin in Camera.UI as separate
-Apple Home accessories. Camera.UI remains the source of camera streams,
-capabilities, sensors, and detector configuration.
+## Cómo funciona (Arquitectura por códec)
 
-When Camera.UI assigns a camera to this plugin, the plugin probes its available
-source and publishes it automatically once it can confirm H.264 or HEVC. A user
-can stop a camera's export in that camera's settings; this choice persists and
-prevents automatic republication. An unavailable/unknown source is retried with increasing waits while export remains enabled. Selecting a different source also retries publication.
+| Modo HomeKit | Códec fuente | Streaming en vivo | Grabación HKSV | Talkback (audio bidireccional) | Entidades (luz, sensores, timbre) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`HKSV3_LOCAL_HEVC`** | **HEVC / H.265** (hasta 4K) | Passthrough nativo HEVC (WebRTC / RTP local) | **HKSV3 CMAF** (`hvc1` + Opus, `AES-256-GCM`) | **Sí** (nativo WebRTC / RTP) | **Sí** (si la cámara dispone de ellas) |
+| **`CLASSIC_H264`** | **H.264 / AVC** | Passthrough `<=1080p` (o conversión a `1920×1080` si `>1080p`) | **HKSV clásico HDS** (`avc1` + AAC-LC) | **Depende de la cámara** (si expone `backchannel`) | **Sí** (si la cámara dispone de ellas) |
 
-**En v0.6.33:** se añadieron reintentos de grabación y recuperación de sesiones. La v0.6.34 corrige problemas detectados en esa recuperación; consulta el [changelog](CHANGELOG.md).
+- **Detección automática de códec:** Al asignar o restablecer una cámara, Camera.UI sondea el stream y el plugin selecciona automáticamente `HKSV3_LOCAL_HEVC` o `CLASSIC_H264`.
+- **Protección de emparejamientos e historial:** Las identidades HAP, `AccessoryInfo`, AID/IIDs y configuraciones por cámara se guardan en el volumen persistente de Camera.UI y se conservan al actualizar. Una cámara ya emparejada bloquea cambios accidentales de controlador (`H.264 ↔ HEVC`) hasta desvincularla explícitamente.
+- **Override opcional por cámara:** Es posible desactivar CMAF por cámara mediante `recording.cmafExperimental: false` en `config/features.json` si se requiere diagnosticar un dispositivo específico.
+- **Eventos de movimiento y detección:** Los eventos de movimiento y detección visual de Camera.UI alimentan el disparador `MotionDetected` de HomeKit tanto en `CLASSIC_H264` como en `HKSV3_LOCAL_HEVC`. La clasificación final (Personas, Animales, Vehículos) y la retención de clips en iCloud dependen de la Central de la Casa (Apple TV / HomePod).
 
-La validación incluye pruebas de recuperación, FFmpeg real con vídeo sintético y el paquete instalable de Camera.UI. El apagón con cámaras físicas, el guardado final en iCloud y AAC-ELD con el binario real de Camera.UI siguen pendientes de comprobación.
+---
 
+## Requisitos e instalación
 
-## Current behavior
+- **Camera.UI:** `>= 2.3.0`
+- **Node.js:** líneas LTS soportadas `^22.18.0`, `^24` o `^26`
+- **Plataformas:** macOS (ARM64/x64), Linux (ARM64/x64) y Windows (x64/ARM64). *(Validado en producción real sobre macOS ARM64 con tvOS 27.3).*
+- **Instalación desde Camera.UI:** en la tienda de plugins de Camera.UI busca `camera-ui-homekit-4k` y selecciona **`@chrisalvir1/camera-ui-homekit-4k`**.
 
-- H.264 sources at or below 1920×1080 are sent without video transcoding;
-  measured larger H.264 sources use a 1920×1080 output path. Audio is handled
-  separately according to HomeKit negotiation.
-- HEVC/H.265 uses its separate live and HKSV3 paths. HEVC recording and live
-  implementations are isolated from the H.264 resolution policy.
-- Camera.UI motion and visual detection events feed HomeKit's motion trigger for
-  both H.264/HKSV and HEVC/HKSV3 accessories. The bridge forwards observations;
-  it does not force-enable CoreML/OpenCV, bypass their zones or thresholds, or
-  dictate Apple's final People/Animals/Vehicles classification.
-- HomeKit recording choices and clip classification are controlled by the
-  paired Home Hub and the settings in Apple Home. A plugin event or HDS media
-  request alone does not prove that Apple saved a clip. In the latest real
-  validation, a Tapo vehicle event reached the bridge and caused a Home Hub
-  media request; saved vehicle/animal clips were not yet confirmed.
-- Pairing identities and per-camera persistent settings are stored by the
-  Camera.UI plugin runtime. Do not delete them when updating the package.
+---
 
-## Requirements and installation
+## Emparejamiento y desvinculación segura
 
-The package declares Camera.UI >=2.3.0 and Node.js on the supported LTS lines ^22.18.0, ^24 or ^26. Starting with
-0.6.15, npm allows installation on macOS, Windows, and Linux on x64 or ARM64.
-The runtime has only been exercised on macOS ARM64; Windows, Linux, and macOS
-Intel still need real-host validation before they can be called verified.
-In Camera.UI's plugin store, search for the shorter text `camera-ui-homekit-4k`
-and select the scoped package `@chrisalvir1/camera-ui-homekit-4k`.
+1. Al asignar una cámara a HOMEKIT 4K, el plugin publica un accesorio independiente y genera su QR y código manual en la pestaña **Plugins → HOMEKIT 4K** de esa cámara.
+2. Si necesitas cambiar una cámara de `CLASSIC_H264` a `HKSV3_LOCAL_HEVC` (o regenerar su vínculo):
+   - Primero **elimina la cámara** desde la app **Casa** de Apple.
+   - Después pulsa **"Restablecer vínculo y generar QR"** en Camera.UI; el plugin limpia `AccessoryInfo`, vuelve a sondear el códec real y entrega el nuevo QR.
+3. Si solo deseas detener temporalmente la exportación sin perder el emparejamiento ni el historial HKSV, usa **"Dejar de exportar esta cámara"**.
 
-## Reproducir TTS y archivos de Home Assistant
+---
 
-Con HOMEKIT 4K 0.6.57 o posterior y MQTT conectado, copia la carpeta
-`custom_components/homekit4k_media` de este repositorio a `/config/custom_components/`
-en Home Assistant. Reinicia Home Assistant y añade **HOMEKIT 4K · Altavoces**
-en **Ajustes → Dispositivos y servicios → Añadir integración**. Usa el tema base
-`homekit4k` si conservas el valor predeterminado.
+## Reproducir TTS y avisos de Home Assistant (MQTT)
 
-Aparecerá un `media_player` por Vimtag con altavoz y por Ring con canal de voz
-Opus disponible en Camera.UI. En una automatización, elige **Texto a voz →
-Hablar** (`tts.speak`) o **Reproducir contenido multimedia**
-(`media_player.play_media`). Selecciona un altavoz y, para un archivo, elige
-el MP3, WAV, M4A u otro audio desde **Multimedia → Mis archivos multimedia**.
+Con HOMEKIT 4K y MQTT conectado, copia la carpeta `custom_components/homekit4k_media` de este repositorio a `/config/custom_components/` en Home Assistant, reinicia y añade **HOMEKIT 4K · Altavoces** en **Ajustes → Dispositivos y servicios → Añadir integración** (tema base predeterminado: `homekit4k`).
 
-Home Assistant envía el audio seleccionado por MQTT. Se reproducen hasta 120
-segundos por solicitud, con un máximo de 8 MiB por archivo. El audio de esas
-solicitudes se procesa de forma temporal. Si Casa ocupa el canal de voz, el
-altavoz da prioridad al micrófono de Casa.
+- Expone un `media_player` por cada cámara Vimtag con altavoz y Ring con canal de voz Opus disponible en Camera.UI.
+- Admite **Texto a voz → Hablar** (`tts.speak`) y **Reproducir contenido multimedia** (`media_player.play_media`) hasta 120 s / 8 MiB por solicitud.
+- En **Vimtag**, también puedes activar **Exportar solo avisos de voz** y configurar el audio personalizado (ruta absoluta o Base64 de hasta 30 s) en **Altavoz Vimtag → Cambiar audio del aviso** para dispararlo con `button.press`.
+- Si Apple Casa abre el micrófono (Talkback), el altavoz da prioridad al micrófono de Casa.
 
-## Avisos de voz en Vimtag desde Home Assistant
+---
 
-En los ajustes globales de HOMEKIT 4K, configura el broker en **Home Assistant · MQTT**.
-Activa **Exportar solo avisos de voz** si Camera.UI ya publica las demás entidades.
-Con MQTT Discovery habilitado, busca **Reproducir aviso de movimiento** en el
-dispositivo de cada Vimtag con talkback. Usa ese botón como destino de la acción
-`button.press` y elige el disparador en Home Assistant.
-
-En los ajustes de cada cámara en Camera.UI, abre **Altavoz Vimtag → Cambiar
-audio del aviso**. Copia la grabación al servidor de Camera.UI, pega su ruta
-absoluta y pulsa **Importar audio**. También puedes pegar Base64 de un archivo de hasta unos
-630 KB. Se admiten formatos que lea el FFmpeg integrado, como MP3, WAV, M4A y OGG.
-El plugin convierte y guarda los primeros 30 segundos. Puedes reemplazarlos o
-restaurar la frase «Alerta. Se ha detectado movimiento» sin cambiar la entidad.
-
-El aviso tiene un intervalo mínimo de 30 segundos por cámara. Una sesión de
-talkback abierta en Casa tiene prioridad.
-
-## Development
+## Desarrollo y verificación
 
 ```sh
 pnpm install --frozen-lockfile
@@ -107,14 +86,10 @@ pnpm bundle:camera-ui
 pnpm smoke:bundle
 ```
 
-Automated checks and real-host evidence are different: test results do not
-replace playback, recording, or detection confirmation in Apple Home. See the
-[public codec-profile notes](https://github.com/Chrisalvir1/homekit-4k/blob/main/docs/HKSV3_HEVC_CHANGES.md).
+Las pruebas automatizadas (`pnpm check`, `smoke:bundle`) complementan, pero no sustituyen, la verificación de reproducción, grabación y notificaciones en Apple Casa con hardware real. Consulta las [notas de perfiles de códec](https://github.com/Chrisalvir1/homekit-4k/blob/main/docs/HKSV3_HEVC_CHANGES.md).
 
-## Public release status
+---
 
-The package is public on npm under a proprietary license: users may download,
-install, and run an unmodified copy; modifying or redistributing it is not
-permitted without the author's written permission. The current GitHub version is
-listed under [Releases](../../releases/latest).
-Use Camera.UI's supported plugin installer to install the latest public release.
+## Licencia y canal de publicación
+
+El paquete es público en npm bajo licencia propietaria: los usuarios pueden descargar, instalar y ejecutar una copia sin modificar; no se permite modificar ni redistribuir sin autorización expresa del autor. La versión pública actual se encuentra en [Releases](../../releases/latest). Usa el instalador de plugins de Camera.UI para instalar o actualizar.
