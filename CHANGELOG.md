@@ -15,6 +15,10 @@ Consolidación estable de `v0.8.3-beta.1` a `v0.8.3-beta.7` a partir de `v0.8.1`
 - **Desvinculación (`unlink()`), `unpaired` y QR inmediato:**
   - `disposeLive` acota los pasos de cierre a `2.5 s`, y `unlink()` usa `fastUnlink` (caché de `inspectCamera`, `probeBackchannel` sin `refresh: true`, 1 intento de muestra FMP4 y precalentado de `pairingQr`) para generar el nuevo QR sin colgar la UI ni requerir recargar la página.
   - `accessory.on('unpaired')` rota el PIN tanto en `accessory._accessoryInfo.pincode` como en disco, limpia `_setupURI` / `cachedQr`, refresca el estado y precalienta el nuevo QR.
+- **Política de CERO transcodificación de video y eficiencia en CPU:**
+  - **HEVC (`HKSV3_LOCAL_HEVC`):** passthrough puro (`-c:v copy`) hasta 4K en vivo y en grabación HKSV3 CMAF.
+  - **H.264 (`CLASSIC_H264`):** passthrough puro hasta `1920×1080`; únicamente transcodifica a `1080p` si la fuente H.264 supera `1080p` (p. ej. 2K). Se recomienda bajar las cámaras H.264 2K a `1080p` o cambiarlas a **HEVC 2K/4K** si lo soportan.
+  - Al evitar recodificación de video, el consumo de CPU se mantiene bajo sin saturar el procesador (incluso con múltiples cámaras simultáneas en Apple Silicon como Mac mini M4).
 - **Audio bidireccional (Talkback) y entidades en HEVC y H.264:**
   - **HEVC (`HKSV3_LOCAL_HEVC`):** talkback funcional de forma nativa (WebRTC `sendrecv` con SFrame AES-128-GCM y RTP local).
   - **H.264 (`CLASSIC_H264`):** talkback dependiente de que la cámara y Camera.UI expongan un canal de audio de retorno (`backchannel`) compatible.

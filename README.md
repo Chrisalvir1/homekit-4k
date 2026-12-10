@@ -36,9 +36,13 @@ Consulta también el [Changelog completo](CHANGELOG.md), el [documento de valida
 
 | Modo HomeKit | Códec fuente | Streaming en vivo | Grabación HKSV | Talkback (audio bidireccional) | Entidades (luz, sensores, timbre) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`HKSV3_LOCAL_HEVC`** | **HEVC / H.265** (hasta 4K) | Passthrough nativo HEVC (WebRTC / RTP local) | **HKSV3 CMAF** (`hvc1` + Opus, `AES-256-GCM`) | **Sí** (nativo WebRTC / RTP) | **Sí** (si la cámara dispone de ellas) |
-| **`CLASSIC_H264`** | **H.264 / AVC** | Passthrough `<=1080p` (o conversión a `1920×1080` si `>1080p`) | **HKSV clásico HDS** (`avc1` + AAC-LC) | **Depende de la cámara** (si expone `backchannel`) | **Sí** (si la cámara dispone de ellas) |
+| **`HKSV3_LOCAL_HEVC`** | **HEVC / H.265** (hasta 4K) | **Passthrough puro** (`-c:v copy`, cero transcodificación) | **HKSV3 CMAF** (`hvc1` + Opus, `AES-256-GCM`, cero transcodificación) | **Sí** (nativo WebRTC / RTP) | **Sí** (si la cámara dispone de ellas) |
+| **`CLASSIC_H264`** | **H.264 / AVC** | **Passthrough** `<=1080p`; **transcodifica a `1920×1080`** si es `>1080p` (ej. 2K) | **HKSV clásico HDS** (`avc1` + AAC-LC) | **Depende de la cámara** (si expone `backchannel`) | **Sí** (si la cámara dispone de ellas) |
 
+- **Política de CERO transcodificación y recomendación de códec:**
+  - **HEVC / H.265:** es **100 % passthrough** tanto en vivo como en grabación HKSV3 (2K/4K nativos sin recodificar video).
+  - **H.264:** es **passthrough** hasta `1920×1080` (`1080p`). Si una cámara H.264 entrega más de `1080p` (por ejemplo `2K`), se transcodifica a `1920×1080`. **Recomendación:** si la cámara solo tiene H.264 y está en 2K, baja la calidad de su fuente a **1080p** para mantener passthrough puro; y si la cámara soporta **HEVC/H.265**, selecciona **HEVC a 2K/4K** para evitar cualquier transcodificación.
+- **Consumo mínimo de CPU (ej. Apple Silicon / Mac mini M4):** Al operar en passthrough sin recodificar video (únicamente remuxing fMP4/RTP y normalización ligera de audio), no lleva la CPU al máximo ni siquiera con más de una docena de cámaras activas en un Mac mini con Apple Silicon (como M4), evitando cuellos de botella frente a soluciones que transcodifican cada stream.
 - **Detección automática de códec:** Al asignar o restablecer una cámara, Camera.UI sondea el stream y el plugin selecciona automáticamente `HKSV3_LOCAL_HEVC` o `CLASSIC_H264`.
 - **Protección de emparejamientos e historial:** Las identidades HAP, `AccessoryInfo`, AID/IIDs y configuraciones por cámara se guardan en el volumen persistente de Camera.UI y se conservan al actualizar. Una cámara ya emparejada bloquea cambios accidentales de controlador (`H.264 ↔ HEVC`) hasta desvincularla explícitamente.
 - **Override opcional por cámara:** Es posible desactivar CMAF por cámara mediante `recording.cmafExperimental: false` en `config/features.json` si se requiere diagnosticar un dispositivo específico.
