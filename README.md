@@ -12,6 +12,11 @@
 
 ## Novedades clave de v0.8.3 (preparado para tvOS 27.3)
 
+- **Política de CERO transcodificación de video y eficiencia en CPU:**
+  - **HEVC (`HKSV3_LOCAL_HEVC`):** passthrough puro (`-c:v copy`) hasta 4K en vivo y en grabación HKSV3 CMAF.
+  - **H.264 (`CLASSIC_H264`):** passthrough puro hasta `1920×1080`; únicamente transcodifica a `1080p` si la fuente H.264 supera `1080p` (p. ej. 2K). Se recomienda bajar las cámaras H.264 2K a `1080p` o cambiarlas a **HEVC 2K/4K** si lo soportan.
+  - Al evitar recodificación de video, el consumo de CPU se mantiene bajo sin saturar el procesador (incluso con múltiples cámaras simultáneas en Apple Silicon como Mac mini M4).
+
 - **HKSV3 + CMAF nativo para cámaras HEVC (`HKSV3_LOCAL_HEVC`):**
   - Migración del runtime vendorizado `@homebridge/hap-nodejs` a **`2.3.1-homekit4k.1`**, conservando identidades HAP, emparejamientos existentes, AID/IIDs y grabaciones históricas.
   - Grafo de servicios HAP alineado con Apple HKSV3 (eliminación controlada de `streamManagement0` en modo CMAF, servicios vinculados conforme a `seydx/HAP-NodeJS@9c246112`, y mantenimiento de `CameraUiHdsRecordingDelegate` requerido por `tvOS 27.3` antes de `BufferUploadCommand`).
