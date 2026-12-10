@@ -112,10 +112,10 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       return true;
     };
     if (canFallback) {
-      // Fallback silencioso a 40s: la cámara tarda ~13s en emitir su primer keyframe con audio AAC.
-      // El timer anterior de 12s mataba FFmpeg ANTES de que llegara el audio real, produciendo
-      // grabaciones completamente mudas con anullsrc. 40s da margen suficiente.
-      this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, 40_000);
+      // Fallback silencioso: 8s en Opus/CMAF (para entrar dentro del deadline de 25s del upload)
+      // y 40s en HDS/AAC donde las cámaras lentas pueden tardar ~13s en emitir su primer keyframe.
+      const fallbackMs = this.audioCodec === 'opus' ? 8_000 : 40_000;
+      this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, fallbackMs);
       this.fallbackTimer.unref();
     }
     child.stderr?.on('data', (data: Buffer) => { if (this.child === child) this.stderr = (this.stderr + data.toString()).slice(-4096); });

@@ -233,7 +233,7 @@ async function deadline<T>(value: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted(); let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: (() => void) | undefined;
   try { return await Promise.race([value, new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('CMAF segment timeout')), 15_000);
+    timer = setTimeout(() => reject(new Error('CMAF segment timeout')), 25_000);
     abort = () => reject(new Error('CMAF upload aborted')); signal.addEventListener('abort', abort, { once: true });
   })]); } finally { if (timer) clearTimeout(timer); if (abort) signal.removeEventListener('abort', abort); }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.3-beta.4] — Eliminación de doble proceso HDS+CMAF y fix de timeout en Nooie/cámaras lentas
+
+- **Sin procesos FFmpeg HDS duplicados en modo CMAF (`CameraAccessoryManager`):** cuando `cmafEnabled` está activo, ya no se instancia `CameraUiHdsRecordingDelegate` en paralelo con `HevcOpusCmafDelegate` (evitando múltiples procesos FFmpeg HDS por minuto que saturaban RTSP en Cochera, Sala, Oficina, Gym y Recámara).
+- **Fix de `CMAF segment timeout` en Nooie y cámaras sin audio rápido (`AudioOnlyFmp4Session`, `HevcOpusCmafDelegate`):** el fallback a audio silencioso en modo Opus/CMAF baja de 40 s a **8 s** y el deadline de arranque/segmento CMAF sube de 15 s a **25 s**, evitando que el Apple TV reciba `error=11` repetidos.
+
 ## [0.8.3-beta.3] — `cmafSessionNumber` monotónico ante cambio de central/publishing point y recuperación HTTP 400
 
 - **Fix de colisión de sesión CMAF en `SecureVideoController`:** ya no reinicia `cmafSessionNumber` a `0` cuando la Central de la Casa cambia o actualiza `CameraRecordingPublishingPoint`, evitando que iCloud devuelva `HTTP 400` (`error=15`) al reutilizar rutas `session_<n>` existentes.
