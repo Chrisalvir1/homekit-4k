@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.3-beta.5] — Restaura `CameraUiHdsRecordingDelegate` requerido por tvOS 27.3 antes de `BufferUploadCommand`
+
+- **Fix crítico de regresión en `beta.4`:** restaura `CameraUiHdsRecordingDelegate` en `CameraAccessoryManager` (comprobado en logs reales: `tvOS 27.3 RC` abre `hds-stream-start` 0.4–1.7 s antes de emitir `BufferUploadCommand(START)`; sin ese stream el Apple TV no disparaba subidas CMAF).
+- **Mantiene los fixes de `beta.3` y `beta.4`:** `cmafSessionNumber` monotónico con recuperación automática ante `HTTP 400`, fallback de audio Opus/CMAF en 8 s y deadline de 25 s para Nooie.
+
 ## [0.8.3-beta.4] — Eliminación de doble proceso HDS+CMAF y fix de timeout en Nooie/cámaras lentas
 
 - **Sin procesos FFmpeg HDS duplicados en modo CMAF (`CameraAccessoryManager`):** cuando `cmafEnabled` está activo, ya no se instancia `CameraUiHdsRecordingDelegate` en paralelo con `HevcOpusCmafDelegate` (evitando múltiples procesos FFmpeg HDS por minuto que saturaban RTSP en Cochera, Sala, Oficina, Gym y Recámara).

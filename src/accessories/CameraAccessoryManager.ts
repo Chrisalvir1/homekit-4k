@@ -11,7 +11,7 @@ import { get as httpsGet } from 'node:https';
 import QRCode from 'qrcode';
 import { Disposable } from '@camera.ui/sdk';
 import type { SensorLike } from '@camera.ui/sdk';
-import type { Accessory, CameraController, CameraRecordingDelegate, SecureVideoController } from '@homebridge/hap-nodejs';
+import type { Accessory, CameraController, SecureVideoController } from '@homebridge/hap-nodejs';
 import type { CameraUiAdapter } from '../camera-ui/CameraUiAdapter.ts';
 import type { IdentityStore } from '../identity/IdentityStore.ts';
 import type { NativeVideoEngine } from '../media/NativeVideoEngine.ts';
@@ -1131,6 +1131,19 @@ export class CameraAccessoryManager {
         process.env.HOMEKIT4K_DTLS13_CAMERA_ID === cameraId);
       const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
       const audioSource = this.host.cameraSource(cameraId, audioSourceId);
+      recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
+        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
+        message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
+          videoCodec: 'hevc',
+          inputAudioCodec: secureProfile.audioInputCodec,
+          audioSource,
+          inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
+          audioFilter,
+          sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+          audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
+        },
+        (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
+          cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
       const flagSnapshot = await this.flags?.snapshot().catch(() => undefined);
       const cmafCameraOverride = flagSnapshot && Object.hasOwn(flagSnapshot.cameras, cameraId)
         ? flagSnapshot.cameras[cameraId]?.['recording.cmafExperimental']
@@ -1147,27 +1160,6 @@ export class CameraAccessoryManager {
       const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => this.diagnostics.logger.log({
         severity: 'INFO', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId, message: stage, details,
       });
-      if (!cmafEnabled) {
-        recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
-          severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
-          message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
-            videoCodec: 'hevc',
-            inputAudioCodec: secureProfile.audioInputCodec,
-            audioSource,
-            inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
-            audioFilter,
-            sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
-            audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
-          },
-          (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
-            cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
-      }
-      const noopHdsRecordingDelegate: CameraRecordingDelegate = {
-        updateRecordingActive() {},
-        updateRecordingConfiguration() {},
-        async *handleRecordingStreamRequest() {},
-        closeRecordingStream() {},
-      };
       if (cmafEnabled) {
         cmafDelegate = new HevcOpusCmafDelegate(
           high.source,
@@ -1219,7 +1211,7 @@ export class CameraAccessoryManager {
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
         twoWayAudio: secureBackchannel.supported || !!vimtagTalkUrlProvider,
-        webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate: recordingDelegate ?? noopHdsRecordingDelegate,
+        webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
         recordingResolutions: buildHevcRecordingResolutions(hevcRecordingTop[0], hevcRecordingTop[1]),
         ...(cmafDelegate ? {
           ingest: {
