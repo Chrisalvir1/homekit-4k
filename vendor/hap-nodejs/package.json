@@ -44,6 +44,6 @@
     "debug": "^4.4.3",
     "fast-srp-hap": "^2.0.5",
     "source-map-support": "^0.5.21",
-    "@noble/ciphers": "2.4.0"
+    "@noble/ciphers": "2.5.0"
   }
 }

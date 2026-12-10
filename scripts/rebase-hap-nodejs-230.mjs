@@ -34,7 +34,7 @@ const manifest = {
   engines: baseManifest.engines,
   dependencies: {
     ...baseManifest.dependencies,
-    '@noble/ciphers': '2.4.0',
+    '@noble/ciphers': '2.5.0',
   },
 };
 await writeFile(join(root, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
