@@ -1,4 +1,4 @@
-import { Buffer } from 'node:buffer';
+import type { Buffer } from 'node:buffer';
 /**
  * @group Utils
  */
@@ -7,4 +7,3 @@ export declare function epochMillisFromMillisSince2001_01_01(millis: number): nu
  * @group Utils
  */
 export declare function epochMillisFromMillisSince2001_01_01Buffer(millis: Buffer): number;
-//# sourceMappingURL=time.d.ts.map

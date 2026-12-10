@@ -1,10 +1,11 @@
-import { CharacteristicValue, Nullable } from '../../types.js';
-import { CharacteristicProps, Formats } from '../Characteristic.js';
+import type { CharacteristicValue, Nullable } from '../../types.js';
+import type { CharacteristicProps } from '../Characteristic.js';
+import { Formats } from '../Characteristic.js';
 import { HAPStatus } from '../HAPServer.js';
 /**
  * Prepares the characteristic value to be sent to the HomeKit controller.
  * This includes changing booleans to 0 or 1 (for lower bandwidth) and converting
- * numbers to the desired minStep (by converting them to a string).
+ * numbers to the desired minStep.
  * The minStep conversion only happens for minStep < 1
  *
  * @param value - The value which should be formatted
@@ -42,4 +43,3 @@ export declare function numericUpperBound(format: Formats | string): number;
  * @private
  */
 export declare function extractHAPStatusFromError(error: Error): HAPStatus;
-//# sourceMappingURL=request-util.d.ts.map

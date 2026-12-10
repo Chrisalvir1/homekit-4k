@@ -4,7 +4,6 @@ import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 import process from 'node:process';
-import hkdf from 'futoin-hkdf';
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -98,7 +97,7 @@ export function ed25519Verify(message, signature, publicKey) {
     try {
         return crypto.verify(null, message, publicKeyObject(ED25519_SPKI_PREFIX, publicKey), signature);
     }
-    catch (error) {
+    catch {
         return false;
     }
 }
@@ -106,7 +105,7 @@ export function ed25519Verify(message, signature, publicKey) {
  * @group Cryptography
  */
 export function HKDF(hashAlg, salt, ikm, info, size) {
-    return hkdf(ikm, size, { hash: hashAlg, salt, info });
+    return Buffer.from(crypto.hkdfSync(hashAlg, ikm, salt, info, size));
 }
 const MAX_UINT32 = 0x00000000FFFFFFFF;
 const MAX_INT53 = 0x001FFFFFFFFFFFFF;

@@ -7,12 +7,18 @@ const debug = createDebug('HAP-NodeJS:Camera:RTPProxy');
 function logSocketError(error) {
     debug('Encountered socket error: %s', error.message);
 }
+// the ports which are tried go from 10000 to 65535. Once every one of them failed, trying them again won't help.
+const FIRST_PORT = 10000;
+const LAST_PORT = 65535;
+function bindFailure(error) {
+    return new Error(`Could not bind a UDP socket for the RTP proxy on any port from ${FIRST_PORT} to ${LAST_PORT}: ${error?.message}`);
+}
 /**
  * RTPProxy to proxy unencrypted RTP and RTCP
  *
- * At early days of HomeKit camera support, HomeKit allowed for unencrypted RTP stream.
- * The proxy was created to deal with RTCP and SSRC related stuff from external streams back in that days.
- * Later HomeKit removed support for unencrypted stream so it’s mostly no longer useful anymore, only really for testing
+ * In the early days of HomeKit camera support, HomeKit allowed for an unencrypted RTP stream.
+ * The proxy was created to deal with RTCP and SSRC related stuff from external streams back in those days.
+ * Later HomeKit removed support for unencrypted streams so it’s mostly no longer useful, only really for testing
  * with a custom HAP controller.
  * @group Camera
  */
@@ -33,10 +39,10 @@ export default class RTPProxy {
     serverAddress;
     serverRTPPort;
     serverRTCPPort;
+    destroyed = false;
     constructor(options) {
         this.options = options;
         this.type = options.isIPV6 ? 'udp6' : 'udp4';
-        this.startingPort = 10000;
         this.outgoingAddress = options.outgoingAddress;
         this.outgoingPort = options.outgoingPort;
         this.incomingPayloadType = 0;
@@ -54,18 +60,23 @@ export default class RTPProxy {
         })
             .then((socket) => {
             this.outgoingSocket = socket;
+            if (this.destroyed) {
+                // destroy() was called while the sockets were being bound, when there was nothing to close yet
+                this.destroy();
+                return;
+            }
             this.onBound();
         });
     }
     destroy() {
-        if (this.incomingRTPSocket) {
-            this.incomingRTPSocket.close();
-        }
-        if (this.incomingRTCPSocket) {
-            this.incomingRTCPSocket.close();
-        }
-        if (this.outgoingSocket) {
-            this.outgoingSocket.close();
+        this.destroyed = true;
+        for (const socket of [this.incomingRTPSocket, this.incomingRTCPSocket, this.outgoingSocket]) {
+            try {
+                socket?.close();
+            }
+            catch {
+                // it is closed already
+            }
         }
     }
     incomingRTPPort() {
@@ -145,7 +156,7 @@ export default class RTPProxy {
             msg.writeUInt8(mpt, 1);
         }
         if (this.incomingSSRC === null) {
-            this.incomingSSRC = msg.readUInt32BE(4);
+            this.incomingSSRC = msg.readUInt32BE(8); // the SSRC follows the sequence number (2) and the timestamp (4-7)
         }
         msg.writeUInt32BE(this.outgoingSSRC, 8);
         this.sendOut(msg);
@@ -196,21 +207,27 @@ export default class RTPProxy {
             return packet;
         });
         if (processed) {
-            this.sendOut(processed);
+            this.sendBack(processed); // it came from the controller, so it goes on to the server
         }
     }
     createSocket(type) {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
             const retry = () => {
                 const socket = dgram.createSocket(type);
-                const bindErrorHandler = () => {
-                    if (this.startingPort === 65535) {
-                        this.startingPort = 10000;
+                const bindErrorHandler = (error) => {
+                    if (this.startingPort === LAST_PORT) {
+                        this.startingPort = FIRST_PORT;
                     }
                     else {
                         ++this.startingPort;
                     }
                     socket.close();
+                    if (++attempts > LAST_PORT - FIRST_PORT) {
+                        // every port was tried once. Without an end, a bind which can never work would be tried for ever.
+                        reject(bindFailure(error));
+                        return;
+                    }
                     retry();
                 };
                 socket.once('error', bindErrorHandler);
@@ -225,7 +242,8 @@ export default class RTPProxy {
         });
     }
     createSocketPair(type) {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
+            let attempts = 0;
             const retry = () => {
                 const socket1 = dgram.createSocket(type);
                 const socket2 = dgram.createSocket(type);
@@ -243,22 +261,29 @@ export default class RTPProxy {
                         resolve([socket1, socket2]);
                         return;
                     }
-                    if (this.startingPort === 65534) {
-                        this.startingPort = 10000;
+                    if (this.startingPort === LAST_PORT - 1) {
+                        this.startingPort = FIRST_PORT;
                     }
                     else {
                         ++this.startingPort;
                     }
                     socket1.close();
                     socket2.close();
+                    if (++attempts >= LAST_PORT - FIRST_PORT) {
+                        // every pair of ports was tried once. Without an end, a bind which can never work would be tried for ever.
+                        reject(bindFailure(state.error));
+                        return;
+                    }
                     retry();
                 };
-                socket1.once('error', () => {
+                socket1.once('error', (error) => {
                     state.socket1 = 1;
+                    state.error = error;
                     recheck();
                 });
-                socket2.once('error', () => {
+                socket2.once('error', (error) => {
                     state.socket2 = 1;
+                    state.error = error;
                     recheck();
                 });
                 socket1.once('listening', () => {

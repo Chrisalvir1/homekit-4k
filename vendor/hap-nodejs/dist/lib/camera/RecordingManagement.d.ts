@@ -1,10 +1,11 @@
+import type { CameraRecordingDelegate, StateChangeDelegate } from '../controller/index.js';
+import type { CameraOperatingMode, CameraRecordingManagement } from '../definitions/index.js';
+import type { VideoCodecType } from './index.js';
+import type { H264CodecParameters, H264Level, H264Profile, Resolution } from './RTPStreamManagement.js';
 import { Buffer } from 'node:buffer';
-import { CameraRecordingDelegate, StateChangeDelegate } from '../controller/index.js';
 import { DataStreamManagement } from '../datastream/index.js';
-import { CameraOperatingMode, CameraRecordingManagement } from '../definitions/index.js';
 import { Service } from '../Service.js';
-import { AudioBitrate, VideoCodecType } from './index.js';
-import { H264CodecParameters, H264Level, H264Profile, Resolution } from './RTPStreamManagement.js';
+import { AudioBitrate } from './index.js';
 /**
  * Describes options passed to the {@link RecordingManagement}.
  *
@@ -15,7 +16,7 @@ export interface CameraRecordingOptions {
      * The size of the prebuffer in milliseconds. It must be at least 4000 ms.
      * A sensible value for this property is in the interval [4000, 8000].
      *
-     * In order to provide some context to recording event, it is a good user experience
+     * In order to provide some context to a recording event, it is a good user experience
      * to also have the recording of a few seconds before the event occurs.
      * This exactly is the prebuffer. A camera will constantly store the last
      * x seconds (the `prebufferLength`) to provide more context to a given event.
@@ -46,7 +47,7 @@ export interface CameraRecordingOptions {
  *
  * @group Camera
  */
-export declare const enum EventTriggerOption {
+export declare enum EventTriggerOption {
     /**
      * The Motion trigger. If enabled motion should trigger the start of a recording.
      */
@@ -64,7 +65,7 @@ export declare const enum EventTriggerOption {
 /**
  * @group Camera
  */
-export declare const enum MediaContainerType {
+export declare enum MediaContainerType {
     FRAGMENTED_MP4 = 0
 }
 /**
@@ -131,7 +132,7 @@ export interface AudioRecordingCodec {
 export interface CameraRecordingConfiguration {
     /**
      * The size of the prebuffer in milliseconds.
-     * This value is less or equal of the value advertised in the {@link Characteristic.SupportedCameraRecordingConfiguration}.
+     * This value is less than or equal to the value advertised in the {@link Characteristic.SupportedCameraRecordingConfiguration}.
      */
     prebufferLength: number;
     /**
@@ -173,14 +174,14 @@ export interface SelectedH264CodecParameters {
 /**
  * @group Camera
  */
-export declare const enum AudioRecordingCodecType {
+export declare enum AudioRecordingCodecType {
     AAC_LC = 0,
     AAC_ELD = 1
 }
 /**
  * @group Camera
  */
-export declare const enum AudioRecordingSamplerate {
+export declare enum AudioRecordingSamplerate {
     KHZ_8 = 0,
     KHZ_16 = 1,
     KHZ_24 = 2,
@@ -191,7 +192,7 @@ export declare const enum AudioRecordingSamplerate {
 /**
  * @group Camera
  */
-export declare const enum PacketDataType {
+export declare enum PacketDataType {
     /**
      * mp4 moov box
      */
@@ -290,7 +291,7 @@ export declare class RecordingManagement {
      * Array of sensor services (e.g. {@link Service.MotionSensor} or {@link Service.OccupancySensor}).
      * Any service in this array owns a {@link Characteristic.StatusActive} characteristic.
      * The value of the {@link Characteristic.HomeKitCameraActive} is mirrored towards the {@link Characteristic.StatusActive} characteristic.
-     * The array is initialized my the caller shortly after calling the constructor.
+     * The array is initialized by the caller shortly after calling the constructor.
      */
     sensorServices: Service[];
     /**
@@ -323,4 +324,3 @@ export declare class RecordingManagement {
     destroy(): void;
     handleFactoryReset(): void;
 }
-//# sourceMappingURL=RecordingManagement.d.ts.map

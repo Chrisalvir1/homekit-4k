@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { errorMessage, errorStack } from './errors.js';
 /**
  * @group Utils
  */
@@ -14,14 +15,12 @@ export function findLoopbackAddress() {
                     continue;
                 }
                 internal = true;
-                // @ts-expect-error Nodejs 18+ uses the number 4 the string "IPv4"
-                if (info.family === 'IPv4' || info.family === 4) {
+                if (info.family === 'IPv4') {
                     if (!ipv4) {
                         ipv4 = info.address;
                     }
-                    // @ts-expect-error Nodejs 18+ uses the number 6 the string "IPv6"
                 }
-                else if (info.family === 'IPv6' || info.family === 6) {
+                else if (info.family === 'IPv6') {
                     if (info.scopeid) {
                         if (!ipv6LinkLocal) {
                             ipv6LinkLocal = `${info.address}%${name}`; // ipv6 link local addresses are only valid with a scope
@@ -43,12 +42,12 @@ export function findLoopbackAddress() {
     }
     return address;
 }
-let loopbackAddress; // loopback addressed used for the internal http server (::1 or 127.0.0.1)
+let loopbackAddress; // loopback address used for the internal http server (::1 or 127.0.0.1)
 /**
  * Returns the loopback address for the machine.
  * Uses IPV4 loopback address by default and falls back to global unique IPv6 loopback and then
  * link local IPv6 loopback address.
- * If no loopback interface could be found a error is thrown.
+ * If no loopback interface could be found an error is thrown.
  *
  * @group Utils
  */
@@ -66,7 +65,7 @@ export function getOSLoopbackAddressIfAvailable() {
         return loopbackAddress ?? (loopbackAddress = findLoopbackAddress());
     }
     catch (error) {
-        console.log(error.stack);
+        console.log(errorStack(error) ?? errorMessage(error));
         return undefined;
     }
 }

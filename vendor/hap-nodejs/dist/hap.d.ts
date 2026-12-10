@@ -6,6 +6,7 @@ import './lib/definitions/index.js';
  * @group Utils
  */
 export * as LegacyTypes from './accessories/types.js';
+export { PairingStates } from './internal-types.js';
 export * from './lib/Accessory.js';
 export * from './lib/Bridge.js';
 export * from './lib/camera/index.js';
@@ -13,6 +14,8 @@ export * from './lib/Characteristic.js';
 export * from './lib/controller/index.js';
 export * from './lib/datastream/index.js';
 export * from './lib/HAPServer.js';
+export * from './lib/lock/AccessCodeManagement.js';
+export * from './lib/lock/NFCAccessManagement.js';
 export * from './lib/model/AccessoryInfo.js';
 export * from './lib/model/HAPFileStorage.js';
 export * from './lib/model/HAPStorage.js';
@@ -20,6 +23,7 @@ export * from './lib/Service.js';
 export * from './lib/tv/AccessControlManagement.js';
 export * from './lib/util/clone.js';
 export * from './lib/util/color-utils.js';
+export * from './lib/util/error-status.js';
 export * from './lib/util/eventedhttp.js';
 export * from './lib/util/hapStatusError.js';
 export * from './lib/util/once.js';
@@ -47,4 +51,3 @@ export declare function HAPLibraryVersion(): string;
 export declare namespace _definitions {
     export { Characteristics, Services, };
 }
-//# sourceMappingURL=hap.d.ts.map

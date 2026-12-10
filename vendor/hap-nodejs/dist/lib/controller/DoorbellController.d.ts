@@ -1,7 +1,47 @@
+import type { CameraControllerOptions, CameraControllerServiceMap } from './CameraController.js';
+import type { ControllerServiceMap } from './Controller.js';
 import { EventTriggerOption } from '../camera/index.js';
 import { Service } from '../Service.js';
-import { CameraController, CameraControllerOptions, CameraControllerServiceMap } from './CameraController.js';
-import { ControllerServiceMap } from './Controller.js';
+import { CameraController } from './CameraController.js';
+/**
+ * How well a doorbell is working, for {@link DoorbellController.setOperatingState}.
+ *
+ * @group Doorbell
+ */
+export declare enum DoorbellOperatingState {
+    NORMAL = 0,
+    LIMITED_FUNCTIONALITY = 1,
+    SHUTDOWN_IMMINENT = 2
+}
+/**
+ * Why a doorbell is not working normally. The values are flags: several can be true at once.
+ *
+ * @group Doorbell
+ */
+export declare enum DoorbellOperatingStateAbnormalReason {
+    OTHER = 1,
+    LOW_TEMPERATURE = 2,
+    HIGH_TEMPERATURE = 4
+}
+/**
+ * Builds the value of the Operating State Response characteristic of a doorbell service.
+ * {@link DoorbellController.setOperatingState} does this for a doorbell made with the controller; use this
+ * function for a doorbell service of your own.
+ *
+ * HomeKit does not document the characteristic. The layout comes from Apple's own HomeKit code.
+ *
+ * @example
+ * ```ts
+ * doorbellService.updateCharacteristic(Characteristic.OperatingStateResponse, encodeOperatingStateResponse(
+ *   DoorbellOperatingState.LIMITED_FUNCTIONALITY,
+ *   [DoorbellOperatingStateAbnormalReason.HIGH_TEMPERATURE],
+ * ));
+ * ```
+ * @param state - how well the doorbell is working
+ * @param abnormalReasons - why it is not working normally. Leave it out for {@link DoorbellOperatingState.NORMAL}.
+ * @group Doorbell
+ */
+export declare function encodeOperatingStateResponse(state: DoorbellOperatingState, abnormalReasons?: DoorbellOperatingStateAbnormalReason[]): string;
 /**
  * Options which are additionally supplied for a {@link DoorbellController}.
  *
@@ -9,13 +49,13 @@ import { ControllerServiceMap } from './Controller.js';
  */
 export interface DoorbellOptions {
     /**
-     * Name used to for the {@link Service.Doorbell} service.
+     * Name used for the {@link Service.Doorbell} service.
      */
     name?: string;
     /**
      * This property may be used to supply an external {@link Service.Doorbell}.
      * This is particularly handy when one is migrating from an existing implementation
-     * to a `DoorbellController` and want to avoid loosing users automation by removing and deleting the service.
+     * to a `DoorbellController` and wants to avoid losing the user's automations by removing and deleting the service.
      *
      * NOTE: You are responsible for managing the service yourself (e.g. creation, restoring, adding to accessory, ...)
      */
@@ -49,11 +89,30 @@ export declare class DoorbellController extends CameraController {
      * Call this method to signal a doorbell button press.
      */
     ringDoorbell(): void;
+    /**
+     * Call this method to tell the Home app how well the doorbell is working, for example that it is too hot or
+     * too cold to work fully. It sets the Operating State Response characteristic of the doorbell service, and adds
+     * that characteristic on the first call.
+     *
+     * For a doorbell service which was not made with this controller, see {@link encodeOperatingStateResponse}.
+     *
+     * @example
+     * ```ts
+     * doorbellController.setOperatingState(DoorbellOperatingState.LIMITED_FUNCTIONALITY, [
+     *   DoorbellOperatingStateAbnormalReason.HIGH_TEMPERATURE,
+     * ]);
+     *
+     * // when it has cooled down
+     * doorbellController.setOperatingState(DoorbellOperatingState.NORMAL);
+     * ```
+     * @param state - how well the doorbell is working
+     * @param abnormalReasons - why it is not working normally. Leave it out for {@link DoorbellOperatingState.NORMAL}.
+     */
+    setOperatingState(state: DoorbellOperatingState, abnormalReasons?: DoorbellOperatingStateAbnormalReason[]): void;
     constructServices(): CameraControllerServiceMap;
     initWithServices(serviceMap: CameraControllerServiceMap): void | CameraControllerServiceMap;
-    protected migrateFromDoorbell(serviceMap: ControllerServiceMap): boolean;
+    protected migrateFromDoorbell(_serviceMap: ControllerServiceMap): boolean;
     protected retrieveEventTriggerOptions(): Set<EventTriggerOption>;
     handleControllerRemoved(): void;
     configureServices(): void;
 }
-//# sourceMappingURL=DoorbellController.d.ts.map

@@ -1,9 +1,10 @@
 import type { DataStreamTransportManagement } from '../definitions/index.js';
-import { DataStreamConnection, DataStreamServerEvent, GlobalEventHandler, GlobalRequestHandler, Protocols, Topics } from './DataStreamServer.js';
+import type { DataStreamConnection, GlobalEventHandler, GlobalRequestHandler, Protocols, Topics } from './DataStreamServer.js';
+import { DataStreamServerEvent } from './DataStreamServer.js';
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum DataStreamStatus {
+export declare enum DataStreamStatus {
     SUCCESS = 0,
     GENERIC_ERROR = 1,
     BUSY = 2
@@ -24,7 +25,7 @@ export declare class DataStreamManagement {
     getService(): DataStreamTransportManagement;
     /**
      * Registers a new event handler to handle incoming event messages.
-     * The handler is only called for a connection if for the give protocol no ProtocolHandler
+     * The handler is only called for a connection if for the given protocol no ProtocolHandler
      * was registered on the connection level.
      *
      * @param protocol - name of the protocol to register the handler for
@@ -42,7 +43,7 @@ export declare class DataStreamManagement {
     removeEventHandler(protocol: string | Protocols, event: string | Topics, handler: GlobalEventHandler): this;
     /**
      * Registers a new request handler to handle incoming request messages.
-     * The handler is only called for a connection if for the give protocol no ProtocolHandler
+     * The handler is only called for a connection if for the given protocol no ProtocolHandler
      * was registered on the connection level.
      *
      * @param protocol - name of the protocol to register the handler for
@@ -59,7 +60,7 @@ export declare class DataStreamManagement {
      */
     removeRequestHandler(protocol: string | Protocols, request: string | Topics, handler: GlobalRequestHandler): this;
     /**
-     * Forwards any event listener for an DataStreamServer event to the DataStreamServer instance
+     * Forwards any event listener for a DataStreamServer event to the DataStreamServer instance
      *
      * @param event - the event to register for
      * @param listener - the event handler
@@ -70,4 +71,3 @@ export declare class DataStreamManagement {
     private constructService;
     private setupServiceHandlers;
 }
-//# sourceMappingURL=DataStreamManagement.d.ts.map

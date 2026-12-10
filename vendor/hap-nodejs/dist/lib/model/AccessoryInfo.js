@@ -9,15 +9,15 @@ import { EventedHTTPServer } from '../util/eventedhttp.js';
 import { generateEd25519KeyPair } from '../util/hapCrypto.js';
 import { HAPStorage } from './HAPStorage.js';
 const debug = createDebug('HAP-NodeJS:AccessoryInfo');
+let libraryVersion;
 function getVersion() {
-    const packageJson = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf-8'));
-    const { version } = packageJson;
-    return version;
+    // the version cannot change while the process runs, so the file is read only once
+    libraryVersion ??= JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf-8')).version;
+    return libraryVersion;
 }
 /**
  * @group Model
  */
-// eslint-disable-next-line no-restricted-syntax
 export var PermissionTypes;
 (function (PermissionTypes) {
     // noinspection JSUnusedGlobalSymbols
@@ -64,6 +64,9 @@ export class AccessoryInfo {
      * @param {PermissionTypes} permission
      */
     addPairedClient(username, publicKey, permission) {
+        if (this.pairedClients[username]?.permission === PermissionTypes.ADMIN) {
+            this.pairedAdminClients--; // paired as admin already: it must not be counted a second time below
+        }
         this.pairedClients[username] = {
             username,
             publicKey,
@@ -95,7 +98,7 @@ export class AccessoryInfo {
     }
     /**
      * Remove a paired client from memory.
-     * @param connection - the session of the connection initiated the removal of the pairing
+     * @param connection - the session of the connection which initiated the removal of the pairing
      * @param {string} username
      */
     removePairedClient(connection, username) {
@@ -143,7 +146,7 @@ export class AccessoryInfo {
     };
     /**
      * Checks based on the current accessory configuration if the current configuration number needs to be incremented.
-     * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS) version did grow.
+     * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS version did grow).
      *
      * @param configuration - The current accessory configuration.
      * @param checkFirmwareIncrement
@@ -249,9 +252,7 @@ export class AccessoryInfo {
             lastFirmwareVersion: this.lastFirmwareVersion,
         };
         for (const [username, pairingInformation] of Object.entries(this.pairedClients)) {
-            // @ts-expect-error: missing typing, object instead of Record
             saved.pairedClients[username] = pairingInformation.publicKey.toString('hex');
-            // @ts-expect-error: missing typing, object instead of Record
             saved.pairedClientsPermission[username] = pairingInformation.permission;
         }
         const key = AccessoryInfo.persistKey(this.username);
@@ -274,6 +275,7 @@ export class AccessoryInfo {
     static load(username) {
         AccessoryInfo.assertValidUsername(username);
         const key = AccessoryInfo.persistKey(username);
+        // a file written by an older version, or one edited by hand, may lack any of the fields
         const saved = HAPStorage.storage().getItem(key);
         if (saved) {
             const info = new AccessoryInfo(username);
@@ -283,8 +285,9 @@ export class AccessoryInfo {
             info.signSk = Buffer.from(saved.signSk || '', 'hex');
             info.signPk = Buffer.from(saved.signPk || '', 'hex');
             info.pairedClients = {};
-            for (const username of Object.keys(saved.pairedClients || {})) {
-                const publicKey = saved.pairedClients[username];
+            const savedPairedClients = saved.pairedClients || {};
+            for (const username of Object.keys(savedPairedClients)) {
+                const publicKey = savedPairedClients[username];
                 let permission = saved.pairedClientsPermission ? saved.pairedClientsPermission[username] : undefined;
                 if (permission === undefined) {
                     permission = PermissionTypes.ADMIN;

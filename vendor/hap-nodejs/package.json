@@ -1,11 +1,8 @@
 {
   "name": "@homebridge/hap-nodejs",
   "type": "module",
-  "version": "2.3.0-homekit4k.1",
+  "version": "2.3.1-homekit4k.1",
   "description": "HAP-NodeJS is a Node.js implementation of HomeKit Accessory Server.",
-  "maintainers": [
-    "Andreas Bauer <mail@anderl-bauer.de>"
-  ],
   "author": "Khaos Tian <khaos.tian@gmail.com> (https://tz.is/)",
   "license": "Apache-2.0",
   "homepage": "https://github.com/homebridge/HAP-NodeJS",
@@ -41,14 +38,12 @@
     "node": "^22.12.0 || ^24 || ^26"
   },
   "dependencies": {
-    "@homebridge/ciao": "^1.4.0",
-    "bonjour-hap": "^3.11.0",
+    "@homebridge/ciao": "^1.4.1",
+    "bonjour-hap": "^3.11.1",
     "dbus-native": "^0.16.3",
     "debug": "^4.4.3",
-    "fast-srp-hap": "^2.0.4",
-    "futoin-hkdf": "^1.5.3",
+    "fast-srp-hap": "^2.0.5",
     "source-map-support": "^0.5.21",
-    "tslib": "^2.9.1",
-    "@noble/ciphers": "2.4.0"
+    "@noble/ciphers": "2.5.0"
   }
 }

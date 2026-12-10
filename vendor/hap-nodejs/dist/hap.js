@@ -6,6 +6,7 @@ import './lib/definitions/index.js';
  * @group Utils
  */
 export * as LegacyTypes from './accessories/types.js';
+export { PairingStates } from './internal-types.js';
 export * from './lib/Accessory.js';
 export * from './lib/Bridge.js';
 export * from './lib/camera/index.js';
@@ -13,6 +14,8 @@ export * from './lib/Characteristic.js';
 export * from './lib/controller/index.js';
 export * from './lib/datastream/index.js';
 export * from './lib/HAPServer.js';
+export * from './lib/lock/AccessCodeManagement.js';
+export * from './lib/lock/NFCAccessManagement.js';
 export * from './lib/model/AccessoryInfo.js';
 export * from './lib/model/HAPFileStorage.js';
 export * from './lib/model/HAPStorage.js';
@@ -20,6 +23,7 @@ export * from './lib/Service.js';
 export * from './lib/tv/AccessControlManagement.js';
 export * from './lib/util/clone.js';
 export * from './lib/util/color-utils.js';
+export * from './lib/util/error-status.js';
 export * from './lib/util/eventedhttp.js';
 export * from './lib/util/hapStatusError.js';
 export * from './lib/util/once.js';
@@ -30,7 +34,8 @@ export * from './lib/util/tlv.js';
  */
 export * as uuid from './lib/util/uuid.js';
 export * from './types.js';
-const debug = createDebug('HAP-NodeJS:Advertiser');
+const debug = createDebug('HAP-NodeJS:Init');
+let libraryVersion;
 /**
  * This method can be used to retrieve the current running library version of the HAP-NodeJS framework.
  * @returns The SemVer version string.
@@ -38,9 +43,9 @@ const debug = createDebug('HAP-NodeJS:Advertiser');
  * @group Utils
  */
 export function HAPLibraryVersion() {
-    const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'));
-    const { version } = packageJson;
-    return version;
+    // the version cannot change while the process runs, so the file is read only once
+    libraryVersion ??= JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8')).version;
+    return libraryVersion;
 }
 function printInit() {
     debug('Initializing HAP-NodeJS v%s ...', HAPLibraryVersion());

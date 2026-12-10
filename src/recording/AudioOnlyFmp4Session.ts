@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import type { CameraDeviceSource, Fmp4SessionOptions } from '@camera.ui/sdk';
 import { resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 import { SecretRedactor } from '../diagnostics/SecretRedactor.ts';
@@ -24,31 +24,7 @@ export interface RecordingFmp4Session {
   stop(): Promise<void>;
 }
 
-export type HdsH264Encoder = 'h264_videotoolbox' | 'libx264';
-export interface H264TranscodeOptions {
-  bitrateKbps?: number;
-  maxWidth?: number;
-  maxHeight?: number;
-  fps?: number;
-  gopSeconds?: number;
-  encoder?: HdsH264Encoder;
-}
-
-const encoderCache = new Map<string, Promise<HdsH264Encoder>>();
-export function resolveH264HardwareEncoder(binary: string): Promise<HdsH264Encoder> {
-  if (process.platform !== 'darwin') return Promise.resolve('libx264');
-  const cached = encoderCache.get(binary);
-  if (cached) return cached;
-  const probe = new Promise<HdsH264Encoder>(resolve => {
-    execFile(binary, ['-hide_banner', '-encoders'], { timeout: 3_000 }, (error, stdout) => {
-      resolve(!error && stdout.includes('h264_videotoolbox') ? 'h264_videotoolbox' : 'libx264');
-    });
-  });
-  encoderCache.set(binary, probe);
-  return probe;
-}
-
-/** Remux compressed video unchanged (or transcode HEVC->H.264 for HDS when configured); decode/encode audio for HDS/CMAF. */
+/** Remux compressed video unchanged; decode/encode only the audio for the HDS AAC contract. */
 export class AudioOnlyFmp4Session implements RecordingFmp4Session {
   readonly initSegment: Promise<Buffer>;
   private resolveInit!: (data: Buffer) => void;
@@ -72,8 +48,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     private readonly audioCodec: 'aac' | 'opus' = 'aac',
     private readonly diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void,
     private readonly inputAudioCodec: CameraUiRtspAudioCodec = 'auto',
-    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string,
-    private readonly transcodeToH264?: H264TranscodeOptions) {
+    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; });
     void this.initSegment.catch(() => undefined);
   }
@@ -98,26 +73,6 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       inputAudioCodec: this.audioEnabled && !silentAudioFallback ? requestedAudioCodec : 'none',
       silentAudioFallback,
     });
-    const encoder: HdsH264Encoder | 'copy' = this.transcodeToH264
-      ? (this.transcodeToH264.encoder ?? await resolveH264HardwareEncoder(binary))
-      : 'copy';
-    const gopFrames = Math.max(15, Math.round((this.transcodeToH264?.fps ?? 20) * (this.transcodeToH264?.gopSeconds ?? 4)));
-    const bitrate = Math.max(500, this.transcodeToH264?.bitrateKbps ?? 2_000);
-    const maxWidth = this.transcodeToH264?.maxWidth ?? 1920;
-    const maxHeight = this.transcodeToH264?.maxHeight ?? 1080;
-    const videoArgs: string[] = encoder === 'copy'
-      ? ['-c:v', 'copy', ...(this.codec === 'hevc' ? ['-tag:v', 'hvc1'] : [])]
-      : [
-        '-vf', `scale='min(${maxWidth},iw)':'min(${maxHeight},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2`,
-        '-c:v', encoder,
-        ...(encoder === 'h264_videotoolbox'
-          ? ['-profile:v', 'main', '-realtime', 'true']
-          : ['-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'main']),
-        '-pix_fmt', 'yuv420p',
-        '-b:v', `${bitrate}k`, '-maxrate', `${bitrate}k`, '-bufsize', `${bitrate * 2}k`,
-        '-g', String(gopFrames), '-keyint_min', String(gopFrames), '-sc_threshold', '0',
-        '-tag:v', 'avc1',
-      ];
     const args = ['-hide_banner', '-loglevel', 'error',
       ...(input.startsWith('rtsp:')
         ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp']
@@ -131,7 +86,8 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       ...(this.audioEnabled
         ? ['-map', silentAudioFallback ? (audioUrl ? '2:a:0' : '1:a:0') : (audioUrl ? '1:a:0' : '0:a:0?')]
         : []),
-      ...videoArgs,
+      '-c:v', 'copy',
+      ...(this.codec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
       ...(this.audioEnabled ? [...(this.audioCodec === 'opus' ? ['-c:a', 'libopus', '-frame_duration', '20', '-b:a', '24k']
         : ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '64k']), '-ar', '48000', '-ac', '1',
         ...(silentAudioFallback ? [] : ['-af', this.audioFilter ?? 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1'])] : ['-an']),
@@ -141,7 +97,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     this.stderr = ''; this.pending = Buffer.alloc(0); this.init = []; this.moof = undefined; this.firstFragmentLogged = false;
     const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
-    this.diagnostic?.('ffmpeg-started', { pid: child.pid ?? -1, codec: encoder === 'copy' ? this.codec : 'h264', videoEncoder: encoder, audio: this.audioCodec, silentAudioFallback });
+    this.diagnostic?.('ffmpeg-started', { pid: child.pid ?? -1, codec: this.codec, audio: this.audioCodec, silentAudioFallback });
     const canFallback = !silentAudioFallback && this.audioEnabled;
     const triggerFallback = (reason: 'audio-timeout' | 'input-closed') => {
       if (this.stopping || this.initResolved || this.child !== child) return false;
@@ -156,10 +112,10 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       return true;
     };
     if (canFallback) {
-      // Fallback silencioso a 40s: la cámara tarda ~13s en emitir su primer keyframe con audio AAC.
-      // El timer anterior de 12s mataba FFmpeg ANTES de que llegara el audio real, produciendo
-      // grabaciones completamente mudas con anullsrc. 40s da margen suficiente.
-      this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, 40_000);
+      // Fallback silencioso: 8s en Opus/CMAF (para entrar dentro del deadline de 25s del upload)
+      // y 40s en HDS/AAC donde las cámaras lentas pueden tardar ~13s en emitir su primer keyframe.
+      const fallbackMs = this.audioCodec === 'opus' ? 8_000 : 40_000;
+      this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, fallbackMs);
       this.fallbackTimer.unref();
     }
     child.stderr?.on('data', (data: Buffer) => { if (this.child === child) this.stderr = (this.stderr + data.toString()).slice(-4096); });

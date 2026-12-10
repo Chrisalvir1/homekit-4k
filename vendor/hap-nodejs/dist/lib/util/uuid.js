@@ -24,6 +24,12 @@ export function isValid(UUID) {
     return VALID_UUID_REGEX.test(UUID);
 }
 export function unparse(buf, offset = 0) {
+    if (!Buffer.isBuffer(buf)) {
+        throw new TypeError('A UUID can only be read from a Buffer');
+    }
+    if (buf.length < offset + 16) {
+        throw new RangeError(`A UUID takes 16 bytes, but the buffer of ${buf.length} bytes has only ${Math.max(buf.length - offset, 0)} from offset ${offset} on`);
+    }
     let i = offset;
     return `${buf.toString('hex', i, (i += 4))}-${buf.toString('hex', i, (i += 2))}-${buf.toString('hex', i, (i += 2))}-${buf.toString('hex', i, (i += 2))}-${buf.toString('hex', i, i + 6)}`;
 }

@@ -11,6 +11,7 @@ export function awaitEventOnce(element, event, timeout = 5000) {
         let timeoutId;
         const resolveListener = (...args) => {
             clearTimeout(timeoutId);
+            // the caller names the type of the event's payload: one argument resolves as itself, several as an array
             resolve(args.length
                 ? (args.length === 1
                     ? args[0]
@@ -19,7 +20,7 @@ export function awaitEventOnce(element, event, timeout = 5000) {
         };
         timeoutId = setTimeout(() => {
             element.removeListener(event, resolveListener);
-            reject(new Error(`awaitEvent for event ${event} timed out!`));
+            reject(new Error(`awaitEventOnce for event ${event} timed out!`));
         }, timeout);
         element.once(event, resolveListener);
     });

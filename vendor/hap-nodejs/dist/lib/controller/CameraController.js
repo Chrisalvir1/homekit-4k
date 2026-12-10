@@ -1,17 +1,18 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import createDebug from 'debug';
-import { RecordingManagement, RTPStreamManagement, } from '../camera/index.js';
-import { Characteristic } from '../Characteristic.js';
+import { EventTriggerOption, RecordingManagement, RTPStreamManagement, } from '../camera/index.js';
+import { Characteristic, CharacteristicEventTypes } from '../Characteristic.js';
 import { DataStreamManagement } from '../datastream/index.js';
 import { HAPStatus } from '../HAPServer.js';
 import { Service } from '../Service.js';
+import { errorMessage, errorStack } from '../util/errors.js';
 import { HapStatusError } from '../util/hapStatusError.js';
+import { DefaultControllerType } from './Controller.js';
 const debug = createDebug('HAP-NodeJS:Camera:Controller');
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var ResourceRequestReason;
 (function (ResourceRequestReason) {
     /**
@@ -28,7 +29,6 @@ export var ResourceRequestReason;
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var CameraControllerEvents;
 (function (CameraControllerEvents) {
     /**
@@ -48,7 +48,6 @@ export var CameraControllerEvents;
  *
  * @group Camera
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class CameraController extends EventEmitter {
     static STREAM_MANAGEMENT = 'streamManagement'; // key to index all RTPStreamManagement services
     stateChangeDelegate;
@@ -92,13 +91,13 @@ export class CameraController extends EventEmitter {
         this.streamingOptions = options.streamingOptions;
         this.recording = options.recording;
         this.sensorOptions = options.sensors;
-        this.legacyMode = legacyMode; // legacy mode will prevent from Microphone and Speaker services to get created to avoid collisions
+        this.legacyMode = legacyMode; // legacy mode will prevent Microphone and Speaker services from being created to avoid collisions
     }
     /**
      * @private
      */
     controllerId() {
-        return "camera" /* DefaultControllerType.CAMERA */;
+        return DefaultControllerType.CAMERA;
     }
     // ----------------------------------- STREAM API ------------------------------------
     /**
@@ -115,7 +114,7 @@ export class CameraController extends EventEmitter {
         });
     }
     static generateSynchronisationSource() {
-        const ssrc = crypto.randomBytes(4); // range [-2.14748e+09 - 2.14748e+09]
+        const ssrc = crypto.randomBytes(4); // the first byte is set to zero below, so the range is 0 to 16777215
         ssrc[0] = 0;
         return ssrc.readInt32BE(0);
     }
@@ -149,10 +148,10 @@ export class CameraController extends EventEmitter {
         this.speakerService.updateCharacteristic(Characteristic.Volume, volume);
     }
     emitMicrophoneChange() {
-        this.emit("microphone-change" /* CameraControllerEvents.MICROPHONE_PROPERTIES_CHANGED */, this.microphoneMuted, this.microphoneVolume);
+        this.emit(CameraControllerEvents.MICROPHONE_PROPERTIES_CHANGED, this.microphoneMuted, this.microphoneVolume);
     }
     emitSpeakerChange() {
-        this.emit("speaker-change" /* CameraControllerEvents.SPEAKER_PROPERTIES_CHANGED */, this.speakerMuted, this.speakerVolume);
+        this.emit(CameraControllerEvents.SPEAKER_PROPERTIES_CHANGED, this.speakerMuted, this.speakerVolume);
     }
     // -----------------------------------------------------------------------------------
     /**
@@ -334,6 +333,8 @@ export class CameraController extends EventEmitter {
                     // it could be the case that we previously had a manually supplied motion service
                     // at this point we can't remove the iid from the list of linked services from the recording management!
                     this.motionService = new Service.MotionSensor('', '');
+                    serviceMap.motionService = this.motionService; // or the new service is never added to the accessory
+                    modifiedServiceMap = true;
                 }
             }
             else {
@@ -365,6 +366,8 @@ export class CameraController extends EventEmitter {
                     // it could be the case that we previously had a manually supplied occupancy service
                     // at this point we can't remove the iid from the list of linked services from the recording management!
                     this.occupancyService = new Service.OccupancySensor('', '');
+                    serviceMap.occupancyService = this.occupancyService; // or the new service is never added to the accessory
+                    modifiedServiceMap = true;
                 }
             }
             else {
@@ -415,7 +418,7 @@ export class CameraController extends EventEmitter {
             }
         }
         if (this.sensorOptions?.motion) {
-            triggerOptions.add(1 /* EventTriggerOption.MOTION */);
+            triggerOptions.add(EventTriggerOption.MOTION);
         }
         // this method is overwritten by the `DoorbellController` to automatically configure EventTriggerOption.DOORBELL
         return triggerOptions;
@@ -426,19 +429,19 @@ export class CameraController extends EventEmitter {
     configureServices() {
         if (this.microphoneService) {
             this.microphoneService.getCharacteristic(Characteristic.Mute)
-                .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
+                .on(CharacteristicEventTypes.GET, (callback) => {
                 callback(undefined, this.microphoneMuted);
             })
-                .on("set" /* CharacteristicEventTypes.SET */, (value, callback) => {
+                .on(CharacteristicEventTypes.SET, (value, callback) => {
                 this.microphoneMuted = value;
                 callback();
                 this.emitMicrophoneChange();
             });
             this.microphoneService.getCharacteristic(Characteristic.Volume)
-                .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
+                .on(CharacteristicEventTypes.GET, (callback) => {
                 callback(undefined, this.microphoneVolume);
             })
-                .on("set" /* CharacteristicEventTypes.SET */, (value, callback) => {
+                .on(CharacteristicEventTypes.SET, (value, callback) => {
                 this.microphoneVolume = value;
                 callback();
                 this.emitMicrophoneChange();
@@ -446,19 +449,19 @@ export class CameraController extends EventEmitter {
         }
         if (this.speakerService) {
             this.speakerService.getCharacteristic(Characteristic.Mute)
-                .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
+                .on(CharacteristicEventTypes.GET, (callback) => {
                 callback(undefined, this.speakerMuted);
             })
-                .on("set" /* CharacteristicEventTypes.SET */, (value, callback) => {
+                .on(CharacteristicEventTypes.SET, (value, callback) => {
                 this.speakerMuted = value;
                 callback();
                 this.emitSpeakerChange();
             });
             this.speakerService.getCharacteristic(Characteristic.Volume)
-                .on("get" /* CharacteristicEventTypes.GET */, (callback) => {
+                .on(CharacteristicEventTypes.GET, (callback) => {
                 callback(undefined, this.speakerVolume);
             })
-                .on("set" /* CharacteristicEventTypes.SET */, (value, callback) => {
+                .on(CharacteristicEventTypes.SET, (value, callback) => {
                 this.speakerVolume = value;
                 callback();
                 this.emitSpeakerChange();
@@ -557,9 +560,10 @@ export class CameraController extends EventEmitter {
      */
     handleSnapshotRequest(height, width, accessoryName, reason) {
         // first step is to verify that the reason is applicable to our current policy
-        const streamingDisabled = this.streamManagements
-            .map(management => !management.getService().getCharacteristic(Characteristic.Active).value)
-            .reduce((previousValue, currentValue) => previousValue && currentValue);
+        // disabled if every stream is switched off. Without any stream (e.g. after the controller was removed) nothing is
+        // switched off, and a reduce() without a start value would throw.
+        const streamingDisabled = this.streamManagements.length > 0
+            && this.streamManagements.every(management => !management.getService().getCharacteristic(Characteristic.Active).value);
         if (streamingDisabled) {
             debug('[%s] Rejecting snapshot as streaming is disabled.', accessoryName);
             return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
@@ -578,8 +582,8 @@ export class CameraController extends EventEmitter {
                     debug('[%s] Rejecting snapshot as reason is required due to disabled event snapshots.', accessoryName);
                     return Promise.reject(HAPStatus.INSUFFICIENT_PRIVILEGES);
                 }
-                else if (reason === 1 /* ResourceRequestReason.EVENT */) {
-                    debug('[%s] Rejecting snapshot as even snapshots are disabled.', accessoryName);
+                else if (reason === ResourceRequestReason.EVENT) {
+                    debug('[%s] Rejecting snapshot as event snapshots are disabled.', accessoryName);
                     return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
                 }
             }
@@ -591,7 +595,7 @@ export class CameraController extends EventEmitter {
                     debug('[%s] Rejecting snapshot as reason is required due to disabled periodic snapshots.', accessoryName);
                     return Promise.reject(HAPStatus.INSUFFICIENT_PRIVILEGES);
                 }
-                else if (reason === 0 /* ResourceRequestReason.PERIODIC */) {
+                else if (reason === ResourceRequestReason.PERIODIC) {
                     debug('[%s] Rejecting snapshot as periodic snapshots are disabled.', accessoryName);
                     return Promise.reject(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
                 }
@@ -650,7 +654,7 @@ export class CameraController extends EventEmitter {
                     clearTimeout(timeout);
                     timeout = undefined;
                 }
-                console.warn(`[${accessoryName}] Unhandled error thrown inside snapshot request handler: ${error.stack}`);
+                console.warn(`[${accessoryName}] Unhandled error thrown inside snapshot request handler: ${errorStack(error) ?? errorMessage(error)}`);
                 reject(error instanceof HapStatusError
                     ? error.hapStatus
                     : HAPStatus.SERVICE_COMMUNICATION_FAILURE);

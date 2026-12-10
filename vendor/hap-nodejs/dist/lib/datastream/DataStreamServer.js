@@ -2,16 +2,23 @@
 import assert from 'node:assert';
 import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
-import { EventEmitter, EventEmitter as NodeEventEmitter } from 'node:events';
+import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import createDebug from 'debug';
+import { errorMessage, errorStack } from '../util/errors.js';
+import { HAPConnectionEvent } from '../util/eventedhttp.js';
 import * as hapCrypto from '../util/hapCrypto.js';
 import { DataStreamParser, DataStreamReader, DataStreamWriter, Int64 } from './DataStreamParser.js';
 const debug = createDebug('HAP-NodeJS:DataStream:Server');
 /**
+ * Tells whether a decoded value is a dictionary, which is the shape of the header and of the body of a message.
+ */
+function isHDSMessage(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value) && !Buffer.isBuffer(value);
+}
+/**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var Protocols;
 (function (Protocols) {
     Protocols["CONTROL"] = "control";
@@ -21,7 +28,6 @@ export var Protocols;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var Topics;
 (function (Topics) {
     // control
@@ -83,7 +89,6 @@ export class HDSProtocolError extends Error {
         this.reason = reason;
     }
 }
-// eslint-disable-next-line no-restricted-syntax
 var ServerState;
 (function (ServerState) {
     ServerState[ServerState["UNINITIALIZED"] = 0] = "UNINITIALIZED";
@@ -91,7 +96,6 @@ var ServerState;
     ServerState[ServerState["LISTENING"] = 2] = "LISTENING";
     ServerState[ServerState["CLOSING"] = 3] = "CLOSING";
 })(ServerState || (ServerState = {}));
-// eslint-disable-next-line no-restricted-syntax
 var ConnectionState;
 (function (ConnectionState) {
     ConnectionState[ConnectionState["UNIDENTIFIED"] = 0] = "UNIDENTIFIED";
@@ -103,7 +107,6 @@ var ConnectionState;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var MessageType;
 (function (MessageType) {
     MessageType[MessageType["EVENT"] = 1] = "EVENT";
@@ -111,9 +114,56 @@ export var MessageType;
     MessageType[MessageType["RESPONSE"] = 3] = "RESPONSE";
 })(MessageType || (MessageType = {}));
 /**
+ * Reads the fields of the header of a message.
+ *
+ * @returns undefined for a header which is neither an event, a request nor a response, or which has a field of the wrong type.
+ */
+function parseHeader(header) {
+    const protocol = header.protocol;
+    const id = header.id;
+    const status = header.status;
+    if (typeof protocol !== 'string') {
+        return undefined;
+    }
+    if (header.event !== undefined) {
+        return typeof header.event === 'string'
+            ? {
+                type: MessageType.EVENT,
+                protocol,
+                topic: header.event,
+                id: undefined,
+                status: undefined,
+            }
+            : undefined;
+    }
+    else if (header.request !== undefined) {
+        return typeof header.request === 'string' && typeof id === 'number'
+            ? {
+                type: MessageType.REQUEST,
+                protocol,
+                topic: header.request,
+                id,
+                status: undefined,
+            }
+            : undefined;
+    }
+    else if (header.response !== undefined) {
+        // a response without a status is passed on like before
+        return typeof header.response === 'string' && typeof id === 'number' && (status === undefined || typeof status === 'number')
+            ? {
+                type: MessageType.RESPONSE,
+                protocol,
+                topic: header.response,
+                id,
+                status,
+            }
+            : undefined;
+    }
+    return undefined;
+}
+/**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var DataStreamServerEvent;
 (function (DataStreamServerEvent) {
     /**
@@ -130,24 +180,27 @@ export var DataStreamServerEvent;
  * DataStreamServer which listens for incoming tcp connections and handles identification of new connections
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class DataStreamServer extends EventEmitter {
     static version = '1.0';
-    state = 0 /* ServerState.UNINITIALIZED */;
+    state = ServerState.UNINITIALIZED;
     static accessoryToControllerInfo = Buffer.from('HDS-Read-Encryption-Key');
     static controllerToAccessoryInfo = Buffer.from('HDS-Write-Encryption-Key');
     tcpServer;
     tcpPort;
+    /**
+     * The prepared sessions which wait for the TCP server to start listening.
+     */
+    pendingBinds = [];
     preparedSessions = [];
     connections = [];
     removeListenersOnceClosed = false;
-    internalEventEmitter = new NodeEventEmitter(); // used for message event and message request handlers
+    internalEventEmitter = new EventEmitter(); // used for message event and message request handlers
     constructor() {
         super();
     }
     /**
      * Registers a new event handler to handle incoming event messages.
-     * The handler is only called for a connection if for the give protocol no ProtocolHandler
+     * The handler is only called for a connection if for the given protocol no ProtocolHandler
      * was registered on the connection level.
      *
      * @param protocol - name of the protocol to register the handler for
@@ -171,7 +224,7 @@ export class DataStreamServer extends EventEmitter {
     }
     /**
      * Registers a new request handler to handle incoming request messages.
-     * The handler is only called for a connection if for the give protocol no ProtocolHandler
+     * The handler is only called for a connection if for the given protocol no ProtocolHandler
      * was registered on the connection level.
      *
      * @param protocol - name of the protocol to register the handler for
@@ -204,9 +257,8 @@ export class DataStreamServer extends EventEmitter {
             accessoryToControllerEncryptionKey,
             controllerToAccessoryEncryptionKey,
             accessoryKeySalt,
-            connectTimeout: setTimeout(() => this.timeoutPreparedSession(preparedSession), 10000),
+            connectTimeout: setTimeout(() => this.timeoutPreparedSession(preparedSession), 10000).unref(),
         };
-        preparedSession.connectTimeout.unref();
         this.preparedSessions.push(preparedSession);
         this.checkTCPServerEstablished(preparedSession, (error) => {
             if (error) {
@@ -218,7 +270,7 @@ export class DataStreamServer extends EventEmitter {
         });
     }
     timeoutPreparedSession(preparedSession) {
-        debug('Prepared HDS session timed out out since no connection was opened for 10 seconds (%s)', preparedSession.connection.sessionID);
+        debug('Prepared HDS session timed out since no connection was opened for 10 seconds (%s)', preparedSession.connection.sessionID);
         const index = this.preparedSessions.indexOf(preparedSession);
         if (index >= 0) {
             this.preparedSessions.splice(index, 1);
@@ -227,49 +279,85 @@ export class DataStreamServer extends EventEmitter {
     }
     checkTCPServerEstablished(preparedSession, callback) {
         switch (this.state) {
-            case 0 /* ServerState.UNINITIALIZED */:
+            case ServerState.UNINITIALIZED:
                 debug('Starting up TCP server.');
                 this.tcpServer = net.createServer();
-                this.tcpServer.once('listening', this.listening.bind(this, preparedSession, callback));
+                this.tcpServer.once('listening', this.listening.bind(this));
                 this.tcpServer.on('connection', this.onConnection.bind(this));
                 this.tcpServer.on('close', this.closed.bind(this));
+                this.tcpServer.on('error', this.onServerError.bind(this, this.tcpServer));
+                this.pendingBinds.push({ preparedSession, callback });
                 this.tcpServer.listen();
-                this.state = 1 /* ServerState.BINDING */;
+                this.state = ServerState.BINDING;
                 break;
-            case 1 /* ServerState.BINDING */:
+            case ServerState.BINDING:
                 debug('TCP server already running. Waiting for it to bind.');
-                this.tcpServer.once('listening', this.listening.bind(this, preparedSession, callback));
+                this.pendingBinds.push({ preparedSession, callback });
                 break;
-            case 2 /* ServerState.LISTENING */:
+            case ServerState.LISTENING:
                 debug('Instructing client to connect to already running TCP server');
                 preparedSession.port = this.tcpPort;
                 callback();
                 break;
-            case 3 /* ServerState.CLOSING */:
+            case ServerState.CLOSING:
                 debug('TCP socket is currently closing. Trying again when server is fully closed and opening a new one then.');
                 this.tcpServer.once('close', () => setTimeout(() => this.checkTCPServerEstablished(preparedSession, callback), 10));
                 break;
         }
     }
-    listening(preparedSession, callback) {
-        this.state = 2 /* ServerState.LISTENING */;
+    listening() {
+        this.state = ServerState.LISTENING;
         const address = this.tcpServer.address();
         if (address && typeof address !== 'string') { // address is only typeof string when listening to a pipe or unix socket
             this.tcpPort = address.port;
-            preparedSession.port = address.port;
             debug('TCP server is now listening for new data stream connections on port %s', address.port);
-            callback();
+            for (const { preparedSession, callback } of this.pendingBinds.splice(0)) {
+                preparedSession.port = address.port;
+                callback();
+            }
+        }
+    }
+    /**
+     * Without a listener, an `error` event of the TCP server (it can't listen, or it can't accept a connection,
+     * e.g. because the process ran out of file descriptors) is an uncaught exception.
+     */
+    onServerError(server, error) {
+        console.warn(`The HomeKit Data Stream server reported an error: ${error.message}`);
+        if (this.state !== ServerState.BINDING || server !== this.tcpServer) {
+            return;
+        }
+        // The server never started to listen, so neither `listening` nor `close` will follow.
+        // Answer everybody who waits for it and start with a new server on the next attempt.
+        server.removeAllListeners();
+        server.on('error', () => undefined);
+        server.close();
+        this.tcpServer = undefined;
+        this.tcpPort = undefined;
+        this.state = ServerState.UNINITIALIZED;
+        this.failPendingBinds(error);
+    }
+    /**
+     * Answers everybody who waits for the TCP server to start listening with the given error, each of them once.
+     */
+    failPendingBinds(error) {
+        for (const { preparedSession, callback } of this.pendingBinds.splice(0)) {
+            clearTimeout(preparedSession.connectTimeout);
+            const index = this.preparedSessions.indexOf(preparedSession);
+            if (index >= 0) {
+                this.preparedSessions.splice(index, 1);
+            }
+            callback(error);
         }
     }
     onConnection(socket) {
         debug('[%s] New DataStream connection was established', socket.remoteAddress);
         // eslint-disable-next-line ts/no-use-before-define
         const connection = new DataStreamConnection(socket);
-        connection.on("identification" /* DataStreamConnectionEvent.IDENTIFICATION */, this.handleSessionIdentification.bind(this, connection));
-        connection.on("handle-message-globally" /* DataStreamConnectionEvent.HANDLE_MESSAGE_GLOBALLY */, this.handleMessageGlobally.bind(this, connection));
-        connection.on("closed" /* DataStreamConnectionEvent.CLOSED */, this.connectionClosed.bind(this, connection));
+        connection.on(DataStreamConnectionEvent.IDENTIFICATION, this.handleSessionIdentification.bind(this, connection));
+        connection.on(DataStreamConnectionEvent.HANDLE_MESSAGE_GLOBALLY, this.handleMessageGlobally.bind(this, connection));
+        connection.on(DataStreamConnectionEvent.CLOSED, this.connectionClosed.bind(this, connection));
         this.connections.push(connection);
-        this.emit("connection-opened" /* DataStreamServerEvent.CONNECTION_OPENED */, connection);
+        this.emit(DataStreamServerEvent.CONNECTION_OPENED, connection);
     }
     handleSessionIdentification(connection, firstFrame, callback) {
         let identifiedSession;
@@ -294,19 +382,19 @@ export class DataStreamServer extends EventEmitter {
             // by their hap sessionId in order to clear out old but still open connections when the controller opens a new one
             // on the other hand the keepAlive should handle that also :thinking:
         }
-        else { // we looped through all session and didn't find anything
+        else { // we looped through all sessions and didn't find anything
             debug('[%s] Could not identify connection. Terminating.', connection.remoteAddress);
             connection.close(); // disconnecting since first message was not a valid hello
         }
     }
     handleMessageGlobally(connection, message) {
-        assert.notStrictEqual(message.type, 3 /* MessageType.RESPONSE */); // responses can't physically get here
+        assert.notStrictEqual(message.type, MessageType.RESPONSE); // responses can't physically get here
         let separator = '';
         const args = [];
-        if (message.type === 1 /* MessageType.EVENT */) {
+        if (message.type === MessageType.EVENT) {
             separator = '-e-';
         }
-        else if (message.type === 2 /* MessageType.REQUEST */) {
+        else if (message.type === MessageType.REQUEST) {
             separator = '-r-';
             args.push(message.id);
         }
@@ -318,7 +406,7 @@ export class DataStreamServer extends EventEmitter {
         catch (error) {
             hadListeners = true;
             debug('[%s] Error occurred while dispatching handler for HDS message: %o', connection.remoteAddress, message);
-            debug(error.stack);
+            debug(errorStack(error) ?? errorMessage(error));
         }
         if (!hadListeners) {
             debug('[%s] WARNING no handler was found for message: %o', connection.remoteAddress, message);
@@ -328,16 +416,17 @@ export class DataStreamServer extends EventEmitter {
     connectionClosed(connection) {
         debug('[%s] DataStream connection closed', connection.remoteAddress);
         this.connections.splice(this.connections.indexOf(connection), 1);
-        this.emit("connection-closed" /* DataStreamServerEvent.CONNECTION_CLOSED */, connection);
+        this.emit(DataStreamServerEvent.CONNECTION_CLOSED, connection);
         this.checkCloseable();
-        if (this.state === 3 /* ServerState.CLOSING */ && this.removeListenersOnceClosed && this.connections.length === 0) {
+        if (this.state === ServerState.CLOSING && this.removeListenersOnceClosed && this.connections.length === 0) {
             this.removeAllListeners(); // see this.destroy()
         }
     }
     checkCloseable() {
-        if (this.connections.length === 0 && this.preparedSessions.length === 0 && this.state < 3 /* ServerState.CLOSING */) {
+        // without a TCP server (it never started, or failed to listen) there is nothing to close
+        if (this.tcpServer && this.connections.length === 0 && this.preparedSessions.length === 0 && this.state < ServerState.CLOSING) {
             debug('Last connection disconnected. Closing the server now.');
-            this.state = 3 /* ServerState.CLOSING */;
+            this.state = ServerState.CLOSING;
             this.tcpServer.close();
         }
     }
@@ -345,26 +434,35 @@ export class DataStreamServer extends EventEmitter {
      * This method will fully stop the DataStreamServer
      */
     destroy() {
-        if (this.state > 0 /* ServerState.UNINITIALIZED */ && this.state < 3 /* ServerState.CLOSING */) {
+        if (this.tcpServer && this.state < ServerState.CLOSING) {
+            // Only a TCP server reports `close`, which is what leaves the closing state again.
+            // A server which never started would stay in it for ever, and could not prepare a session anymore.
+            this.state = ServerState.CLOSING;
             this.tcpServer.close();
             for (const connection of this.connections) {
                 connection.close();
             }
+            // A server which is closed before it listens never reports `listening`,
+            // so nobody would answer those who still wait for its port.
+            this.failPendingBinds(new Error('The HomeKit Data Stream server was destroyed before it started to listen'));
         }
-        this.state = 3 /* ServerState.CLOSING */;
-        this.removeListenersOnceClosed = true;
+        if (this.connections.length > 0) {
+            this.removeListenersOnceClosed = true; // the connections still have to report that they closed
+        }
+        else {
+            this.removeAllListeners();
+        }
         this.internalEventEmitter.removeAllListeners();
     }
     closed() {
         this.tcpServer = undefined;
         this.tcpPort = undefined;
-        this.state = 0 /* ServerState.UNINITIALIZED */;
+        this.state = ServerState.UNINITIALIZED;
     }
 }
 /**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var DataStreamConnectionEvent;
 (function (DataStreamConnectionEvent) {
     /**
@@ -386,7 +484,6 @@ export var DataStreamConnectionEvent;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HDSConnectionErrorType;
 (function (HDSConnectionErrorType) {
     HDSConnectionErrorType[HDSConnectionErrorType["ILLEGAL_STATE"] = 1] = "ILLEGAL_STATE";
@@ -409,7 +506,6 @@ export class HDSConnectionError extends Error {
  *
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class DataStreamConnection extends EventEmitter {
     static MAX_PAYLOAD_LENGTH = 0b11111111111111111111;
     // time we give the remote to close its side of the socket after we called `end()`, before we destroy the socket
@@ -423,14 +519,20 @@ export class DataStreamConnection extends EventEmitter {
           Thus, we find the correct PreparedDataStreamSession object by testing the encryption keys of all available
           prepared sessions. Then we can reference this hds connection with the correct hap connection and mark it as identified.
        */
-    state = 0 /* ConnectionState.UNIDENTIFIED */;
+    state = ConnectionState.UNIDENTIFIED;
     accessoryToControllerEncryptionKey;
     controllerToAccessoryEncryptionKey;
     accessoryToControllerNonce;
     accessoryToControllerNonceBuffer;
     controllerToAccessoryNonce;
     controllerToAccessoryNonceBuffer;
-    frameBuffer; // used to store incomplete HDS frames
+    // The received bytes of an HDS frame which is not complete yet, at the start of incompleteFrame. It grows by doubling: joining
+    // every chunk with what is there already would copy a large frame which arrives in small chunks over and over again, and a
+    // list of the chunks costs an object for every chunk, which a sender of tiny chunks turns into hundreds of bytes per byte.
+    // This way every byte is copied a few times at most, and it never holds more than twice what arrived
+    incompleteFrame = Buffer.alloc(0);
+    incompleteFrameLength = 0;
+    incompleteFrameNeeded = 0; // the total length the bytes need before there is something new to decode
     hapConnectionClosedListener;
     protocolHandlers = {}; // used to store protocolHandlers identified by their protocol name
     responseHandlers = {}; // used to store responseHandlers indexed by their respective requestId
@@ -448,9 +550,9 @@ export class DataStreamConnection extends EventEmitter {
         this.controllerToAccessoryNonce = 0;
         this.controllerToAccessoryNonceBuffer = Buffer.alloc(8);
         this.hapConnectionClosedListener = this.onHAPSessionClosed.bind(this);
-        this.addProtocolHandler("control" /* Protocols.CONTROL */, {
+        this.addProtocolHandler(Protocols.CONTROL, {
             requestHandler: {
-                ["hello" /* Topics.HELLO */]: this.handleHello.bind(this),
+                [Topics.HELLO]: this.handleHello.bind(this),
             },
         });
         this.helloTimer = setTimeout(() => {
@@ -463,8 +565,8 @@ export class DataStreamConnection extends EventEmitter {
         // this is to mitigate the event emitter "memory leak warning".
         // e.g. with HSV there might be multiple cameras subscribing to the CLOSE event. one subscription for
         // every active recording stream on a camera. The default limit of 10 might be easily reached.
-        // Setting a high limit isn't the prefect solution, but will avoid false positives but ensures that
-        // a warning is still be printed if running long enough.
+        // Setting a high limit isn't the perfect solution, but it will avoid false positives and ensures that
+        // a warning is still printed if running long enough.
         this.setMaxListeners(100);
     }
     handleHello(id, message) {
@@ -472,8 +574,8 @@ export class DataStreamConnection extends EventEmitter {
         debug('[%s] Received hello message from client: %o', this.remoteAddress, message);
         clearTimeout(this.helloTimer);
         this.helloTimer = undefined;
-        this.state = 2 /* ConnectionState.READY */;
-        this.sendResponse("control" /* Protocols.CONTROL */, "hello" /* Topics.HELLO */, id);
+        this.state = ConnectionState.READY;
+        this.sendResponse(Protocols.CONTROL, Topics.HELLO, id);
     }
     /**
      * Registers a new protocol handler to handle incoming messages.
@@ -512,23 +614,30 @@ export class DataStreamConnection extends EventEmitter {
         const header = {};
         header.protocol = protocol;
         header.event = event;
-        if (this.state === 2 /* ConnectionState.READY */) {
+        if (this.state === ConnectionState.READY) {
             this.sendHDSFrame(header, message);
         }
     }
     /**
      * Sends a new request message to the connected client.
      *
+     * Throws an {@link HDSConnectionError} when the connection is closing or closed, is not identified yet, or the message is
+     * too large. The callback is not called for such a request.
+     *
      * @param protocol - name of the protocol
      * @param request - name of the request (also referred to as topic. See {@link Topics} for some known ones)
      * @param message - message dictionary which gets sent along the request
-     * @param callback - handler which gets supplied with an error object if the response didn't
-     * arrive in time or the status and the message dictionary from the response
+     * @param callback - handler which gets supplied with the status and the message dictionary of the response, or with an
+     * error when the response did not arrive within 10 seconds or the connection closed before it arrived
      */
     sendRequest(protocol, request, message = {}, callback) {
+        if (this.state >= ConnectionState.CLOSING) {
+            // before anything is registered: the caller gets this error, and must not get a timeout for the same request later
+            throw new HDSConnectionError('Cannot send message on closing/closed socket!', HDSConnectionErrorType.CLOSED_SOCKET);
+        }
         let requestId;
         do { // generate unused requestId
-            // currently writing int64 to data stream is not really supported, so 32-bit int will be the max
+            // 32 bits are plenty for the requests waiting at one time (the writer could encode up to 64 bits)
             requestId = Math.floor(Math.random() * 4294967295);
         } while (this.responseHandlers[requestId] !== undefined);
         this.responseHandlers[requestId] = callback;
@@ -538,14 +647,29 @@ export class DataStreamConnection extends EventEmitter {
             const handler = this.responseHandlers[requestId];
             delete this.responseHandlers[requestId];
             delete this.responseTimers[requestId];
-            // handler should be able to clean up their stuff
-            handler(new Error('timeout'), undefined, {});
+            // handlers should be able to clean up their stuff. Thrown inside a timer, an error would end the process
+            try {
+                handler(new Error('timeout'), undefined, {});
+            }
+            catch (error) {
+                debug('[%s] Error occurred while dispatching the timeout of request %d to its response handler', this.remoteAddress, requestId);
+                debug(errorStack(error) ?? errorMessage(error));
+            }
         }, 10000); // 10s timer
         const header = {};
         header.protocol = protocol;
         header.request = request;
         header.id = new Int64(requestId);
-        this.sendHDSFrame(header, message);
+        try {
+            this.sendHDSFrame(header, message);
+        }
+        catch (error) {
+            // the request never left (e.g. it is too large): the caller gets the error, so the handler is not needed
+            clearTimeout(this.responseTimers[requestId]);
+            delete this.responseHandlers[requestId];
+            delete this.responseTimers[requestId];
+            throw error;
+        }
     }
     /**
      * Send a new response message to a received request message to the client.
@@ -565,7 +689,7 @@ export class DataStreamConnection extends EventEmitter {
         this.sendHDSFrame(header, message);
     }
     onSocketData(data) {
-        if (this.state >= 3 /* ConnectionState.CLOSING */) {
+        if (this.state >= ConnectionState.CLOSING) {
             return;
         }
         let frameIndex = 0;
@@ -573,24 +697,24 @@ export class DataStreamConnection extends EventEmitter {
         if (frames.length === 0) { // not enough data
             return;
         }
-        if (this.state === 0 /* ConnectionState.UNIDENTIFIED */) {
+        if (this.state === ConnectionState.UNIDENTIFIED) {
             // at the beginning we are only interested in trying to decrypt the first frame in order to test decryption keys
             const firstFrame = frames[frameIndex++];
-            this.emit("identification" /* DataStreamConnectionEvent.IDENTIFICATION */, firstFrame, (identifiedSession) => {
+            this.emit(DataStreamConnectionEvent.IDENTIFICATION, firstFrame, (identifiedSession) => {
                 if (identifiedSession) {
-                    // horray, we found our connection
+                    // hooray, we found our connection
                     this.connection = identifiedSession.connection;
                     this.accessoryToControllerEncryptionKey = identifiedSession.accessoryToControllerEncryptionKey;
                     this.controllerToAccessoryEncryptionKey = identifiedSession.controllerToAccessoryEncryptionKey;
-                    this.state = 1 /* ConnectionState.EXPECTING_HELLO */;
+                    this.state = ConnectionState.EXPECTING_HELLO;
                     // below listener is removed in .close()
                     this.connection.setMaxListeners(this.connection.getMaxListeners() + 1);
-                    this.connection.on("closed" /* HAPConnectionEvent.CLOSED */, this.hapConnectionClosedListener); // register close listener
-                    debug('[%s] Registering CLOSED handler to HAP connection. Connection currently has %d close handlers!', this.remoteAddress, this.connection.listeners("closed" /* HAPConnectionEvent.CLOSED */).length);
+                    this.connection.on(HAPConnectionEvent.CLOSED, this.hapConnectionClosedListener); // register close listener
+                    debug('[%s] Registering CLOSED handler to HAP connection. Connection currently has %d close handlers!', this.remoteAddress, this.connection.listenerCount(HAPConnectionEvent.CLOSED));
                 }
             });
             // the cast is needed as typescript doesn't know that the callback above changes the state
-            if (this.state !== 1 /* ConnectionState.EXPECTING_HELLO */) {
+            if (this.state !== ConnectionState.EXPECTING_HELLO) {
                 // did not find a prepared connection, server already closed this connection (state is CLOSING); nothing to do here
                 return;
             }
@@ -603,9 +727,9 @@ export class DataStreamConnection extends EventEmitter {
             }
         }
         const messages = this.decodePayloads(frames); // decode contents of payload
-        if (this.state === 1 /* ConnectionState.EXPECTING_HELLO */) {
+        if (this.state === ConnectionState.EXPECTING_HELLO) {
             const firstMessage = messages[0];
-            if (!firstMessage || firstMessage.protocol !== "control" /* Protocols.CONTROL */ || firstMessage.type !== 2 /* MessageType.REQUEST */ || firstMessage.topic !== "hello" /* Topics.HELLO */) {
+            if (!firstMessage || firstMessage.protocol !== Protocols.CONTROL || firstMessage.type !== MessageType.REQUEST || firstMessage.topic !== Topics.HELLO) {
                 // first message is not the expected hello request
                 debug('[%s] First message received was not the expected hello message. Instead got: %o', this.remoteAddress, firstMessage);
                 this.close();
@@ -613,7 +737,10 @@ export class DataStreamConnection extends EventEmitter {
             }
         }
         messages.forEach((message) => {
-            if (message.type === 3 /* MessageType.RESPONSE */) {
+            if (this.state >= ConnectionState.CLOSING) {
+                return; // a handler of an earlier message in this chunk closed the connection: the rest is not for anybody anymore
+            }
+            if (message.type === MessageType.RESPONSE) {
                 // protocol and topic are currently not tested here; just assumed they are correct;
                 // probably they are as the requestId is unique per connection no matter what protocol is used
                 const responseHandler = this.responseHandlers[message.id];
@@ -632,21 +759,25 @@ export class DataStreamConnection extends EventEmitter {
                 }
                 catch (error) {
                     debug('[%s] Error occurred while dispatching response handler for HDS message: %o', this.remoteAddress, message);
-                    debug(error.stack);
+                    debug(errorStack(error) ?? errorMessage(error));
                 }
                 delete this.responseHandlers[message.id];
             }
             else {
-                const handler = this.protocolHandlers[message.protocol];
+                // Object.hasOwn(): the protocol and the topic are picked by the controller, and a name like "toString"
+                // or "constructor" must not find what every object inherits
+                const handler = Object.hasOwn(this.protocolHandlers, message.protocol)
+                    ? this.protocolHandlers[message.protocol]
+                    : undefined;
                 if (handler === undefined) {
                     // send message to the server to check if there are some global handlers for it
-                    this.emit("handle-message-globally" /* DataStreamConnectionEvent.HANDLE_MESSAGE_GLOBALLY */, message);
+                    this.emit(DataStreamConnectionEvent.HANDLE_MESSAGE_GLOBALLY, message);
                     return;
                 }
-                if (message.type === 1 /* MessageType.EVENT */) {
+                if (message.type === MessageType.EVENT) {
                     let eventHandler;
                     // eslint-disable-next-line no-cond-assign
-                    if (!handler.eventHandler || !(eventHandler = handler.eventHandler[message.topic])) {
+                    if (!handler.eventHandler || !Object.hasOwn(handler.eventHandler, message.topic) || !(eventHandler = handler.eventHandler[message.topic])) {
                         debug('[%s] WARNING no event handler was found for message: %o', this.remoteAddress, message);
                         return;
                     }
@@ -655,13 +786,13 @@ export class DataStreamConnection extends EventEmitter {
                     }
                     catch (error) {
                         debug('[%s] Error occurred while dispatching event handler for HDS message: %o', this.remoteAddress, message);
-                        debug(error.stack);
+                        debug(errorStack(error) ?? errorMessage(error));
                     }
                 }
-                else if (message.type === 2 /* MessageType.REQUEST */) {
+                else if (message.type === MessageType.REQUEST) {
                     let requestHandler;
                     // eslint-disable-next-line no-cond-assign
-                    if (!handler.requestHandler || !(requestHandler = handler.requestHandler[message.topic])) {
+                    if (!handler.requestHandler || !Object.hasOwn(handler.requestHandler, message.topic) || !(requestHandler = handler.requestHandler[message.topic])) {
                         debug('[%s] WARNING no request handler was found for message: %o', this.remoteAddress, message);
                         this.respondToUnhandledRequest(message);
                         return;
@@ -671,7 +802,7 @@ export class DataStreamConnection extends EventEmitter {
                     }
                     catch (error) {
                         debug('[%s] Error occurred while dispatching request handler for HDS message: %o', this.remoteAddress, message);
-                        debug(error.stack);
+                        debug(errorStack(error) ?? errorMessage(error));
                     }
                 }
                 else {
@@ -681,22 +812,34 @@ export class DataStreamConnection extends EventEmitter {
         });
     }
     decodeHDSFrames(data) {
-        if (this.frameBuffer !== undefined) {
-            data = Buffer.concat([this.frameBuffer, data]);
-            this.frameBuffer = undefined;
+        if (this.incompleteFrameLength > 0) {
+            const length = this.incompleteFrameLength + data.length;
+            if (length > this.incompleteFrame.length) {
+                const grown = Buffer.allocUnsafe(Math.max(length, 2 * this.incompleteFrame.length));
+                this.incompleteFrame.copy(grown, 0, 0, this.incompleteFrameLength);
+                this.incompleteFrame = grown;
+            }
+            data.copy(this.incompleteFrame, this.incompleteFrameLength);
+            this.incompleteFrameLength = length;
+            if (length < this.incompleteFrameNeeded) {
+                return []; // still not enough data for the frame header, or for the frame
+            }
+            data = this.incompleteFrame.subarray(0, length);
+            this.incompleteFrame = Buffer.alloc(0);
+            this.incompleteFrameLength = 0;
         }
         const totalBufferLength = data.length;
         const frames = [];
         for (let frameBegin = 0; frameBegin < totalBufferLength;) {
             if (frameBegin + 4 > totalBufferLength) {
                 // we don't have enough data in the buffer for the next header
-                this.frameBuffer = data.subarray(frameBegin);
+                this.keepIncompleteFrame(data.subarray(frameBegin), 4);
                 break;
             }
             const payloadType = data.readUInt8(frameBegin); // type defining structure of payload; 8-bit; currently expected to be 1
             const payloadLength = data.readUIntBE(frameBegin + 1, 3); // read 24-bit big-endian uint length field
             if (payloadLength > DataStreamConnection.MAX_PAYLOAD_LENGTH) {
-                debug('[%s] Connection send payload with size bigger than the maximum allow for data stream', this.remoteAddress);
+                debug('[%s] Connection sent payload with size bigger than the maximum allowed for data stream', this.remoteAddress);
                 this.close();
                 return [];
             }
@@ -704,7 +847,7 @@ export class DataStreamConnection extends EventEmitter {
             // check if the data from this frame is already there (payload + 16-byte authTag)
             if (payloadLength + 16 > remainingBufferLength) {
                 // Frame is fragmented, so we wait until we receive more
-                this.frameBuffer = data.subarray(frameBegin);
+                this.keepIncompleteFrame(data.subarray(frameBegin), 4 + payloadLength + 16);
                 break;
             }
             const payloadBegin = frameBegin + 4;
@@ -727,20 +870,25 @@ export class DataStreamConnection extends EventEmitter {
         }
         return frames;
     }
+    keepIncompleteFrame(data, neededLength) {
+        this.incompleteFrame = data; // kept as it is: it is only copied once more data arrives
+        this.incompleteFrameLength = data.length;
+        this.incompleteFrameNeeded = neededLength;
+    }
     /**
      * Answers a request which no handler took care of, so the controller doesn't wait for a response which never comes.
      *
      * @private
      */
     respondToUnhandledRequest(message) {
-        if (message.type !== 2 /* MessageType.REQUEST */ || typeof message.id !== 'number' || this.isConsideredClosed()) {
+        if (message.type !== MessageType.REQUEST || typeof message.id !== 'number' || this.isConsideredClosed()) {
             return;
         }
         try {
             this.sendResponse(message.protocol, message.topic, message.id, HDSStatus.MISSING_PROTOCOL);
         }
         catch (error) {
-            debug('[%s] Failed to answer the unhandled request: %s', this.remoteAddress, error.message);
+            debug('[%s] Failed to answer the unhandled request: %s', this.remoteAddress, errorMessage(error));
         }
     }
     /**
@@ -751,7 +899,7 @@ export class DataStreamConnection extends EventEmitter {
         const key = keyOverwrite || this.controllerToAccessoryEncryptionKey;
         try {
             frame.plaintextPayload = hapCrypto.chacha20_poly1305_decryptAndVerify(key, this.controllerToAccessoryNonceBuffer, frame.header, frame.cipheredPayload, frame.authTag);
-            this.controllerToAccessoryNonce++; // we had a successful encryption, increment the nonce
+            this.controllerToAccessoryNonce++; // we had a successful decryption, increment the nonce
             return true;
         }
         catch (error) {
@@ -764,7 +912,7 @@ export class DataStreamConnection extends EventEmitter {
         frames.forEach((frame) => {
             const payload = frame.plaintextPayload;
             if (!payload) {
-                throw new HDSConnectionError('Reached illegal state. Encountered HDSFrame with wasn\'t decrypted yet!', 1 /* HDSConnectionErrorType.ILLEGAL_STATE */);
+                throw new HDSConnectionError('Reached illegal state. Encountered HDSFrame which wasn\'t decrypted yet!', HDSConnectionErrorType.ILLEGAL_STATE);
             }
             if (payload.length < 1 || payload.readUInt8(0) > payload.length - 1) {
                 debug('[%s] Encountered HDS payload with a missing or too long header (payload: %s)', this.remoteAddress, payload.toString('hex'));
@@ -783,7 +931,7 @@ export class DataStreamConnection extends EventEmitter {
                 headerPayload.finished();
             }
             catch (error) {
-                debug('[%s] Failed to decode header payload: %s', this.remoteAddress, error.message);
+                debug('[%s] Failed to decode header payload: %s', this.remoteAddress, errorMessage(error));
                 return;
             }
             try {
@@ -791,52 +939,38 @@ export class DataStreamConnection extends EventEmitter {
                 messagePayload.finished();
             }
             catch (error) {
-                debug('[%s] Failed to decode message payload: %s (header: %o)', this.remoteAddress, error.message, headerDictionary);
+                debug('[%s] Failed to decode message payload: %s (header: %o)', this.remoteAddress, errorMessage(error), headerDictionary);
                 return;
             }
-            if (headerDictionary === null || typeof headerDictionary !== 'object') {
+            if (!isHDSMessage(headerDictionary)) {
                 debug('[%s] Encountered payload header which is not a dictionary: %o', this.remoteAddress, headerDictionary);
                 return;
             }
-            let type;
-            const protocol = headerDictionary.protocol;
-            let topic;
-            let id;
-            let status;
-            if (headerDictionary.event !== undefined) {
-                type = 1 /* MessageType.EVENT */;
-                topic = headerDictionary.event;
-            }
-            else if (headerDictionary.request !== undefined) {
-                type = 2 /* MessageType.REQUEST */;
-                topic = headerDictionary.request;
-                id = headerDictionary.id;
-            }
-            else if (headerDictionary.response !== undefined) {
-                type = 3 /* MessageType.RESPONSE */;
-                topic = headerDictionary.response;
-                id = headerDictionary.id;
-                status = headerDictionary.status;
-            }
-            else {
+            // the payload is sent by the controller, so nothing is known about its shape before it is checked.
+            // a message which is not of the expected shape is dropped, so that no handler is called with something it cannot read
+            const header = parseHeader(headerDictionary);
+            if (!header) {
                 debug('[%s] Encountered unknown payload header format: %o (message: %o)', this.remoteAddress, headerDictionary, messageDictionary);
                 return;
             }
-            const message = {
-                type,
-                protocol,
-                topic,
-                id,
-                status,
+            if (!isHDSMessage(messageDictionary)) {
+                debug('[%s] Encountered message which is not a dictionary: %o (header: %o)', this.remoteAddress, messageDictionary, headerDictionary);
+                return;
+            }
+            messages.push({
+                ...header,
                 message: messageDictionary,
-            };
-            messages.push(message);
+            });
         });
         return messages;
     }
     sendHDSFrame(header, message) {
-        if (this.state >= 3 /* ConnectionState.CLOSING */) {
-            throw new HDSConnectionError('Cannot send message on closing/closed socket!', 2 /* HDSConnectionErrorType.CLOSED_SOCKET */);
+        if (this.state >= ConnectionState.CLOSING) {
+            throw new HDSConnectionError('Cannot send message on closing/closed socket!', HDSConnectionErrorType.CLOSED_SOCKET);
+        }
+        if (!this.accessoryToControllerEncryptionKey) {
+            // the keys are only known once the hello message identified the connection
+            throw new HDSConnectionError('Cannot send message on a connection which was not identified yet!', HDSConnectionErrorType.ILLEGAL_STATE);
         }
         const headerWriter = new DataStreamWriter();
         const messageWriter = new DataStreamWriter();
@@ -850,7 +984,7 @@ export class DataStreamConnection extends EventEmitter {
             messageWriter.getData(),
         ]);
         if (payloadBuffer.length > DataStreamConnection.MAX_PAYLOAD_LENGTH) {
-            throw new HDSConnectionError('Tried sending payload with length larger than the maximum allowed for data stream', 3 /* HDSConnectionErrorType.MAX_PAYLOAD_LENGTH */);
+            throw new HDSConnectionError('Tried sending payload with length larger than the maximum allowed for data stream', HDSConnectionErrorType.MAX_PAYLOAD_LENGTH);
         }
         const frameTypeBuffer = Buffer.alloc(1);
         frameTypeBuffer.writeUInt8(1, 0);
@@ -861,23 +995,12 @@ export class DataStreamConnection extends EventEmitter {
         hapCrypto.writeUInt64LE(this.accessoryToControllerNonce++, this.accessoryToControllerNonceBuffer);
         const encrypted = hapCrypto.chacha20_poly1305_encryptAndSeal(this.accessoryToControllerEncryptionKey, this.accessoryToControllerNonceBuffer, frameHeader, payloadBuffer);
         this.socket.write(Buffer.concat([frameHeader, encrypted.ciphertext, encrypted.authTag]));
-        /* Useful for debugging outgoing packages and detecting encoding errors
-            console.log("SENT DATA: " + payloadBuffer.toString("hex"));
-            const frame: HDSFrame = {
-                header: frameHeader,
-                plaintextPayload: payloadBuffer,
-                cipheredPayload: cipheredPayload,
-                authTag: authTag,
-            };
-            const sentMessage = this.decodePayloads([frame])[0];
-            console.log("Sent message: " + JSON.stringify(sentMessage, null, 4));
-            // */
     }
     close() {
-        if (this.state >= 3 /* ConnectionState.CLOSING */) {
+        if (this.state >= ConnectionState.CLOSING) {
             return; // connection is already closing/closed
         }
-        this.state = 3 /* ConnectionState.CLOSING */;
+        this.state = ConnectionState.CLOSING;
         this.socket.end();
         // a remote which never closes its side would otherwise keep the half-closed socket (and this connection) around forever
         this.socketEndTimer = setTimeout(() => {
@@ -887,7 +1010,7 @@ export class DataStreamConnection extends EventEmitter {
         this.socketEndTimer.unref();
     }
     isConsideredClosed() {
-        return this.state >= 3 /* ConnectionState.CLOSING */;
+        return this.state >= ConnectionState.CLOSING;
     }
     onHAPSessionClosed() {
         // If the hap connection is closed it is probably also a good idea to close the data stream connection
@@ -900,13 +1023,32 @@ export class DataStreamConnection extends EventEmitter {
     }
     onSocketClose() {
         // this instance is now considered completely dead
-        this.state = 4 /* ConnectionState.CLOSED */;
+        this.state = ConnectionState.CLOSED;
         if (this.socketEndTimer) {
             clearTimeout(this.socketEndTimer);
             this.socketEndTimer = undefined;
         }
-        this.emit("closed" /* DataStreamConnectionEvent.CLOSED */);
-        this.connection?.removeListener("closed" /* HAPConnectionEvent.CLOSED */, this.hapConnectionClosedListener);
+        if (this.helloTimer) {
+            clearTimeout(this.helloTimer);
+            this.helloTimer = undefined;
+        }
+        // no response will arrive anymore: answer the waiting requests now instead of when their timeout runs out
+        const pendingHandlers = Object.values(this.responseHandlers);
+        for (const timer of Object.values(this.responseTimers)) {
+            clearTimeout(timer);
+        }
+        this.responseHandlers = {};
+        this.responseTimers = {};
+        for (const handler of pendingHandlers) {
+            try {
+                handler(new HDSConnectionError('The connection was closed', HDSConnectionErrorType.CLOSED_SOCKET), undefined, {});
+            }
+            catch (error) {
+                debug('[%s] Response handler failed for a request which was cancelled as the connection closed: %s', this.remoteAddress, error);
+            }
+        }
+        this.emit(DataStreamConnectionEvent.CLOSED);
+        this.connection?.removeListener(HAPConnectionEvent.CLOSED, this.hapConnectionClosedListener);
         this.connection?.setMaxListeners(this.connection.getMaxListeners() - 1);
         this.removeAllListeners();
     }

@@ -1,3 +1,4 @@
+import { Formats } from '../Characteristic.js';
 import { HAPStatus, IsKnownHAPStatusError } from '../HAPServer.js';
 export function formatOutgoingCharacteristicValue(value, props) {
     if (typeof value === 'boolean') {
@@ -18,12 +19,12 @@ export function formatOutgoingCharacteristicValue(value, props) {
  */
 export function isNumericFormat(format) {
     switch (format) {
-        case "int" /* Formats.INT */:
-        case "float" /* Formats.FLOAT */:
-        case "uint8" /* Formats.UINT8 */:
-        case "uint16" /* Formats.UINT16 */:
-        case "uint32" /* Formats.UINT32 */:
-        case "uint64" /* Formats.UINT64 */:
+        case Formats.INT:
+        case Formats.FLOAT:
+        case Formats.UINT8:
+        case Formats.UINT16:
+        case Formats.UINT32:
+        case Formats.UINT64:
             return true;
         default:
             return false;
@@ -34,10 +35,10 @@ export function isNumericFormat(format) {
  */
 export function isUnsignedNumericFormat(format) {
     switch (format) {
-        case "uint8" /* Formats.UINT8 */:
-        case "uint16" /* Formats.UINT16 */:
-        case "uint32" /* Formats.UINT32 */:
-        case "uint64" /* Formats.UINT64 */:
+        case Formats.UINT8:
+        case Formats.UINT16:
+        case Formats.UINT32:
+        case Formats.UINT64:
             return true;
         default:
             return false;
@@ -48,11 +49,11 @@ export function isUnsignedNumericFormat(format) {
  */
 export function isIntegerNumericFormat(format) {
     switch (format) {
-        case "int" /* Formats.INT */:
-        case "uint8" /* Formats.UINT8 */:
-        case "uint16" /* Formats.UINT16 */:
-        case "uint32" /* Formats.UINT32 */:
-        case "uint64" /* Formats.UINT64 */:
+        case Formats.INT:
+        case Formats.UINT8:
+        case Formats.UINT16:
+        case Formats.UINT32:
+        case Formats.UINT64:
             return true;
         default:
             return false;
@@ -63,14 +64,14 @@ export function isIntegerNumericFormat(format) {
  */
 export function numericLowerBound(format) {
     switch (format) {
-        case "int" /* Formats.INT */:
+        case Formats.INT:
             return -2147483648;
-        case "float" /* Formats.FLOAT */:
+        case Formats.FLOAT:
             return -Number.MAX_VALUE;
-        case "uint8" /* Formats.UINT8 */:
-        case "uint16" /* Formats.UINT16 */:
-        case "uint32" /* Formats.UINT32 */:
-        case "uint64" /* Formats.UINT64 */:
+        case Formats.UINT8:
+        case Formats.UINT16:
+        case Formats.UINT32:
+        case Formats.UINT64:
             return 0;
         default:
             throw new Error(`Unable to determine numeric lower bound for ${format}`);
@@ -81,21 +82,21 @@ export function numericLowerBound(format) {
  */
 export function numericUpperBound(format) {
     switch (format) {
-        case "int" /* Formats.INT */:
+        case Formats.INT:
             return 2147483647;
-        case "float" /* Formats.FLOAT */:
+        case Formats.FLOAT:
             return Number.MAX_VALUE;
-        case "uint8" /* Formats.UINT8 */:
+        case Formats.UINT8:
             return 255;
-        case "uint16" /* Formats.UINT16 */:
+        case Formats.UINT16:
             return 65535;
-        case "uint32" /* Formats.UINT32 */:
+        case Formats.UINT32:
             return 4294967295;
-        case "uint64" /* Formats.UINT64 */:
+        case Formats.UINT64:
             // eslint-disable-next-line no-loss-of-precision
             return 18446744073709551615; // don't get fooled, javascript uses 18446744073709552000 here
         default:
-            throw new Error(`Unable to determine numeric lower bound for ${format}`);
+            throw new Error(`Unable to determine numeric upper bound for ${format}`);
     }
 }
 const numberPattern = /^-?\d+$/;

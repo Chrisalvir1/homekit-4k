@@ -1,4 +1,4 @@
-import { Service } from '../Service.js';
+import type { Service } from '../Service.js';
 /**
  * A ControllerServiceMap represents all services used by a Controller.
  * It is up to the Controller to choose unique and persistent names for its services.
@@ -20,7 +20,7 @@ export type ControllerType = string | DefaultControllerType;
 /**
  * @group Controller API
  */
-export declare const enum DefaultControllerType {
+export declare enum DefaultControllerType {
     CAMERA = "camera",// or doorbell
     REMOTE = "remote",
     TV = "tv",
@@ -43,7 +43,7 @@ export interface ControllerConstructor {
     new (): Controller;
 }
 /**
- * A Controller represents a somewhat more complex arrangement of multiple services which together form a accessory
+ * A Controller represents a somewhat more complex arrangement of multiple services which together form an accessory
  * like for example cameras, remotes, tvs or routers.
  * Controllers implementing this interface are capable of being serialized and thus stored on and recreated from disk.
  * Meaning services, characteristic configurations and optionally additional controller states can be persistently saved.
@@ -52,12 +52,12 @@ export interface ControllerConstructor {
  *
  * The set of services can change though over the lifespan of the implementation (e.g. protocol changes imposed by HAP like
  * the addition of secure-video for cameras).
- * Such changes can be made using {@link initWithServices}. See below for more infos.
+ * Such changes can be made using {@link initWithServices}. See below for more info.
  *
  * The constructor of a Controller should only initialize controller specific configuration and states
  * and MUST NOT create any services or characteristics.
  * Additionally, it must implement all necessary methods as noted below. Those methods will get called
- * when the accessory gets added to an Accessory or a Accessory is restored from disk.
+ * when the controller gets added to an Accessory or an Accessory is restored from disk.
  * @group Controller API
  */
 export interface Controller<M extends ControllerServiceMap = ControllerServiceMap> {
@@ -66,9 +66,9 @@ export interface Controller<M extends ControllerServiceMap = ControllerServiceMa
      * The returned identifier MUST NOT change over the lifetime of the Controller object.
      *
      * Note: The controller can choose to return the same identifier for all controllers of the same type.
-     * This will result in the user only being able to add ONE instance of an Controller to an accessory.
+     * This will result in the user only being able to add ONE instance of a Controller to an accessory.
      *
-     * Some predefined identifiers can be found in {@link ControllerIdentifier}.
+     * Some predefined identifiers can be found in {@link DefaultControllerType}.
      */
     controllerId(): ControllerIdentifier;
     /**
@@ -83,7 +83,7 @@ export interface Controller<M extends ControllerServiceMap = ControllerServiceMa
      * A {@link ControllerServiceMap} basically maps a name to every service on the controller.
      * It is used to potentially recreate a controller for a given ServiceMap using {@link initWithServices}.
      *
-     * The set of services represented by the Controller MUST remain static and can only change over new version of
+     * The set of services represented by the Controller MUST remain static and can only change over new versions of
      * the Controller implementation (see {@link initWithServices})
      *
      * @returns a {@link ControllerServiceMap} representing all services of a controller indexed by a controller chosen name.
@@ -113,12 +113,12 @@ export interface Controller<M extends ControllerServiceMap = ControllerServiceMa
     /**
      * This method is called once the Controller is removed from the accessory.
      * The controller MUST reset everything to its initial state (just as it would have been constructed freshly)
-     * form the constructor.
+     * from the constructor.
      * Adding the Controller back to an accessory after it was removed MUST be supported!
      * If the controller is a {@link SerializableController} it MUST NOT call the {@link StateChangeDelegate}
      * as a result of a call to this method.
      *
-     * All service contained in the {@link ControllerServiceMap} returned by {@link constructServices}
+     * All services contained in the {@link ControllerServiceMap} returned by {@link constructServices}
      * will be automatically removed from the Accessory. The Controller MUST remove any references to those services.
      */
     handleControllerRemoved(): void;
@@ -133,9 +133,13 @@ export interface Controller<M extends ControllerServiceMap = ControllerServiceMa
 /**
  * A SerializableController is a Controller which additionally carries states/data (beside services and characteristics)
  * which needs to be persistently stored. For example current target configuration for an AppleTV remote.
+ *
+ * `S` is the type of the data the controller saves. Name it, as otherwise the data is typed as `unknown`.
+ * What is read back from disk was written by an earlier version of the controller, so {@link deserialize}
+ * should check it before relying on it.
  * @group Controller API
  */
-export interface SerializableController<M extends ControllerServiceMap = ControllerServiceMap, S = any> extends Controller<M> {
+export interface SerializableController<M extends ControllerServiceMap = ControllerServiceMap, S = unknown> extends Controller<M> {
     /**
      * This method can be used to persistently save controller related configuration across reboots.
      * It should return undefined, if the controller data was reset to default values and nothing needs to be stored anymore.
@@ -172,4 +176,3 @@ export interface SerializableController<M extends ControllerServiceMap = Control
  * @group Controller API
  */
 export declare function isSerializableController(controller: Controller): controller is SerializableController;
-//# sourceMappingURL=Controller.d.ts.map

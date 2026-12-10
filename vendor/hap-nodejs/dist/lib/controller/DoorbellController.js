@@ -1,6 +1,65 @@
+import { Buffer } from 'node:buffer';
+import { EventTriggerOption } from '../camera/index.js';
 import { Characteristic } from '../Characteristic.js';
 import { Service } from '../Service.js';
+import * as tlv from '../util/tlv.js';
 import { CameraController } from './CameraController.js';
+var OperatingStateResponseTypes;
+(function (OperatingStateResponseTypes) {
+    OperatingStateResponseTypes[OperatingStateResponseTypes["STATE"] = 1] = "STATE";
+    OperatingStateResponseTypes[OperatingStateResponseTypes["ABNORMAL_REASONS"] = 2] = "ABNORMAL_REASONS";
+})(OperatingStateResponseTypes || (OperatingStateResponseTypes = {}));
+/**
+ * How well a doorbell is working, for {@link DoorbellController.setOperatingState}.
+ *
+ * @group Doorbell
+ */
+export var DoorbellOperatingState;
+(function (DoorbellOperatingState) {
+    DoorbellOperatingState[DoorbellOperatingState["NORMAL"] = 0] = "NORMAL";
+    DoorbellOperatingState[DoorbellOperatingState["LIMITED_FUNCTIONALITY"] = 1] = "LIMITED_FUNCTIONALITY";
+    DoorbellOperatingState[DoorbellOperatingState["SHUTDOWN_IMMINENT"] = 2] = "SHUTDOWN_IMMINENT";
+})(DoorbellOperatingState || (DoorbellOperatingState = {}));
+/**
+ * Why a doorbell is not working normally. The values are flags: several can be true at once.
+ *
+ * @group Doorbell
+ */
+export var DoorbellOperatingStateAbnormalReason;
+(function (DoorbellOperatingStateAbnormalReason) {
+    DoorbellOperatingStateAbnormalReason[DoorbellOperatingStateAbnormalReason["OTHER"] = 1] = "OTHER";
+    DoorbellOperatingStateAbnormalReason[DoorbellOperatingStateAbnormalReason["LOW_TEMPERATURE"] = 2] = "LOW_TEMPERATURE";
+    DoorbellOperatingStateAbnormalReason[DoorbellOperatingStateAbnormalReason["HIGH_TEMPERATURE"] = 4] = "HIGH_TEMPERATURE";
+})(DoorbellOperatingStateAbnormalReason || (DoorbellOperatingStateAbnormalReason = {}));
+/**
+ * Builds the value of the Operating State Response characteristic of a doorbell service.
+ * {@link DoorbellController.setOperatingState} does this for a doorbell made with the controller; use this
+ * function for a doorbell service of your own.
+ *
+ * HomeKit does not document the characteristic. The layout comes from Apple's own HomeKit code.
+ *
+ * @example
+ * ```ts
+ * doorbellService.updateCharacteristic(Characteristic.OperatingStateResponse, encodeOperatingStateResponse(
+ *   DoorbellOperatingState.LIMITED_FUNCTIONALITY,
+ *   [DoorbellOperatingStateAbnormalReason.HIGH_TEMPERATURE],
+ * ));
+ * ```
+ * @param state - how well the doorbell is working
+ * @param abnormalReasons - why it is not working normally. Leave it out for {@link DoorbellOperatingState.NORMAL}.
+ * @group Doorbell
+ */
+export function encodeOperatingStateResponse(state, abnormalReasons = []) {
+    const reasons = abnormalReasons.reduce((flags, reason) => flags | reason, 0);
+    return Buffer.concat([
+        tlv.encode(OperatingStateResponseTypes.STATE, state),
+        ...(reasons
+            ? [
+                tlv.encode(OperatingStateResponseTypes.ABNORMAL_REASONS, reasons),
+            ]
+            : []),
+    ]).toString('base64');
+}
 /**
  * The `DoorbellController` to efficiently manage doorbell implementations with HAP-NodeJS.
  *
@@ -35,7 +94,40 @@ export class DoorbellController extends CameraController {
      * Call this method to signal a doorbell button press.
      */
     ringDoorbell() {
+        if (!this.doorbellService) {
+            // a ring from a plugin event (a webhook, a push) can come before configureController or after the controller was
+            // removed. Throwing here would end the process of a plugin which does not expect it
+            console.warn('HAP-NodeJS WARNING: ringDoorbell() was called while the doorbell controller is not added to an accessory. The ring was ignored.');
+            return;
+        }
         this.doorbellService.updateCharacteristic(Characteristic.ProgrammableSwitchEvent, Characteristic.ProgrammableSwitchEvent.SINGLE_PRESS);
+    }
+    /**
+     * Call this method to tell the Home app how well the doorbell is working, for example that it is too hot or
+     * too cold to work fully. It sets the Operating State Response characteristic of the doorbell service, and adds
+     * that characteristic on the first call.
+     *
+     * For a doorbell service which was not made with this controller, see {@link encodeOperatingStateResponse}.
+     *
+     * @example
+     * ```ts
+     * doorbellController.setOperatingState(DoorbellOperatingState.LIMITED_FUNCTIONALITY, [
+     *   DoorbellOperatingStateAbnormalReason.HIGH_TEMPERATURE,
+     * ]);
+     *
+     * // when it has cooled down
+     * doorbellController.setOperatingState(DoorbellOperatingState.NORMAL);
+     * ```
+     * @param state - how well the doorbell is working
+     * @param abnormalReasons - why it is not working normally. Leave it out for {@link DoorbellOperatingState.NORMAL}.
+     */
+    setOperatingState(state, abnormalReasons = []) {
+        if (!this.doorbellService) {
+            // as with ringDoorbell(): a call from a plugin event must not end the process of the plugin
+            console.warn('HAP-NodeJS WARNING: setOperatingState() was called while the doorbell controller is not added to an accessory. The state was ignored.');
+            return;
+        }
+        this.doorbellService.updateCharacteristic(Characteristic.OperatingStateResponse, encodeOperatingStateResponse(state, abnormalReasons));
     }
     constructServices() {
         if (this.doorbellOptions?.externalDoorbellService) {
@@ -76,12 +168,12 @@ export class DoorbellController extends CameraController {
         }
     }
     // eslint-disable-next-line unused-imports/no-unused-vars
-    migrateFromDoorbell(serviceMap) {
+    migrateFromDoorbell(_serviceMap) {
         return false;
     }
     retrieveEventTriggerOptions() {
         const result = super.retrieveEventTriggerOptions();
-        result.add(2 /* EventTriggerOption.DOORBELL */);
+        result.add(EventTriggerOption.DOORBELL);
         return result;
     }
     handleControllerRemoved() {
@@ -91,7 +183,7 @@ export class DoorbellController extends CameraController {
     configureServices() {
         super.configureServices();
         this.doorbellService.getCharacteristic(Characteristic.ProgrammableSwitchEvent)
-            .onGet(() => null); // a value of null represent nothing is pressed
+            .onGet(() => null); // a value of null represents nothing is pressed
         this.doorbellOptions = undefined;
     }
 }

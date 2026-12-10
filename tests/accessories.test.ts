@@ -477,10 +477,9 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(90_000);
     assert.equal(updatedValue, true, 'An active visual event must keep recording after the sensor clears');
     context.mock.timers.tick(95_000);
-    assert.equal(updatedValue, false, 'Continuous multi-minute events must pulse MotionDetected false briefly to rearm HKSV clips');
+    assert.equal(updatedValue, true, 'Continuous static events must stay active without pulsing false every 185s');
     context.mock.timers.tick(1_500);
-    assert.equal(updatedValue, true, 'Continuous active events must re-assert MotionDetected true after the 1.5s refresh pulse');
-    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, true);
     events.emit({ type: 'end', event: { ...longEvent, state: 'ended' } });
     assert.equal(updatedValue, false, 'Recording can finish when all motion sources clear');
 

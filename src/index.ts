@@ -57,7 +57,8 @@ export default class HomeKit4K extends BasePlugin {
         const { homeKitVimtagUsername: username, homeKitVimtagPassword: password } = storage.values;
         return typeof username === 'string' && username.trim() && typeof password === 'string' && password
           ? { username: username.trim(), password } : undefined;
-      }, () => typeof storage.values.homeKitVimtagCameraMap === 'string' ? storage.values.homeKitVimtagCameraMap : undefined));
+      }, () => typeof storage.values.homeKitVimtagCameraMap === 'string' ? storage.values.homeKitVimtagCameraMap : undefined),
+      this.flags);
     this.host.onSensorsChanged(() => {
       if (this.stopping) return;
       this.accessories.sensorsChanged().catch(error => this.diagnostics.error(error));

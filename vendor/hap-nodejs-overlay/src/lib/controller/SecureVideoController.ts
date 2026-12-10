@@ -62,7 +62,8 @@ import {
   WebRTCStreamingStatus,
   WebRTCUpdateSessionRequest,
 } from "../camera/SecureVideoTypes";
-import { CMAFIngest } from "../camera/CMAFIngest";
+import { deriveContentKey } from "../camera/CMAFEncryption";
+import { CMAFIngest, formatUserAgent } from "../camera/CMAFIngest";
 import { createClientCSR, generateClientKey } from "../camera/SecureVideoCredentials";
 import { HDSSnapshotTransport } from "../camera/HDSSnapshotTransport";
 import { EventTriggerOption, RecordingManagement } from "../camera/RecordingManagement";
@@ -95,7 +96,6 @@ import { ControllerIdentifier, ControllerServiceMap, SerializableController, Sna
 
 import type { CharacteristicValue } from "../../types";
 import type { CharacteristicChange } from "../Characteristic";
-import type { CMAFMediaDescription } from "../camera/CMAFIngest";
 import type { SecureVideoSnapshotHandler } from "../camera/HDSSnapshotTransport";
 import type { CameraRecordingOptions, RecordingManagementState } from "../camera/RecordingManagement";
 import type { CameraStreamingOptions } from "../camera/RTPStreamManagement";
@@ -229,6 +229,8 @@ export interface CMAFRecordingDelegate {
   streamClip(request: CMAFClipRequest): AsyncGenerator<CMAFSegment>;
   /** the HomeKit HomeHub signals recording activity windows */
   handleBufferActivity?(request: BufferActivityCommandRequest): void;
+  /** the HomeKit HomeHub stopped an upload, `request.stop` is where it wants the clip to end */
+  handleUploadStop?(request: BufferUploadCommandRequest): void;
   updateRecordingActive?(active: boolean, audioActive: boolean): void;
   /** called with undefined when the controller clears the publishing point */
   updatePublishingPoint?(publishingPoint: CameraRecordingPublishingPointValue | undefined): void;
@@ -244,7 +246,7 @@ export interface CMAFRecordingDelegate {
  * @group Camera Secure Video
  */
 export interface CMAFClipRequest {
-  cmafSessionId: bigint;
+  cmafSessionId?: bigint;
   command: BufferUploadCommandRequest;
   /** aborted when the HomeKit HomeHub stops the upload */
   signal: AbortSignal;
@@ -255,16 +257,31 @@ export interface CMAFClipRequest {
  */
 export interface CMAFSegment {
   type: "init" | "media";
-  /** raw fMP4; the controller seals it before upload */
+  /**
+   * muxed fMP4 (ftyp + moov, or prft moof mdat); the controller splits it into one CMAF track per media type. HKSV
+   * requires a prft with the wall clock time of the fragment start in every media segment, the controller writes it
+   * again for each track.
+   */
   data: Buffer;
-  /** on the init segment: the actual media description for the HLS playlists, overriding the controller default */
-  media?: CMAFMediaDescription;
-  /** on the init segment: wall clock of the first media fragment, defaults to the start of the upload command */
-  startedAt?: Date;
-  /** media fragment duration in seconds, defaults to 2 */
+  /** media fragment duration in seconds, used when the fragment carries no sample durations, defaults to 2 */
   duration?: number;
   /** set on the last media fragment */
   last?: boolean;
+}
+
+/**
+ * The parts of the User-Agent the iCloud ingest requires, sent as `HKSV/3.0 <software> (<vendor>; <model>; <firmwareVersion>)`.
+ *
+ * @group Camera Secure Video
+ */
+export interface SecureVideoUserAgent {
+  /** name and version of the accessory software, letters, digits, dots, dashes and underscores, like `HomeHelper-1.0` */
+  software: string;
+  /** friendly name of the camera vendor */
+  vendor: string;
+  model: string;
+  /** must match the Firmware Revision of the accessory information */
+  firmwareVersion: string;
 }
 
 /**
@@ -315,6 +332,12 @@ export interface SecureVideoControllerOptions {
     delegate: CMAFRecordingDelegate;
     /** common name placed into the client certificate signing request */
     certificateCommonName?: string;
+    /** identifies the accessory in every upload request; read for each upload, so it follows the accessory information */
+    userAgent?: () => SecureVideoUserAgent;
+    /** defaults to true; set false only for controlled clear-upload diagnostics */
+    encrypt?: boolean;
+    /** optional redacted diagnostic callback for CMAF HAP protocol events */
+    diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void;
   };
   /** reuse an existing motion sensor instead of creating one */
   motionService?: Service;
@@ -384,6 +407,7 @@ export interface SecureVideoControllerState {
   keys: { keyNumber: string, key: string }[];
   currentKeyNumber?: string;
   eventSequenceNumber: string;
+  cmafSessionNumber?: string;
 }
 
 /**
@@ -455,6 +479,8 @@ export class SecureVideoController extends EventEmitter
 
   private events: CameraBufferEvent[] = [];
   private eventSequenceNumber = 0n;
+  // last CMAF session number used for an upload, the publishing point needs it unique and increasing since pairing
+  private cmafSessionNumber = 0n;
 
   private zones?: CameraZonesValue;
   private publishingPoint?: CameraRecordingPublishingPointValue;
@@ -540,15 +566,12 @@ export class SecureVideoController extends EventEmitter
     };
   }
 
-  private ingestMediaDescription(): CMAFMediaDescription {
-    const tiers = this.options.video.tiers;
-    const top = tiers.reduce((best, tier) => (tier.width * tier.height > best.width * best.height ? tier : best), tiers[0]);
-    const codecs = this.options.video.codec === StreamTierVideoCodec.H265 ? "hvc1.1.6.L120.B0" : "avc1.640028";
+  private defaultUserAgent(): SecureVideoUserAgent {
     return {
-      codecs,
-      width: top?.width ?? 1920,
-      height: top?.height ?? 1080,
-      bitrate: (top?.targetAverageBitrate ?? 1700) * 1000,
+      software: "HomeKit4K",
+      vendor: "HomeKit 4K",
+      model: "IP Camera",
+      firmwareVersion: "0.8.3",
     };
   }
 
@@ -671,21 +694,23 @@ export class SecureVideoController extends EventEmitter
     const recOperatingMode = recordingManagement.operatingModeService;
     // A HomeKit HomeHub locates the stream management services through the recording data stream they link to.
     rtp.addLinkedService(dataStreamService);
-    rtp.addLinkedService(operatingMode);
-    if (recOperatingMode) rtp.addLinkedService(recOperatingMode);
     webrtc.addLinkedService(dataStreamService);
-    webrtc.addLinkedService(operatingMode);
-    if (recOperatingMode) webrtc.addLinkedService(recOperatingMode);
-    dataStreamService.addLinkedService(rtp);
-    dataStreamService.addLinkedService(webrtc);
-    if (this.streamManagement) {
-      const legacyRtp = this.streamManagement.getService();
-      legacyRtp.addLinkedService(dataStreamService);
-      legacyRtp.addLinkedService(operatingMode);
-      if (recOperatingMode) legacyRtp.addLinkedService(recOperatingMode);
-      dataStreamService.addLinkedService(legacyRtp);
-      operatingMode.addLinkedService(legacyRtp);
-      if (recOperatingMode) recOperatingMode.addLinkedService(legacyRtp);
+    if (!this.options.ingest) {
+      rtp.addLinkedService(operatingMode);
+      if (recOperatingMode) rtp.addLinkedService(recOperatingMode);
+      webrtc.addLinkedService(operatingMode);
+      if (recOperatingMode) webrtc.addLinkedService(recOperatingMode);
+      dataStreamService.addLinkedService(rtp);
+      dataStreamService.addLinkedService(webrtc);
+      if (this.streamManagement) {
+        const legacyRtp = this.streamManagement.getService();
+        legacyRtp.addLinkedService(dataStreamService);
+        legacyRtp.addLinkedService(operatingMode);
+        if (recOperatingMode) legacyRtp.addLinkedService(recOperatingMode);
+        dataStreamService.addLinkedService(legacyRtp);
+        operatingMode.addLinkedService(legacyRtp);
+        if (recOperatingMode) recOperatingMode.addLinkedService(legacyRtp);
+      }
     }
     if (this.options.snapshot) {
       // iOS 27 fetches snapshots for the secure video services over HDS instead of the legacy image resource
@@ -693,16 +718,20 @@ export class SecureVideoController extends EventEmitter
     }
 
     const recording = recordingManagement.recordingManagementService;
-    recording.addLinkedService(rtp);
-    recording.addLinkedService(webrtc);
-    recording.addLinkedService(dataStreamService);
-    if (recOperatingMode) recording.addLinkedService(recOperatingMode);
-    operatingMode.addLinkedService(rtp);
-    operatingMode.addLinkedService(webrtc);
+    if (!this.options.ingest) {
+      recording.addLinkedService(rtp);
+      recording.addLinkedService(webrtc);
+      recording.addLinkedService(dataStreamService);
+      if (recOperatingMode) recording.addLinkedService(recOperatingMode);
+      operatingMode.addLinkedService(rtp);
+      operatingMode.addLinkedService(webrtc);
+    }
     if (recOperatingMode) {
-      recOperatingMode.addLinkedService(rtp);
-      recOperatingMode.addLinkedService(webrtc);
-      recOperatingMode.addLinkedService(recording);
+      if (!this.options.ingest) {
+        recOperatingMode.addLinkedService(rtp);
+        recOperatingMode.addLinkedService(webrtc);
+        recOperatingMode.addLinkedService(recording);
+      }
       this.onExternalChange(recOperatingMode.getCharacteristic(Characteristic.HomeKitCameraActive), change => {
         if (operatingMode.getCharacteristic(Characteristic.HomeKitCameraActive).value !== change.newValue) {
           operatingMode.updateCharacteristic(Characteristic.HomeKitCameraActive, change.newValue);
@@ -719,6 +748,10 @@ export class SecureVideoController extends EventEmitter
     }
     for (const characteristic of [Characteristic.Active, Characteristic.RecordingAudioActive]) {
       this.onExternalChange(recording.getCharacteristic(characteristic), () => {
+        this.options.ingest?.diagnostic?.("RecordingActive", {
+          active: this.recordingActive,
+          audioActive: this.recordingAudioActive,
+        });
         this.options.ingest?.delegate.updateRecordingActive?.(this.recordingActive, this.recordingAudioActive);
         this.stateChangeDelegate?.();
       });
@@ -755,19 +788,33 @@ export class SecureVideoController extends EventEmitter
   }
 
   private configureCMAFIngestServices(): void {
-    this.cmafIngest = new CMAFIngest(this.options.ingest!.delegate, {
-      sensorUUID: this.options.sensor.uuid,
-      media: this.ingestMediaDescription(),
+    const ingestOptions = this.options.ingest!;
+    this.cmafIngest = new CMAFIngest(ingestOptions.delegate, {
+      userAgent: () => formatUserAgent(ingestOptions.userAgent?.() ?? this.defaultUserAgent()),
       credentials: () => this.ingestCredentials(),
+      nextSessionNumber: () => {
+        this.cmafSessionNumber += 1n;
+        this.stateChangeDelegate?.();
+        return this.cmafSessionNumber;
+      },
+      contentKey: () => {
+        if (ingestOptions.encrypt === false || this.currentKeyNumber === undefined) {
+          return undefined;
+        }
+        const key = this.keys.get(this.currentKeyNumber);
+        return key && deriveContentKey(key, this.currentKeyNumber);
+      },
+      sensorUUID: () => this.options.sensor.uuid,
       reportSessionStart: cmafSessionId => this.pushEvent({ type: CameraBufferEventType.CMAF_SESSION_START, cmafSessionId }),
-      reportSessionStop: (cmafSessionId, detail) => {
+      reportSessionStop: cmafSessionId => {
         this.pushEvent({ type: CameraBufferEventType.CMAF_SESSION_STOP, cmafSessionId });
-        this.options.ingest?.delegate.handleUploadResult?.(cmafSessionId, undefined, detail);
+        ingestOptions.delegate.handleUploadResult?.(cmafSessionId);
       },
       reportError: (cmafSessionId, error, detail) => {
         this.pushEvent({ type: CameraBufferEventType.CMAF_ERROR, cmafSessionId, error });
-        this.options.ingest?.delegate.handleUploadResult?.(cmafSessionId, error, detail);
+        ingestOptions.delegate.handleUploadResult?.(cmafSessionId, error, detail);
       },
+      diagnostic: ingestOptions.diagnostic,
     });
 
     const buffer = this.bufferManagementService!;
@@ -776,15 +823,27 @@ export class SecureVideoController extends EventEmitter
     this.handleTLVWrite(buffer.getCharacteristic(Characteristic.BufferActivityCommand), value => {
       const request = decodeBufferActivityCommand(value);
       debug("buffer activity %o", request);
-      this.options.ingest?.delegate.handleBufferActivity?.(request);
+      ingestOptions.diagnostic?.("buffer-activity", {
+        activity: Number(request.activity),
+        durationMs: Number(request.duration),
+      });
+      ingestOptions.delegate.handleBufferActivity?.(request);
       return undefined;
     });
     this.handleTLVWrite(buffer.getCharacteristic(Characteristic.BufferEventCommand), value => this.handleBufferEventCommand(value));
     this.registerRead(buffer.getCharacteristic(Characteristic.CameraRecordingPublishingPoint),
       () => this.publishingPoint ? encodeCameraRecordingPublishingPoint(this.publishingPoint).toString("base64") : "");
     this.handleTLVWrite(buffer.getCharacteristic(Characteristic.CameraRecordingPublishingPoint), value => {
-      this.publishingPoint = value.length ? decodeCameraRecordingPublishingPoint(value) : undefined;
-      this.options.ingest?.delegate.updatePublishingPoint?.(this.publishingPoint);
+      const publishingPoint = value.length ? decodeCameraRecordingPublishingPoint(value) : undefined;
+      // Never reset cmafSessionNumber when the hub updates or rotates the publishing point:
+      // hub handoffs can keep the same iCloud zone while changing URL tokens, and iCloud
+      // rejects reused session_<n> paths with HTTP 400.
+      this.publishingPoint = publishingPoint;
+      ingestOptions.diagnostic?.("publishing-point", {
+        configured: Boolean(this.publishingPoint),
+        caCount: this.publishingPoint?.serverCACertificates.length ?? 0,
+      });
+      ingestOptions.delegate.updatePublishingPoint?.(this.publishingPoint);
       this.stateChangeDelegate?.();
       return undefined;
     });
@@ -796,6 +855,7 @@ export class SecureVideoController extends EventEmitter
       if (!value.length) {
         this.keys.clear();
         this.currentKeyNumber = undefined;
+        ingestOptions.diagnostic?.("key-provision", { keys: 0 });
         this.stateChangeDelegate?.();
         return undefined;
       }
@@ -803,6 +863,7 @@ export class SecureVideoController extends EventEmitter
       this.keys.set(keyNumber, key);
       this.currentKeyNumber = keyNumber;
       keys.getCharacteristic(Characteristic.CameraKeyID).sendEventNotification(encodeCameraKeyID(keyNumber).toString("base64"));
+      ingestOptions.diagnostic?.("key-provision", { keys: this.keys.size, currentKeyNumber: String(keyNumber) });
       this.stateChangeDelegate?.();
       return undefined;
     });
@@ -813,8 +874,9 @@ export class SecureVideoController extends EventEmitter
     this.handleTLVWrite(certificates.getCharacteristic(Characteristic.CameraClientCSR), value => {
       const nonce = decodeCameraClientCSRRequest(value);
       this.privateKey ??= generateClientKey();
-      const commonName = this.options.ingest?.certificateCommonName ?? this.options.sensor.uuid;
+      const commonName = ingestOptions.certificateCommonName ?? this.options.sensor.uuid;
       const { csr, nonceSignature } = createClientCSR(this.privateKey, commonName, nonce);
+      ingestOptions.diagnostic?.("csr", { csrBytes: csr.length });
       this.stateChangeDelegate?.();
       return encodeCameraClientCSRResponse(csr, nonceSignature);
     });
@@ -826,7 +888,8 @@ export class SecureVideoController extends EventEmitter
       this.clientCertificate = clientCertificate;
       this.ca = ca;
       this.setClientCertificateNeedsUpdate(!clientCertificate);
-      this.options.ingest?.delegate.updateClientCertificate?.(!!clientCertificate);
+      ingestOptions.diagnostic?.("client-certificate", { installed: Boolean(clientCertificate) });
+      ingestOptions.delegate.updateClientCertificate?.(!!clientCertificate);
       this.stateChangeDelegate?.();
       return undefined;
     });
@@ -903,6 +966,7 @@ export class SecureVideoController extends EventEmitter
     this.recordingManagement?.handleFactoryReset();
     this.events = [];
     this.eventSequenceNumber = 0n;
+    this.cmafSessionNumber = 0n;
     this.zones = undefined;
     this.publishingPoint = undefined;
     this.privateKey = undefined;
@@ -932,6 +996,7 @@ export class SecureVideoController extends EventEmitter
       keys: [...this.keys.entries()].map(([keyNumber, key]) => ({ keyNumber: keyNumber.toString(), key: key.toString("base64") })),
       currentKeyNumber: this.currentKeyNumber?.toString(),
       eventSequenceNumber: this.eventSequenceNumber.toString(),
+      cmafSessionNumber: this.cmafSessionNumber.toString(),
     };
   }
 
@@ -948,7 +1013,11 @@ export class SecureVideoController extends EventEmitter
     this.motionService?.updateCharacteristic(Characteristic.MotionEnabled, serialized.motionEnabled);
     this.motionZonesService?.updateCharacteristic(Characteristic.Active, serialized.motionZonesActive);
     if (serialized.recordingManagement) {
-      this.recordingManagement?.deserialize(serialized.recordingManagement);
+      try {
+        this.recordingManagement?.deserialize(serialized.recordingManagement);
+      } catch (error) {
+        debug("ignoring malformed recordingManagement state during deserialize: %s", error instanceof Error ? error.message : error);
+      }
     }
 
     this.zones = serialized.zones ? decodeCameraZones(Buffer.from(serialized.zones, "base64")) : undefined;
@@ -964,10 +1033,21 @@ export class SecureVideoController extends EventEmitter
     }
     this.currentKeyNumber = serialized.currentKeyNumber !== undefined ? BigInt(serialized.currentKeyNumber) : undefined;
     this.eventSequenceNumber = BigInt(serialized.eventSequenceNumber ?? "0");
+    this.cmafSessionNumber = BigInt(serialized.cmafSessionNumber ?? "0");
 
     this.bufferManagementService?.updateCharacteristic(Characteristic.BufferEventSequenceNumber, Number(this.eventSequenceNumber & 0xffffffffn));
     this.setClientCertificateNeedsUpdate(!this.clientCertificate);
     this.updateStatusActive();
+    this.options.ingest?.diagnostic?.("cmaf-credentials-state", {
+      recordingActive: this.recordingActive,
+      recordingAudioActive: this.recordingAudioActive,
+      hasPublishingPoint: Boolean(this.publishingPoint),
+      hasClientCert: Boolean(this.clientCertificate),
+      hasPrivateKey: Boolean(this.privateKey),
+      keysCount: this.keys.size,
+      cmafSessionNumber: String(this.cmafSessionNumber),
+      seq: Number(this.eventSequenceNumber & 0xffffffffn),
+    });
   }
 
   public setupStateChangeDelegate(delegate?: StateChangeDelegate): void {
@@ -1007,7 +1087,9 @@ export class SecureVideoController extends EventEmitter
       service.setCharacteristic(Characteristic.StreamingEnabled, true);
       return service;
     });
-    const streamingDelegate = this.options.streamingDelegate || (this.options.rtp?.delegate as unknown as CameraStreamingDelegate);
+    const streamingDelegate = this.options.ingest
+      ? undefined
+      : (this.options.streamingDelegate || (this.options.rtp?.delegate as unknown as CameraStreamingDelegate));
     if (streamingDelegate) {
       const streamingOptions: CameraStreamingOptions = this.options.streamingOptions || {
         supportedCryptoSuites: [0],
@@ -1039,6 +1121,12 @@ export class SecureVideoController extends EventEmitter
         serviceMap.streamManagement0 = this.streamManagement.getService();
         updated = true;
       }
+    } else if (serviceMap.streamManagement0) {
+      // Controlled HAP graph migration when enabling CMAF: drop legacy CameraRTPStreamManagement
+      // while preserving all remaining service IIDs, accessory identity, and pairings.
+      delete serviceMap.streamManagement0;
+      this.streamManagement = undefined;
+      updated = true;
     }
 
     const { recording } = this.options;
@@ -1150,6 +1238,11 @@ export class SecureVideoController extends EventEmitter
   private handleBufferEventCommand(value: Buffer): Buffer {
     const request = decodeBufferEventCommand(value);
     debug("buffer event command %o", request);
+    this.options.ingest?.diagnostic?.("buffer-event", {
+      command: Number(request.command),
+      seq: request.sequenceNumber !== undefined ? Number(request.sequenceNumber) : -1,
+      limit: request.limit !== undefined ? Number(request.limit) : -1,
+    });
 
     if (request.command === BufferEventCommandType.ACKNOWLEDGE) {
       const acknowledged = request.sequenceNumber ?? this.eventSequenceNumber;
@@ -1169,7 +1262,16 @@ export class SecureVideoController extends EventEmitter
     if (!this.cmafIngest) {
       throw new HapStatusError(HAPStatus.RESOURCE_DOES_NOT_EXIST);
     }
-    return encodeBufferUploadCommandResponse(this.cmafIngest.handleUploadCommand(request));
+    const clipId = this.cmafIngest.handleUploadCommand(request);
+    this.options.ingest?.diagnostic?.("buffer-upload", {
+      sessionId: String(request.sessionId),
+      clipId: String(clipId),
+      command: Number(request.command),
+      hasStart: request.start !== undefined,
+      hasStop: request.stop !== undefined,
+      stopAction: request.stopAction ?? 0,
+    });
+    return encodeBufferUploadCommandResponse(clipId);
   }
 
   private async handleSetupEndpoints(value: Buffer, connection?: HAPConnection): Promise<Buffer> {

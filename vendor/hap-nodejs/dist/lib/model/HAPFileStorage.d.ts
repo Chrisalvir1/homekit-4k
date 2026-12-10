@@ -32,13 +32,20 @@ export interface HAPFileStorageInitOptions {
 export declare class HAPFileStorage {
     private dir;
     private readonly data;
+    private readonly unreadable;
+    private readonly warned;
     constructor();
     initSync(options?: HAPFileStorageInitOptions): void;
     /**
      * Returns the in-memory value for the given key.
      * node-persist's legacy `getItem(key, callback)` form throws, like every other removed API.
+     *
+     * The value is whatever was stored, or read from the file, under this key. Name the type you expect with `T`
+     * and check it before relying on it; without `T` the value is typed as `any`, like node-persist did, so code
+     * like `const info: MyInfo = storage.getItem(key)` keeps building.
      */
     getItem(key: string, ...legacyCallback: never[]): any;
+    getItem<T>(key: string, ...legacyCallback: never[]): T | undefined;
     /**
      * Persists the given value, replacing the file for this key atomically.
      *
@@ -64,12 +71,23 @@ export declare class HAPFileStorage {
      */
     private static assertPlainKey;
     /**
+     * Reads a storage file. A file which is not readable for this user gets an error which says how to fix it: the files are
+     * readable by their owner only (they hold the pairing keys), so one start as another user, like root with sudo, leaves
+     * files which the usual user cannot read anymore.
+     */
+    private static read;
+    /**
      * Whether the given path is a regular file, following symlinks.
      *
      * An entry which cannot be stat'ed at all, like a broken or circular symlink, is one to skip
      * rather than one to abort startup over.
      */
     private static isFile;
-    private static parse;
+    /**
+     * Renames the file of a key which could not be read at {@link initSync}, before a save or a removal of that key would
+     * overwrite or delete what is left of it (an accessory which reads as unpaired saves new keys at once). The dot keeps
+     * it from being loaded at the next start. A failed rename (another process sharing the directory may have done it
+     * first) is left to the write or removal which follows.
+     */
+    private setAsideUnreadable;
 }
-//# sourceMappingURL=HAPFileStorage.d.ts.map

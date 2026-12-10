@@ -1,6 +1,6 @@
-import { Formats, Perms, Units } from './lib/Characteristic.js';
-import { ResourceRequestReason } from './lib/controller/index.js';
-import { HAPStatus } from './lib/HAPServer.js';
+import type { Formats, Perms, Units } from './lib/Characteristic.js';
+import type { ResourceRequestReason } from './lib/controller/index.js';
+import type { HAPStatus } from './lib/HAPServer.js';
 /**
  * @group Utils
  */
@@ -12,7 +12,7 @@ export type WithUUID<T> = T & {
     UUID: string;
 };
 /**
- * Like TypeScripts `Partial` but allowing null as a value.
+ * Like TypeScript's `Partial` but allowing null as a value.
  *
  * @group Utils
  */
@@ -143,17 +143,21 @@ export interface CharacteristicsReadRequest {
  * @group HAP Accessory Server
  */
 export interface PartialCharacteristicReadDataValue {
-    value: CharacteristicValue | null;
-    status?: HAPStatus.SUCCESS;
-    type?: string;
-    format?: string;
-    unit?: string;
-    minValue?: number;
-    maxValue?: number;
-    minStep?: number;
-    maxLen?: number;
-    perms?: Perms[];
-    ev?: boolean;
+    'value': CharacteristicValue | null;
+    'status'?: HAPStatus.SUCCESS;
+    'type'?: string;
+    'format'?: string;
+    'unit'?: string;
+    'minValue'?: number;
+    'maxValue'?: number;
+    'minStep'?: number;
+    'maxLen'?: number;
+    'maxDataLen'?: number;
+    'valid-values'?: number[];
+    'valid-values-range'?: [min: number, max: number];
+    'description'?: string;
+    'perms'?: Perms[];
+    'ev'?: boolean;
 }
 /**
  * @group HAP Accessory Server
@@ -260,7 +264,7 @@ export interface PrepareWriteRequest {
 /**
  * @group HAP Accessory Server
  */
-export declare const enum ResourceRequestType {
+export declare enum ResourceRequestType {
     IMAGE = "image"
 }
 /**
@@ -273,4 +277,3 @@ export interface ResourceRequest {
     'reason'?: ResourceRequestReason;
     'resource-type': ResourceRequestType;
 }
-//# sourceMappingURL=types.d.ts.map

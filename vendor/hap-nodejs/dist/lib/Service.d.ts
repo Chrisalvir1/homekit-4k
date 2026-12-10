@@ -1,12 +1,13 @@
 import type { CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraWebRTCStreamManagement } from "./definitions/SecureVideoServiceDefinitions.js";
-import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, ProximityControl, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from './definitions/index.js';
+import type { CharacteristicValue, Nullable, ServiceJsonObject, WithUUID } from '../types.js';
+import type { CharacteristicWarning } from './Accessory.js';
+import type { CharacteristicChange, SerializedCharacteristic } from './Characteristic.js';
+import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, ManufacturerFirmwareUpdate, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, ProximityControl, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from './definitions/index.js';
+import type { IdentifierCache } from './model/IdentifierCache.js';
+import type { HAPConnection } from './util/eventedhttp.js';
+import type { HapStatusError } from './util/hapStatusError.js';
 import { EventEmitter } from 'node:events';
-import { CharacteristicValue, Nullable, ServiceJsonObject, WithUUID } from '../types.js';
-import { CharacteristicWarning } from './Accessory.js';
-import { Characteristic, CharacteristicChange, SerializedCharacteristic } from './Characteristic.js';
-import { IdentifierCache } from './model/IdentifierCache.js';
-import { HAPConnection } from './util/eventedhttp.js';
-import { HapStatusError } from './util/hapStatusError.js';
+import { Characteristic } from './Characteristic.js';
 /**
  * @group Service
  */
@@ -35,7 +36,7 @@ export type ServiceCharacteristicChange = CharacteristicChange & {
 /**
  * @group Service
  */
-export declare const enum ServiceEventTypes {
+export declare enum ServiceEventTypes {
     CHARACTERISTIC_CHANGE = "characteristic-change",
     SERVICE_CONFIGURATION_CHANGE = "service-configurationChange",
     CHARACTERISTIC_WARNING = "characteristic-warning"
@@ -52,7 +53,7 @@ export declare interface Service {
  * Service represents a set of grouped values necessary to provide a logical function. For instance, a
  * "Door Lock Mechanism" service might contain two values, one for the "desired lock state" and one for the
  * "current lock state". A particular Service is distinguished from others by its "type", which is a UUID.
- * HomeKit provides a set of known Service UUIDs defined in HomeKit.ts along with a corresponding
+ * HomeKit provides a set of known Service UUIDs defined in ServiceDefinitions.ts along with a corresponding
  * concrete subclass that you can instantiate directly to set up the necessary values. These natively-supported
  * Services are expected to contain a particular set of Characteristics.
  *
@@ -232,6 +233,10 @@ export declare class Service extends EventEmitter {
      * @group Service Definitions
      */
     static LockMechanism: typeof LockMechanism;
+    /**
+     * @group Service Definitions
+     */
+    static ManufacturerFirmwareUpdate: typeof ManufacturerFirmwareUpdate;
     /**
      * @group Service Definitions
      */
@@ -527,11 +532,11 @@ export declare class Service extends EventEmitter {
     }): void;
     /**
      * This method was created to copy all characteristics from another service to this.
-     * It's only adopting is currently in homebridge to merge the AccessoryInformation service. So some things
+     * It is currently only used in homebridge to merge the AccessoryInformation service. So some things
      * may be explicitly tailored towards this use case.
      *
      * It will not remove characteristics which are present currently but not added on the other characteristic.
-     * It will not replace the characteristic if the value is falsy (except of '0' or 'false')
+     * It will not replace the characteristic if the value is falsy (except for '0' or 'false')
      * @param service
      * @private
      */
@@ -575,4 +580,3 @@ export declare class Service extends EventEmitter {
      */
     static deserialize(json: SerializedService): Service;
 }
-//# sourceMappingURL=Service.d.ts.map

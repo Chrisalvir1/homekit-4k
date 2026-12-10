@@ -1,19 +1,20 @@
+import type { ConstructorArgs, HAPPincode, InterfaceName, IPAddress, MacAddress, Nullable, VoidCallback, WithUUID } from '../types.js';
+import type { Advertiser } from './Advertiser.js';
+import type { Controller, ControllerConstructor, ControllerIdentifier, ControllerServiceMap } from './controller/Controller.js';
+import type { SerializedService, ServiceCharacteristicChange, ServiceId } from './Service.js';
 import { EventEmitter } from 'node:events';
-import { ConstructorArgs, HAPPincode, InterfaceName, IPAddress, MacAddress, Nullable, VoidCallback, WithUUID } from '../types.js';
-import { Advertiser } from './Advertiser.js';
 import { Characteristic } from './Characteristic.js';
-import { Controller, ControllerConstructor, ControllerIdentifier, ControllerServiceMap } from './controller/index.js';
 import { HAPServer } from './HAPServer.js';
 import { AccessoryInfo } from './model/AccessoryInfo.js';
 import { ControllerStorage } from './model/ControllerStorage.js';
 import { IdentifierCache } from './model/IdentifierCache.js';
-import { SerializedService, Service, ServiceCharacteristicChange, ServiceId } from './Service.js';
+import { Service } from './Service.js';
 /**
  * Known category values. Category is a hint to iOS clients about what "type" of Accessory this represents, for UI only.
  *
  * @group Accessory
  */
-export declare const enum Categories {
+export declare enum Categories {
     OTHER = 1,
     BRIDGE = 2,
     FAN = 3,
@@ -86,7 +87,7 @@ export interface ControllerContext {
 /**
  * @group Accessory
  */
-export declare const enum CharacteristicWarningType {
+export declare enum CharacteristicWarningType {
     SLOW_WRITE = "slow-write",
     TIMEOUT_WRITE = "timeout-write",
     SLOW_READ = "slow-read",
@@ -113,7 +114,7 @@ export interface PublishInfo {
     pincode: HAPPincode;
     /**
      * Specify the category for the HomeKit accessory.
-     * The category is used only in the mdns advertisement and specifies the devices type
+     * The category is used only in the mdns advertisement and specifies the device's type
      * for the HomeKit controller.
      * Currently, this only affects the icon shown in the pairing screen.
      * For the Television and Smart Speaker service it also affects the icon shown in
@@ -130,7 +131,7 @@ export interface PublishInfo {
      * Depending on the mixture of supplied addresses/names hap-nodejs will bind differently.
      *
      * It is advised to not just bind to a specific address, but specifying the interface name
-     * in oder to bind on all address records (and ip version) available.
+     * in order to bind on all address records (and ip version) available.
      *
      * HAP-NodeJS (or the underlying ciao library) will not report about misspelled interface names,
      * as it could be that the interface is currently just down and will come up later.
@@ -192,7 +193,7 @@ export interface PublishInfo {
 /**
  * @group Accessory
  */
-export declare const enum MDNSAdvertiser {
+export declare enum MDNSAdvertiser {
     /**
      * Use the `@homebridge/ciao` module as advertiser.
      */
@@ -209,8 +210,8 @@ export declare const enum MDNSAdvertiser {
      * Use systemd-resolved/D-Bus as advertiser.
      *
      * Note: The systemd-resolved D-Bus interface doesn't provide means to detect restarts of the service.
-     * Therefore, we can't detect if our advertisement might be lost due to a restart of the systemd-resolved daemon restart.
-     * Consequentially, treat this feature as an experimental feature.
+     * Therefore, we can't detect if our advertisement might be lost due to a restart of the systemd-resolved daemon.
+     * Consequently, treat this feature as an experimental feature.
      */
     RESOLVED = "resolved"
 }
@@ -229,7 +230,7 @@ export interface ServiceConfigurationChange {
 /**
  * @group Accessory
  */
-export declare const enum AccessoryEventTypes {
+export declare enum AccessoryEventTypes {
     /**
      * Emitted when an iOS device wishes for this Accessory to identify itself. If `paired` is false, then
      * this device is currently browsing for Accessories in the system-provided "Add Accessory" screen. If
@@ -341,6 +342,19 @@ export declare class Accessory extends EventEmitter {
     _setupURI?: string;
     private configurationChangeDebounceTimeout?;
     /**
+     * Counts the calls of {@link unpublish}, so a {@link publish} which waited for an advertiser check can see that it was cancelled meanwhile.
+     */
+    private unpublishCount;
+    /**
+     * The listeners this accessory, as a bridge, registered on each of its bridged accessories.
+     */
+    private readonly bridgedAccessoryListeners;
+    /**
+     * The characteristics of services removed since the last configuration update, by `<aid>.<iid>`. Kept on the published accessory,
+     * for its bridged accessories as well, until {@link dropStaleEventRegistrations} has looked at them.
+     */
+    private readonly removedCharacteristics;
+    /**
      * This property captures the time when we last served a /accessories request.
      * For multiple bursts of /accessories request we don't want to always contact GET handlers
      */
@@ -397,6 +411,15 @@ export declare class Accessory extends EventEmitter {
     protected getAccessoryByAID(aid: number): Accessory | undefined;
     protected findCharacteristic(aid: number, iid: number): Characteristic | undefined;
     /**
+     * The characteristic a request of a controller may reach. A bridged accessory which is excluded from the accessory database for
+     * its permissions (see {@link servedBridgedAccessories}) has no characteristic for a controller: HomeKit was told it is gone,
+     * so a read, a write or a subscription to it is answered like one for an id which does not exist.
+     *
+     * Only for the requests of a controller. {@link findCharacteristic} still finds the characteristic, which is needed to end a
+     * subscription made before the accessory was excluded once the connection closes.
+     */
+    private findServedCharacteristic;
+    /**
      * This method is used to set up a new Controller for this accessory. See {@link Controller} for a more detailed
      * explanation what a Controller is and what it is capable of.
      *
@@ -414,7 +437,8 @@ export declare class Accessory extends EventEmitter {
     /**
      * This method will remove a given Controller from this accessory.
      * The controller object will be restored to its initial state.
-     * This also means that any event handlers setup for the controller will be removed.
+     * Event handlers which the plugin added to an adaptive lighting or remote controller stay on that object.
+     * The camera controller (and the doorbell controller) removes every event handler set up on it.
      *
      * @param controller - The controller which should be removed from the accessory.
      */
@@ -450,7 +474,7 @@ export declare class Accessory extends EventEmitter {
     private servedBridgedAccessories;
     /**
      * This method is called right before the accessory is published. It should be used to check for common
-     * mistakes in Accessory structured, which may lead to HomeKit rejecting the accessory when pairing.
+     * mistakes in the Accessory structure, which may lead to HomeKit rejecting the accessory when pairing.
      * If it is called on a bridge it will call this method for all bridged accessories.
      */
     private validateAccessory;
@@ -463,7 +487,7 @@ export declare class Accessory extends EventEmitter {
     disableUnusedIDPurge(): void;
     enableUnusedIDPurge(): void;
     /**
-     * Manually purge the unused ids if you like, comes handy
+     * Manually purge the unused ids if you like, comes in handy
      * when you have disabled auto purge, so you can do it manually
      */
     purgeUnusedIDs(): void;
@@ -481,26 +505,31 @@ export declare class Accessory extends EventEmitter {
      *   Must be globally unique from all Accessories on your local network.
      * - `info.pincode` - the 8-digit pin code for clients to use when pairing this Accessory.
      *   Must be formatted as a string like `031-45-154`.
-     * - `info.category` - one of the values of the `Accessory.Category` enum, like `Accessory.Category.SWITCH`.
+     * - `info.category` - one of the values of the {@link Categories} enum, like `Categories.SWITCH`.
      *   This is a hint to iOS clients about what "type" of Accessory this represents, so
      *   that for instance an appropriate icon can be drawn for the user while adding a
      *   new Accessory.
-     * @param {{
-     *   username: string;
-     *   pincode: string;
-     *   category: Accessory.Categories;
-     * }} info - Required info for publishing.
-     * @param {boolean} allowInsecureRequest - Will allow unencrypted and unauthenticated access to the http server
+     * @param info - Required info for publishing.
+     * @param allowInsecureRequest - Will allow unencrypted and unauthenticated access to the http server
      */
     publish(info: PublishInfo, allowInsecureRequest?: boolean): Promise<void>;
     /**
      * Removes this Accessory from the local network
-     * Accessory object will no longer valid after invoking this method
-     * Trying to invoke publish() on the object will result undefined behavior
+     * Accessory object will no longer be valid after invoking this method
+     * Trying to invoke publish() on the object will result in undefined behavior
      */
     destroy(): Promise<void>;
     unpublish(): Promise<void>;
     private enqueueConfigurationUpdate;
+    /**
+     * Ends the subscriptions of connected clients to characteristics which were removed, with their service or on their own.
+     * A client keeps such a registration until it disconnects, and the removed characteristic is never told that nobody listens anymore.
+     *
+     * Runs after the ids were assigned for a changed configuration, and only while unused ids are purged: the id of a removed
+     * characteristic is forgotten then and never handed out again, so the registration can never mean anything again. A service
+     * which was removed and added back before this runs has kept its ids, and its subscriptions are left alone.
+     */
+    private dropStaleEventRegistrations;
     private onListening;
     private handleInitialPairSetupFinished;
     private handleAddPairing;
@@ -539,4 +568,3 @@ export declare class Accessory extends EventEmitter {
     private static deserializeServiceMap;
     private static parseBindOption;
 }
-//# sourceMappingURL=Accessory.d.ts.map

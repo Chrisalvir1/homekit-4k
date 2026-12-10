@@ -1,7 +1,6 @@
 /**
  * @group Controller API
  */
-// eslint-disable-next-line no-restricted-syntax
 export var DefaultControllerType;
 (function (DefaultControllerType) {
     DefaultControllerType["CAMERA"] = "camera";

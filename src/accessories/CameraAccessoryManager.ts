@@ -36,6 +36,8 @@ import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingD
 import { HapWebRtcDelegate } from '../hksv3/HapWebRtcDelegate.ts';
 import { OpusRtpTranscoder, resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
 import { AudioOnlyFmp4Session, resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
+import { HevcOpusCmafDelegate } from '../recording/HevcOpusCmafDelegate.ts';
+import type { FeatureFlagStore } from '../config/FeatureFlagStore.ts';
 import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
@@ -51,6 +53,7 @@ interface LiveAccessory {
   delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
   webRtcDelegate?: HapWebRtcDelegate;
   recordingDelegate?: CameraUiHdsRecordingDelegate;
+  cmafDelegate?: HevcOpusCmafDelegate;
   sourceId: string;
   videoMode: HomeKitVideoMode;
   inspection: VideoSourceInspection;
@@ -334,7 +337,8 @@ export class CameraAccessoryManager {
       diagnostics.error(error, { component: 'hap', stage: 'h264-aac-eld-runtime' });
     }),
     private readonly talkbackRoutes?: () => string | undefined,
-    private readonly vimtagLights?: Pick<VimtagLights, 'forCamera'>) {
+    private readonly vimtagLights?: Pick<VimtagLights, 'forCamera'>,
+    private readonly flags?: FeatureFlagStore) {
     this.config = new AccessoryConfigStore(storagePath);
   }
 
@@ -463,7 +467,13 @@ export class CameraAccessoryManager {
     return () => { this.ptzStateListeners.delete(listener); };
   }
 
-  async enable(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode, retrying = false): Promise<void> {
+  async enable(
+    cameraId: string,
+    sourceId: string,
+    videoMode?: HomeKitVideoMode,
+    retrying = false,
+    options: { fastUnlink?: boolean } = {},
+  ): Promise<void> {
     if (this.closed) throw new Error('HomeKit accessory manager is stopped');
     if (!cameraId.trim() || !sourceId.trim()) throw new Error('Camera ID and source ID are required');
     if (!retrying) this.cancelPublicationRetry(cameraId);
@@ -543,7 +553,7 @@ export class CameraAccessoryManager {
           exportEnabled: true, exportStoppedByUser: false }));
         await this.identities.getOrCreate(cameraId);
         await this.unpublish(cameraId);
-        await this.publish(cameraId, config.sourceId);
+        await this.publish(cameraId, config.sourceId, options);
         this.cancelPublicationRetry(cameraId);
       } catch (error) {
         const live = this.live.get(cameraId);
@@ -592,9 +602,10 @@ export class CameraAccessoryManager {
       this.statuses.delete(cameraId);
     });
     if (!sourceId) throw new Error('Pairing data was cleared, but no Camera.UI video source is available to republish this camera.');
-    // Recreate the accessory immediately with the cleared HAP pairing data so
-    // its fresh PIN and setup URI are available to the QR fields.
-    await this.enable(cameraId, sourceId);
+    // Republish with fastUnlink (cached probes / SDK fallbacks) so the new
+    // accessory and its QR code are ready before unlink() returns to the UI.
+    await this.enable(cameraId, sourceId, undefined, false, { fastUnlink: true });
+    await this.pairingQr(cameraId).catch(() => undefined);
   }
 
   async ptzInfo(cameraId: string): Promise<AccessoryView['ptz']> {
@@ -917,7 +928,7 @@ export class CameraAccessoryManager {
     this.live.clear();
   }
 
-  private async publish(cameraId: string, sourceId?: string): Promise<void> {
+  private async publish(cameraId: string, sourceId?: string, options: { fastUnlink?: boolean } = {}): Promise<void> {
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
     if (!sourceId) {
@@ -938,7 +949,7 @@ export class CameraAccessoryManager {
       ...(source.backchannelAudioCodec ? { codec: String(source.backchannelAudioCodec) } : {}), disabled: source.backchannelDisabled === true };
     let backchannel = sdkDeclaredBackchannel;
     try {
-      const probeResult = await this.host.probeBackchannel(cameraId, sourceId, { refresh: true });
+      const probeResult = await this.host.probeBackchannel(cameraId, sourceId, { refresh: !options.fastUnlink });
       source = this.host.cameraSource(cameraId, sourceId) ?? source;
       // If the live probe confirmed support, always use it. If the probe returned
       // supported:false but the SDK had already declared a codec and backchannel
@@ -1022,12 +1033,13 @@ export class CameraAccessoryManager {
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
     let recordingDelegate: CameraUiHdsRecordingDelegate | undefined;
+    let cmafDelegate: HevcOpusCmafDelegate | undefined;
     let controller: CameraController | SecureVideoController | undefined;
     let secureProfile: Awaited<ReturnType<CameraAccessoryManager['measuredSecureVideoTiers']>> | undefined;
     let pendingMediaConfirmation = false;
     if (videoMode === 'HKSV3_LOCAL_HEVC') {
       try {
-        secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
+        secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId, { fast: options.fastUnlink });
       } catch (error) {
         if (!(currentlyPaired && !config.exportStoppedByUser && config.videoMode === 'HKSV3_LOCAL_HEVC' &&
           config.sourceId === sourceId && config.recordingResolution)) {
@@ -1053,7 +1065,7 @@ export class CameraAccessoryManager {
         const sdkDeclaredSecure = { supported: !!high.source.backchannelAudioCodec && !high.source.backchannelDisabled,
           ...(high.source.backchannelAudioCodec ? { codec: String(high.source.backchannelAudioCodec) } : {}), disabled: high.source.backchannelDisabled === true };
         try {
-          const secureProbeResult = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: true });
+          const secureProbeResult = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: !options.fastUnlink });
           high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
           // Apply same SDK-fallback logic as the primary source probe.
           if (secureProbeResult.supported || secureProbeResult.disabled || !sdkDeclaredSecure.supported) {
@@ -1126,37 +1138,66 @@ export class CameraAccessoryManager {
         process.env.HOMEKIT4K_DTLS13_CAMERA_ID === cameraId);
       const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
       const audioSource = this.host.cameraSource(cameraId, audioSourceId);
-      const h264Substream = (await this.video.inspectCamera(cameraId, { refresh: false }).catch(() => []))
-        .find(item => item.sourceId !== high.sourceId && item.probeStatus === 'AVAILABLE' && item.codec?.value === 'H264');
-      const h264SubstreamSource = h264Substream ? this.host.cameraSource(cameraId, h264Substream.sourceId) : undefined;
-      const recordingInputOverride = gardenAudio || h264SubstreamSource ? undefined : directCameraRtspUrl;
-      const recordingFps = Math.min(30, Math.max(1, Math.round(high.inspection.fps?.value ?? 20)));
-      recordingDelegate = new CameraUiHdsRecordingDelegate(h264SubstreamSource ?? high.source, (stage, error) => this.diagnostics.logger.log({
-        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: h264Substream?.sourceId ?? high.sourceId,
+      recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
+        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
-          videoCodec: 'h264',
-          normalizeTiming: true,
+          videoCodec: 'hevc',
           inputAudioCodec: secureProfile.audioInputCodec,
           audioSource,
-          inputOverride: recordingInputOverride,
+          inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
           audioFilter,
-          sourceProvider: () => this.host.cameraSource(cameraId, h264Substream?.sourceId ?? high.sourceId) ?? h264SubstreamSource ?? high.source,
+          sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
           audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
-          sessionFactory: (audioEnabled, inputOverride, sessionDiagnostic) => h264SubstreamSource
-            ? new AudioOnlyFmp4Session(this.host.cameraSource(cameraId, h264Substream!.sourceId) ?? h264SubstreamSource,
-              'h264', audioEnabled, undefined, inputOverride, 'aac', sessionDiagnostic, secureProfile!.audioInputCodec,
-              this.host.cameraSource(cameraId, audioSourceId) ?? audioSource, audioFilter)
-            : new AudioOnlyFmp4Session(this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
-              'hevc', audioEnabled, undefined, inputOverride, 'aac', sessionDiagnostic, secureProfile!.audioInputCodec,
-              this.host.cameraSource(cameraId, audioSourceId) ?? audioSource, audioFilter,
-              { bitrateKbps: 2_000, maxWidth: 1920, maxHeight: 1080, fps: recordingFps, gopSeconds: 4 }),
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
-      this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage: 'recording-route', cameraId,
-        sourceId: h264Substream?.sourceId ?? high.sourceId,
-        message: h264SubstreamSource ? 'HEVC live passthrough; HDS recording uses H.264 substream copy' : 'HEVC live passthrough; HDS recording uses H.264 encoder for tvOS 27.3 compatibility',
-        details: { route: h264SubstreamSource ? 'h264-substream-copy' : 'hevc-to-h264-hw', videoCodec: 'h264' } });
+      const flagSnapshot = await this.flags?.snapshot().catch(() => undefined);
+      const cmafCameraOverride = flagSnapshot && Object.hasOwn(flagSnapshot.cameras, cameraId)
+        ? flagSnapshot.cameras[cameraId]?.['recording.cmafExperimental']
+        : undefined;
+      const cmafGlobalOverride = flagSnapshot?.global['recording.cmafExperimental'];
+      const cmafEnabled = cmafCameraOverride ?? cmafGlobalOverride ?? (process.env.HOMEKIT4K_CMAF_DISABLE !== '1');
+      const cmafSource = cmafCameraOverride !== undefined
+        ? 'camera-override'
+        : cmafGlobalOverride !== undefined
+          ? 'global-override'
+          : 'default-enabled';
+      const cmafUnencrypted = ((await this.flags?.enabled('recording.cmafUnencrypted', cameraId).catch(() => false)) ?? false) ||
+        process.env.HOMEKIT4K_CMAF_ENCRYPT === '0';
+      const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => this.diagnostics.logger.log({
+        severity: 'INFO', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId, message: stage, details,
+      });
+      if (cmafEnabled) {
+        cmafDelegate = new HevcOpusCmafDelegate(
+          high.source,
+          (stage, error) => this.diagnostics.logger.log({
+            severity: 'ERROR', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId,
+            message: error.message, errorCode: 'HKSV3_CMAF_FAILED',
+          }),
+          audio => new AudioOnlyFmp4Session(
+            this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+            'hevc', audio, undefined, gardenAudio ? undefined : directCameraRtspUrl, 'opus',
+            (stage, details) => cmafDiagnostic(`ffmpeg-${stage}`, details),
+            secureProfile!.audioInputCodec,
+            this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
+            audioFilter,
+          ),
+          (active, audioActive) => cmafDiagnostic('recording-state', { active, audioActive }),
+          cmafDiagnostic,
+        );
+        cmafDiagnostic('cmaf-enabled', {
+          cameraName: camera.name,
+          encrypt: !cmafUnencrypted,
+          source: cmafSource,
+          tiers: secureTiers.length,
+          width: high.inspection.width!.value,
+          height: high.inspection.height!.value,
+        });
+      } else {
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-cmaf', stage: 'cmaf-disabled-override', cameraId, sourceId: high.sourceId,
+          message: 'Direct CMAF ingest disabled by configuration override; HEVC recording uses the Camera.UI FMP4 HDS path',
+          details: { cameraName: camera.name, source: cmafSource } });
+      }
       const measuredHevcTop: [number, number, number] = [
         high.inspection.width!.value,
         high.inspection.height!.value,
@@ -1173,11 +1214,25 @@ export class CameraAccessoryManager {
       if (!storedHevcTop || (!currentlyPaired && hevcTopChanged)) {
         await this.config.update(cameraId, current => ({ ...current, recordingResolution: hevcRecordingTop }));
       }
+      const hapNodeVersion = (runtime.HAPLibraryVersion?.() ?? '2.3.1').split('-')[0] ?? '2.3.1';
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
         twoWayAudio: secureBackchannel.supported || !!vimtagTalkUrlProvider,
         webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
         recordingResolutions: buildHevcRecordingResolutions(hevcRecordingTop[0], hevcRecordingTop[1]),
+        ...(cmafDelegate ? {
+          ingest: {
+            delegate: cmafDelegate,
+            encrypt: !cmafUnencrypted,
+            userAgent: () => ({
+              software: `HomeKit4K-${buildInfo.packageVersion}`,
+              vendor: camera.info?.manufacturer || 'HomeKit 4K',
+              model: camera.info?.model || camera.name,
+              firmwareVersion: `${buildInfo.packageVersion} HAP Node ${hapNodeVersion}`,
+            }),
+            diagnostic: cmafDiagnostic,
+          },
+        } : {}),
         snapshot: async request => {
           const width = request?.width ?? high.inspection.width!.value;
           const height = request?.height ?? high.inspection.height!.value;
@@ -1376,7 +1431,8 @@ export class CameraAccessoryManager {
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
     const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
-      ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
+      ...(recordingDelegate ? { recordingDelegate } : {}),
+      ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
@@ -1425,7 +1481,12 @@ export class CameraAccessoryManager {
       }
     }));
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
-    accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
+    accessory.on('unpaired', () => {
+      live.paired = false;
+      this.rotatePin(live);
+      this.refreshStatus(cameraId);
+      void this.pairingQr(cameraId).catch(() => undefined);
+    });
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
@@ -1521,24 +1582,35 @@ export class CameraAccessoryManager {
     return { audioSourceId: lowSource && lowRef ? lowRef.sourceId : sourceId, audioInputCodec: 'auto', tiers };
   }
 
-  private async measuredSecureVideoTiers(cameraId: string, sourceId: string): Promise<MeasuredSecureVideoProfile> {
+  private async measuredSecureVideoTiers(
+    cameraId: string,
+    sourceId: string,
+    options: { fast?: boolean } = {},
+  ): Promise<MeasuredSecureVideoProfile> {
     const camera = this.host.cameraDevice(cameraId);
     const source = this.host.cameraSource(cameraId, sourceId);
     if (!camera || !source) throw new Error('The selected Camera.UI HEVC source is no longer available');
     const measure = async (id: string, input: NonNullable<ReturnType<CameraUiAdapter['cameraSource']>>,
       quality: 2 | 4, identifier: number): Promise<import('../hksv3/LocalRtpDelegate.ts').MeasuredSecureVideoTier> => {
-      const probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
-        .find(item => item.sourceId === id);
+      let probed = options.fast
+        ? (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: false }))
+          .find(item => item.sourceId === id)
+        : undefined;
+      if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
+        probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
+          .find(item => item.sourceId === id);
+      }
       if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
         throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
       }
       let sample: import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample | undefined;
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      const maxAttempts = options.fast ? 1 : 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
           sample = await this.host.captureVideoMediaSample(cameraId, id, 'FMP4', 'hevc', 1_500);
           if (sample && sample.fmp4SampleBytes && sample.durationMs > 0) break;
         } catch (error) {
-          if (attempt === 3) {
+          if (attempt === maxAttempts) {
             this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'sample-measurement-fallback',
               cameraId, sourceId: id, message: 'FMP4 sample capture timed out or failed; falling back to RTP probed profile',
               details: { attempt, error: error instanceof Error ? error.message : String(error) } });
@@ -1660,24 +1732,6 @@ export class CameraAccessoryManager {
     if (isMotion) {
       live.motionStartedAt = Date.now();
       live.recordingDelegate?.resumeMotionRecording();
-      // HomeKit SV caps individual motion clips (~3 min) and waits for a fresh
-      // false -> true edge before starting another clip. If Camera.UI leaves one
-      // aggregate event open for hours, emit a brief 1.5 s edge refresh every 185 s.
-      live.motionRefreshTimer = setTimeout(() => {
-        live.motionRefreshTimer = undefined;
-        if (this.closed || this.live.get(cameraId) !== live || !live.controller?.motionService || !live.motionActive) return;
-        live.motionActive = false;
-        live.recordingDelegate?.finishMotionRecording(0);
-        live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, false);
-        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-episode-refresh', cameraId,
-          message: 'Refreshing continuous HomeKit motion state so new HKSV clips can start' });
-        live.motionRearmTimer = setTimeout(() => {
-          live.motionRearmTimer = undefined;
-          if (!this.closed && this.live.get(cameraId) === live) this.updateMotionState(live, hap, cameraId);
-        }, 1_500);
-        live.motionRearmTimer.unref?.();
-      }, 185_000);
-      live.motionRefreshTimer.unref?.();
     } else {
       live.recordingDelegate?.finishMotionRecording(4_000);
     }
@@ -1883,10 +1937,18 @@ export class CameraAccessoryManager {
   }
 
   private rotatePin(live: LiveAccessory): void {
-    const info = this.runtime().AccessoryInfo.load(live.username);
-    if (!info || info.paired()) return;
-    info.pincode = newHomeKitPin(info.pincode);
-    info.save();
+    const accInfo = (live.accessory as unknown as { _accessoryInfo?: { paired?: () => boolean; pincode?: string; save?: () => void } })._accessoryInfo;
+    const diskInfo = this.runtime().AccessoryInfo.load(live.username);
+    if (accInfo?.paired?.() || diskInfo?.paired()) return;
+    const nextPin = newHomeKitPin(accInfo?.pincode ?? diskInfo?.pincode);
+    if (accInfo) {
+      accInfo.pincode = nextPin;
+      accInfo.save?.();
+    }
+    if (diskInfo) {
+      diskInfo.pincode = nextPin;
+      diskInfo.save();
+    }
     (live.accessory as unknown as { _setupURI?: string })._setupURI = undefined;
     live.cachedQr = undefined;
   }
@@ -1911,8 +1973,24 @@ export class CameraAccessoryManager {
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
     const attempt = async (stage: string, close: () => void | Promise<void>) => {
-      try { await close(); }
-      catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage }); }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          Promise.resolve(close()),
+          new Promise<void>(resolve => {
+            timer = setTimeout(() => {
+              this.diagnostics.logger.log({ severity: 'WARN', component: 'hap', stage, cameraId: live.cameraId,
+                message: `Timed out after 2500ms during ${stage}` });
+              resolve();
+            }, 2_500);
+            timer.unref?.();
+          }),
+        ]);
+      } catch (error) {
+        this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     };
     // Flush the debounced HAP state before cancelling timers or replacing the
     // controller; otherwise the next graph can restore stale audio/active values.
@@ -1922,6 +2000,7 @@ export class CameraAccessoryManager {
     await attempt('ring-speaker-close', () => live.ringSpeaker?.close());
     await attempt('nooie-speaker-close', () => live.nooieSpeaker?.close());
     await attempt('recording-close', () => live.recordingDelegate?.close());
+    await attempt('cmaf-close', () => live.cmafDelegate?.close());
     await attempt('webrtc-close', () => live.webRtcDelegate?.close());
     await attempt('live-close', () => live.delegate.close());
     // A storage retry must not resurrect state after this accessory is unlinked

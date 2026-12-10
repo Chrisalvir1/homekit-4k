@@ -1,0 +1,277 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import * as hap from '@homebridge/hap-nodejs';
+import { HevcOpusCmafDelegate } from '../src/recording/HevcOpusCmafDelegate.ts';
+import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
+import { prependProducerReferenceTime } from '../src/recording/RecordingTiming.ts';
+import type { RecordingFmp4Session } from '../src/recording/AudioOnlyFmp4Session.ts';
+import type { CameraDeviceSource } from '@camera.ui/sdk';
+
+function makeBox(type: string, ...payloads: Buffer[]): Buffer {
+  const body = Buffer.concat(payloads);
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(8 + body.length, 0);
+  header.write(type, 4, 'ascii');
+  return Buffer.concat([header, body]);
+}
+
+function makeFullBox(type: string, version: number, flags: number, ...payloads: Buffer[]): Buffer {
+  const vf = Buffer.alloc(4);
+  vf[0] = version;
+  vf.writeUIntBE(flags, 1, 3);
+  return makeBox(type, vf, ...payloads);
+}
+
+function makeSyntheticHevcInit(): Buffer {
+  const ftyp = makeBox('ftyp', Buffer.from('isom\0\0\x02\0isomiso6mp41', 'latin1'));
+  const hvcc = Buffer.alloc(23);
+  hvcc[0] = 1; // configurationVersion
+  hvcc[1] = 1; // Main profile
+  hvcc[12] = 120; // level 4.0
+  hvcc[21] = 0xff; // nalLengthSize = 4
+  const hvc1Body = Buffer.alloc(78);
+  hvc1Body.writeUInt16BE(1, 6); // data_reference_index
+  hvc1Body.writeUInt16BE(1920, 24);
+  hvc1Body.writeUInt16BE(1080, 26);
+  const hvc1 = makeBox('hvc1', hvc1Body, makeBox('hvcC', hvcc));
+  const stsdCount = Buffer.alloc(4);
+  stsdCount.writeUInt32BE(1, 0);
+  const stsd = makeFullBox('stsd', 0, 0, stsdCount, hvc1);
+  const stbl = makeBox('stbl', stsd);
+  const minf = makeBox('minf', stbl);
+  const hdlrBody = Buffer.alloc(16);
+  hdlrBody.write('vide', 4, 'ascii');
+  const hdlr = makeFullBox('hdlr', 0, 0, hdlrBody);
+  const mdhdBody = Buffer.alloc(16);
+  mdhdBody.writeUInt32BE(90_000, 8);
+  const mdhd = makeFullBox('mdhd', 0, 0, mdhdBody);
+  const mdia = makeBox('mdia', mdhd, hdlr, minf);
+  const tkhdBody = Buffer.alloc(20);
+  tkhdBody.writeUInt32BE(1, 8);
+  const tkhd = makeFullBox('tkhd', 0, 3, tkhdBody);
+  const trak = makeBox('trak', tkhd, mdia);
+  const trexBody = Buffer.alloc(20);
+  trexBody.writeUInt32BE(1, 0);
+  trexBody.writeUInt32BE(180_000, 8);
+  const mvex = makeBox('mvex', makeFullBox('trex', 0, 0, trexBody));
+  const moov = makeBox('moov', trak, mvex);
+  return Buffer.concat([ftyp, moov]);
+}
+
+function makeSyntheticHevcFragment(nalType: number, decodeTime: bigint, sampleFlags = 0x00010000): Buffer {
+  const nal = Buffer.from([(nalType << 1) & 0x7e, 0x01, 0xaa, 0xbb]);
+  const sample = Buffer.alloc(4 + nal.length);
+  sample.writeUInt32BE(nal.length, 0);
+  nal.copy(sample, 4);
+
+  const tfhdBody = Buffer.alloc(4);
+  tfhdBody.writeUInt32BE(1, 0);
+  const tfhd = makeFullBox('tfhd', 0, 0x020000, tfhdBody); // default-base-is-moof
+
+  const tfdtBody = Buffer.alloc(8);
+  tfdtBody.writeBigUInt64BE(decodeTime, 0);
+  const tfdt = makeFullBox('tfdt', 1, 0, tfdtBody);
+
+  // trun with data_offset (0x1), sample_duration (0x100), sample_size (0x200), sample_flags (0x400)
+  const trunBody = Buffer.alloc(4 + 4 + 12);
+  trunBody.writeUInt32BE(1, 0); // sample_count
+  trunBody.writeUInt32BE(180_000, 8); // 2s at 90kHz
+  trunBody.writeUInt32BE(sample.length, 12);
+  trunBody.writeUInt32BE(sampleFlags, 16);
+  const trun = makeFullBox('trun', 0, 0x000701, trunBody);
+
+  const traf = makeBox('traf', tfhd, tfdt, trun);
+  const moof = makeBox('moof', traf);
+  // Patch trun data_offset to point to mdat payload (moof.length + 8)
+  const trunOffset = moof.indexOf(Buffer.from('trun', 'ascii'));
+  moof.writeInt32BE(moof.length + 8, trunOffset + 12);
+  const mdat = makeBox('mdat', sample);
+  return Buffer.concat([moof, mdat]);
+}
+
+test('CMAFEncryption and formatUserAgent follow Apple HKSV 3.0 contract', () => {
+  const key = crypto.randomBytes(32);
+  const derived = hap.deriveContentKey(key, 42n);
+  assert.equal(derived.id, '2A4000');
+  assert.equal(derived.uri, `hksv3:${derived.id}.key`);
+  assert.equal(derived.key.length, 32);
+
+  const sealed = hap.sealObject(derived, Buffer.from('hello-cmaf'));
+  assert.equal(sealed.length, 16 + 10 + 16); // 16-byte IV + ciphertext + 16-byte GCM tag
+
+  const ts = hap.sealTimestamp(derived, new Date('2026-12-10T00:00:00.000Z'));
+  const decoded = JSON.parse(Buffer.from(ts, 'base64').toString('utf8')) as Record<string, string>;
+  assert.equal(decoded.method, 'AES-256-GCM');
+  assert.equal(decoded.kid, derived.id);
+
+  const ua = hap.formatUserAgent({
+    software: 'HomeKit4K-0.8.3',
+    vendor: 'Vimtag',
+    model: 'Vimtag PTZ',
+    firmwareVersion: '0.8.3 HAP Node 2.3.1',
+  });
+  assert.equal(ua, 'HKSV/3.0 HomeKit4K-0.8.3 (Vimtag; Vimtag PTZ; 0.8.3 HAP Node 2.3.1)');
+});
+
+test('Fmp4Inspector recognizes HEVC CRA (21) and IDR (19/20) even when trun marks non-sync', () => {
+  const init = makeSyntheticHevcInit();
+  const summary = Fmp4Inspector.inspectInit(init);
+  assert.equal(summary.codec, 'hevc');
+
+  const craFrag = makeSyntheticHevcFragment(21, 0n, 0x00010000);
+  const craSamples = Fmp4Inspector.inspectFragment(craFrag, summary);
+  assert.deepEqual(craSamples.keyframeIndices, [0]);
+
+  const idrFrag = makeSyntheticHevcFragment(19, 180_000n, 0x00010000);
+  const idrSamples = Fmp4Inspector.inspectFragment(idrFrag, summary);
+  assert.deepEqual(idrSamples.keyframeIndices, [0]);
+
+  const pFrag = makeSyntheticHevcFragment(1, 360_000n, 0x00010000);
+  const pSamples = Fmp4Inspector.inspectFragment(pFrag, summary);
+  assert.deepEqual(pSamples.keyframeIndices, []);
+});
+
+test('prependProducerReferenceTime emits prft version 1 flags 0 readable by CMAFTracks.producerTime', () => {
+  const frag = makeSyntheticHevcFragment(19, 180_000n);
+  const now = Date.parse('2026-12-10T01:23:45.000Z');
+  const withPrft = prependProducerReferenceTime(frag, now);
+  assert.equal(withPrft.toString('ascii', 4, 8), 'prft');
+  assert.equal(withPrft.readUInt8(8), 1); // version 1
+  assert.equal(withPrft.readUIntBE(9, 3), 0); // flags 0 (not 0x18)
+  const parsed = hap.producerTime(withPrft);
+  assert.ok(parsed);
+  assert.ok(Math.abs(parsed.getTime() - now) < 5);
+});
+
+test('HevcOpusCmafDelegate logs rejected/skipped fragments and prepends prft on yielded segments', async () => {
+  const init = makeSyntheticHevcInit();
+  const badBox = Buffer.from('not-a-valid-box');
+  const pFrag = makeSyntheticHevcFragment(1, 0n, 0x00010000);
+  const craFrag = makeSyntheticHevcFragment(21, 180_000n, 0x00010000);
+  const idrFrag = makeSyntheticHevcFragment(19, 360_000n, 0x00000000);
+
+  const session: RecordingFmp4Session = {
+    initSegment: Promise.resolve(init),
+    async startStream() { /* synthetic */ },
+    async *streamBoxes() {
+      yield badBox;
+      yield pFrag;
+      yield craFrag;
+      yield idrFrag;
+    },
+    async stop() { /* synthetic */ },
+  };
+
+  const diagnostics: Array<{ stage: string; details: Record<string, string | number | boolean> }> = [];
+  const delegate = new HevcOpusCmafDelegate(
+    {} as CameraDeviceSource,
+    () => undefined,
+    () => session,
+    () => undefined,
+    (stage, details) => diagnostics.push({ stage, details }),
+  );
+
+  delegate.updateRecordingActive(true, false);
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  assert.ok(diagnostics.some(d => d.stage === 'fragment-rejected' && d.details.reason === 'fmp4-parse-error'));
+  assert.ok(diagnostics.some(d => d.stage === 'fragment-skipped' && d.details.reason === 'no-leading-random-access'));
+
+  const abort = new AbortController();
+  const gen = delegate.streamClip({
+    cmafSessionId: 1n,
+    command: { sessionId: 7n, command: 1 },
+    signal: abort.signal,
+  });
+  const first = await gen.next();
+  assert.equal(first.done, false);
+  assert.equal(first.value?.type, 'init');
+
+  const second = await gen.next();
+  assert.equal(second.done, false);
+  assert.equal(second.value?.type, 'media');
+  assert.equal(second.value?.data.toString('ascii', 4, 8), 'prft');
+  assert.equal(second.value?.data.readUIntBE(9, 3), 0);
+
+  delegate.handleUploadStop({ sessionId: 7n, command: 3 });
+  abort.abort();
+  await gen.return(undefined);
+  await delegate.close();
+});
+
+test('SecureVideoController removes legacy streamManagement0 under CMAF and survives malformed recordingManagement on deserialize', () => {
+  const sensorUuid = hap.uuid.generate('v083-cmaf-migration-test');
+  const controller = new hap.SecureVideoController({
+    sensor: { uuid: sensorUuid, width: 2560, height: 1440, type: 1, intent: 1 },
+    video: { codec: 2, payloadType: 99, tiers: [{ identifier: 1, quality: 2, targetAverageBitrate: 2000, peakBitrate: 4000, width: 2560, height: 1440, frameRate: 20 }] },
+    webrtc: {
+      delegate: {
+        handleSolicitOffer: async () => ({ sdpOffer: '' }),
+        handleProvideAnswer: async () => undefined,
+        handleReoffer: async () => ({ sdpAnswer: '' }),
+        handleUpdateSession: async () => undefined,
+        handleEndSession: async () => undefined,
+      },
+    },
+    rtp: {
+      delegate: {
+        prepareStream: async () => ({ videoPort: 0, audioPort: 0, videoSSRC: 1, audioSSRC: 2, video: { cryptoSuite: 0, masterKey: Buffer.alloc(16), masterSalt: Buffer.alloc(14) }, audio: { cryptoSuite: 0, masterKey: Buffer.alloc(16), masterSalt: Buffer.alloc(14) } }),
+        startStream: async () => undefined,
+        stopStream: async () => undefined,
+      },
+    },
+    recording: {
+      options: {
+        prebufferLength: 8000,
+        mediaContainerConfiguration: { type: 0, fragmentLength: 4000 },
+        video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: [[1920, 1080, 20]] },
+        audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
+      },
+      delegate: {
+        updateRecordingActive: () => undefined,
+        updateRecordingConfiguration: () => undefined,
+        async *handleRecordingStreamRequest() { /* unused */ },
+        closeRecordingStream: () => undefined,
+      },
+    },
+    ingest: {
+      delegate: {
+        async *streamClip() { /* unused */ },
+      },
+    },
+  });
+
+  const legacyRtp = new hap.Service.CameraRTPStreamManagement('', '');
+  const initResult = controller.initWithServices({ streamManagement0: legacyRtp });
+  assert.ok(initResult);
+  assert.equal(initResult.streamManagement0, undefined, 'CMAF mode must migrate away legacy streamManagement0');
+  assert.ok(initResult.bufferManagement);
+  assert.ok(initResult.keyManagement);
+  assert.ok(initResult.clientCertificateManagement);
+  controller.configureServices();
+
+  // Verify deserialize preserves CMAF state even when recordingManagement payload is malformed
+  assert.doesNotThrow(() => {
+    controller.deserialize({
+      homeKitCameraActive: 1,
+      operatingModeIndicator: 1,
+      globalStreamingEnabled: true,
+      webrtcStreamingEnabled: true,
+      rtpStreamingEnabled: true,
+      motionEnabled: true,
+      motionZonesActive: 0,
+      recordingManagement: { selectedConfiguration: 'invalid' } as unknown as never,
+      keys: [{ keyNumber: '12345', key: Buffer.alloc(32, 7).toString('base64') }],
+      currentKeyNumber: '12345',
+      eventSequenceNumber: '99',
+      cmafSessionNumber: '4',
+    });
+  });
+
+  const serialized = controller.serialize();
+  assert.equal(serialized?.currentKeyNumber, '12345');
+  assert.equal(serialized?.cmafSessionNumber, '4');
+  assert.equal(serialized?.eventSequenceNumber, '99');
+  controller.handleControllerRemoved();
+});

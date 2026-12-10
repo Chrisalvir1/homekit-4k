@@ -136,7 +136,7 @@ export class Fmp4Inspector {
           const normalized = normalizeAccessUnit(init.codec, splitLengthPrefixedNals(sample, init.nalLengthSize));
           if (!normalized.hasVcl) throw new Error('FMP4 sample contains no VCL NAL units');
           aggregate.update(normalized.digest); accessUnitDigests.push(normalized.digest); nalTypes.push(normalized.nalTypes);
-          if (sampleFlags !== undefined ? (sampleFlags & 0x00010000) === 0 : normalized.keyframe) keyframeIndices.push(count);
+          if (normalized.keyframe || (sampleFlags !== undefined && (sampleFlags & 0x00010000) === 0)) keyframeIndices.push(count);
           sampleOffset += size; bytes += size; count++; durations.push(duration);
         }
         sampleDataOffset = sampleOffset;

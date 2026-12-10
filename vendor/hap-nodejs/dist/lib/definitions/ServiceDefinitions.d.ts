@@ -268,6 +268,13 @@ export declare class LockMechanism extends Service {
     constructor(displayName?: string, subtype?: string);
 }
 /**
+ * Service "Manufacturer Firmware Update"
+ */
+export declare class ManufacturerFirmwareUpdate extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
  * Service "Microphone"
  */
 export declare class Microphone extends Service {
@@ -524,4 +531,3 @@ export declare class WindowCovering extends Service {
     static readonly UUID: string;
     constructor(displayName?: string, subtype?: string);
 }
-//# sourceMappingURL=ServiceDefinitions.d.ts.map

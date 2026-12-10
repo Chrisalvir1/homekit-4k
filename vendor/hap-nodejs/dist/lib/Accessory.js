@@ -7,9 +7,9 @@ import net from 'node:net';
 import createDebug from 'debug';
 import { ResourceRequestType, } from '../types.js';
 import { AdvertiserEvent, AvahiAdvertiser, BonjourHAPAdvertiser, CiaoAdvertiser, ResolvedAdvertiser } from './Advertiser.js';
-// noinspection JSDeprecatedSymbols
-import { Access, ChangeReason, Characteristic, describePerms, isValidPerms, Perms, } from './Characteristic.js';
-import { CameraController, isSerializableController, } from './controller/index.js';
+import { Access, ChangeReason, Characteristic, describePerms, Formats, isValidPerms, Perms, } from './Characteristic.js';
+import { CameraController } from './controller/CameraController.js';
+import { isSerializableController, } from './controller/Controller.js';
 import { HAPHTTPCode, HAPServer, HAPServerEventTypes, HAPStatus, TLVErrorCode, } from './HAPServer.js';
 import { AccessoryInfo, PermissionTypes } from './model/AccessoryInfo.js';
 import { ControllerStorage } from './model/ControllerStorage.js';
@@ -17,12 +17,17 @@ import { IdentifierCache } from './model/IdentifierCache.js';
 import { Service, ServiceEventTypes } from './Service.js';
 import { checkName } from './util/checkName.js';
 import { clone } from './util/clone.js';
+import { errorMessage, errorStack } from './util/errors.js';
 import { HapStatusError } from './util/hapStatusError.js';
 import { once } from './util/once.js';
 import { extractHAPStatusFromError, formatOutgoingCharacteristicValue } from './util/request-util.js';
 import * as uuid from './util/uuid.js';
 import { toShortForm } from './util/uuid.js';
 const debug = createDebug('HAP-NodeJS:Accessory');
+/** A plugin may pass anything as the context of a characteristic change, so its shape is checked before it is read. */
+function isCharacteristicOperationContext(context) {
+    return typeof context === 'object' && context !== null;
+}
 const hksvDebug = createDebug('HAP-NodeJS:HKSV');
 const MAX_ACCESSORIES = 149; // Maximum number of bridged accessories per bridge.
 const MAX_SERVICES = 100;
@@ -31,7 +36,6 @@ const MAX_SERVICES = 100;
  *
  * @group Accessory
  */
-// eslint-disable-next-line no-restricted-syntax
 export var Categories;
 (function (Categories) {
     // noinspection JSUnusedGlobalSymbols
@@ -79,7 +83,6 @@ export var Categories;
 /**
  * @group Accessory
  */
-// eslint-disable-next-line no-restricted-syntax
 export var CharacteristicWarningType;
 (function (CharacteristicWarningType) {
     CharacteristicWarningType["SLOW_WRITE"] = "slow-write";
@@ -93,7 +96,6 @@ export var CharacteristicWarningType;
 /**
  * @group Accessory
  */
-// eslint-disable-next-line no-restricted-syntax
 export var MDNSAdvertiser;
 (function (MDNSAdvertiser) {
     /**
@@ -112,12 +114,11 @@ export var MDNSAdvertiser;
      * Use systemd-resolved/D-Bus as advertiser.
      *
      * Note: The systemd-resolved D-Bus interface doesn't provide means to detect restarts of the service.
-     * Therefore, we can't detect if our advertisement might be lost due to a restart of the systemd-resolved daemon restart.
-     * Consequentially, treat this feature as an experimental feature.
+     * Therefore, we can't detect if our advertisement might be lost due to a restart of the systemd-resolved daemon.
+     * Consequently, treat this feature as an experimental feature.
      */
     MDNSAdvertiser["RESOLVED"] = "resolved";
 })(MDNSAdvertiser || (MDNSAdvertiser = {}));
-// eslint-disable-next-line no-restricted-syntax
 var WriteRequestState;
 (function (WriteRequestState) {
     WriteRequestState[WriteRequestState["REGULAR_REQUEST"] = 0] = "REGULAR_REQUEST";
@@ -127,7 +128,6 @@ var WriteRequestState;
 /**
  * @group Accessory
  */
-// eslint-disable-next-line no-restricted-syntax
 export var AccessoryEventTypes;
 (function (AccessoryEventTypes) {
     /**
@@ -158,6 +158,16 @@ export var AccessoryEventTypes;
     AccessoryEventTypes["CHARACTERISTIC_WARNING"] = "characteristic-warning";
 })(AccessoryEventTypes || (AccessoryEventTypes = {}));
 /**
+ * The value of a characteristic as it may be printed to the debug log. Debug logs get posted in public, and a TLV8 value can
+ * hold secrets: SetupEndpoints carries the SRTP keys of a camera stream, SetupDataStreamTransport the data stream key salts.
+ */
+function loggableValue(characteristic, value) {
+    if (characteristic.props.format === Formats.TLV8 && typeof value === 'string') {
+        return `<TLV8 value of ${Buffer.from(value, 'base64').length} bytes>`;
+    }
+    return value;
+}
+/**
  * Accessory is a virtual HomeKit device. It can publish an associated HAP server for iOS devices to communicate
  * with - or it can run behind another "Bridge" Accessory server.
  *
@@ -168,11 +178,10 @@ export var AccessoryEventTypes;
  *
  * @group Accessory
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class Accessory extends EventEmitter {
     displayName;
     UUID;
-    // Timeout in milliseconds until a characteristic warning is issue
+    // Timeout in milliseconds until a characteristic warning is issued
     static TIMEOUT_WARNING = 3000;
     // Timeout in milliseconds after `TIMEOUT_WARNING` until the operation on the characteristic is considered timed out.
     static TIMEOUT_AFTER_WARNING = 6000;
@@ -195,7 +204,7 @@ export class Accessory extends EventEmitter {
      */
     initialized = false;
     controllers = {};
-    serializedControllers; // store uninitialized controller data after a Accessory.deserialize call
+    serializedControllers; // store uninitialized controller data after an Accessory.deserialize call
     activeCameraController;
     /**
      * @private
@@ -231,6 +240,19 @@ export class Accessory extends EventEmitter {
     configurationAdvertisementPending = false;
     configurationUpdateSuspended = false;
     /**
+     * Counts the calls of {@link unpublish}, so a {@link publish} which waited for an advertiser check can see that it was cancelled meanwhile.
+     */
+    unpublishCount = 0;
+    /**
+     * The listeners this accessory, as a bridge, registered on each of its bridged accessories.
+     */
+    bridgedAccessoryListeners = new Map();
+    /**
+     * The characteristics of services removed since the last configuration update, by `<aid>.<iid>`. Kept on the published accessory,
+     * for its bridged accessories as well, until {@link dropStaleEventRegistrations} has looked at them.
+     */
+    removedCharacteristics = new Map();
+    /**
      * This property captures the time when we last served a /accessories request.
      * For multiple bursts of /accessories request we don't want to always contact GET handlers
      */
@@ -257,7 +279,7 @@ export class Accessory extends EventEmitter {
     }
     identificationRequest(paired, callback) {
         debug('[%s] Identification request', this.displayName);
-        if (this.listeners(AccessoryEventTypes.IDENTIFY).length > 0) {
+        if (this.listenerCount(AccessoryEventTypes.IDENTIFY) > 0) {
             // allow implementors to identify this Accessory in whatever way is appropriate, and pass along
             // the standard callback for completion.
             this.emit(AccessoryEventTypes.IDENTIFY, paired, callback);
@@ -299,7 +321,7 @@ export class Accessory extends EventEmitter {
                 }));
             }
             catch (error) {
-                this.sendCharacteristicWarning(characteristic, CharacteristicWarningType.ERROR_MESSAGE, `Unhandled error thrown inside identify handler: ${error?.message}`);
+                this.sendCharacteristicWarning(characteristic, CharacteristicWarningType.ERROR_MESSAGE, `Unhandled error thrown inside identify handler: ${errorMessage(error)}`);
                 reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
             }
         });
@@ -345,10 +367,19 @@ export class Accessory extends EventEmitter {
         const index = this.services.indexOf(service);
         if (index >= 0) {
             this.services.splice(index, 1);
-            if (this.primaryService === service) { // check if we are removing out primary service
+            if (this.primaryService === service) { // check if we are removing our primary service
                 this.primaryService = undefined;
             }
             this.removeLinkedService(service); // remove it from linked service entries on the local accessory
+            const published = this.getPrimaryAccessory();
+            if (published._server && this.aid != null) {
+                // a connected client may be subscribed to them, see dropStaleEventRegistrations()
+                for (const characteristic of service.characteristics) {
+                    if (characteristic.iid != null) {
+                        published.removedCharacteristics.set(`${this.aid}.${characteristic.iid}`, characteristic);
+                    }
+                }
+            }
             if (!this.bridged) {
                 this.enqueueConfigurationUpdate();
             }
@@ -365,28 +396,26 @@ export class Accessory extends EventEmitter {
     }
     getService(name) {
         for (const service of this.services) {
-            if (typeof name === 'string' && (service.displayName === name || service.name === name || service.subtype === name)) {
-                return service;
-            }
-            else {
-                // @ts-expect-error ('UUID' does not exist on type 'never')
-                if (typeof name === 'function' && ((service instanceof name) || (name.UUID === service.UUID))) {
+            if (typeof name === 'string') {
+                if (service.displayName === name || service.name === name || service.subtype === name) {
                     return service;
                 }
+            }
+            else if (typeof name === 'function' && ((name.UUID === service.UUID) || (service instanceof name))) {
+                return service;
             }
         }
         return undefined;
     }
     getServiceById(uuid, subType) {
         for (const service of this.services) {
-            if (typeof uuid === 'string' && (service.displayName === uuid || service.name === uuid) && service.subtype === subType) {
-                return service;
-            }
-            else {
-                // @ts-expect-error ('UUID' does not exist on type 'never')
-                if (typeof uuid === 'function' && ((service instanceof uuid) || (uuid.UUID === service.UUID)) && service.subtype === subType) {
+            if (typeof uuid === 'string') {
+                if ((service.displayName === uuid || service.name === uuid) && service.subtype === subType) {
                     return service;
                 }
+            }
+            else if (typeof uuid === 'function' && ((uuid.UUID === service.UUID) || (service instanceof uuid)) && service.subtype === subType) {
+                return service;
             }
         }
         return undefined;
@@ -398,7 +427,7 @@ export class Accessory extends EventEmitter {
      * @returns the primary accessory
      */
     getPrimaryAccessory = () => {
-        return this.bridged ? this.bridge : this;
+        return (this.bridged && this.bridge) || this;
     };
     addBridgedAccessory(accessory, deferUpdate = false) {
         if (accessory._isBridge || accessory === this) {
@@ -411,13 +440,23 @@ export class Accessory extends EventEmitter {
             // this also prevents that we bridge the same accessory twice!
             throw new Error(`Tried to bridge ${accessory.displayName} while it was already bridged by ${accessory.bridge.displayName}`);
         }
+        if (this.bridgedAccessories.some(bridgedAccessory => bridgedAccessory.UUID === accessory.UUID)) {
+            // both would get the same accessory id, and HomeKit refuses an accessory database with a repeated id
+            throw new Error(`Cannot bridge ${accessory.displayName}: an accessory with the same UUID (${accessory.UUID}) is already bridged`);
+        }
         if (this.bridgedAccessories.length >= MAX_ACCESSORIES) {
             throw new Error(`Cannot Bridge more than ${MAX_ACCESSORIES} Accessories`);
         }
         // listen for changes in ANY characteristics of ANY services on this Accessory
-        accessory.on(AccessoryEventTypes.SERVICE_CHARACTERISTIC_CHANGE, change => this.handleCharacteristicChangeEvent(accessory, change.service, change));
-        accessory.on(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, this.enqueueConfigurationUpdate.bind(this));
-        accessory.on(AccessoryEventTypes.CHARACTERISTIC_WARNING, this.handleCharacteristicWarning.bind(this));
+        const listeners = {
+            characteristicChange: change => this.handleCharacteristicChangeEvent(accessory, change.service, change),
+            configurationChange: this.enqueueConfigurationUpdate.bind(this),
+            characteristicWarning: this.handleCharacteristicWarning.bind(this),
+        };
+        accessory.on(AccessoryEventTypes.SERVICE_CHARACTERISTIC_CHANGE, listeners.characteristicChange);
+        accessory.on(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, listeners.configurationChange);
+        accessory.on(AccessoryEventTypes.CHARACTERISTIC_WARNING, listeners.characteristicWarning);
+        this.bridgedAccessoryListeners.set(accessory, listeners);
         accessory.bridged = true;
         accessory.bridge = this;
         this.bridgedAccessories.push(accessory);
@@ -434,7 +473,6 @@ export class Accessory extends EventEmitter {
         this.enqueueConfigurationUpdate();
     }
     removeBridgedAccessory(accessory, deferUpdate = false) {
-        // check for UUID conflict
         const accessoryIndex = this.bridgedAccessories.indexOf(accessory);
         if (accessoryIndex === -1) {
             throw new Error('Cannot find the bridged Accessory to remove.');
@@ -449,7 +487,14 @@ export class Accessory extends EventEmitter {
         accessory.bridged = false;
         accessory.bridge = undefined;
         accessory.permsQuarantined = false; // a later bridge starts from a clean slate and re-evaluates the accessory itself
-        accessory.removeAllListeners();
+        // only the listeners this bridge added: the others belong to whoever created the accessory, and it may be bridged again
+        const listeners = this.bridgedAccessoryListeners.get(accessory);
+        if (listeners) {
+            accessory.removeListener(AccessoryEventTypes.SERVICE_CHARACTERISTIC_CHANGE, listeners.characteristicChange);
+            accessory.removeListener(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, listeners.configurationChange);
+            accessory.removeListener(AccessoryEventTypes.CHARACTERISTIC_WARNING, listeners.characteristicWarning);
+            this.bridgedAccessoryListeners.delete(accessory);
+        }
         this.controllerStorage.unlinkAccessory(accessory);
         if (!deferUpdate) {
             this.enqueueConfigurationUpdate();
@@ -474,6 +519,7 @@ export class Accessory extends EventEmitter {
                 return characteristic;
             }
         }
+        return undefined;
     }
     getAccessoryByAID(aid) {
         if (this.aid === aid) {
@@ -484,6 +530,21 @@ export class Accessory extends EventEmitter {
     findCharacteristic(aid, iid) {
         const accessory = this.getAccessoryByAID(aid);
         return accessory && accessory.getCharacteristicByIID(iid);
+    }
+    /**
+     * The characteristic a request of a controller may reach. A bridged accessory which is excluded from the accessory database for
+     * its permissions (see {@link servedBridgedAccessories}) has no characteristic for a controller: HomeKit was told it is gone,
+     * so a read, a write or a subscription to it is answered like one for an id which does not exist.
+     *
+     * Only for the requests of a controller. {@link findCharacteristic} still finds the characteristic, which is needed to end a
+     * subscription made before the accessory was excluded once the connection closes.
+     */
+    findServedCharacteristic(aid, iid) {
+        const accessory = this.getAccessoryByAID(aid);
+        if (!accessory || (accessory !== this && accessory.findPermsViolation())) {
+            return undefined;
+        }
+        return accessory.getCharacteristicByIID(iid);
     }
     /**
      * This method is used to set up a new Controller for this accessory. See {@link Controller} for a more detailed
@@ -507,9 +568,10 @@ export class Accessory extends EventEmitter {
         if (this.controllers[id]) {
             throw new Error(`A Controller with the type/id '${id}' was already added to the accessory ${this.displayName}`);
         }
-        const savedServiceMap = this.serializedControllers && this.serializedControllers[id];
+        const serializedControllers = this.serializedControllers;
+        const savedServiceMap = serializedControllers?.[id];
         let serviceMap;
-        if (savedServiceMap) { // we found data to restore from
+        if (serializedControllers && savedServiceMap) { // we found data to restore from
             const clonedServiceMap = clone(savedServiceMap);
             const updatedServiceMap = controller.initWithServices(savedServiceMap); // init controller with existing services
             serviceMap = updatedServiceMap || savedServiceMap; // initWithServices could return an updated serviceMap, otherwise just use the existing one
@@ -519,13 +581,13 @@ export class Accessory extends EventEmitter {
             }
             controller.configureServices(); // let the controller setup all its handlers
             // remove serialized data from our dictionary:
-            delete this.serializedControllers[id];
-            if (Object.entries(this.serializedControllers).length === 0) {
+            delete serializedControllers[id];
+            if (Object.entries(serializedControllers).length === 0) {
                 this.serializedControllers = undefined;
             }
         }
         else {
-            serviceMap = controller.constructServices(); // let the controller create his services
+            serviceMap = controller.constructServices(); // let the controller create its services
             controller.configureServices(); // let the controller setup all its handlers
             Object.values(serviceMap).forEach((service) => {
                 if (service && !this.services.includes(service)) {
@@ -549,7 +611,8 @@ export class Accessory extends EventEmitter {
     /**
      * This method will remove a given Controller from this accessory.
      * The controller object will be restored to its initial state.
-     * This also means that any event handlers setup for the controller will be removed.
+     * Event handlers which the plugin added to an adaptive lighting or remote controller stay on that object.
+     * The camera controller (and the doorbell controller) removes every event handler set up on it.
      *
      * @param controller - The controller which should be removed from the accessory.
      */
@@ -585,7 +648,7 @@ export class Accessory extends EventEmitter {
     handleAccessoryUnpairedForControllers() {
         for (const context of Object.values(this.controllers)) {
             const controller = context.controller;
-            if (controller.handleFactoryReset) { // if the controller implements handleFactoryReset, setup event handlers for this controller
+            if (controller.handleFactoryReset) { // handleFactoryReset is optional for a controller
                 controller.handleFactoryReset();
             }
             if (isSerializableController(controller)) {
@@ -707,14 +770,14 @@ export class Accessory extends EventEmitter {
     }
     /**
      * This method is called right before the accessory is published. It should be used to check for common
-     * mistakes in Accessory structured, which may lead to HomeKit rejecting the accessory when pairing.
+     * mistakes in the Accessory structure, which may lead to HomeKit rejecting the accessory when pairing.
      * If it is called on a bridge it will call this method for all bridged accessories.
      */
     validateAccessory(mainAccessory) {
         const service = this.getService(Service.AccessoryInformation);
         if (!service) {
-            console.log(`HAP-NodeJS WARNING: The accessory '${this.displayName}' is getting published without a AccessoryInformation service. `
-                + 'This might prevent the accessory from being added to the Home app or leading to the accessory being unresponsive!');
+            console.log(`HAP-NodeJS WARNING: The accessory '${this.displayName}' is getting published without an AccessoryInformation service. `
+                + 'This might prevent the accessory from being added to the Home app or lead to the accessory being unresponsive!');
         }
         else {
             const checkValue = (name, value) => {
@@ -745,7 +808,7 @@ export class Accessory extends EventEmitter {
      */
     _assignIDs(identifierCache) {
         // if we are responsible for our own identifierCache, start the expiration process
-        // also check weather we want to have an expiration process
+        // also check whether we want to have an expiration process
         if (this._identifierCache && this.shouldPurgeUnusedIDs) {
             this._identifierCache.startTrackingUsage();
         }
@@ -774,7 +837,7 @@ export class Accessory extends EventEmitter {
         // expire any now-unused cache keys (for Accessories, Services, or Characteristics
         // that have been removed since the last call to assignIDs())
         if (this._identifierCache) {
-            // Check weather we want to purge the unused ids
+            // Check whether we want to purge the unused ids
             if (this.shouldPurgeUnusedIDs) {
                 this._identifierCache.stopTrackingUsageAndExpireUnused();
             }
@@ -789,7 +852,7 @@ export class Accessory extends EventEmitter {
         this.shouldPurgeUnusedIDs = true;
     }
     /**
-     * Manually purge the unused ids if you like, comes handy
+     * Manually purge the unused ids if you like, comes in handy
      * when you have disabled auto purge, so you can do it manually
      */
     purgeUnusedIDs() {
@@ -845,21 +908,17 @@ export class Accessory extends EventEmitter {
      *   Must be globally unique from all Accessories on your local network.
      * - `info.pincode` - the 8-digit pin code for clients to use when pairing this Accessory.
      *   Must be formatted as a string like `031-45-154`.
-     * - `info.category` - one of the values of the `Accessory.Category` enum, like `Accessory.Category.SWITCH`.
+     * - `info.category` - one of the values of the {@link Categories} enum, like `Categories.SWITCH`.
      *   This is a hint to iOS clients about what "type" of Accessory this represents, so
      *   that for instance an appropriate icon can be drawn for the user while adding a
      *   new Accessory.
-     * @param {{
-     *   username: string;
-     *   pincode: string;
-     *   category: Accessory.Categories;
-     * }} info - Required info for publishing.
-     * @param {boolean} allowInsecureRequest - Will allow unencrypted and unauthenticated access to the http server
+     * @param info - Required info for publishing.
+     * @param allowInsecureRequest - Will allow unencrypted and unauthenticated access to the http server
      */
     async publish(info, allowInsecureRequest) {
         this.configurationUpdateSuspended = false;
         if (this.bridged) {
-            throw new Error(`Can't publish in accessory which is bridged by another accessory. Bridged by ${this.bridge?.displayName}`);
+            throw new Error(`Can't publish an accessory which is bridged by another accessory. Bridged by ${this.bridge?.displayName}`);
         }
         /* Bridged accessories with malformed permissions are quarantined at the serving boundary, but the accessory being published is the root of its own
          * accessory database and has nowhere to be quarantined to. HomeKit would reject the whole database, so we refuse here instead, in the caller's stack.
@@ -904,6 +963,7 @@ export class Accessory extends EventEmitter {
             this._setupID = this._accessoryInfo.setupID;
         }
         this._accessoryInfo.setupID = this._setupID;
+        this._setupURI = undefined; // built from the pincode, the category and the setup id, which may all differ from the last publish
         // make sure we have up-to-date values in AccessoryInfo, then save it in case they changed (or if we just created it)
         this._accessoryInfo.displayName = this.displayName;
         this._accessoryInfo.model = this.getService(Service.AccessoryInformation).getCharacteristic(Characteristic.Model).value;
@@ -917,7 +977,7 @@ export class Accessory extends EventEmitter {
             debug('[%s] Creating new IdentifierCache', this.displayName);
             this._identifierCache = new IdentifierCache(info.username);
         }
-        // If it's bridge and there are no accessories already assigned to the bridge
+        // If it's a bridge and there are no accessories already assigned to the bridge
         // probably purge is not needed since it's going to delete all the ids
         // of accessories that might be added later. Useful when dynamically adding
         // accessories.
@@ -933,21 +993,31 @@ export class Accessory extends EventEmitter {
         // get our accessory information in HAP format and determine if our configuration (that is, our
         // Accessories/Services/Characteristics) has changed since the last time we were published. make
         // sure to omit actual values since these are not part of the "configuration".
-        const config = this.internalHAPRepresentation(false); // TODO ensure this stuff is ordered
+        const config = this.internalHAPRepresentation(false);
         // TODO queue this check until about 5 seconds after startup, allowing some last changes after the publish call
         //   without constantly incrementing the current config number
         this._accessoryInfo.checkForCurrentConfigurationNumberIncrement(config, true);
         this.validateAccessory(true);
         // create our Advertiser which broadcasts our presence over mdns
         const parsed = Accessory.parseBindOption(info);
-        info.advertiser ??= MDNSAdvertiser.CIAO;
-        if ((info.advertiser === MDNSAdvertiser.AVAHI && !await AvahiAdvertiser.isAvailable())
-            || (info.advertiser === MDNSAdvertiser.RESOLVED && !await ResolvedAdvertiser.isAvailable())) {
-            console.error(`[${this.displayName}] The selected advertiser, "${info.advertiser}", isn't available on this platform. `
-                + `Reverting to "${MDNSAdvertiser.CIAO}"`);
-            info.advertiser = MDNSAdvertiser.CIAO;
+        // a variable of our own: the object belongs to the caller, who may publish with it again
+        let advertiser = info.advertiser ?? MDNSAdvertiser.CIAO;
+        const unpublishCount = this.unpublishCount;
+        const unavailable = (advertiser === MDNSAdvertiser.AVAHI && !await AvahiAdvertiser.isAvailable())
+            || (advertiser === MDNSAdvertiser.RESOLVED && !await ResolvedAdvertiser.isAvailable());
+        // unpublish() or destroy() was called while we waited: starting the server now would undo it
+        if (this.unpublishCount !== unpublishCount) {
+            if (!this._accessoryInfo) {
+                throw new Error(`[${this.displayName}] The accessory was destroyed while it was being published`);
+            }
+            return;
         }
-        switch (info.advertiser) {
+        if (unavailable) {
+            console.error(`[${this.displayName}] The selected advertiser, "${advertiser}", isn't available on this platform. `
+                + `Reverting to "${MDNSAdvertiser.CIAO}"`);
+            advertiser = MDNSAdvertiser.CIAO;
+        }
+        switch (advertiser) {
             case MDNSAdvertiser.CIAO:
                 this._advertiser = new CiaoAdvertiser(this._accessoryInfo, {
                     interface: parsed.advertiserAddress,
@@ -969,7 +1039,7 @@ export class Accessory extends EventEmitter {
                 this._advertiser = new ResolvedAdvertiser(this._accessoryInfo);
                 break;
             default:
-                throw new Error(`Unsupported advertiser setting: '${info.advertiser}'`);
+                throw new Error(`Unsupported advertiser setting: '${advertiser}'`);
         }
         this._advertiser.on(AdvertiserEvent.UPDATED_NAME, (name) => {
             this.displayName = name;
@@ -1000,8 +1070,8 @@ export class Accessory extends EventEmitter {
     }
     /**
      * Removes this Accessory from the local network
-     * Accessory object will no longer valid after invoking this method
-     * Trying to invoke publish() on the object will result undefined behavior
+     * Accessory object will no longer be valid after invoking this method
+     * Trying to invoke publish() on the object will result in undefined behavior
      */
     destroy() {
         const promise = this.unpublish();
@@ -1009,12 +1079,14 @@ export class Accessory extends EventEmitter {
             Accessory.cleanupAccessoryData(this._accessoryInfo.username);
             this._accessoryInfo = undefined;
             this._identifierCache = undefined;
+            this.controllerStorage.cancelQueuedSave(); // it would write the file again which was just removed
             this.controllerStorage = new ControllerStorage(this);
         }
         this.removeAllListeners();
         return promise;
     }
     async unpublish() {
+        this.unpublishCount++; // cancels a publish() which is still checking its advertiser
         this.cancelConfigurationUpdate();
         this.controllerStorage.cancelPendingSave();
         if (this._server) {
@@ -1034,32 +1106,36 @@ export class Accessory extends EventEmitter {
             this.configurationChangeDebounceTimeout = undefined;
             if (!this._advertiser)
                 return;
-            try {
-                const config = this.internalHAPRepresentation();
-                if (this._accessoryInfo?.checkForCurrentConfigurationNumberIncrement(config)) {
-                    this.configurationAdvertisementPending = true;
+            // the advertiser is still set while unpublish() waits for its goodbye
+            if (this._advertiser) {
+                try {
+                    const config = this.internalHAPRepresentation();
+                    this.dropStaleEventRegistrations();
+                    if (this._accessoryInfo?.checkForCurrentConfigurationNumberIncrement(config)) {
+                        this.configurationAdvertisementPending = true;
+                    }
+                    if (this.configurationAdvertisementPending) {
+                        this._advertiser.updateAdvertisement();
+                        this.configurationAdvertisementPending = false;
+                    }
+                    if (this.configurationRetryDelay) {
+                        this.reportConfigurationPersistence('Configuration storage recovered; current configuration saved and advertised');
+                    }
+                    this.configurationRetryDelay = 0;
+                    this.configurationWarningTime = undefined;
                 }
-                if (this.configurationAdvertisementPending) {
-                    this._advertiser.updateAdvertisement();
-                    this.configurationAdvertisementPending = false;
+                catch (error) {
+                    const recoverable = ['ENOSPC', 'EDQUOT', 'EIO', 'EROFS', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'EBUSY'];
+                    if (!recoverable.includes(error?.code))
+                        throw error;
+                    this.configurationRetryDelay = Math.min(this.configurationRetryDelay ? this.configurationRetryDelay * 2 : 5000, 60000);
+                    const now = Date.now();
+                    if (this.configurationWarningTime === undefined || now - this.configurationWarningTime >= 300000) {
+                        this.reportConfigurationPersistence(`Configuration storage unavailable (${error.code}); changes are pending, retrying in ${this.configurationRetryDelay / 1000}s`);
+                        this.configurationWarningTime = now;
+                    }
+                    this.enqueueConfigurationUpdate(this.configurationRetryDelay);
                 }
-                if (this.configurationRetryDelay) {
-                    this.reportConfigurationPersistence('Configuration storage recovered; current configuration saved and advertised');
-                }
-                this.configurationRetryDelay = 0;
-                this.configurationWarningTime = undefined;
-            }
-            catch (error) {
-                const recoverable = ['ENOSPC', 'EDQUOT', 'EIO', 'EROFS', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'EBUSY'];
-                if (!recoverable.includes(error?.code))
-                    throw error;
-                this.configurationRetryDelay = Math.min(this.configurationRetryDelay ? this.configurationRetryDelay * 2 : 5000, 60000);
-                const now = Date.now();
-                if (this.configurationWarningTime === undefined || now - this.configurationWarningTime >= 300000) {
-                    this.reportConfigurationPersistence(`Configuration storage unavailable (${error.code}); changes are pending, retrying in ${this.configurationRetryDelay / 1000}s`);
-                    this.configurationWarningTime = now;
-                }
-                this.enqueueConfigurationUpdate(this.configurationRetryDelay);
             }
         }, timeout);
         this.configurationChangeDebounceTimeout.unref();
@@ -1080,6 +1156,24 @@ export class Accessory extends EventEmitter {
         this.configurationRetryDelay = 0;
         this.configurationWarningTime = undefined;
         this.configurationAdvertisementPending = false;
+    }
+    /**
+     * Ends the subscriptions of connected clients to characteristics which were removed, with their service or on their own.
+     * A client keeps such a registration until it disconnects, and the removed characteristic is never told that nobody listens anymore.
+     *
+     * Runs after the ids were assigned for a changed configuration, and only while unused ids are purged: the id of a removed
+     * characteristic is forgotten then and never handed out again, so the registration can never mean anything again. A service
+     * which was removed and added back before this runs has kept its ids, and its subscriptions are left alone.
+     */
+    dropStaleEventRegistrations() {
+        const removed = new Map(this.removedCharacteristics);
+        this.removedCharacteristics.clear();
+        if (!this._server || !this.shouldPurgeUnusedIDs) {
+            return;
+        }
+        for (const event of this._server.disableStaleEventNotifications((aid, iid) => this.findCharacteristic(aid, iid) !== undefined)) {
+            removed.get(event)?.unsubscribe();
+        }
     }
     onListening(port, hostname) {
         assert(this._advertiser, 'Advertiser wasn\'t created at onListening!');
@@ -1113,7 +1207,7 @@ export class Accessory extends EventEmitter {
             callback(TLVErrorCode.UNAVAILABLE);
             return;
         }
-        if (!this._accessoryInfo.hasAdminPermissions(connection.username)) {
+        if (!connection.username || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
             callback(TLVErrorCode.AUTHENTICATION);
             return;
         }
@@ -1137,7 +1231,7 @@ export class Accessory extends EventEmitter {
             callback(TLVErrorCode.UNAVAILABLE);
             return;
         }
-        if (!this._accessoryInfo.hasAdminPermissions(connection.username)) {
+        if (!connection.username || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
             callback(TLVErrorCode.AUTHENTICATION);
             return;
         }
@@ -1160,7 +1254,7 @@ export class Accessory extends EventEmitter {
             callback(TLVErrorCode.UNAVAILABLE);
             return;
         }
-        if (!this._accessoryInfo.hasAdminPermissions(connection.username)) {
+        if (!connection.username || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
             callback(TLVErrorCode.AUTHENTICATION);
             return;
         }
@@ -1220,7 +1314,7 @@ export class Accessory extends EventEmitter {
                     : (slow ? CharacteristicWarningType.SLOW_WRITE : CharacteristicWarningType.TIMEOUT_WRITE);
                 const message = slow
                     ? 'was slow to respond!'
-                    : 'didn\'t respond at all!. Please check that you properly call the callback!';
+                    : 'didn\'t respond at all! Please check that you properly call the callback!';
                 accessory.sendCharacteristicWarning(characteristic, type, `The ${operation} handler for the characteristic '${characteristic.displayName}' on the accessory '${accessory.displayName}' ${message}`);
                 if (!slow) {
                     characteristics.push({
@@ -1233,7 +1327,7 @@ export class Accessory extends EventEmitter {
         };
         let timeout = setTimeout(() => {
             warnMissing(true);
-            // after a total of 10s we do no longer wait for a request to appear and just return status code timeout
+            // after a total of 10s we no longer wait for a request to appear and just return status code timeout
             timeout = setTimeout(() => {
                 timeout = undefined;
                 warnMissing(false);
@@ -1274,7 +1368,7 @@ export class Accessory extends EventEmitter {
         }
     }
     async handleCharacteristicRead(connection, id, request) {
-        const characteristic = this.findCharacteristic(id.aid, id.iid);
+        const characteristic = this.findServedCharacteristic(id.aid, id.iid);
         if (!characteristic) {
             debug('[%s] Could not find a Characteristic with aid of %s and iid of %s', this.displayName, id.aid, id.iid);
             return { status: HAPStatus.INVALID_VALUE_IN_REQUEST };
@@ -1284,17 +1378,19 @@ export class Accessory extends EventEmitter {
             return { status: HAPStatus.WRITE_ONLY_CHARACTERISTIC };
         }
         if (characteristic.props.adminOnlyAccess && characteristic.props.adminOnlyAccess.includes(Access.READ)) {
-            const verifiable = this._accessoryInfo && connection.username;
-            if (!verifiable) {
+            const accessoryInfo = this._accessoryInfo;
+            const username = connection.username;
+            if (!accessoryInfo || !username) {
                 debug('[%s] Could not verify admin permissions for Characteristic which requires admin permissions for reading (aid of %s and iid of %s)', this.displayName, id.aid, id.iid);
+                return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
             }
-            if (!verifiable || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
+            if (!accessoryInfo.hasAdminPermissions(username)) {
                 return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
             }
         }
         return characteristic.handleGetRequest(connection).then((value) => {
             value = formatOutgoingCharacteristicValue(value, characteristic.props);
-            debug('[%s] Got Characteristic "%s" value: "%s"', this.displayName, characteristic.displayName, value);
+            debug('[%s] Got Characteristic "%s" value: "%s"', this.displayName, characteristic.displayName, loggableValue(characteristic, value));
             const data = {
                 value: value ?? null,
             };
@@ -1323,7 +1419,10 @@ export class Accessory extends EventEmitter {
     }
     handleSetCharacteristics(connection, writeRequest, callback) {
         if (debug.enabled) { // the request can be large, so only serialize it when it gets logged
-            debug('[%s] Processing characteristic set: %s', this.displayName, JSON.stringify(writeRequest));
+            // the values are printed per characteristic below, where a TLV8 value (which can hold stream keys) is left out
+            debug('[%s] Processing characteristic set: %s', this.displayName, JSON.stringify(writeRequest, (key, value) => key === 'value'
+                ? '<value>'
+                : value));
         }
         let writeState = WriteRequestState.REGULAR_REQUEST;
         if (writeRequest.pid !== undefined) { // check for timed writes
@@ -1342,7 +1441,7 @@ export class Accessory extends EventEmitter {
         this.handleCharacteristicRequests(writeRequest.characteristics, 'write', data => this.handleCharacteristicWrite(connection, data, writeState), (error, characteristics) => callback(error, characteristics && { characteristics }));
     }
     async handleCharacteristicWrite(connection, data, writeState) {
-        const characteristic = this.findCharacteristic(data.aid, data.iid);
+        const characteristic = this.findServedCharacteristic(data.aid, data.iid);
         if (!characteristic) {
             debug('[%s] Could not find a Characteristic with aid of %s and iid of %s', this.displayName, data.aid, data.iid);
             return { status: HAPStatus.INVALID_VALUE_IN_REQUEST };
@@ -1359,11 +1458,13 @@ export class Accessory extends EventEmitter {
                 return { status: HAPStatus.NOTIFICATION_NOT_SUPPORTED };
             }
             if (characteristic.props.adminOnlyAccess && characteristic.props.adminOnlyAccess.includes(Access.NOTIFY)) {
-                const verifiable = connection.username && this._accessoryInfo;
-                if (!verifiable) {
+                const accessoryInfo = this._accessoryInfo;
+                const username = connection.username;
+                if (!accessoryInfo || !username) {
                     debug('[%s] Could not verify admin permissions for Characteristic which requires admin permissions for notify (aid of %s and iid of %s)', this.displayName, data.aid, data.iid);
+                    return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
                 }
-                if (!verifiable || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
+                if (!accessoryInfo.hasAdminPermissions(username)) {
                     return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
                 }
             }
@@ -1386,11 +1487,13 @@ export class Accessory extends EventEmitter {
                 return { status: HAPStatus.READ_ONLY_CHARACTERISTIC };
             }
             if (characteristic.props.adminOnlyAccess && characteristic.props.adminOnlyAccess.includes(Access.WRITE)) {
-                const verifiable = connection.username && this._accessoryInfo;
-                if (!verifiable) {
+                const accessoryInfo = this._accessoryInfo;
+                const username = connection.username;
+                if (!accessoryInfo || !username) {
                     debug('[%s] Could not verify admin permissions for Characteristic which requires admin permissions for write (aid of %s and iid of %s)', this.displayName, data.aid, data.iid);
+                    return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
                 }
-                if (!verifiable || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
+                if (!accessoryInfo.hasAdminPermissions(username)) {
                     return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
                 }
             }
@@ -1402,7 +1505,7 @@ export class Accessory extends EventEmitter {
                     allowWrite = characteristic.additionalAuthorizationHandler(data.authData);
                 }
                 catch (error) {
-                    console.warn(`[${this.displayName}] Additional authorization handler has thrown an error when checking authData: ${error.stack}`);
+                    console.warn(`[${this.displayName}] Additional authorization handler has thrown an error when checking authData: ${errorStack(error) ?? errorMessage(error)}`);
                     allowWrite = false;
                 }
                 if (!allowWrite) {
@@ -1415,21 +1518,21 @@ export class Accessory extends EventEmitter {
             }
             const accessory = this.getAccessoryByAID(data.aid);
             return characteristic.handleSetRequest(data.value, connection).then(async (value) => {
-                if (data.value && accessory.isIdentifyCharacteristic(characteristic)) {
+                if (data.value && accessory?.isIdentifyCharacteristic(characteristic)) {
                     await accessory.handlePairedIdentify(characteristic);
                 }
                 return value;
             }).then((value) => {
-                debug('[%s] Setting Characteristic "%s" to value %s', this.displayName, characteristic.displayName, data.value);
+                debug('[%s] Setting Characteristic "%s" to value %s', this.displayName, characteristic.displayName, loggableValue(characteristic, data.value));
                 return {
-                    // if write response is requests and value is provided, return that
-                    value: data.r && value
+                    // if write response is requested and a value is provided (0, false and '' are values too), return that
+                    value: data.r && value != null
                         ? formatOutgoingCharacteristicValue(value, characteristic.props)
                         : undefined,
                     status: HAPStatus.SUCCESS,
                 };
             }, (status) => {
-                debug('[%s] Error setting Characteristic "%s" to value %s: ', this.displayName, characteristic.displayName, data.value, HAPStatus[status]);
+                debug('[%s] Error setting Characteristic "%s" to value %s: ', this.displayName, characteristic.displayName, loggableValue(characteristic, data.value), HAPStatus[status]);
                 return { status };
             });
         }
@@ -1484,7 +1587,7 @@ export class Accessory extends EventEmitter {
     }
     handleServiceConfigurationChangeEvent(service) {
         if (!service.isPrimaryService && service === this.primaryService) {
-            // service changed form primary to non-primary service
+            // service changed from primary to non-primary service
             this.primaryService = undefined;
         }
         else if (service.isPrimaryService && service !== this.primaryService) {
@@ -1513,16 +1616,16 @@ export class Accessory extends EventEmitter {
                 debug('[%s] Muting event notification for %s as ids aren\'t yet assigned!', accessory.displayName, change.characteristic.displayName);
                 return;
             }
-            if (change.context != null && typeof change.context === 'object' && change.context.omitEventUpdate) {
+            if (isCharacteristicOperationContext(change.context) && change.context.omitEventUpdate) {
                 debug('[%s] Omitting event updates for %s as specified in the context object!', accessory.displayName, change.characteristic.displayName);
                 return;
             }
             if (!(change.reason === ChangeReason.EVENT || change.oldValue !== change.newValue
-                || change.characteristic.UUID === Characteristic.ProgrammableSwitchEvent.UUID // those specific checks are out of backwards compatibility
+                || change.characteristic.UUID === Characteristic.ProgrammableSwitchEvent.UUID // those specific checks are there for backwards compatibility
                 || change.characteristic.UUID === Characteristic.ButtonEvent.UUID // new characteristics should use sendEventNotification call
             )) {
                 // we only emit a change event if the reason was a call to sendEventNotification, if the value changed
-                // as of a write request or a read request or if the change happened on dedicated event characteristics
+                // because of a write request or a read request or if the change happened on dedicated event characteristics
                 // otherwise we ignore this change event (with the return below)
                 return;
             }
@@ -1664,9 +1767,10 @@ export class Accessory extends EventEmitter {
             }
         }
         if (json.controllers) { // just save it for later if it exists {@see configureController}
-            accessory.serializedControllers = {};
+            const serializedControllers = {};
+            accessory.serializedControllers = serializedControllers;
             json.controllers.forEach((serializedController) => {
-                accessory.serializedControllers[serializedController.type] = Accessory.deserializeServiceMap(serializedController.services, servicesMap);
+                serializedControllers[serializedController.type] = Accessory.deserializeServiceMap(serializedController.services, servicesMap);
             });
         }
         accessory._sideloadServices(services);
@@ -1722,7 +1826,7 @@ export class Accessory extends EventEmitter {
             }
             else if (entries.size === 1) {
                 advertiserAddress = Array.from(entries);
-                const entry = entries.values().next().value; // grab the first one
+                const [entry] = entries; // grab the first one
                 const version = net.isIP(entry); // check if ip address was specified or an interface name
                 if (version) {
                     serverAddress = version === 4

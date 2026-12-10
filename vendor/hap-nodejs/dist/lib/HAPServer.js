@@ -4,8 +4,9 @@ import { EventEmitter } from 'node:events';
 import { URL } from 'node:url';
 import createDebug from 'debug';
 import { SRP, SrpServer } from 'fast-srp-hap';
-import { consideredTrue } from '../internal-types.js';
-import { EventedHTTPServer, HAPEncryption } from './util/eventedhttp.js';
+import { consideredTrue, HAPMimeTypes, PairingStates, PairMethods, TLVValues } from '../internal-types.js';
+import { errorMessage, errorStack } from './util/errors.js';
+import { EventedHTTPServer, EventedHTTPServerEvent, HAPEncryption } from './util/eventedhttp.js';
 import * as hapCrypto from './util/hapCrypto.js';
 import { once } from './util/once.js';
 import * as tlv from './util/tlv.js';
@@ -15,7 +16,6 @@ const debug = createDebug('HAP-NodeJS:HAPServer');
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var TLVErrorCode;
 (function (TLVErrorCode) {
     // noinspection JSUnusedGlobalSymbols
@@ -102,7 +102,7 @@ export function IsKnownHAPStatusError(status) {
         && status <= HAPStatus.INSUFFICIENT_PRIVILEGES);
 }
 /**
- * Those status codes are the one listed as appropriate for the HAP spec!
+ * Those status codes are the ones listed as appropriate for the HAP spec!
  *
  * When the response is a client error 4xx or server error 5xx, the response
  * must include a status {@link HAPStatus} property.
@@ -111,7 +111,6 @@ export function IsKnownHAPStatusError(status) {
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HAPHTTPCode;
 (function (HAPHTTPCode) {
     // noinspection JSUnusedGlobalSymbols
@@ -132,7 +131,6 @@ export var HAPHTTPCode;
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HAPPairingHTTPCode;
 (function (HAPPairingHTTPCode) {
     // noinspection JSUnusedGlobalSymbols
@@ -146,7 +144,6 @@ export var HAPPairingHTTPCode;
 /**
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HAPServerEventTypes;
 (function (HAPServerEventTypes) {
     /**
@@ -212,7 +209,6 @@ export var HAPServerEventTypes;
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class HAPServer extends EventEmitter {
     accessoryInfo;
     httpServer;
@@ -226,17 +222,17 @@ export class HAPServer extends EventEmitter {
      * The longest delay a Node.js timer supports. Above it, the timer fires after 1 ms and the timed write would expire at once.
      */
     static MAX_TIMED_WRITE_TTL = 0x7FFFFFFF;
-    unsuccessfulPairAttempts = 0; // after 100 unsuccessful attempts the server won't accept any further attempts. Will currently be reset on a reboot
+    unsuccessfulPairAttempts = 0; // after more than 100 unsuccessful attempts the server won't accept any further attempts. Will currently be reset on a reboot
     allowInsecureRequest;
     constructor(accessoryInfo) {
         super();
         this.accessoryInfo = accessoryInfo;
         this.allowInsecureRequest = false;
         // internal server that does all the actual communication
-        this.httpServer = new EventedHTTPServer();
-        this.httpServer.on("listening" /* EventedHTTPServerEvent.LISTENING */, this.onListening.bind(this));
-        this.httpServer.on("request" /* EventedHTTPServerEvent.REQUEST */, this.handleRequestOnHAPConnection.bind(this));
-        this.httpServer.on("connection-closed" /* EventedHTTPServerEvent.CONNECTION_CLOSED */, this.handleConnectionClosed.bind(this));
+        this.httpServer = new EventedHTTPServer(() => `${accessoryInfo.displayName} ${accessoryInfo.username}`.trim());
+        this.httpServer.on(EventedHTTPServerEvent.LISTENING, this.onListening.bind(this));
+        this.httpServer.on(EventedHTTPServerEvent.REQUEST, this.handleRequestOnHAPConnection.bind(this));
+        this.httpServer.on(EventedHTTPServerEvent.CONNECTION_CLOSED, this.handleConnectionClosed.bind(this));
     }
     listen(port = 0, host) {
         if (host === '::') {
@@ -263,14 +259,23 @@ export class HAPServer extends EventEmitter {
         return this.httpServer.disableEventNotificationsForAccessory(aid);
     }
     /**
-     * Send an even notification for given characteristic and changed value to all connected clients.
+     * Removes the event registrations every connected client holds for a characteristic which does not exist anymore.
+     *
+     * @param exists - Tells if the characteristic with the given ids still exists.
+     * @returns the removed registrations as `<aid>.<iid>`, once for every connection that held one.
+     */
+    disableStaleEventNotifications(exists) {
+        return this.httpServer.disableStaleEventNotifications(exists);
+    }
+    /**
+     * Send an event notification for the given characteristic and changed value to all connected clients.
      * If `originator` is specified, the given {@link HAPConnection} will be excluded from the broadcast.
      *
      * @param aid - The accessory id of the updated characteristic.
      * @param iid - The instance id of the updated characteristic.
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
-     * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
+     * @param immediateDelivery - The HAP spec requires some characteristics to be delivered immediately.
      * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     sendEventNotifications(aid, iid, value, originator, immediateDelivery) {
@@ -278,11 +283,11 @@ export class HAPServer extends EventEmitter {
             this.httpServer.broadcastEvent(aid, iid, value, originator, immediateDelivery);
         }
         catch (error) {
-            console.warn(`[${this.accessoryInfo.username}] Error when sending event notifications: ${error.message}`);
+            console.warn(`[${this.accessoryInfo.username}] Error when sending event notifications: ${errorMessage(error)}`);
         }
     }
     onListening(port, hostname) {
-        this.emit("listening" /* HAPServerEventTypes.LISTENING */, port, hostname);
+        this.emit(HAPServerEventTypes.LISTENING, port, hostname);
     }
     // Called when an HTTP request was detected.
     handleRequestOnHAPConnection(connection, request, response) {
@@ -303,7 +308,7 @@ export class HAPServer extends EventEmitter {
                 buffers.length = 0;
                 debug('[%s] Rejecting request %s as its body exceeds %d bytes', this.accessoryInfo.username, request.url, maxBodySize);
                 // closing the connection stops the client from sending the rest of the body
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */, 'Connection': 'close' });
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON, 'Connection': 'close' });
                 response.end(JSON.stringify({ status: HAPStatus.OUT_OF_RESOURCE }));
                 return;
             }
@@ -320,14 +325,14 @@ export class HAPServer extends EventEmitter {
             catch {
                 // e.g. "//[" parses as an invalid host. this runs in an event listener, so a throw here would crash the process
                 debug('[%s] Received request with an invalid url: %s', this.accessoryInfo.username, request.url);
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
                 return;
             }
             const handler = this.getHandler(url);
             if (!handler) {
                 debug('[%s] WARNING: Handler for %s not implemented', this.accessoryInfo.username, request.url);
-                response.writeHead(404 /* HAPHTTPCode.NOT_FOUND */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.NOT_FOUND, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.RESOURCE_DOES_NOT_EXIST }));
             }
             else {
@@ -336,15 +341,15 @@ export class HAPServer extends EventEmitter {
                     handler(connection, url, request, data, response);
                 }
                 catch (error) {
-                    debug('[%s] Error executing route handler: %s', this.accessoryInfo.username, error.stack);
-                    response.writeHead(500 /* HAPHTTPCode.INTERNAL_SERVER_ERROR */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    debug('[%s] Error executing route handler: %s', this.accessoryInfo.username, errorStack(error) ?? errorMessage(error));
+                    response.writeHead(HAPHTTPCode.INTERNAL_SERVER_ERROR, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ status: HAPStatus.RESOURCE_BUSY })); // resource busy try again, does somehow fit?
                 }
             }
         });
     }
     handleConnectionClosed(connection) {
-        this.emit("connection-closed" /* HAPServerEventTypes.CONNECTION_CLOSED */, connection);
+        this.emit(HAPServerEventTypes.CONNECTION_CLOSED, connection);
     }
     getHandler(url) {
         switch (url.pathname.toLowerCase()) {
@@ -371,37 +376,37 @@ export class HAPServer extends EventEmitter {
     /**
      * UNPAIRED Accessory identification.
      */
-    handleIdentifyRequest(connection, url, request, data, response) {
+    handleIdentifyRequest(_connection, _url, _request, _data, response) {
         // POST body is empty
         if (this.accessoryInfo.paired() && !this.allowInsecureRequest) {
-            response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
             response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
             return;
         }
-        this.emit("identify" /* HAPServerEventTypes.IDENTIFY */, once((err) => {
+        this.emit(HAPServerEventTypes.IDENTIFY, once((err) => {
             if (!err) {
                 debug('[%s] Identification success', this.accessoryInfo.username);
-                response.writeHead(204 /* HAPHTTPCode.NO_CONTENT */);
+                response.writeHead(HAPHTTPCode.NO_CONTENT);
                 response.end();
             }
             else {
                 debug('[%s] Identification error: %s', this.accessoryInfo.username, err.message);
-                response.writeHead(500 /* HAPHTTPCode.INTERNAL_SERVER_ERROR */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.INTERNAL_SERVER_ERROR, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.RESOURCE_BUSY }));
             }
         }));
     }
-    handlePairSetup(connection, url, request, data, response) {
+    handlePairSetup(connection, _url, _request, data, response) {
         // Can only be directly paired with one iOS device
         if (!this.allowInsecureRequest && this.accessoryInfo.paired()) {
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 6 /* TLVErrorCode.UNAVAILABLE */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNAVAILABLE));
             return;
         }
         if (this.unsuccessfulPairAttempts > 100) {
             debug('[%s] Reached maximum amount of unsuccessful pair attempts!', this.accessoryInfo.username);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 5 /* TLVErrorCode.MAX_TRIES */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.MAX_TRIES));
             return;
         }
         let tlvData;
@@ -409,86 +414,111 @@ export class HAPServer extends EventEmitter {
             tlvData = tlv.decode(data);
         }
         catch (error) {
-            debug('[%s] Pair-Setup: failed to decode TLV request: %s', this.accessoryInfo.username, error.message);
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            debug('[%s] Pair-Setup: failed to decode TLV request: %s', this.accessoryInfo.username, errorMessage(error));
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        if (!tlvData[6 /* TLVValues.SEQUENCE_NUM */]) {
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+        if (!tlvData[TLVValues.SEQUENCE_NUM]) {
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        const sequence = tlvData[6 /* TLVValues.SEQUENCE_NUM */][0]; // value is single byte with sequence number
-        if (sequence === 1 /* PairingStates.M1 */ && !connection._pairSetupState) {
-            this.handlePairSetupM1(connection, request, response);
+        const sequence = tlvData[TLVValues.SEQUENCE_NUM][0]; // value is single byte with sequence number
+        if (sequence === PairingStates.M1 && !connection._pairSetupState) {
+            this.handlePairSetupM1(connection, response);
         }
-        else if (sequence === 3 /* PairingStates.M3 */ && connection._pairSetupState === 2 /* PairingStates.M2 */) {
-            this.handlePairSetupM3(connection, request, response, tlvData);
+        else if (sequence === PairingStates.M3 && connection._pairSetupState === PairingStates.M2) {
+            this.handlePairSetupM3(connection, response, tlvData);
         }
-        else if (sequence === 5 /* PairingStates.M5 */ && connection._pairSetupState === 4 /* PairingStates.M4 */) {
-            this.handlePairSetupM5(connection, request, response, tlvData);
+        else if (sequence === PairingStates.M5 && connection._pairSetupState === PairingStates.M4) {
+            this.handlePairSetupM5(connection, response, tlvData);
         }
         else {
             // Invalid state/sequence number
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, sequence + 1, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, sequence + 1, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
         }
     }
-    handlePairSetupM1(connection, request, response) {
+    /**
+     * Ends a pair-setup on the connection, whether it worked or not. The SRP session holds the verifier of the setup
+     * code and the shared key, so it is dropped here rather than kept for as long as the connection stays open.
+     */
+    static endPairSetup(connection) {
+        connection._pairSetupState = undefined;
+        connection.srpServer = undefined;
+    }
+    handlePairSetupM1(connection, response) {
         debug('[%s] Pair step 1/5', this.accessoryInfo.username);
         const salt = crypto.randomBytes(16);
         const srpParams = SRP.params.hap;
+        const identity = Buffer.from('Pair-Setup');
         SRP.genKey(32).then((key) => {
+            const verifier = SRP.computeVerifier(srpParams, salt, identity, Buffer.from(this.accessoryInfo.pincode));
+            // B = k*v + g^b, so whoever learns b (and sees B) can work out the verifier v. Hashing the random key with
+            // the verifier means b alone gives nothing away. The controller can not tell the difference.
+            const secret = crypto.createHash('sha512').update(key).update(verifier).digest();
             // create a new SRP server
-            const srpServer = new SrpServer(srpParams, salt, Buffer.from('Pair-Setup'), Buffer.from(this.accessoryInfo.pincode), key);
+            const srpServer = new SrpServer(srpParams, { username: identity, salt, verifier }, secret);
             const srpB = srpServer.computeB();
             // attach it to the current TCP session
             connection.srpServer = srpServer;
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 2 /* PairingStates.M2 */, 2 /* TLVValues.SALT */, salt, 3 /* TLVValues.PUBLIC_KEY */, srpB));
-            connection._pairSetupState = 2 /* PairingStates.M2 */;
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M2, TLVValues.SALT, salt, TLVValues.PUBLIC_KEY, srpB));
+            connection._pairSetupState = PairingStates.M2;
         }).catch((error) => {
             debug('[%s] Error occurred when generating srp key: %s', this.accessoryInfo.username, error.message);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
         });
     }
-    handlePairSetupM3(connection, request, response, tlvData) {
+    handlePairSetupM3(connection, response, tlvData) {
         debug('[%s] Pair step 2/5', this.accessoryInfo.username);
-        const A = tlvData[3 /* TLVValues.PUBLIC_KEY */]; // "A is a public key that exists only for a single login session."
-        const M1 = tlvData[4 /* TLVValues.PASSWORD_PROOF */]; // "M1 is the proof that you actually know your own password."
-        // pull the SRP server we created in stepOne out of the current session
+        const A = tlvData[TLVValues.PUBLIC_KEY]; // "A is a public key that exists only for a single login session."
+        const M1 = tlvData[TLVValues.PASSWORD_PROOF]; // "M1 is the proof that you actually know your own password."
+        // pull the SRP server we created in handlePairSetupM1 out of the current session
         const srpServer = connection.srpServer;
-        srpServer.setA(A);
+        try {
+            if (!A || !M1) {
+                throw new Error('the public key or the proof is missing');
+            }
+            srpServer.setA(A); // throws for a key the SRP exchange cannot use, like one of only zero bytes
+        }
+        catch (err) {
+            debug('[%s] M3: Invalid request: %s', this.accessoryInfo.username, errorMessage(err));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
+            HAPServer.endPairSetup(connection);
+            return;
+        }
         try {
             srpServer.checkM1(M1);
         }
         catch (err) {
             // most likely the client supplied an incorrect pincode.
             this.unsuccessfulPairAttempts++;
-            debug('[%s] Error while checking pincode: %s', this.accessoryInfo.username, err.message);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
-            connection._pairSetupState = undefined;
+            debug('[%s] Error while checking pincode: %s', this.accessoryInfo.username, errorMessage(err));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
+            HAPServer.endPairSetup(connection);
             return;
         }
         // "M2 is the proof that the server actually knows your password."
         const M2 = srpServer.computeM2();
-        response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-        response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */, 4 /* TLVValues.PASSWORD_PROOF */, M2));
-        connection._pairSetupState = 4 /* PairingStates.M4 */;
+        response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+        response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M4, TLVValues.PASSWORD_PROOF, M2));
+        connection._pairSetupState = PairingStates.M4;
     }
-    handlePairSetupM5(connection, request, response, tlvData) {
+    handlePairSetupM5(connection, response, tlvData) {
         debug('[%s] Pair step 3/5', this.accessoryInfo.username);
-        // pull the SRP server we created in stepOne out of the current session
+        // pull the SRP server we created in handlePairSetupM1 out of the current session
         const srpServer = connection.srpServer;
-        const encryptedData = tlvData[5 /* TLVValues.ENCRYPTED_DATA */];
+        const encryptedData = tlvData[TLVValues.ENCRYPTED_DATA];
         if (!encryptedData || encryptedData.length < 16) {
             debug('[%s] M5: Encrypted data missing or too short', this.accessoryInfo.username);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
-            connection._pairSetupState = undefined;
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
+            HAPServer.endPairSetup(connection);
             return;
         }
         const messageData = Buffer.alloc(encryptedData.length - 16);
@@ -505,9 +535,9 @@ export class HAPServer extends EventEmitter {
         }
         catch (error) {
             debug('[%s] Error while decrypting and verifying M5 subTlv: %s', this.accessoryInfo.username, error);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
-            connection._pairSetupState = undefined;
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
+            HAPServer.endPairSetup(connection);
             return;
         }
         // decode the client payload and pass it on to the next step
@@ -516,26 +546,26 @@ export class HAPServer extends EventEmitter {
             M5Packet = tlv.decode(plaintext);
         }
         catch (error) {
-            debug('[%s] M5: Failed to decode decrypted TLV payload: %s', this.accessoryInfo.username, error.message);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
-            connection._pairSetupState = undefined;
+            debug('[%s] M5: Failed to decode decrypted TLV payload: %s', this.accessoryInfo.username, errorMessage(error));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
+            HAPServer.endPairSetup(connection);
             return;
         }
-        const clientUsername = M5Packet[1 /* TLVValues.USERNAME */];
-        const clientLTPK = M5Packet[3 /* TLVValues.PUBLIC_KEY */];
-        const clientProof = M5Packet[10 /* TLVValues.PROOF */];
+        const clientUsername = M5Packet[TLVValues.USERNAME];
+        const clientLTPK = M5Packet[TLVValues.PUBLIC_KEY];
+        const clientProof = M5Packet[TLVValues.PROOF];
         if (!clientUsername || !clientLTPK || !clientProof) {
             debug('[%s] M5: Missing required TLV fields in decrypted payload', this.accessoryInfo.username);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
-            connection._pairSetupState = undefined;
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
+            HAPServer.endPairSetup(connection);
             return;
         }
-        this.handlePairSetupM5_2(connection, request, response, clientUsername, clientLTPK, clientProof, outputKey);
+        this.handlePairSetupM5_2(connection, response, clientUsername, clientLTPK, clientProof, outputKey);
     }
     // M5-2
-    handlePairSetupM5_2(connection, request, response, clientUsername, clientLTPK, clientProof, hkdfEncKey) {
+    handlePairSetupM5_2(connection, response, clientUsername, clientLTPK, clientProof, hkdfEncKey) {
         debug('[%s] Pair step 4/5', this.accessoryInfo.username);
         const S_private = connection.srpServer.computeK();
         const controllerSalt = Buffer.from('Pair-Setup-Controller-Sign-Salt');
@@ -544,15 +574,15 @@ export class HAPServer extends EventEmitter {
         const completeData = Buffer.concat([outputKey, clientUsername, clientLTPK]);
         if (!hapCrypto.ed25519Verify(completeData, clientProof, clientLTPK)) {
             debug('[%s] Invalid signature', this.accessoryInfo.username);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 6 /* PairingStates.M6 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
-            connection._pairSetupState = undefined;
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
+            HAPServer.endPairSetup(connection);
             return;
         }
-        this.handlePairSetupM5_3(connection, request, response, clientUsername, clientLTPK, hkdfEncKey);
+        this.handlePairSetupM5_3(connection, response, clientUsername, clientLTPK, hkdfEncKey);
     }
     // M5 - F + M6
-    handlePairSetupM5_3(connection, request, response, clientUsername, clientLTPK, hkdfEncKey) {
+    handlePairSetupM5_3(connection, response, clientUsername, clientLTPK, hkdfEncKey) {
         debug('[%s] Pair step 5/5', this.accessoryInfo.username);
         const S_private = connection.srpServer.computeK();
         const accessorySalt = Buffer.from('Pair-Setup-Accessory-Sign-Salt');
@@ -563,63 +593,70 @@ export class HAPServer extends EventEmitter {
         const material = Buffer.concat([outputKey, usernameData, serverLTPK]);
         const privateKey = Buffer.from(this.accessoryInfo.signSk);
         const serverProof = hapCrypto.ed25519Sign(material, privateKey);
-        const message = tlv.encode(1 /* TLVValues.USERNAME */, usernameData, 3 /* TLVValues.PUBLIC_KEY */, serverLTPK, 10 /* TLVValues.PROOF */, serverProof);
+        const message = tlv.encode(TLVValues.USERNAME, usernameData, TLVValues.PUBLIC_KEY, serverLTPK, TLVValues.PROOF, serverProof);
         const encrypted = hapCrypto.chacha20_poly1305_encryptAndSeal(hkdfEncKey, Buffer.from('PS-Msg06'), null, message);
         // finally, notify listeners that we have been paired with a client
-        this.emit("pair" /* HAPServerEventTypes.PAIR */, clientUsername.toString(), clientLTPK, once((err) => {
+        this.emit(HAPServerEventTypes.PAIR, clientUsername.toString(), clientLTPK, once((err) => {
             if (err) {
                 debug('[%s] Error adding pairing info: %s', this.accessoryInfo.username, err.message);
-                response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 6 /* PairingStates.M6 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
-                connection._pairSetupState = undefined;
+                response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
+                HAPServer.endPairSetup(connection);
                 return;
             }
             // send final pairing response to client
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 6 /* PairingStates.M6 */, 5 /* TLVValues.ENCRYPTED_DATA */, Buffer.concat([encrypted.ciphertext, encrypted.authTag])));
-            connection._pairSetupState = undefined;
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M6, TLVValues.ENCRYPTED_DATA, Buffer.concat([encrypted.ciphertext, encrypted.authTag])));
+            HAPServer.endPairSetup(connection);
         }));
     }
-    handlePairVerify(connection, url, request, data, response) {
+    handlePairVerify(connection, _url, _request, data, response) {
         let tlvData;
         try {
             tlvData = tlv.decode(data);
         }
         catch (error) {
-            debug('[%s] Pair-Verify: failed to decode TLV request: %s', this.accessoryInfo.username, error.message);
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            debug('[%s] Pair-Verify: failed to decode TLV request: %s', this.accessoryInfo.username, errorMessage(error));
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        if (!tlvData[6 /* TLVValues.SEQUENCE_NUM */]) {
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+        if (!tlvData[TLVValues.SEQUENCE_NUM]) {
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        const sequence = tlvData[6 /* TLVValues.SEQUENCE_NUM */][0]; // value is single byte with sequence number
+        const sequence = tlvData[TLVValues.SEQUENCE_NUM][0]; // value is single byte with sequence number
         if (connection.isAuthenticated()) {
             // M1 would replace the session keys of this connection with empty ones: it would keep counting as
             // authenticated while accepting and sending plaintext
             debug('[%s] Pair-Verify: rejecting pair-verify on an already verified connection', this.accessoryInfo.username);
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, sequence + 1, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, sequence + 1, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        if (sequence === 1 /* PairingStates.M1 */) {
-            this.handlePairVerifyM1(connection, request, response, tlvData);
+        if (sequence === PairingStates.M1) {
+            this.handlePairVerifyM1(connection, response, tlvData);
         }
-        else if (sequence === 3 /* PairingStates.M3 */ && connection._pairVerifyState === 2 /* PairingStates.M2 */) {
-            this.handlePairVerifyM3(connection, request, response, tlvData);
+        else if (sequence === PairingStates.M3 && connection._pairVerifyState === PairingStates.M2) {
+            this.handlePairVerifyM3(connection, response, tlvData);
         }
         else {
             // Invalid state/sequence number
-            response.writeHead(400 /* HAPPairingHTTPCode.BAD_REQUEST */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, sequence + 1, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.BAD_REQUEST, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, sequence + 1, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
         }
     }
-    handlePairVerifyM1(connection, request, response, tlvData) {
+    handlePairVerifyM1(connection, response, tlvData) {
         debug('[%s] Pair verify step 1/2', this.accessoryInfo.username);
-        const clientPublicKey = tlvData[3 /* TLVValues.PUBLIC_KEY */]; // Buffer
+        const clientPublicKey = tlvData[TLVValues.PUBLIC_KEY]; // Buffer
+        if (!clientPublicKey || clientPublicKey.length !== 32) {
+            debug('[%s] M1: The Curve25519 public key is missing or does not have 32 bytes', this.accessoryInfo.username);
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
+            connection._pairVerifyState = undefined;
+            return;
+        }
         // generate new encryption keys for this session
         const keyPair = hapCrypto.generateCurve25519KeyPair();
         const secretKey = Buffer.from(keyPair.secretKey);
@@ -634,19 +671,19 @@ export class HAPServer extends EventEmitter {
         const outputKey = hapCrypto.HKDF('sha512', encSalt, sharedSec, encInfo, 32).subarray(0, 32);
         connection.encryption = new HAPEncryption(clientPublicKey, secretKey, publicKey, sharedSec, outputKey);
         // compose the response data in TLV format
-        const message = tlv.encode(1 /* TLVValues.USERNAME */, usernameData, 10 /* TLVValues.PROOF */, serverProof);
+        const message = tlv.encode(TLVValues.USERNAME, usernameData, TLVValues.PROOF, serverProof);
         const encrypted = hapCrypto.chacha20_poly1305_encryptAndSeal(outputKey, Buffer.from('PV-Msg02'), null, message);
-        response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-        response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 2 /* PairingStates.M2 */, 5 /* TLVValues.ENCRYPTED_DATA */, Buffer.concat([encrypted.ciphertext, encrypted.authTag]), 3 /* TLVValues.PUBLIC_KEY */, publicKey));
-        connection._pairVerifyState = 2 /* PairingStates.M2 */;
+        response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+        response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M2, TLVValues.ENCRYPTED_DATA, Buffer.concat([encrypted.ciphertext, encrypted.authTag]), TLVValues.PUBLIC_KEY, publicKey));
+        connection._pairVerifyState = PairingStates.M2;
     }
-    handlePairVerifyM3(connection, request, response, objects) {
+    handlePairVerifyM3(connection, response, objects) {
         debug('[%s] Pair verify step 2/2', this.accessoryInfo.username);
-        const encryptedData = objects[5 /* TLVValues.ENCRYPTED_DATA */];
+        const encryptedData = objects[TLVValues.ENCRYPTED_DATA];
         if (!encryptedData || encryptedData.length < 16) {
             debug('[%s] M3: Encrypted data missing or too short', this.accessoryInfo.username);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
             connection._pairVerifyState = undefined;
             return;
         }
@@ -654,7 +691,7 @@ export class HAPServer extends EventEmitter {
         const authTagData = Buffer.alloc(16);
         encryptedData.copy(messageData, 0, 0, encryptedData.length - 16);
         encryptedData.copy(authTagData, 0, encryptedData.length - 16, encryptedData.length);
-        // instance of HAPEncryption (created in handlePairVerifyStepOne)
+        // instance of HAPEncryption (created in handlePairVerifyM1)
         const enc = connection.encryption;
         let plaintext;
         try {
@@ -662,8 +699,8 @@ export class HAPServer extends EventEmitter {
         }
         catch (error) {
             debug('[%s] M3: Failed to decrypt and/or verify: %s', this.accessoryInfo.username, error);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
             connection._pairVerifyState = undefined;
             return;
         }
@@ -672,18 +709,18 @@ export class HAPServer extends EventEmitter {
             decoded = tlv.decode(plaintext);
         }
         catch (error) {
-            debug('[%s] M3: Failed to decode decrypted TLV payload: %s', this.accessoryInfo.username, error.message);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            debug('[%s] M3: Failed to decode decrypted TLV payload: %s', this.accessoryInfo.username, errorMessage(error));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             connection._pairVerifyState = undefined;
             return;
         }
-        const clientUsername = decoded[1 /* TLVValues.USERNAME */];
-        const proof = decoded[10 /* TLVValues.PROOF */];
+        const clientUsername = decoded[TLVValues.USERNAME];
+        const proof = decoded[TLVValues.PROOF];
         if (!clientUsername || !proof) {
             debug('[%s] M3: Missing required TLV fields in decrypted payload', this.accessoryInfo.username);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             connection._pairVerifyState = undefined;
             return;
         }
@@ -694,37 +731,37 @@ export class HAPServer extends EventEmitter {
         // disagree. Respond with invalid request (seems to match HomeKit Accessory Simulator behavior)
         if (!clientPublicKey) {
             debug('[%s] Client %s attempting to verify, but we are not paired; rejecting client', this.accessoryInfo.username, clientUsername);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
             connection._pairVerifyState = undefined;
             return;
         }
         if (!hapCrypto.ed25519Verify(material, proof, clientPublicKey)) {
             debug('[%s] Client %s provided an invalid signature', this.accessoryInfo.username, clientUsername);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 4 /* PairingStates.M4 */, 7 /* TLVValues.ERROR_CODE */, 2 /* TLVErrorCode.AUTHENTICATION */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M4, TLVValues.ERROR_CODE, TLVErrorCode.AUTHENTICATION));
             connection._pairVerifyState = undefined;
             return;
         }
         debug('[%s] Client %s verification complete', this.accessoryInfo.username, clientUsername);
-        response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-        response.end(tlv.encode(6 /* TLVValues.SEQUENCE_NUM */, 4 /* PairingStates.M4 */));
+        response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+        response.end(tlv.encode(TLVValues.SEQUENCE_NUM, PairingStates.M4));
         // now that the client has been verified, we must "upgrade" our pseudo-HTTP connection to include
         // TCP-level encryption. We'll do this by adding some more encryption vars to the session, and using them
-        // in future calls to onEncrypt, onDecrypt.
+        // in future calls to encrypt and decrypt of the HAPConnection.
         const encSalt = Buffer.from('Control-Salt');
         const infoRead = Buffer.from('Control-Read-Encryption-Key');
         const infoWrite = Buffer.from('Control-Write-Encryption-Key');
         enc.accessoryToControllerKey = hapCrypto.HKDF('sha512', encSalt, enc.sharedSecret, infoRead, 32);
         enc.controllerToAccessoryKey = hapCrypto.HKDF('sha512', encSalt, enc.sharedSecret, infoWrite, 32);
-        // Our connection is now completely setup. We now want to subscribe this connection to special
+        // Our connection is now completely set up.
         connection.connectionAuthenticated(clientUsername.toString());
         connection._pairVerifyState = undefined;
     }
-    handlePairings(connection, url, request, data, response) {
-        // Only accept /pairing request if there is a secure session
+    handlePairings(connection, _url, _request, data, response) {
+        // Only accept a /pairings request if there is a secure session
         if (!this.allowInsecureRequest && !connection.isAuthenticated()) {
-            response.writeHead(470 /* HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            response.writeHead(HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED, { 'Content-Type': HAPMimeTypes.HAP_JSON });
             response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
             return;
         }
@@ -733,112 +770,117 @@ export class HAPServer extends EventEmitter {
             objects = tlv.decode(data);
         }
         catch (error) {
-            debug('[%s] Pairings: failed to decode TLV request: %s', this.accessoryInfo.username, error.message);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            debug('[%s] Pairings: failed to decode TLV request: %s', this.accessoryInfo.username, errorMessage(error));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        if (!objects[0 /* TLVValues.METHOD */] || !objects[6 /* TLVValues.STATE */]) {
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+        if (!objects[TLVValues.METHOD] || !objects[TLVValues.STATE]) {
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        const method = objects[0 /* TLVValues.METHOD */][0]; // value is single byte with request type
-        const state = objects[6 /* TLVValues.STATE */][0];
-        if (state !== 1 /* PairingStates.M1 */) {
+        const method = objects[TLVValues.METHOD][0]; // value is single byte with request type
+        const state = objects[TLVValues.STATE][0];
+        if (state !== PairingStates.M1) {
             debug('[%s] Pairings: received unexpected state %d', this.accessoryInfo.username, state);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
             return;
         }
-        if (method === 3 /* PairMethods.ADD_PAIRING */) {
-            if (!objects[1 /* TLVValues.IDENTIFIER */] || !objects[3 /* TLVValues.PUBLIC_KEY */] || !objects[11 /* TLVValues.PERMISSIONS */]) {
-                response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+        if (method === PairMethods.ADD_PAIRING) {
+            // an empty or unknown permission would be stored as it is: an admin given one stops counting as admin, and the stored
+            // value makes every later LIST_PAIRINGS fail. A controller's long-term public key is an Ed25519 key of 32 bytes.
+            // 0 and 1 are PermissionTypes.USER and ADMIN (a type import only: AccessoryInfo loads Accessory, which loads this file)
+            const permissionsValue = objects[TLVValues.PERMISSIONS];
+            if (!objects[TLVValues.IDENTIFIER] || objects[TLVValues.PUBLIC_KEY]?.length !== 32 || permissionsValue?.length !== 1
+                || permissionsValue[0] > 1) {
+                response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
                 return;
             }
-            const identifier = objects[1 /* TLVValues.IDENTIFIER */].toString();
-            const publicKey = objects[3 /* TLVValues.PUBLIC_KEY */];
-            const permissions = objects[11 /* TLVValues.PERMISSIONS */][0];
-            this.emit("add-pairing" /* HAPServerEventTypes.ADD_PAIRING */, connection, identifier, publicKey, permissions, once((error) => {
+            const identifier = objects[TLVValues.IDENTIFIER].toString();
+            const publicKey = objects[TLVValues.PUBLIC_KEY];
+            const permissions = objects[TLVValues.PERMISSIONS][0];
+            this.emit(HAPServerEventTypes.ADD_PAIRING, connection, identifier, publicKey, permissions, once((error) => {
                 if (error > 0) {
                     debug('[%s] Pairings: failed ADD_PAIRING with code %d', this.accessoryInfo.username, error);
-                    response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                    response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, error));
+                    response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                    response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, error));
                     return;
                 }
-                response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */));
+                response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                response.end(tlv.encode(TLVValues.STATE, PairingStates.M2));
                 debug('[%s] Pairings: successfully executed ADD_PAIRING', this.accessoryInfo.username);
             }));
         }
-        else if (method === 4 /* PairMethods.REMOVE_PAIRING */) {
-            if (!objects[1 /* TLVValues.IDENTIFIER */]) {
-                response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+        else if (method === PairMethods.REMOVE_PAIRING) {
+            if (!objects[TLVValues.IDENTIFIER]) {
+                response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
                 return;
             }
-            const identifier = objects[1 /* TLVValues.IDENTIFIER */].toString();
-            this.emit("remove-pairing" /* HAPServerEventTypes.REMOVE_PAIRING */, connection, identifier, once((error) => {
+            const identifier = objects[TLVValues.IDENTIFIER].toString();
+            this.emit(HAPServerEventTypes.REMOVE_PAIRING, connection, identifier, once((error) => {
                 if (error > 0) {
                     debug('[%s] Pairings: failed REMOVE_PAIRING with code %d', this.accessoryInfo.username, error);
-                    response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                    response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, error));
+                    response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                    response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, error));
                     return;
                 }
-                response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */));
+                response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                response.end(tlv.encode(TLVValues.STATE, PairingStates.M2));
                 debug('[%s] Pairings: successfully executed REMOVE_PAIRING', this.accessoryInfo.username);
             }));
         }
-        else if (method === 5 /* PairMethods.LIST_PAIRINGS */) {
-            this.emit("list-pairings" /* HAPServerEventTypes.LIST_PAIRINGS */, connection, once((error, data) => {
+        else if (method === PairMethods.LIST_PAIRINGS) {
+            this.emit(HAPServerEventTypes.LIST_PAIRINGS, connection, once((error, data) => {
                 if (error > 0) {
                     debug('[%s] Pairings: failed LIST_PAIRINGS with code %d', this.accessoryInfo.username, error);
-                    response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-                    response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, error));
+                    response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+                    response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, error));
                     return;
                 }
                 const tlvList = [];
                 data.forEach((value, index) => {
                     if (index > 0) {
-                        tlvList.push(255 /* TLVValues.SEPARATOR */, Buffer.alloc(0));
+                        tlvList.push(TLVValues.SEPARATOR, Buffer.alloc(0));
                     }
-                    tlvList.push(1 /* TLVValues.IDENTIFIER */, value.username, 3 /* TLVValues.PUBLIC_KEY */, value.publicKey, 11 /* TLVValues.PERMISSIONS */, value.permission);
+                    tlvList.push(TLVValues.IDENTIFIER, value.username, TLVValues.PUBLIC_KEY, value.publicKey, TLVValues.PERMISSIONS, value.permission);
                 });
-                const list = tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, ...tlvList);
-                response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': "application/pairing+tlv8" /* HAPMimeTypes.PAIRING_TLV8 */ });
+                const list = tlv.encode(TLVValues.STATE, PairingStates.M2, ...tlvList);
+                response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': HAPMimeTypes.PAIRING_TLV8 });
                 response.end(list);
                 debug('[%s] Pairings: successfully executed LIST_PAIRINGS', this.accessoryInfo.username);
             }));
         }
         else {
             debug('[%s] Pairings: received unsupported method %d', this.accessoryInfo.username, method);
-            response.writeHead(200 /* HAPPairingHTTPCode.OK */, { 'Content-Type': 'application/pairing+tlv8' });
-            response.end(tlv.encode(6 /* TLVValues.STATE */, 2 /* PairingStates.M2 */, 7 /* TLVValues.ERROR_CODE */, 1 /* TLVErrorCode.UNKNOWN */));
+            response.writeHead(HAPPairingHTTPCode.OK, { 'Content-Type': 'application/pairing+tlv8' });
+            response.end(tlv.encode(TLVValues.STATE, PairingStates.M2, TLVValues.ERROR_CODE, TLVErrorCode.UNKNOWN));
         }
     }
-    handleAccessories(connection, url, request, data, response) {
+    handleAccessories(connection, _url, _request, _data, response) {
         if (!this.allowInsecureRequest && !connection.isAuthenticated()) {
-            response.writeHead(470 /* HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            response.writeHead(HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED, { 'Content-Type': HAPMimeTypes.HAP_JSON });
             response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
             return;
         }
         // call out to listeners to retrieve the latest accessories JSON
-        this.emit("accessories" /* HAPServerEventTypes.ACCESSORIES */, connection, once((error, result) => {
+        this.emit(HAPServerEventTypes.ACCESSORIES, connection, once((error, result) => {
             if (error) {
-                response.writeHead(error.httpCode, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(error.httpCode, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: error.status }));
             }
             else {
-                response.writeHead(200 /* HAPHTTPCode.OK */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.OK, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify(result));
             }
         }));
     }
     handleCharacteristics(connection, url, request, data, response) {
         if (!this.allowInsecureRequest && !connection.isAuthenticated()) {
-            response.writeHead(470 /* HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            response.writeHead(HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED, { 'Content-Type': HAPMimeTypes.HAP_JSON });
             response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
             return;
         }
@@ -846,7 +888,7 @@ export class HAPServer extends EventEmitter {
             const searchParams = url.searchParams;
             const idParam = searchParams.get('id');
             if (!idParam) {
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
                 return;
             }
@@ -854,7 +896,7 @@ export class HAPServer extends EventEmitter {
             for (const entry of idParam.split(',')) { // ["1.9","2.14"]
                 const split = entry.split('.'); // ["1","9"]
                 if (split.length !== 2 || !/^\d+$/.test(split[0]) || !/^\d+$/.test(split[1])) {
-                    response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
                     return;
                 }
@@ -870,9 +912,9 @@ export class HAPServer extends EventEmitter {
                 includeType: consideredTrue(searchParams.get('type')),
                 includeEvent: consideredTrue(searchParams.get('ev')),
             };
-            this.emit("get-characteristics" /* HAPServerEventTypes.GET_CHARACTERISTICS */, connection, readRequest, once((error, readResponse) => {
+            this.emit(HAPServerEventTypes.GET_CHARACTERISTICS, connection, readRequest, once((error, readResponse) => {
                 if (error) {
-                    response.writeHead(error.httpCode, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    response.writeHead(error.httpCode, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ status: error.status }));
                     return;
                 }
@@ -892,7 +934,7 @@ export class HAPServer extends EventEmitter {
                     }
                 }
                 // 207 "multi-status" is returned when an error occurs reading a characteristic. otherwise 200 is returned
-                response.writeHead(errorOccurred ? 207 /* HAPHTTPCode.MULTI_STATUS */ : 200 /* HAPHTTPCode.OK */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(errorOccurred ? HAPHTTPCode.MULTI_STATUS : HAPHTTPCode.OK, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ characteristics }));
             }));
         }
@@ -906,20 +948,20 @@ export class HAPServer extends EventEmitter {
                 if (!authorizationBuffer
                     || authorizationBuffer.length !== pincodeBuffer.length
                     || !crypto.timingSafeEqual(authorizationBuffer, pincodeBuffer)) {
-                    response.writeHead(470 /* HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    response.writeHead(HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
                     return;
                 }
             }
-            if (data.length === 0) {
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            const writeRequest = parseJsonObject(data);
+            if (!writeRequest || !Array.isArray(writeRequest.characteristics)) {
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
                 return;
             }
-            const writeRequest = JSON.parse(data.toString('utf8'));
-            this.emit("set-characteristics" /* HAPServerEventTypes.SET_CHARACTERISTICS */, connection, writeRequest, once((error, writeResponse) => {
+            this.emit(HAPServerEventTypes.SET_CHARACTERISTICS, connection, writeRequest, once((error, writeResponse) => {
                 if (error) {
-                    response.writeHead(error.httpCode, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    response.writeHead(error.httpCode, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ status: error.status }));
                     return;
                 }
@@ -934,36 +976,37 @@ export class HAPServer extends EventEmitter {
                 }
                 if (multiStatus) {
                     // 207 is "multi-status" since HomeKit may be setting multiple things and any one can fail independently
-                    response.writeHead(207 /* HAPHTTPCode.MULTI_STATUS */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    response.writeHead(HAPHTTPCode.MULTI_STATUS, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ characteristics }));
                 }
                 else {
                     // if everything went fine send 204 no content response
-                    response.writeHead(204 /* HAPHTTPCode.NO_CONTENT */);
+                    response.writeHead(HAPHTTPCode.NO_CONTENT);
                     response.end();
                 }
             }));
         }
         else {
-            response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ }); // method not allowed
+            response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON }); // method not allowed
             response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
         }
     }
-    handlePrepareWrite(connection, url, request, data, response) {
+    handlePrepareWrite(connection, _url, request, data, response) {
         if (!this.allowInsecureRequest && !connection.isAuthenticated()) {
-            response.writeHead(470 /* HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            response.writeHead(HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED, { 'Content-Type': HAPMimeTypes.HAP_JSON });
             response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
             return;
         }
         if (request.method === 'PUT') {
-            if (data.length === 0) {
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            const prepareRequest = parseJsonObject(data);
+            if (!prepareRequest) {
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
                 return;
             }
-            const prepareRequest = JSON.parse(data.toString());
             const ttl = prepareRequest.ttl;
-            if (prepareRequest.pid && typeof ttl === 'number' && ttl > 0 && ttl <= HAPServer.MAX_TIMED_WRITE_TTL) {
+            // the pid is a number picked at random by the controller, so 0 is as good as any other
+            if (typeof prepareRequest.pid === 'number' && typeof ttl === 'number' && ttl > 0 && ttl <= HAPServer.MAX_TIMED_WRITE_TTL) {
                 debug('[%s] Received prepare write request with pid %d and ttl %d', this.accessoryInfo.username, prepareRequest.pid, prepareRequest.ttl);
                 if (connection.timedWriteTimeout) { // clear any currently existing timeouts
                     clearTimeout(connection.timedWriteTimeout);
@@ -975,20 +1018,20 @@ export class HAPServer extends EventEmitter {
                     connection.timedWriteTimeout = undefined;
                 }, ttl);
                 connection.timedWriteTimeout.unref(); // the HAPConnection clears it when it closes
-                response.writeHead(200 /* HAPHTTPCode.OK */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.OK, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.SUCCESS }));
             }
             else {
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
             }
         }
         else {
-            response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
             response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
         }
     }
-    handleResource(connection, url, request, data, response) {
+    handleResource(connection, _url, request, data, response) {
         if (!connection.isAuthenticated()) {
             const authorization = request.headers?.authorization;
             const authorizationBuffer = authorization
@@ -998,34 +1041,50 @@ export class HAPServer extends EventEmitter {
             if (!(this.allowInsecureRequest && authorizationBuffer
                 && authorizationBuffer.length === pincodeBuffer.length
                 && crypto.timingSafeEqual(authorizationBuffer, pincodeBuffer))) {
-                response.writeHead(470 /* HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                response.writeHead(HAPPairingHTTPCode.CONNECTION_AUTHORIZATION_REQUIRED, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INSUFFICIENT_PRIVILEGES }));
                 return;
             }
         }
         if (request.method === 'POST') {
-            if (data.length === 0) {
-                response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+            const resourceRequest = parseJsonObject(data);
+            if (!resourceRequest) {
+                response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                 response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
                 return;
             }
-            const resourceRequest = JSON.parse(data.toString());
             // call out to listeners to retrieve the resource, snapshot only right now
-            this.emit("request-resource" /* HAPServerEventTypes.REQUEST_RESOURCE */, resourceRequest, once((error, resource) => {
+            this.emit(HAPServerEventTypes.REQUEST_RESOURCE, resourceRequest, once((error, resource) => {
                 if (error) {
-                    response.writeHead(error.httpCode, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ });
+                    response.writeHead(error.httpCode, { 'Content-Type': HAPMimeTypes.HAP_JSON });
                     response.end(JSON.stringify({ status: error.status }));
                 }
                 else {
-                    response.writeHead(200 /* HAPHTTPCode.OK */, { 'Content-Type': "image/jpeg" /* HAPMimeTypes.IMAGE_JPEG */ });
+                    response.writeHead(HAPHTTPCode.OK, { 'Content-Type': HAPMimeTypes.IMAGE_JPEG });
                     response.end(resource);
                 }
             }));
         }
         else {
-            response.writeHead(400 /* HAPHTTPCode.BAD_REQUEST */, { 'Content-Type': "application/hap+json" /* HAPMimeTypes.HAP_JSON */ }); // method not allowed
+            response.writeHead(HAPHTTPCode.BAD_REQUEST, { 'Content-Type': HAPMimeTypes.HAP_JSON }); // method not allowed
             response.end(JSON.stringify({ status: HAPStatus.INVALID_VALUE_IN_REQUEST }));
         }
+    }
+}
+/**
+ * Parses a request body which must be a JSON object.
+ *
+ * @returns undefined for an empty body, for malformed JSON and for JSON that is not an object (e.g. `null` or an array).
+ */
+function parseJsonObject(data) {
+    try {
+        const parsed = JSON.parse(data.toString('utf8'));
+        return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+            ? parsed
+            : undefined;
+    }
+    catch {
+        return undefined;
     }
 }
 //# sourceMappingURL=HAPServer.js.map

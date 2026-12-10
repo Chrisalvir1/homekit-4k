@@ -496,6 +496,13 @@ export declare class DisplayOrder extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "Error Status"
+ */
+export declare class ErrorStatus extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Event Retransmission Maximum"
  * @since iOS 14
  */
@@ -540,6 +547,13 @@ export declare class FilterLifeLevel extends Characteristic {
  * Characteristic "Firmware Revision"
  */
 export declare class FirmwareRevision extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Firmware Update Enabled"
+ */
+export declare class FirmwareUpdateEnabled extends Characteristic {
     static readonly UUID: string;
     constructor();
 }
@@ -1360,6 +1374,13 @@ export declare class ServiceLabelNamespace extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "Session Transport Endpoint List"
+ */
+export declare class SessionTransportEndpointList extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Set Duration"
  */
 export declare class SetDuration extends Characteristic {
@@ -1843,6 +1864,20 @@ export declare class ThirdPartyCameraActive extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "Third Party Camera In Use"
+ */
+export declare class ThirdPartyCameraInUse extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Third Party Ecosystem Enabled"
+ */
+export declare class ThirdPartyEcosystemEnabled extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Thread Control Point"
  */
 export declare class ThreadControlPoint extends Characteristic {
@@ -2033,4 +2068,3 @@ export declare class WiFiSatelliteStatus extends Characteristic {
     static readonly NOT_CONNECTED = 2;
     constructor();
 }
-//# sourceMappingURL=CharacteristicDefinitions.d.ts.map

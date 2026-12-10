@@ -84,14 +84,20 @@ export class HAPFileStorage {
   // node-persist 0.0.12 default: the relative directory "persist", resolved against the current working directory
   private dir = 'persist'
 
-  private readonly data = new Map<string, any>()
+  private readonly data = new Map<string, unknown>()
+
+  // keys whose file was not valid JSON at initSync. The folder is shared with plugins (one keeps a binary certificate
+  // there), so such a file is only warned about when HAP-NodeJS reads its key, and only set aside when it saves or
+  // removes that key: a file HAP-NodeJS never uses stays where it is, untouched and unmentioned
+  private readonly unreadable = new Set<string>()
+  private readonly warned = new Set<string>()
 
   constructor() {
     for (const method of UNSUPPORTED_METHODS) {
       // runtime-only stubs, deliberately absent from the class type: TypeScript consumers get a compile error,
       // JavaScript consumers get this error instead of "storage.keys is not a function"
 
-      (this as any)[method] = () => {
+      (this as Record<string, unknown>)[method] = () => {
         throw new Error(`${method}() is not supported anymore: HAP-NodeJS replaced node-persist with a minimal file storage `
           + `which only implements ${SUPPORTED_METHODS} (see https://github.com/homebridge/HAP-NodeJS/issues/1107).`)
       }
@@ -130,7 +136,14 @@ export class HAPFileStorage {
           continue
         }
 
-        this.data.set(entry.name, HAPFileStorage.parse(fs.readFileSync(file, 'utf8')))
+        // a file which cannot be read at all (EIO, EACCES) still fails the start: only invalid JSON is let through
+        const json = HAPFileStorage.read(file)
+        try {
+          this.data.set(entry.name, JSON.parse(json))
+        } catch {
+          // node-persist 0.0.12 swallowed unparseable files, leaving the value undefined. That stays (see `unreadable`)
+          this.unreadable.add(entry.name)
+        }
       }
     } else {
       fs.mkdirSync(this.dir, { recursive: true })
@@ -140,12 +153,24 @@ export class HAPFileStorage {
   /**
    * Returns the in-memory value for the given key.
    * node-persist's legacy `getItem(key, callback)` form throws, like every other removed API.
+   *
+   * The value is whatever was stored, or read from the file, under this key. Name the type you expect with `T`
+   * and check it before relying on it; without `T` the value is typed as `any`, like node-persist did, so code
+   * like `const info: MyInfo = storage.getItem(key)` keeps building.
    */
-
-  getItem(key: string, ...legacyCallback: never[]): any {
+  getItem(key: string, ...legacyCallback: never[]): any
+  getItem<T>(key: string, ...legacyCallback: never[]): T | undefined
+  getItem(key: string, ...legacyCallback: never[]): unknown {
     if (legacyCallback.length > 0) {
       throw new Error('getItem() with a callback is not supported anymore: HAP-NodeJS replaced node-persist with a minimal file storage '
         + `which only implements ${SUPPORTED_METHODS} (see https://github.com/homebridge/HAP-NodeJS/issues/1107).`)
+    }
+
+    if (this.unreadable.has(key) && !this.warned.has(key)) {
+      this.warned.add(key)
+      // an accessory whose file reads as nothing starts as a new, unpaired one. Only the path is printed: the file can hold keys
+      console.warn(`HAP-NodeJS WARNING: The storage file '${path.join(this.dir, key)}' does not hold valid JSON and was ignored. `
+        + 'What it stored is treated as missing. It is kept under a new name before anything is saved in its place.')
     }
 
     return this.data.get(key)
@@ -181,13 +206,16 @@ export class HAPFileStorage {
 
     // node-persist 0.0.12 ran mkdirp.sync before every write, which recreated a storage directory removed at runtime
     fs.mkdirSync(this.dir, { recursive: true })
+    this.setAsideUnreadable(key)
     // the dot prefix keeps a temporary file left behind by a crash from being loaded as a key by initSync,
     // the pid keeps processes sharing a storage directory (like child bridges) from racing on the same temporary file.
     // it sits in the storage directory next to its target, as renaming across directories would not be atomic
     const temporaryFile = path.join(this.dir, `.${key}.${process.pid}.tmp`)
 
     try {
-      fs.writeFileSync(temporaryFile, serialized)
+      // 0600: AccessoryInfo holds the accessory's private key and the keys of its paired controllers, so no other
+      // user of the system may read it. The temporary file is new every time, so the mode always applies
+      fs.writeFileSync(temporaryFile, serialized, { mode: 0o600 })
       fs.renameSync(temporaryFile, file)
     } catch (error) {
       try {
@@ -206,6 +234,8 @@ export class HAPFileStorage {
 
   removeItemSync(key: string): void {
     HAPFileStorage.assertPlainKey(key)
+
+    this.setAsideUnreadable(key)
 
     // force ignores a file which is already gone, without the exists-then-unlink
     // gap in which another process (child bridges share a storage directory)
@@ -235,6 +265,25 @@ export class HAPFileStorage {
   }
 
   /**
+   * Reads a storage file. A file which is not readable for this user gets an error which says how to fix it: the files are
+   * readable by their owner only (they hold the pairing keys), so one start as another user, like root with sudo, leaves
+   * files which the usual user cannot read anymore.
+   */
+  private static read(file: string): string {
+    try {
+      return fs.readFileSync(file, 'utf8')
+    } catch (error) {
+      const code = (error as { code?: unknown }).code
+      if (code === 'EACCES' || code === 'EPERM') {
+        throw Object.assign(new Error(`HAP-NodeJS's storage file '${file}' cannot be read by this user (${code}). It is only `
+          + 'readable by its owner, so it was probably saved by a start as another user (like root with sudo). Give it back '
+          + 'to the user which runs HAP-NodeJS, for example with chown.', { cause: error }), { code })
+      }
+      throw error
+    }
+  }
+
+  /**
    * Whether the given path is a regular file, following symlinks.
    *
    * An entry which cannot be stat'ed at all, like a broken or circular symlink, is one to skip
@@ -248,12 +297,24 @@ export class HAPFileStorage {
     }
   }
 
-  private static parse(json: string): any {
+  /**
+   * Renames the file of a key which could not be read at {@link initSync}, before a save or a removal of that key would
+   * overwrite or delete what is left of it (an accessory which reads as unpaired saves new keys at once). The dot keeps
+   * it from being loaded at the next start. A failed rename (another process sharing the directory may have done it
+   * first) is left to the write or removal which follows.
+   */
+  private setAsideUnreadable(key: string): void {
+    if (!this.unreadable.delete(key)) {
+      return
+    }
+
+    const file = path.join(this.dir, key)
+    const aside = path.join(this.dir, `.${key}.corrupt-${Date.now()}`)
     try {
-      return JSON.parse(json)
+      fs.renameSync(file, aside)
+      console.warn(`HAP-NodeJS WARNING: The storage file '${file}', which does not hold valid JSON, was kept as '${aside}'.`)
     } catch {
-      // node-persist 0.0.12 swallowed unparseable files, leaving the value undefined
-      return undefined
+      // nothing to keep
     }
   }
 }

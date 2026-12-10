@@ -1,12 +1,69 @@
 # Changelog
 
-## [0.8.2] — Grabación HDS H.264 para cámaras HEVC en tvOS 27.3 RC
+## [0.8.3] — HKSV3 + CMAF nativo para tvOS 27.3, HAP-NodeJS 2.3.1, estabilidad de HomeAI y desvinculación ágil
 
-- **Live HEVC passthrough intacto:** las cámaras `HKSV3_LOCAL_HEVC` conservan WebRTC y Multi-Tier RTP en HEVC passthrough sin transcodificación.
-- **Grabación HDS compatible con `tvOS 27.3 RC`:**
-  - Si la cámara expone un substream H.264 disponible en Camera.UI, la grabación HDS lo reutiliza con `-c:v copy` (0% transcodificación).
-  - Si todas las fuentes de la cámara son HEVC, `AudioOnlyFmp4Session` codifica únicamente la ruta HDS a H.264 (`avc1`, máx. `1920x1080`, GOP 4 s) mediante **`h264_videotoolbox`** en macOS Apple Silicon (con respaldo automático `libx264`).
-- **Cero pérdida de datos ni Reset Pairing:** mantiene intactos los emparejamientos HAP, identidades, `accessories/config.json` y clips previos en iCloud. Consulta las [notas de v0.8.2](docs/RELEASE_NOTES_0.8.2.md).
+Consolidación estable de `v0.8.3-beta.1` a `v0.8.3-beta.7` a partir de `v0.8.1` (`caf2fd7`), validada en producción real con `tvOS 27.3 RC` y cámaras HEVC/H.264 sin perder emparejamientos ni grabaciones históricas:
+
+- **Grabación HKSV3 + CMAF nativa para cámaras HEVC (`HKSV3_LOCAL_HEVC`):**
+  - Migración del runtime vendorizado `@homebridge/hap-nodejs` de `2.3.0-homekit4k.1` a **`2.3.1-homekit4k.1`**, conservando identidades, emparejamientos, AID/IIDs y almacenamiento atómico (`Accessory`, `AccessoryInfo`, `ControllerStorage`, `HAPFileStorage`).
+  - Alineación del grafo de servicios HAP para `tvOS 27.3`: retiro controlado de `streamManagement0` cuando CMAF está activo, servicios vinculados conforme a `seydx/HAP-NodeJS@9c246112`, y conservación de `CameraUiHdsRecordingDelegate` en paralelo porque `tvOS 27.3` abre `hds-stream-start` 0.4–1.7 s antes de emitir `BufferUploadCommand(START)`.
+  - Pipeline CMAF completo (`CMAFTracks.ts`, `CMAFEncryption.ts`, `CMAFIngest.ts`): `User-Agent: HKSV/3.0`, pistas separadas `high` (video HEVC) y `audio1` (Opus), alineación temporal, `prft` (`version=1, flags=0`), anclaje NTP↔`tfdt`, cifrado `AES-256-GCM` y `handleUploadStop`.
+  - **`cmafSessionNumber` monotónico y recuperación ante `HTTP 400`:** evita el reinicio a `0` al cambiar de Central de la Casa o actualizar `CameraRecordingPublishingPoint`, y ante `HTTP 400` avanza automáticamente más allá de sesiones previas en iCloud.
+  - **Tolerancia para cámaras lentas o sin audio rápido:** fallback de audio silencioso Opus/CMAF en **8 s** y deadline CMAF de **25 s**, más reconocimiento de fotogramas HEVC IRAP (IDR 19/20 y CRA 21) en `Fmp4Inspector`.
+- **Estabilidad de `HomeAI` en Apple TV:**
+  - Eliminado el bucle de `motion-episode-refresh` cada `185 s` en `CameraAccessoryManager` para evitar que las cámaras con detecciones estáticas saturen los 4 slots concurrentes de `mediaanalysisd` (`HMErrorDomain Code=3303`).
+- **Desvinculación (`unlink()`), `unpaired` y QR inmediato:**
+  - `disposeLive` acota los pasos de cierre a `2.5 s`, y `unlink()` usa `fastUnlink` (caché de `inspectCamera`, `probeBackchannel` sin `refresh: true`, 1 intento de muestra FMP4 y precalentado de `pairingQr`) para generar el nuevo QR sin colgar la UI ni requerir recargar la página.
+  - `accessory.on('unpaired')` rota el PIN tanto en `accessory._accessoryInfo.pincode` como en disco, limpia `_setupURI` / `cachedQr`, refresca el estado y precalienta el nuevo QR.
+- **Audio bidireccional (Talkback) y entidades en HEVC y H.264:**
+  - **HEVC (`HKSV3_LOCAL_HEVC`):** talkback funcional de forma nativa (WebRTC `sendrecv` con SFrame AES-128-GCM y RTP local).
+  - **H.264 (`CLASSIC_H264`):** talkback dependiente de que la cámara y Camera.UI expongan un canal de audio de retorno (`backchannel`) compatible.
+  - **Entidades adicionales:** luces blancas (Vimtag), sensores de movimiento/batería/luz y timbre se conservan y exponen en ambos modos (`HEVC` y `H.264`) cuando el dispositivo los soporta.
+- **Dependencias actualizadas (manteniendo TypeScript `6.0.3`):** `@camera.ui/sdk 1.5.4`, `@noble/ciphers 2.5.0`, `fflate 0.8.4`, `@camera.ui/cli 0.2.6`, `typescript-eslint 8.75.0`.
+
+## [0.8.3-beta.7] — `unlink()` con QR inmediato sin recargar la página
+
+- **Republicación rápida en `unlink()` (`CameraAccessoryManager`):** usa `fastUnlink` (`probeBackchannel` sin `refresh: true`, `measuredSecureVideoTiers` aprovechando caché de `inspectCamera` y 1 intento de muestra FMP4) y precalienta `pairingQr(cameraId)` antes de responder a la UI de Camera.UI, evitando que la vista quede en `CONFIGURANDO` o requiera recargar la página.
+
+## [0.8.3-beta.6] — Estabilidad de HomeAI en Apple TV, `unlink()` no bloqueante y rotación automática de PIN/QR al desvincular
+
+- **Sin bucle de `motion-episode-refresh` cada 185 s (`CameraAccessoryManager`):** elimina el pulso periódico de `MotionDetected` cuando un objeto permanece estático en Camera.UI, evitando saturar los 4 slots concurrentes de `HomeAI` (`mediaanalysisd`) en el Apple TV (`HMErrorDomain Code=3303`).
+- **`unlink()` ágil y sin bloqueos en la UI de Camera.UI:** `disposeLive` acota los pasos de cierre a `2.5 s` y `unlink()` espera hasta `4 s` a la republicación (dejando que sondas P2P lentas concluyan en segundo plano) para entregar el nuevo QR sin colgar la interfaz.
+- **Detección automática de desvinculación desde Apple Casa (`unpaired`):** `rotatePin` actualiza tanto `accessory._accessoryInfo.pincode` en memoria como `AccessoryInfo` en disco, limpia `_setupURI`/`cachedQr`, y `unpaired` refresca el estado y precalienta el nuevo código QR.
+
+## [0.8.3-beta.5] — Restaura `CameraUiHdsRecordingDelegate` requerido por tvOS 27.3 antes de `BufferUploadCommand`
+
+- **Fix crítico de regresión en `beta.4`:** restaura `CameraUiHdsRecordingDelegate` en `CameraAccessoryManager` (comprobado en logs reales: `tvOS 27.3 RC` abre `hds-stream-start` 0.4–1.7 s antes de emitir `BufferUploadCommand(START)`; sin ese stream el Apple TV no disparaba subidas CMAF).
+- **Mantiene los fixes de `beta.3` y `beta.4`:** `cmafSessionNumber` monotónico con recuperación automática ante `HTTP 400`, fallback de audio Opus/CMAF en 8 s y deadline de 25 s para Nooie.
+
+## [0.8.3-beta.4] — Eliminación de doble proceso HDS+CMAF y fix de timeout en Nooie/cámaras lentas
+
+- **Sin procesos FFmpeg HDS duplicados en modo CMAF (`CameraAccessoryManager`):** cuando `cmafEnabled` está activo, ya no se instancia `CameraUiHdsRecordingDelegate` en paralelo con `HevcOpusCmafDelegate` (evitando múltiples procesos FFmpeg HDS por minuto que saturaban RTSP en Cochera, Sala, Oficina, Gym y Recámara).
+- **Fix de `CMAF segment timeout` en Nooie y cámaras sin audio rápido (`AudioOnlyFmp4Session`, `HevcOpusCmafDelegate`):** el fallback a audio silencioso en modo Opus/CMAF baja de 40 s a **8 s** y el deadline de arranque/segmento CMAF sube de 15 s a **25 s**, evitando que el Apple TV reciba `error=11` repetidos.
+
+## [0.8.3-beta.3] — `cmafSessionNumber` monotónico ante cambio de central/publishing point y recuperación HTTP 400
+
+- **Fix de colisión de sesión CMAF en `SecureVideoController`:** ya no reinicia `cmafSessionNumber` a `0` cuando la Central de la Casa cambia o actualiza `CameraRecordingPublishingPoint`, evitando que iCloud devuelva `HTTP 400` (`error=15`) al reutilizar rutas `session_<n>` existentes.
+- **Recuperación automática ante `HTTP 400` en `CMAFIngest`:** si iCloud responde `400` al abrir una sesión (`index.m3u8` / `<track>/index.m3u8`), avanza automáticamente `cmafSessionNumber` más allá de sesiones previas y reintenta sin perder el clip.
+
+## [0.8.3-beta.2] — Telemetría diagnóstica de sesión y PUTs CMAF
+
+- **Diagnóstico saneado de subida CMAF (`CMAFIngest`, `SecureVideoController`):** agrega trazas `cmaf-session-start` (pistas, codecs, `targetDuration`, `encrypted`, `hasStartTimestamp`), `cmaf-put` (ruta relativa de `.m3u8` / `.init`, bytes y status HTTP), `cmaf-session-end` (`seconds`, `trackCounts`, `ended`) y `clipId` en `buffer-upload` sin exponer URLs ni claves.
+- **Limpieza de logs:** elimina el evento duplicado `buffer-activity` en `HevcOpusCmafDelegate`.
+
+## [0.8.3-beta.1] — Prerelease HKSV3 CMAF nativo y migración a HAP-NodeJS 2.3.1
+
+- **Basada exclusivamente en `v0.8.1` (`caf2fd7`):** mantiene `v0.8.1` como punto estable de restauración y no incorpora el workaround experimental de transcodificación H.264 de `v0.8.2`.
+- **Migración segura del runtime HAP vendorizado (`@homebridge/hap-nodejs` `2.3.0-homekit4k.1` → `2.3.1-homekit4k.1`):** conserva intactos los emparejamientos, identidades, AID/IIDs, protecciones de persistencia (`Accessory`, `AccessoryInfo`, `ControllerStorage`, `HAPFileStorage`), ChaCha20-Poly1305 (`NATIVE`/`PORTABLE`) y el fix de `RecordingManagement` para snapshots HDS (`ipcamera.snapshot`).
+- **Alineación del grafo HAP HKSV3 + CMAF para todas las cámaras HEVC compatibles:**
+  - Migración controlada en `SecureVideoController` que retira el servicio legacy `CameraRTPStreamManagement` (`streamManagement0`) al activar CMAF sin perder emparejamientos ni regenerar identidades, y alinea los servicios vinculados con `seydx/HAP-NodeJS@9c246112`.
+  - Habilitado por defecto para todas las cámaras `HKSV3_LOCAL_HEVC`, respetando overrides individuales por cámara (`recording.cmafExperimental: false` en `config/features.json`) y con telemetría diagnóstica por cámara (`cmaf-enabled`, `buffer-activity`, `buffer-event`, `buffer-upload`, `cmaf-credentials-state`, `fragment-rejected`, `fragment-skipped`, `clip-uploaded`).
+  - Deserialización resiliente de `recordingManagement` para nunca perder credenciales CMAF persistidas.
+- **Pipeline CMAF completo (`CMAFTracks.ts`, `CMAFEncryption.ts`, `CMAFIngest.ts`):**
+  - Header `User-Agent: HKSV/3.0 ...`, separación de pistas CMAF (`high` / `audio1`), alineación temporal de audio/video, `prft` (`version=1, flags=0`), anclaje NTP↔`tfdt`, `cmafSessionNumber` monotónico persistente, `handleUploadStop` y cifrado `AES-256-GCM` (`hksv3:<id>.key`).
+  - `Fmp4Inspector` reconoce fotogramas HEVC IRAP (IDR 19/20 y CRA 21) incluso cuando `trun` marca `sample_is_non_sync_sample`.
+- **Actualización de dependencias compatibles (manteniendo TypeScript `6.0.3`):** `@camera.ui/sdk 1.5.4`, `@noble/ciphers 2.5.0`, `fflate 0.8.4`, `@camera.ui/cli 0.2.6`, `typescript-eslint 8.75.0`.
+- **Sin regresiones en H.264 (`CLASSIC_H264`), WebRTC/SFrame, RTP local, Talkback ni MQTT.**
 
 ## [0.8.1] — Actualización de dependencias
 

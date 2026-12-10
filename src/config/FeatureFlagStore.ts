@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { AtomicJsonStore, record } from '../persistence/AtomicJsonStore.ts';
 export const featureFlags = ['audio.opusExperimental', 'audio.classicTimestampFix', 'video.multiTierExperimental',
-  'video.hevcExperimental', 'recording.cmafExperimental'] as const;
+  'video.hevcExperimental', 'recording.cmafExperimental', 'recording.cmafUnencrypted'] as const;
 export type FeatureFlag = typeof featureFlags[number];
 interface State { schemaVersion: 1; global: Partial<Record<FeatureFlag, boolean>>;
   cameras: Record<string, Partial<Record<FeatureFlag, boolean>>> }

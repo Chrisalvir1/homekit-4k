@@ -13,4 +13,3 @@ export declare class HapStatusError extends Error {
     hapStatus: HAPStatus;
     constructor(status: HAPStatus);
 }
-//# sourceMappingURL=hapStatusError.d.ts.map

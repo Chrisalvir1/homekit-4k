@@ -4,4 +4,3 @@
  * @group Utils
  */
 export declare function clone<T extends object, U>(object: T, extend?: U): T & U;
-//# sourceMappingURL=clone.d.ts.map

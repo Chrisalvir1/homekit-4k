@@ -1,9 +1,10 @@
+import type { DataStreamConnection, DataStreamProtocolHandler, EventHandler } from '../datastream/index.js';
 import type { AudioStreamManagement, DataStreamTransportManagement, Siri, TargetControl, TargetControlManagement } from '../definitions/index.js';
+import type { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from './Controller.js';
 import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
 import { AudioBitrate, AudioSamplerate } from '../camera/index.js';
-import { DataStreamConnection, DataStreamProtocolHandler, EventHandler, HDSProtocolSpecificErrorReason, RequestHandler } from '../datastream/index.js';
-import { ControllerIdentifier, ControllerServiceMap, SerializableController, StateChangeDelegate } from './Controller.js';
+import { HDSProtocolSpecificErrorReason } from '../datastream/index.js';
 /**
  * @group Apple TV Remote
  */
@@ -26,7 +27,7 @@ export declare enum ButtonType {
 /**
  * @group Apple TV Remote
  */
-export declare const enum TargetCategory {
+export declare enum TargetCategory {
     UNDEFINED = 0,
     APPLE_TV = 24
 }
@@ -73,7 +74,7 @@ export interface ButtonConfiguration {
 /**
  * @group Camera
  */
-export declare const enum AudioCodecTypes {
+export declare enum AudioCodecTypes {
     PCMU = 0,
     PCMA = 1,
     AAC_ELD = 2,
@@ -105,7 +106,7 @@ export interface AudioCodecParameters {
  * @group Apple TV Remote
  */
 export type RTPTime = 20 | 30 | 40 | 60;
-declare const enum SiriAudioSessionState {
+declare enum SiriAudioSessionState {
     STARTING = 0,// we are currently waiting for a response for the start request
     SENDING = 1,// we are sending data
     CLOSING = 2,// we are currently waiting for the acknowledgment event
@@ -134,9 +135,11 @@ export interface SiriAudioStreamProducer {
     stopAudioProduction(): void;
 }
 /**
+ * `O` is the type of the options the producer takes. Name it, as otherwise the options are typed as `unknown`.
+ *
  * @group Apple TV Remote
  */
-export interface SiriAudioStreamProducerConstructor {
+export interface SiriAudioStreamProducerConstructor<O = unknown> {
     /**
      * Creates a new instance of a SiriAudioStreamProducer
      *
@@ -144,12 +147,12 @@ export interface SiriAudioStreamProducerConstructor {
      * @param errorHandler - should be called with an appropriate reason when the producing process errored
      * @param options - optional parameter for passing any configuration related options
      */
-    new (frameHandler: FrameHandler, errorHandler: ErrorHandler, options?: any): SiriAudioStreamProducer;
+    new (frameHandler: FrameHandler, errorHandler: ErrorHandler, options?: O): SiriAudioStreamProducer;
 }
 /**
  * @group Apple TV Remote
  */
-export declare const enum TargetUpdates {
+export declare enum TargetUpdates {
     NAME = 0,
     CATEGORY = 1,
     UPDATED_BUTTONS = 2,
@@ -158,10 +161,10 @@ export declare const enum TargetUpdates {
 /**
  * @group Apple TV Remote
  */
-export declare const enum RemoteControllerEvents {
+export declare enum RemoteControllerEvents {
     /**
      * This event is emitted when the active state of the remote has changed.
-     * active = true indicates that there is currently an Apple TV listening of button presses and audio streams.
+     * active = true indicates that there is currently an Apple TV listening for button presses and audio streams.
      */
     ACTIVE_CHANGE = "active-change",
     /**
@@ -172,8 +175,8 @@ export declare const enum RemoteControllerEvents {
      */
     ACTIVE_IDENTIFIER_CHANGE = "active-identifier-change",
     /**
-     * This event is emitted when a new target configuration is received. As we currently do not persistently store
-     * configured targets, this will be called at every startup for every Apple TV configured in the home.
+     * This event is emitted when a new target configuration is received.
+     * Configured targets are saved to disk, so it is not emitted again for them on startup.
      */
     TARGET_ADDED = "target-add",
     /**
@@ -226,13 +229,18 @@ export interface SerializedControllerState {
 /**
  * Handles everything needed to implement a fully working HomeKit remote controller.
  *
+ * `O` is the type of the options handed to the {@link SiriAudioStreamProducer}. It is taken from the constructor arguments.
+ *
  * @group Apple TV Remote
  */
-export declare class RemoteController extends EventEmitter implements SerializableController<RemoteControllerServiceMap, SerializedControllerState>, DataStreamProtocolHandler {
+export declare class RemoteController<O = unknown> extends EventEmitter implements SerializableController<RemoteControllerServiceMap, SerializedControllerState>, DataStreamProtocolHandler {
     private stateChangeDelegate?;
     private readonly audioSupported;
-    private readonly audioProducerConstructor?;
-    private readonly audioProducerOptions?;
+    /**
+     * Creates the session for one audio transmission, with the producer and the options this controller was created with.
+     * It is only set for a remote which supports siri.
+     */
+    private readonly createAudioSession?;
     private targetControlManagementService?;
     private targetControlService?;
     private siriService?;
@@ -243,6 +251,7 @@ export declare class RemoteController extends EventEmitter implements Serializab
     targetConfigurations: Map<number, TargetConfiguration>;
     private targetConfigurationsString;
     private lastButtonEvent;
+    private readonly buttonReleaseTimeouts;
     activeIdentifier: number;
     private activeConnection?;
     private activeConnectionDisconnectListener?;
@@ -257,12 +266,8 @@ export declare class RemoteController extends EventEmitter implements Serializab
      */
     eventHandler?: Record<string, EventHandler>;
     /**
-     * @private
-     */
-    requestHandler?: Record<string, RequestHandler>;
-    /**
      * Creates a new RemoteController.
-     * If siri voice input is supported the constructor to an SiriAudioStreamProducer needs to be supplied.
+     * If siri voice input is supported the constructor of a SiriAudioStreamProducer needs to be supplied.
      * Otherwise, a remote without voice support will be created.
      *
      * For every audio session a new SiriAudioStreamProducer will be constructed.
@@ -271,7 +276,7 @@ export declare class RemoteController extends EventEmitter implements Serializab
      * @param producerOptions - if supplied this argument will be supplied as third argument of the SiriAudioStreamProducer
      * constructor. This should be used to supply configurations to the stream producer.
      */
-    constructor(audioProducerConstructor?: SiriAudioStreamProducerConstructor, producerOptions?: any);
+    constructor(audioProducerConstructor?: SiriAudioStreamProducerConstructor<O>, producerOptions?: O);
     /**
      * @private
      */
@@ -293,7 +298,7 @@ export declare class RemoteController extends EventEmitter implements Serializab
      */
     isConfigured(targetIdentifier: number): boolean;
     /**
-     * Returns the targetIdentifier for a give device name
+     * Returns the targetIdentifier for a given device name
      *
      * @param name - The name of the device.
      * @returns The targetIdentifier of the device or undefined if not existent.
@@ -318,6 +323,10 @@ export declare class RemoteController extends EventEmitter implements Serializab
      * @param time - time in milliseconds (defaults to 200ms)
      */
     pushAndReleaseButton(button: ButtonType, time?: number): void;
+    /**
+     * Drops the pending releases of {@link pushAndReleaseButton}: there is no target left which could receive them.
+     */
+    private clearButtonReleaseTimeouts;
     protected constructSupportedConfiguration(): SupportedConfiguration;
     protected constructSupportedAudioConfiguration(): SupportedAudioStreamConfiguration;
     private handleTargetControlWrite;
@@ -337,6 +346,10 @@ export declare class RemoteController extends EventEmitter implements Serializab
     private handleSiriAudioStart;
     private handleSiriAudioStop;
     private handleDataSendAckEvent;
+    /**
+     * A session which is still starting has no streamId yet, so a message without a (numeric) streamId is not for it.
+     */
+    private audioSessionWithStreamId;
     private handleDataSendCloseEvent;
     private handleSiriAudioSessionClosed;
     private handleDataStreamConnectionClosed;
@@ -380,7 +393,7 @@ export declare class RemoteController extends EventEmitter implements Serializab
 /**
  * @group Apple TV Remote
  */
-export declare const enum SiriAudioSessionEvents {
+export declare enum SiriAudioSessionEvents {
     CLOSE = "close"
 }
 export declare interface SiriAudioSession {
@@ -389,9 +402,11 @@ export declare interface SiriAudioSession {
 }
 /**
  * Represents an ongoing audio transmission
+ *
+ * `O` is the type of the options handed to the {@link SiriAudioStreamProducer}. It is taken from the constructor arguments.
  * @group Apple TV Remote
  */
-export declare class SiriAudioSession extends EventEmitter {
+export declare class SiriAudioSession<O = unknown> extends EventEmitter {
     readonly connection: DataStreamConnection;
     private readonly selectedAudioConfiguration;
     private readonly producer;
@@ -407,7 +422,7 @@ export declare class SiriAudioSession extends EventEmitter {
     private readonly maxQueueSize;
     private sequenceNumber;
     private readonly closeListener;
-    constructor(connection: DataStreamConnection, selectedAudioConfiguration: AudioCodecConfiguration, producerConstructor: SiriAudioStreamProducerConstructor, producerOptions?: any);
+    constructor(connection: DataStreamConnection, selectedAudioConfiguration: AudioCodecConfiguration, producerConstructor: SiriAudioStreamProducerConstructor<O>, producerOptions?: O);
     /**
      * Called when siri button is pressed
      */
@@ -423,13 +438,17 @@ export declare class SiriAudioSession extends EventEmitter {
     private startAudioProducer;
     private stopAudioProducer;
     private handleSiriAudioFrame;
+    /**
+     * Sends the queued frames in packets of 5. Once the stream has ended, everything left in the queue is sent,
+     * and only the last packet is marked with `endOfStream`.
+     */
+    private sendQueuedAudioFrames;
     private handleProducerError;
     handleDataSendAckEvent(endOfStream: boolean): void;
-    handleDataSendCloseEvent(reason: HDSProtocolSpecificErrorReason): void;
+    handleDataSendCloseEvent(reason?: HDSProtocolSpecificErrorReason): void;
     private sendDataSendCloseEvent;
     private handleDataStreamConnectionClosed;
     private closed;
     private popSome;
 }
 export {};
-//# sourceMappingURL=RemoteController.d.ts.map

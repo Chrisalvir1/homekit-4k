@@ -1,4 +1,4 @@
-import { MacAddress } from '../../types.js';
+import type { MacAddress } from '../../types.js';
 /**
  * IdentifierCache is a model class that manages a system of associating HAP "Accessory IDs" and "Instance IDs"
  * with other values that don't usually change. HomeKit Clients use Accessory/Instance IDs as a primary key of
@@ -12,7 +12,7 @@ export declare class IdentifierCache {
     username: MacAddress;
     _cache: Record<string, number>;
     _usedCache: Record<string, number> | null;
-    _savedCacheHash: string;
+    private dirty;
     constructor(username: MacAddress);
     startTrackingUsage(): void;
     stopTrackingUsageAndExpireUnused(): void;
@@ -30,4 +30,3 @@ export declare class IdentifierCache {
     static load(username: MacAddress): IdentifierCache | null;
     static remove(username: MacAddress): void;
 }
-//# sourceMappingURL=IdentifierCache.d.ts.map
