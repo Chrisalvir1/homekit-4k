@@ -86,8 +86,11 @@ const secureSources = [
   'lib/model/AccessoryInfo.ts',
   'lib/model/ControllerStorage.ts',
   'lib/model/HAPFileStorage.ts',
+  'lib/camera/CMAFEncryption.ts',
   'lib/camera/CMAFIngest.ts',
+  'lib/camera/CMAFTracks.ts',
   'lib/camera/HDSSnapshotTransport.ts',
+  'lib/camera/RecordingManagement.ts',
   'lib/camera/SecureVideoCredentials.ts',
   'lib/camera/SecureVideoTypes.ts',
   'lib/controller/SecureVideoController.ts',
@@ -97,7 +100,9 @@ const secureSources = [
 ];
 
 const secureTypes = [
+  'lib/camera/CMAFEncryption.d.ts',
   'lib/camera/CMAFIngest.d.ts',
+  'lib/camera/CMAFTracks.d.ts',
   'lib/camera/HDSSnapshotTransport.d.ts',
   'lib/camera/SecureVideoCredentials.d.ts',
   'lib/camera/SecureVideoTypes.d.ts',
@@ -211,8 +216,12 @@ async function prepare230() {
     "export * from './SecureVideoCharacteristicDefinitions.js';\nexport * from './SecureVideoServiceDefinitions.js';");
   await appendOnce(join(packageRoot, 'dist/lib/camera/index.js'), 'SecureVideoTypes.js',
     "export * from './CMAFIngest.js'\nexport * from './HDSSnapshotTransport.js'\nexport * from './SecureVideoCredentials.js'\nexport * from './SecureVideoTypes.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.js'), 'CMAFEncryption.js',
+    "export * from './CMAFEncryption.js'\nexport * from './CMAFTracks.js'");
   await appendOnce(join(packageRoot, 'dist/lib/camera/index.d.ts'), 'SecureVideoTypes.js',
     "export * from './CMAFIngest.js';\nexport * from './HDSSnapshotTransport.js';\nexport * from './SecureVideoCredentials.js';\nexport * from './SecureVideoTypes.js';");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.d.ts'), 'CMAFEncryption.js',
+    "export * from './CMAFEncryption.js';\nexport * from './CMAFTracks.js';");
   await appendOnce(join(packageRoot, 'dist/lib/controller/index.js'), 'SecureVideoController.js',
     "export * from './SecureVideoController.js'");
   await appendOnce(join(packageRoot, 'dist/lib/controller/index.d.ts'), 'SecureVideoController.js',

@@ -35,7 +35,9 @@ import { LocalSecureVideoRtpDelegate, type MeasuredSecureVideoTier } from '../hk
 import { CameraUiHdsRecordingDelegate } from '../recording/CameraUiHdsRecordingDelegate.ts';
 import { HapWebRtcDelegate } from '../hksv3/HapWebRtcDelegate.ts';
 import { OpusRtpTranscoder, resolveCameraUiFfmpegPath } from '../hksv3/OpusRtpTranscoder.ts';
-import { resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
+import { AudioOnlyFmp4Session, resolveCameraUiRtspAudioCodec } from '../recording/AudioOnlyFmp4Session.ts';
+import { HevcOpusCmafDelegate } from '../recording/HevcOpusCmafDelegate.ts';
+import type { FeatureFlagStore } from '../config/FeatureFlagStore.ts';
 import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
@@ -51,6 +53,7 @@ interface LiveAccessory {
   delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
   webRtcDelegate?: HapWebRtcDelegate;
   recordingDelegate?: CameraUiHdsRecordingDelegate;
+  cmafDelegate?: HevcOpusCmafDelegate;
   sourceId: string;
   videoMode: HomeKitVideoMode;
   inspection: VideoSourceInspection;
@@ -334,7 +337,8 @@ export class CameraAccessoryManager {
       diagnostics.error(error, { component: 'hap', stage: 'h264-aac-eld-runtime' });
     }),
     private readonly talkbackRoutes?: () => string | undefined,
-    private readonly vimtagLights?: Pick<VimtagLights, 'forCamera'>) {
+    private readonly vimtagLights?: Pick<VimtagLights, 'forCamera'>,
+    private readonly flags?: FeatureFlagStore) {
     this.config = new AccessoryConfigStore(storagePath);
   }
 
@@ -1022,6 +1026,7 @@ export class CameraAccessoryManager {
     let delegate: HapCameraStreamDelegate | LocalSecureVideoRtpDelegate;
     let webRtcDelegate: HapWebRtcDelegate | undefined;
     let recordingDelegate: CameraUiHdsRecordingDelegate | undefined;
+    let cmafDelegate: HevcOpusCmafDelegate | undefined;
     let controller: CameraController | SecureVideoController | undefined;
     let secureProfile: Awaited<ReturnType<CameraAccessoryManager['measuredSecureVideoTiers']>> | undefined;
     let pendingMediaConfirmation = false;
@@ -1139,9 +1144,41 @@ export class CameraAccessoryManager {
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
-      this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
-        message: 'Direct CMAF ingest is disabled after Apple rejected its init segment; HEVC recording uses the Camera.UI FMP4 HDS path',
-        errorCode: 'HKSV3_CMAF_UNVERIFIED' });
+      const cmafFlagEnabled = (await this.flags?.enabled('recording.cmafExperimental', cameraId).catch(() => false)) ?? false;
+      const cmafEnvEnabled = process.env.HOMEKIT4K_CMAF_CAMERA_ID === cameraId;
+      const cmafEnabled = cmafFlagEnabled || cmafEnvEnabled;
+      const cmafUnencrypted = ((await this.flags?.enabled('recording.cmafUnencrypted', cameraId).catch(() => false)) ?? false) ||
+        process.env.HOMEKIT4K_CMAF_ENCRYPT === '0';
+      const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => this.diagnostics.logger.log({
+        severity: 'INFO', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId, message: stage, details,
+      });
+      if (cmafEnabled) {
+        cmafDelegate = new HevcOpusCmafDelegate(
+          high.source,
+          (stage, error) => this.diagnostics.logger.log({
+            severity: 'ERROR', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId,
+            message: error.message, errorCode: 'HKSV3_CMAF_FAILED',
+          }),
+          audio => new AudioOnlyFmp4Session(
+            this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+            'hevc', audio, undefined, gardenAudio ? undefined : directCameraRtspUrl, 'opus',
+            (stage, details) => cmafDiagnostic(`ffmpeg-${stage}`, details),
+            secureProfile!.audioInputCodec,
+            this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
+            audioFilter,
+          ),
+          (active, audioActive) => cmafDiagnostic('recording-state', { active, audioActive }),
+          cmafDiagnostic,
+        );
+        cmafDiagnostic('pilot-enabled', {
+          encrypt: !cmafUnencrypted,
+          source: cmafFlagEnabled ? 'feature-flag' : 'env',
+        });
+      } else {
+        this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
+          message: 'Direct CMAF ingest is disabled unless enabled per-camera via feature flag; HEVC recording uses the Camera.UI FMP4 HDS path',
+          errorCode: 'HKSV3_CMAF_UNVERIFIED' });
+      }
       const measuredHevcTop: [number, number, number] = [
         high.inspection.width!.value,
         high.inspection.height!.value,
@@ -1158,11 +1195,25 @@ export class CameraAccessoryManager {
       if (!storedHevcTop || (!currentlyPaired && hevcTopChanged)) {
         await this.config.update(cameraId, current => ({ ...current, recordingResolution: hevcRecordingTop }));
       }
+      const hapNodeVersion = (runtime.HAPLibraryVersion?.() ?? '2.3.1').split('-')[0] ?? '2.3.1';
       controller = makeSecureVideoController(runtime, { sensorUuid: identity.accessoryId,
         width: high.inspection.width!.value, height: high.inspection.height!.value, tiers: secureTiers,
         twoWayAudio: secureBackchannel.supported || !!vimtagTalkUrlProvider,
         webrtc: webRtcDelegate, rtp: delegate as LocalSecureVideoRtpDelegate, recordingDelegate,
         recordingResolutions: buildHevcRecordingResolutions(hevcRecordingTop[0], hevcRecordingTop[1]),
+        ...(cmafDelegate ? {
+          ingest: {
+            delegate: cmafDelegate,
+            encrypt: !cmafUnencrypted,
+            userAgent: () => ({
+              software: `HomeKit4K-${buildInfo.packageVersion}`,
+              vendor: camera.info?.manufacturer || 'HomeKit 4K',
+              model: camera.info?.model || camera.name,
+              firmwareVersion: `${buildInfo.packageVersion} HAP Node ${hapNodeVersion}`,
+            }),
+            diagnostic: cmafDiagnostic,
+          },
+        } : {}),
         snapshot: async request => {
           const width = request?.width ?? high.inspection.width!.value;
           const height = request?.height ?? high.inspection.height!.value;
@@ -1361,7 +1412,8 @@ export class CameraAccessoryManager {
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
     const live: LiveAccessory = { cameraId, username, accessory, ...(controller ? { controller } : {}), delegate,
       ...(webRtcDelegate ? { webRtcDelegate } : {}),
-      ...(recordingDelegate ? { recordingDelegate } : {}), sourceId,
+      ...(recordingDelegate ? { recordingDelegate } : {}),
+      ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
@@ -1907,6 +1959,7 @@ export class CameraAccessoryManager {
     await attempt('ring-speaker-close', () => live.ringSpeaker?.close());
     await attempt('nooie-speaker-close', () => live.nooieSpeaker?.close());
     await attempt('recording-close', () => live.recordingDelegate?.close());
+    await attempt('cmaf-close', () => live.cmafDelegate?.close());
     await attempt('webrtc-close', () => live.webRtcDelegate?.close());
     await attempt('live-close', () => live.delegate.close());
     // A storage retry must not resurrect state after this accessory is unlinked

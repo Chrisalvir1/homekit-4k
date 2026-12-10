@@ -1,12 +1,12 @@
 import type { CameraDeviceSource } from '@camera.ui/sdk';
-import type { BufferActivityCommandRequest, CMAFClipRequest, CMAFRecordingDelegate, CMAFSegment } from '@homebridge/hap-nodejs';
+import type { BufferActivityCommandRequest, BufferUploadCommandRequest, CMAFClipRequest, CMAFRecordingDelegate, CMAFSegment } from '@homebridge/hap-nodejs';
 import { Fmp4Inspector } from '../media/Fmp4Inspector.ts';
-import { fullBox, isoBoxes, isoChild, isoChildren } from '../audio/IsoBmff.ts';
+import { isoBoxes, isoChild, isoChildren } from '../audio/IsoBmff.ts';
 import { AudioOnlyFmp4Session, type RecordingFmp4Session } from './AudioOnlyFmp4Session.ts';
-import { normalizeFragmentTfdt } from './RecordingTiming.ts';
+import { normalizeFragmentTfdt, prependProducerReferenceTime } from './RecordingTiming.ts';
 
-interface Fragment { data: Buffer; start: number; end: number; duration: number }
-interface Consumer { fragments: Fragment[]; wake?: () => void; error?: Error }
+interface Fragment { data: Buffer; start: number; end: number; duration: number; decodeTime?: number; firstNalTypes: number[] }
+interface Consumer { sessionId: bigint; fragments: Fragment[]; stopMs: number; wake?: () => void; error?: Error }
 
 /** Native HEVC + audio-only Opus encoding for HKSV3 CMAF recording. */
 export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
@@ -39,6 +39,16 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   handleBufferActivity(request: BufferActivityCommandRequest): void {
     this.diagnostic('buffer-activity', { activity: Number(request.activity), durationMs: Number(request.duration) });
   }
+  handleUploadStop(request: BufferUploadCommandRequest): void {
+    const stopMs = request.stop === undefined ? Date.now() : ntpMilliseconds(request.stop);
+    this.diagnostic('clip-stop', { sessionId: String(request.sessionId), hasStop: request.stop !== undefined });
+    for (const consumer of this.consumers) {
+      if (consumer.sessionId === request.sessionId) {
+        consumer.stopMs = Math.min(consumer.stopMs, stopMs);
+        consumer.wake?.();
+      }
+    }
+  }
   updatePublishingPoint(publishingPoint: { url: string } | undefined): void {
     this.diagnostic('publishing-point', { configured: Boolean(publishingPoint) });
   }
@@ -69,15 +79,68 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       if (video.codec !== 'hevc') throw new Error('HKSV3 CMAF source is not HEVC');
       if (this.audio && !hasOpusTrack(init)) throw new Error('HKSV3 CMAF output has no valid mono Opus audio track');
       this.init = init;
+      this.diagnostic('media-init', {
+        codec: video.codec,
+        sampleEntry: video.sampleEntry,
+        width: video.width,
+        height: video.height,
+        timescale: video.timescale,
+        opus: this.audio,
+      });
       void (async () => {
+        let anchorWallMs: number | undefined;
+        let anchorDecodeTime: number | undefined;
+        let lastEndMs = 0;
+        let rejectedCount = 0;
         try {
           for await (const data of session.streamBoxes(abort.signal)) {
             let samples;
             try { samples = Fmp4Inspector.inspectFragment(data, video); }
-            catch { continue; }
+            catch (error) {
+              rejectedCount += 1;
+              this.diagnostic('fragment-rejected', {
+                reason: 'fmp4-parse-error',
+                bytes: data.length,
+                count: rejectedCount,
+                error: asError(error).message.slice(0, 160),
+              });
+              continue;
+            }
             const duration = samples.durations.reduce((sum, value) => sum + value, 0) / video.timescale;
-            if (!(duration > 0) || !samples.keyframeIndices.includes(0)) continue;
-            const end = Date.now(); const fragment = { data, start: end - duration * 1000, end, duration };
+            const firstNalTypes = samples.nalTypes[0] ?? [];
+            if (!(duration > 0)) {
+              this.diagnostic('fragment-skipped', { reason: 'zero-duration', bytes: data.length, samples: samples.count });
+              continue;
+            }
+            if (!samples.keyframeIndices.includes(0)) {
+              this.diagnostic('fragment-skipped', {
+                reason: 'no-leading-random-access',
+                bytes: data.length,
+                samples: samples.count,
+                firstNalTypes: firstNalTypes.join(','),
+              });
+              continue;
+            }
+            const durationMs = duration * 1000;
+            let start: number;
+            let end: number;
+            if (samples.decodeTime !== undefined && video.timescale > 0) {
+              if (anchorWallMs === undefined || anchorDecodeTime === undefined || samples.decodeTime < anchorDecodeTime) {
+                end = Date.now();
+                start = end - durationMs;
+                anchorWallMs = start;
+                anchorDecodeTime = samples.decodeTime;
+              } else {
+                const deltaMs = ((samples.decodeTime - anchorDecodeTime) / video.timescale) * 1000;
+                start = anchorWallMs + deltaMs;
+                end = start + durationMs;
+              }
+            } else {
+              end = Math.max(Date.now(), lastEndMs + durationMs);
+              start = end - durationMs;
+            }
+            lastEndMs = end;
+            const fragment: Fragment = { data, start, end, duration, decodeTime: samples.decodeTime, firstNalTypes };
             this.buffered.push(fragment);
             while (this.buffered.length > 8 || this.buffered[0]!.end < end - 8_000 || this.buffered.reduce((sum, item) => sum + item.data.length, 0) > 64 * 1024 * 1024) this.buffered.shift();
             for (const consumer of this.consumers) {
@@ -99,31 +162,43 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
     await this.lifecycle; await this.ensureStarted();
     if (!this.init) throw new Error('HKSV3 CMAF initialization unavailable');
     const start = request.command.start === undefined ? -Infinity : ntpMilliseconds(request.command.start);
-    const stop = request.command.stop === undefined ? Infinity : ntpMilliseconds(request.command.stop);
+    const initialStop = request.command.stop === undefined ? Infinity : ntpMilliseconds(request.command.stop);
     const matching = this.buffered.filter(fragment => fragment.end > start);
-    const consumer: Consumer = { fragments: matching.length ? matching : this.buffered.slice(-1) };
+    const consumer: Consumer = {
+      sessionId: request.command.sessionId,
+      fragments: matching.length ? matching : this.buffered.slice(-1),
+      stopMs: initialStop,
+    };
     const offsets = new Map<number, bigint>();
     this.consumers.add(consumer);
-    this.diagnostic('clip-start', { sessionId: String(request.cmafSessionId), command: request.command.command, prebuffered: consumer.fragments.length });
+    this.diagnostic('clip-start', {
+      sessionId: String(request.cmafSessionId ?? request.command.sessionId),
+      command: request.command.command,
+      prebuffered: consumer.fragments.length,
+    });
     const wake = () => consumer.wake?.(); request.signal.addEventListener('abort', wake, { once: true });
     try {
-      const video = Fmp4Inspector.inspectInit(this.init);
       while (!consumer.fragments.length) {
         if (this.failure || consumer.error) throw this.failure ?? consumer.error;
         await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal); consumer.wake = undefined;
       }
-      const bitrate = Math.round(consumer.fragments.reduce((sum, fragment) => sum + fragment.data.length * 8, 0) /
-        consumer.fragments.reduce((sum, fragment) => sum + fragment.duration, 0));
-      yield { type: 'init', data: this.init, startedAt: new Date(Math.max(Number.isFinite(start) ? start : 0, consumer.fragments[0]?.start ?? Date.now())),
-        media: { codecs: `${hevcCodec(this.init)}${this.audio ? ',opus' : ''}`, width: video.width, height: video.height, bitrate } };
+      yield { type: 'init', data: this.init };
       while (this.active && !request.signal.aborted) {
         if (consumer.error || this.failure) throw consumer.error ?? this.failure;
         const fragment = consumer.fragments.shift();
         if (!fragment) { await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal); consumer.wake = undefined; continue; }
-        if (fragment.start >= stop) return;
-        const last = fragment.end >= stop;
-        this.diagnostic('clip-segment', { sessionId: String(request.cmafSessionId), bytes: fragment.data.length, durationMs: Math.round(fragment.duration * 1000), last });
-        yield { type: 'media', data: normalizeFragmentTfdt(fragment.data, offsets), duration: fragment.duration, last };
+        if (fragment.start >= consumer.stopMs) return;
+        const last = fragment.end >= consumer.stopMs;
+        const normalized = normalizeFragmentTfdt(fragment.data, offsets);
+        const withPrft = prependProducerReferenceTime(normalized, fragment.start);
+        this.diagnostic('clip-segment', {
+          sessionId: String(request.cmafSessionId ?? request.command.sessionId),
+          bytes: withPrft.length,
+          durationMs: Math.round(fragment.duration * 1000),
+          firstNalTypes: fragment.firstNalTypes.join(','),
+          last,
+        });
+        yield { type: 'media', data: withPrft, duration: fragment.duration, last };
         if (last) return;
       }
     } finally { request.signal.removeEventListener('abort', wake); this.consumers.delete(consumer); }
@@ -151,23 +226,6 @@ function hasOpusTrack(init: Buffer): boolean {
       init[dops.body] === 0 && init[dops.body + 1] === 1 && init[dops.body + 10] === 0;
   }
   return false;
-}
-function hevcCodec(init: Buffer): string {
-  const moov = isoBoxes(init).find(box => box.type === 'moov')!;
-  for (const trak of isoChildren(init, moov, 'trak')) {
-    const mdia = isoChild(init, trak, 'mdia'); const hdlr = isoChild(init, mdia, 'hdlr');
-    if (init.toString('ascii', hdlr.body + 8, hdlr.body + 12) !== 'vide') continue;
-    const stsd = isoChild(init, isoChild(init, isoChild(init, mdia, 'minf'), 'stbl'), 'stsd');
-    const entry = isoBoxes(init, fullBox(init, stsd).cursor + 4, stsd.end)[0]!;
-    const hvcc = isoBoxes(init, entry.body + 78, entry.end).find(box => box.type === 'hvcC');
-    if (!hvcc || hvcc.end - hvcc.body < 13) throw new Error('Missing HEVC codec configuration');
-    const data = init.subarray(hvcc.body, hvcc.end); const profile = data[1]!;
-    let compatibility = data.readUInt32BE(2); let reversed = 0;
-    for (let i = 0; i < 32; i++) { reversed = (reversed * 2 + (compatibility & 1)) >>> 0; compatibility >>>= 1; }
-    const constraints = [...data.subarray(6, 12)]; while (constraints.length && constraints.at(-1) === 0) constraints.pop();
-    return `${entry.type}.${['', 'A', 'B', 'C'][profile >> 6]}${profile & 31}.${reversed.toString(16).toUpperCase()}.${profile & 32 ? 'H' : 'L'}${data[12]}${constraints.map(value => `.${value.toString(16).toUpperCase()}`).join('')}`;
-  }
-  throw new Error('Missing HEVC track');
 }
 function ntpMilliseconds(value: bigint): number { return Number(value >> 32n) * 1000 + Number(value & 0xffffffffn) * 1000 / 4294967296 - 2208988800000; }
 function asError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }

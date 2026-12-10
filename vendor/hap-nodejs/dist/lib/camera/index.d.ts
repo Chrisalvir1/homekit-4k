@@ -5,3 +5,5 @@ export * from './CMAFIngest.js';
 export * from './HDSSnapshotTransport.js';
 export * from './SecureVideoCredentials.js';
 export * from './SecureVideoTypes.js';
+export * from './CMAFEncryption.js';
+export * from './CMAFTracks.js';

@@ -5,7 +5,6 @@ import { CameraBufferManagement, CameraCapabilities, CameraClientCertificateMana
 import { Service } from "../Service";
 import { ResourceRequestReason, type CameraStreamingDelegate, type CameraStreamingOptions } from "./CameraController";
 import { ControllerIdentifier, ControllerServiceMap, SerializableController, SnapshotController, StateChangeDelegate } from "./Controller";
-import type { CMAFMediaDescription } from "../camera/CMAFIngest";
 import type { SecureVideoSnapshotHandler } from "../camera/HDSSnapshotTransport";
 import type { CameraRecordingOptions, RecordingManagementState } from "../camera/RecordingManagement";
 import type { CameraRecordingDelegate } from "./CameraController";
@@ -107,6 +106,8 @@ export interface CMAFRecordingDelegate {
     streamClip(request: CMAFClipRequest): AsyncGenerator<CMAFSegment>;
     /** the HomeKit HomeHub signals recording activity windows */
     handleBufferActivity?(request: BufferActivityCommandRequest): void;
+    /** the HomeKit HomeHub stopped an upload, `request.stop` is where it wants the clip to end */
+    handleUploadStop?(request: BufferUploadCommandRequest): void;
     updateRecordingActive?(active: boolean, audioActive: boolean): void;
     /** called with undefined when the controller clears the publishing point */
     updatePublishingPoint?(publishingPoint: CameraRecordingPublishingPointValue | undefined): void;
@@ -121,7 +122,7 @@ export interface CMAFRecordingDelegate {
  * @group Camera Secure Video
  */
 export interface CMAFClipRequest {
-    cmafSessionId: bigint;
+    cmafSessionId?: bigint;
     command: BufferUploadCommandRequest;
     /** aborted when the HomeKit HomeHub stops the upload */
     signal: AbortSignal;
@@ -131,16 +132,21 @@ export interface CMAFClipRequest {
  */
 export interface CMAFSegment {
     type: "init" | "media";
-    /** raw fMP4; CMAF ingest sends it unchanged over mTLS */
+    /** muxed fMP4 (ftyp + moov, or prft moof mdat); the controller splits it into one CMAF track per media type. */
     data: Buffer;
-    /** on the init segment: the actual media description for the HLS playlists, overriding the controller default */
-    media?: CMAFMediaDescription;
-    /** on the init segment: wall clock of the first media fragment, defaults to the start of the upload command */
-    startedAt?: Date;
     /** media fragment duration in seconds, defaults to 2 */
     duration?: number;
     /** set on the last media fragment */
     last?: boolean;
+}
+/**
+ * @group Camera Secure Video
+ */
+export interface SecureVideoUserAgent {
+    software: string;
+    vendor: string;
+    model: string;
+    firmwareVersion: string;
 }
 /**
  * @group Camera Secure Video
@@ -190,6 +196,9 @@ export interface SecureVideoControllerOptions {
         delegate: CMAFRecordingDelegate;
         /** common name placed into the client certificate signing request */
         certificateCommonName?: string;
+        userAgent?: () => SecureVideoUserAgent;
+        encrypt?: boolean;
+        diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void;
     };
     /** reuse an existing motion sensor instead of creating one */
     motionService?: Service;
@@ -261,6 +270,7 @@ export interface SecureVideoControllerState {
     }[];
     currentKeyNumber?: string;
     eventSequenceNumber: string;
+    cmafSessionNumber?: string;
 }
 /**
  * @group Camera Secure Video
