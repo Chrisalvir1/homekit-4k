@@ -596,9 +596,26 @@ export class CameraAccessoryManager {
       this.statuses.delete(cameraId);
     });
     if (!sourceId) throw new Error('Pairing data was cleared, but no Camera.UI video source is available to republish this camera.');
-    // Recreate the accessory immediately with the cleared HAP pairing data so
-    // its fresh PIN and setup URI are available to the QR fields.
-    await this.enable(cameraId, sourceId);
+    // Wait briefly so normal cameras finish republishing and have a fresh QR
+    // ready before the Admin UI refreshes, without hanging on slow P2P probes.
+    const republish = this.enable(cameraId, sourceId).catch(error => {
+      this.diagnostics.logger.log({
+        severity: 'WARN', component: 'hap', stage: 'unlink-republish', cameraId, sourceId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        republish,
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, 4_000);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async ptzInfo(cameraId: string): Promise<AccessoryView['ptz']> {
@@ -1474,7 +1491,12 @@ export class CameraAccessoryManager {
       }
     }));
     accessory.on('paired', () => { live.paired = true; live.cachedQr = undefined; this.refreshStatus(cameraId); });
-    accessory.on('unpaired', () => { live.paired = false; this.rotatePin(live); this.refreshStatus(cameraId); });
+    accessory.on('unpaired', () => {
+      live.paired = false;
+      this.rotatePin(live);
+      this.refreshStatus(cameraId);
+      void this.pairingQr(cameraId).catch(() => undefined);
+    });
     for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
@@ -1709,24 +1731,6 @@ export class CameraAccessoryManager {
     if (isMotion) {
       live.motionStartedAt = Date.now();
       live.recordingDelegate?.resumeMotionRecording();
-      // HomeKit SV caps individual motion clips (~3 min) and waits for a fresh
-      // false -> true edge before starting another clip. If Camera.UI leaves one
-      // aggregate event open for hours, emit a brief 1.5 s edge refresh every 185 s.
-      live.motionRefreshTimer = setTimeout(() => {
-        live.motionRefreshTimer = undefined;
-        if (this.closed || this.live.get(cameraId) !== live || !live.controller?.motionService || !live.motionActive) return;
-        live.motionActive = false;
-        live.recordingDelegate?.finishMotionRecording(0);
-        live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, false);
-        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-episode-refresh', cameraId,
-          message: 'Refreshing continuous HomeKit motion state so new HKSV clips can start' });
-        live.motionRearmTimer = setTimeout(() => {
-          live.motionRearmTimer = undefined;
-          if (!this.closed && this.live.get(cameraId) === live) this.updateMotionState(live, hap, cameraId);
-        }, 1_500);
-        live.motionRearmTimer.unref?.();
-      }, 185_000);
-      live.motionRefreshTimer.unref?.();
     } else {
       live.recordingDelegate?.finishMotionRecording(4_000);
     }
@@ -1932,10 +1936,18 @@ export class CameraAccessoryManager {
   }
 
   private rotatePin(live: LiveAccessory): void {
-    const info = this.runtime().AccessoryInfo.load(live.username);
-    if (!info || info.paired()) return;
-    info.pincode = newHomeKitPin(info.pincode);
-    info.save();
+    const accInfo = (live.accessory as unknown as { _accessoryInfo?: { paired?: () => boolean; pincode?: string; save?: () => void } })._accessoryInfo;
+    const diskInfo = this.runtime().AccessoryInfo.load(live.username);
+    if (accInfo?.paired?.() || diskInfo?.paired()) return;
+    const nextPin = newHomeKitPin(accInfo?.pincode ?? diskInfo?.pincode);
+    if (accInfo) {
+      accInfo.pincode = nextPin;
+      accInfo.save?.();
+    }
+    if (diskInfo) {
+      diskInfo.pincode = nextPin;
+      diskInfo.save();
+    }
     (live.accessory as unknown as { _setupURI?: string })._setupURI = undefined;
     live.cachedQr = undefined;
   }
@@ -1960,8 +1972,24 @@ export class CameraAccessoryManager {
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
     const attempt = async (stage: string, close: () => void | Promise<void>) => {
-      try { await close(); }
-      catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage }); }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          Promise.resolve(close()),
+          new Promise<void>(resolve => {
+            timer = setTimeout(() => {
+              this.diagnostics.logger.log({ severity: 'WARN', component: 'hap', stage, cameraId: live.cameraId,
+                message: `Timed out after 2500ms during ${stage}` });
+              resolve();
+            }, 2_500);
+            timer.unref?.();
+          }),
+        ]);
+      } catch (error) {
+        this.diagnostics.error(error, { cameraId: live.cameraId, component: 'hap', stage });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     };
     // Flush the debounced HAP state before cancelling timers or replacing the
     // controller; otherwise the next graph can restore stale audio/active values.

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.3-beta.6] — Estabilidad de HomeAI en Apple TV, `unlink()` no bloqueante y rotación automática de PIN/QR al desvincular
+
+- **Sin bucle de `motion-episode-refresh` cada 185 s (`CameraAccessoryManager`):** elimina el pulso periódico de `MotionDetected` cuando un objeto permanece estático en Camera.UI, evitando saturar los 4 slots concurrentes de `HomeAI` (`mediaanalysisd`) en el Apple TV (`HMErrorDomain Code=3303`).
+- **`unlink()` ágil y sin bloqueos en la UI de Camera.UI:** `disposeLive` acota los pasos de cierre a `2.5 s` y `unlink()` espera hasta `4 s` a la republicación (dejando que sondas P2P lentas concluyan en segundo plano) para entregar el nuevo QR sin colgar la interfaz.
+- **Detección automática de desvinculación desde Apple Casa (`unpaired`):** `rotatePin` actualiza tanto `accessory._accessoryInfo.pincode` en memoria como `AccessoryInfo` en disco, limpia `_setupURI`/`cachedQr`, y `unpaired` refresca el estado y precalienta el nuevo código QR.
+
 ## [0.8.3-beta.5] — Restaura `CameraUiHdsRecordingDelegate` requerido por tvOS 27.3 antes de `BufferUploadCommand`
 
 - **Fix crítico de regresión en `beta.4`:** restaura `CameraUiHdsRecordingDelegate` en `CameraAccessoryManager` (comprobado en logs reales: `tvOS 27.3 RC` abre `hds-stream-start` 0.4–1.7 s antes de emitir `BufferUploadCommand(START)`; sin ese stream el Apple TV no disparaba subidas CMAF).
