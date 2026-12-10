@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.3-beta.1] — Prerelease HKSV3 CMAF nativo y migración a HAP-NodeJS 2.3.1
+
+- **Basada exclusivamente en `v0.8.1` (`caf2fd7`):** mantiene `v0.8.1` como punto estable de restauración y no incorpora el workaround experimental de transcodificación H.264 de `v0.8.2`.
+- **Migración segura del runtime HAP vendorizado (`@homebridge/hap-nodejs` `2.3.0-homekit4k.1` → `2.3.1-homekit4k.1`):** conserva intactos los emparejamientos, identidades, AID/IIDs, protecciones de persistencia (`Accessory`, `AccessoryInfo`, `ControllerStorage`, `HAPFileStorage`), ChaCha20-Poly1305 (`NATIVE`/`PORTABLE`) y el fix de `RecordingManagement` para snapshots HDS (`ipcamera.snapshot`).
+- **Alineación del grafo HAP HKSV3 + CMAF para todas las cámaras HEVC compatibles:**
+  - Migración controlada en `SecureVideoController` que retira el servicio legacy `CameraRTPStreamManagement` (`streamManagement0`) al activar CMAF sin perder emparejamientos ni regenerar identidades, y alinea los servicios vinculados con `seydx/HAP-NodeJS@9c246112`.
+  - Habilitado por defecto para todas las cámaras `HKSV3_LOCAL_HEVC`, respetando overrides individuales por cámara (`recording.cmafExperimental: false` en `config/features.json`) y con telemetría diagnóstica por cámara (`cmaf-enabled`, `buffer-activity`, `buffer-event`, `buffer-upload`, `cmaf-credentials-state`, `fragment-rejected`, `fragment-skipped`, `clip-uploaded`).
+  - Deserialización resiliente de `recordingManagement` para nunca perder credenciales CMAF persistidas.
+- **Pipeline CMAF completo (`CMAFTracks.ts`, `CMAFEncryption.ts`, `CMAFIngest.ts`):**
+  - Header `User-Agent: HKSV/3.0 ...`, separación de pistas CMAF (`high` / `audio1`), alineación temporal de audio/video, `prft` (`version=1, flags=0`), anclaje NTP↔`tfdt`, `cmafSessionNumber` monotónico persistente, `handleUploadStop` y cifrado `AES-256-GCM` (`hksv3:<id>.key`).
+  - `Fmp4Inspector` reconoce fotogramas HEVC IRAP (IDR 19/20 y CRA 21) incluso cuando `trun` marca `sample_is_non_sync_sample`.
+- **Actualización de dependencias compatibles (manteniendo TypeScript `6.0.3`):** `@camera.ui/sdk 1.5.4`, `@noble/ciphers 2.5.0`, `fflate 0.8.4`, `@camera.ui/cli 0.2.6`, `typescript-eslint 8.75.0`.
+- **Sin regresiones en H.264 (`CLASSIC_H264`), WebRTC/SFrame, RTP local, Talkback ni MQTT.**
+
 ## [0.8.1] — Actualización de dependencias
 
 - **Actualización de dependencias (canal `latest`):**

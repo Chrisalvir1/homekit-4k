@@ -1144,9 +1144,17 @@ export class CameraAccessoryManager {
         },
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
-      const cmafFlagEnabled = (await this.flags?.enabled('recording.cmafExperimental', cameraId).catch(() => false)) ?? false;
-      const cmafEnvEnabled = process.env.HOMEKIT4K_CMAF_CAMERA_ID === cameraId;
-      const cmafEnabled = cmafFlagEnabled || cmafEnvEnabled;
+      const flagSnapshot = await this.flags?.snapshot().catch(() => undefined);
+      const cmafCameraOverride = flagSnapshot && Object.hasOwn(flagSnapshot.cameras, cameraId)
+        ? flagSnapshot.cameras[cameraId]?.['recording.cmafExperimental']
+        : undefined;
+      const cmafGlobalOverride = flagSnapshot?.global['recording.cmafExperimental'];
+      const cmafEnabled = cmafCameraOverride ?? cmafGlobalOverride ?? (process.env.HOMEKIT4K_CMAF_DISABLE !== '1');
+      const cmafSource = cmafCameraOverride !== undefined
+        ? 'camera-override'
+        : cmafGlobalOverride !== undefined
+          ? 'global-override'
+          : 'default-enabled';
       const cmafUnencrypted = ((await this.flags?.enabled('recording.cmafUnencrypted', cameraId).catch(() => false)) ?? false) ||
         process.env.HOMEKIT4K_CMAF_ENCRYPT === '0';
       const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => this.diagnostics.logger.log({
@@ -1170,14 +1178,18 @@ export class CameraAccessoryManager {
           (active, audioActive) => cmafDiagnostic('recording-state', { active, audioActive }),
           cmafDiagnostic,
         );
-        cmafDiagnostic('pilot-enabled', {
+        cmafDiagnostic('cmaf-enabled', {
+          cameraName: camera.name,
           encrypt: !cmafUnencrypted,
-          source: cmafFlagEnabled ? 'feature-flag' : 'env',
+          source: cmafSource,
+          tiers: secureTiers.length,
+          width: high.inspection.width!.value,
+          height: high.inspection.height!.value,
         });
       } else {
-        this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-cmaf', stage: 'disabled-unverified', cameraId, sourceId: high.sourceId,
-          message: 'Direct CMAF ingest is disabled unless enabled per-camera via feature flag; HEVC recording uses the Camera.UI FMP4 HDS path',
-          errorCode: 'HKSV3_CMAF_UNVERIFIED' });
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-cmaf', stage: 'cmaf-disabled-override', cameraId, sourceId: high.sourceId,
+          message: 'Direct CMAF ingest disabled by configuration override; HEVC recording uses the Camera.UI FMP4 HDS path',
+          details: { cameraName: camera.name, source: cmafSource } });
       }
       const measuredHevcTop: [number, number, number] = [
         high.inspection.width!.value,
