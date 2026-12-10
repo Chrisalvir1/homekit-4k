@@ -84,6 +84,7 @@ test('HKSV3 CMAF uploads encrypted per-track segments, playlists, and HKSV/3.0 U
   const originalConnect = http2.connect;
   const requests: Array<{ path: string; contentType: string; userAgent?: string; body: Buffer }> = [];
   const events: string[] = [];
+  const diagnostics: Array<{ stage: string; details: Record<string, string | number | boolean> }> = [];
   let finish!: () => void;
   const finished = new Promise<void>(resolve => { finish = resolve; });
 
@@ -132,6 +133,7 @@ test('HKSV3 CMAF uploads encrypted per-track segments, playlists, and HKSV/3.0 U
     reportError(_id, error, detail) {
       finish(); assert.fail(`Unexpected CMAF ingest error ${error}: ${detail ?? ''}`);
     },
+    diagnostic(stage, details) { diagnostics.push({ stage, details }); },
   });
 
   try {
@@ -144,6 +146,9 @@ test('HKSV3 CMAF uploads encrypted per-track segments, playlists, and HKSV/3.0 U
     assert.ok(requests.some(r => r.path.endsWith('/high/high.init')));
     assert.ok(requests.some(r => r.path.endsWith('/high/index.m3u8')));
     assert.ok(requests.some(r => r.path.endsWith('/index.m3u8') && !r.path.includes('/high/')));
+    assert.ok(diagnostics.some(d => d.stage === 'cmaf-session-start' && d.details.cmafSessionId === '1' && d.details.encrypted === true));
+    assert.ok(diagnostics.some(d => d.stage === 'cmaf-put' && d.details.path === 'session_1/index.m3u8' && d.details.status === 201));
+    assert.ok(diagnostics.some(d => d.stage === 'cmaf-session-end' && d.details.cmafSessionId === '1' && d.details.ended === true));
   } finally {
     ingest.destroy();
     (http2 as unknown as { connect: typeof http2.connect }).connect = originalConnect;

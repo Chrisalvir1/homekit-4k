@@ -36,8 +36,8 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       if (this.active && revision === this.revision) await this.ensureStarted();
     }).catch(error => this.report('cmaf-recording-start', asError(error)));
   }
-  handleBufferActivity(request: BufferActivityCommandRequest): void {
-    this.diagnostic('buffer-activity', { activity: Number(request.activity), durationMs: Number(request.duration) });
+  handleBufferActivity(_request: BufferActivityCommandRequest): void {
+    // Logged by SecureVideoController with the same activity and duration fields.
   }
   handleUploadStop(request: BufferUploadCommandRequest): void {
     const stopMs = request.stop === undefined ? Date.now() : ntpMilliseconds(request.stop);

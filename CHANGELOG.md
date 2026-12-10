@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.3-beta.2] — Telemetría diagnóstica de sesión y PUTs CMAF
+
+- **Diagnóstico saneado de subida CMAF (`CMAFIngest`, `SecureVideoController`):** agrega trazas `cmaf-session-start` (pistas, codecs, `targetDuration`, `encrypted`, `hasStartTimestamp`), `cmaf-put` (ruta relativa de `.m3u8` / `.init`, bytes y status HTTP), `cmaf-session-end` (`seconds`, `trackCounts`, `ended`) y `clipId` en `buffer-upload` sin exponer URLs ni claves.
+- **Limpieza de logs:** elimina el evento duplicado `buffer-activity` en `HevcOpusCmafDelegate`.
+
 ## [0.8.3-beta.1] — Prerelease HKSV3 CMAF nativo y migración a HAP-NodeJS 2.3.1
 
 - **Basada exclusivamente en `v0.8.1` (`caf2fd7`):** mantiene `v0.8.1` como punto estable de restauración y no incorpora el workaround experimental de transcodificación H.264 de `v0.8.2`.

@@ -12,6 +12,7 @@ export interface CMAFIngestContext {
   reportSessionStart(cmafSessionId: bigint): void;
   reportSessionStop(cmafSessionId: bigint): void;
   reportError(cmafSessionId: bigint, error: CMAFError, detail?: string): void;
+  diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void;
 }
 
 export interface CMAFSessionData {

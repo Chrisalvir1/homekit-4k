@@ -515,10 +515,18 @@ export class CMAFIngest {
         this.context.reportSessionStart(number);
         debug('session %s starting with tracks %s', number, tracks.map(track => track.name).join(', '));
         const firstVideo = known[0]?.find(part => part.track.kind === 'video');
+        const start = firstVideo && producerTime(firstVideo.data);
+        this.context.diagnostic?.('cmaf-session-start', {
+            cmafSessionId: String(number),
+            tracks: tracks.map(track => `${track.name}:${track.kind}:${track.codecs ?? 'none'}`).join(','),
+            targetDuration,
+            encrypted: Boolean(key),
+            hasStartTimestamp: Boolean(start),
+        });
         const multivariant = Buffer.from(buildMultivariantPlaylist(tracks, known, {
             key,
             sensorUUID: this.context.sensorUUID(),
-            start: firstVideo && producerTime(firstVideo.data),
+            start,
         }));
         if (!(await this.putChecked(connection, session, `${session.prefix}index.m3u8`, multivariant, PLAYLIST_CONTENT_TYPE))) {
             return session;
@@ -547,6 +555,12 @@ export class CMAFIngest {
     }
     async endSession(connection, session, tracks, targetDuration) {
         await this.closeTracks(connection, session, tracks, targetDuration);
+        this.context.diagnostic?.('cmaf-session-end', {
+            cmafSessionId: String(session.number),
+            seconds: Math.round(session.seconds * 100) / 100,
+            trackCounts: tracks.map(track => `${track.name}:${session.durations.get(track.id)?.length ?? 0}`).join(','),
+            ended: !session.failed,
+        });
         if (!session.failed) {
             session.ended = true;
             this.context.reportSessionStop(session.number);
@@ -563,13 +577,22 @@ export class CMAFIngest {
     }
     async putChecked(connection, session, path, body, contentType, headers = {}) {
         const result = await this.transfer(connection, path, body, contentType, headers);
+        const relativePath = path.slice(path.indexOf('session_'));
         if (result.status >= 200 && result.status < 300) {
+            if (relativePath.endsWith('.m3u8') || relativePath.endsWith('.init')) {
+                this.context.diagnostic?.('cmaf-put', {
+                    cmafSessionId: String(session.number),
+                    path: relativePath,
+                    bytes: body.length,
+                    status: result.status,
+                });
+            }
             return true;
         }
         if (!session.failed) {
             session.failed = true;
             const response = [result.body, result.headers].filter(Boolean).join(' ');
-            const detail = `PUT ${path.slice(path.indexOf('session_'))} (${body.length} bytes) -> ${result.status} ${response}`;
+            const detail = `PUT ${relativePath} (${body.length} bytes) -> ${result.status} ${response}`;
             this.context.reportError(session.number, mapStatus(result.status), detail);
         }
         return false;

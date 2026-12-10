@@ -814,6 +814,7 @@ export class SecureVideoController extends EventEmitter
         this.pushEvent({ type: CameraBufferEventType.CMAF_ERROR, cmafSessionId, error });
         ingestOptions.delegate.handleUploadResult?.(cmafSessionId, error, detail);
       },
+      diagnostic: ingestOptions.diagnostic,
     });
 
     const buffer = this.bufferManagementService!;
@@ -1257,18 +1258,20 @@ export class SecureVideoController extends EventEmitter
   private handleBufferUpload(value: Buffer): Buffer {
     const request = decodeBufferUploadCommand(value);
     debug("buffer upload command %o", request);
+
+    if (!this.cmafIngest) {
+      throw new HapStatusError(HAPStatus.RESOURCE_DOES_NOT_EXIST);
+    }
+    const clipId = this.cmafIngest.handleUploadCommand(request);
     this.options.ingest?.diagnostic?.("buffer-upload", {
       sessionId: String(request.sessionId),
+      clipId: String(clipId),
       command: Number(request.command),
       hasStart: request.start !== undefined,
       hasStop: request.stop !== undefined,
       stopAction: request.stopAction ?? 0,
     });
-
-    if (!this.cmafIngest) {
-      throw new HapStatusError(HAPStatus.RESOURCE_DOES_NOT_EXIST);
-    }
-    return encodeBufferUploadCommandResponse(this.cmafIngest.handleUploadCommand(request));
+    return encodeBufferUploadCommandResponse(clipId);
   }
 
   private async handleSetupEndpoints(value: Buffer, connection?: HAPConnection): Promise<Buffer> {
