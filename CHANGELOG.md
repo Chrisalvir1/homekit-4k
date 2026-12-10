@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.3-beta.7] — `unlink()` con QR inmediato sin recargar la página
+
+- **Republicación rápida en `unlink()` (`CameraAccessoryManager`):** usa `fastUnlink` (`probeBackchannel` sin `refresh: true`, `measuredSecureVideoTiers` aprovechando caché de `inspectCamera` y 1 intento de muestra FMP4) y precalienta `pairingQr(cameraId)` antes de responder a la UI de Camera.UI, evitando que la vista quede en `CONFIGURANDO` o requiera recargar la página.
+
 ## [0.8.3-beta.6] — Estabilidad de HomeAI en Apple TV, `unlink()` no bloqueante y rotación automática de PIN/QR al desvincular
 
 - **Sin bucle de `motion-episode-refresh` cada 185 s (`CameraAccessoryManager`):** elimina el pulso periódico de `MotionDetected` cuando un objeto permanece estático en Camera.UI, evitando saturar los 4 slots concurrentes de `HomeAI` (`mediaanalysisd`) en el Apple TV (`HMErrorDomain Code=3303`).

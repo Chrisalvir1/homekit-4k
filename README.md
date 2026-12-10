@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.3-beta.6** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.3-beta.7** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **Novedades de v0.8.3-beta.1 (canal `beta`).** Basada exclusivamente en `v0.8.1` (`caf2fd7`), habilita la arquitectura nativa HKSV3 + CMAF para todas las cámaras HEVC compatibles (con override individual por cámara en `config/features.json`), migra el runtime vendorizado `@homebridge/hap-nodejs` a **`2.3.1-homekit4k.1`** conservando emparejamientos e IIDs, porta `CMAFTracks.ts`, `CMAFEncryption.ts` y `CMAFIngest.ts` (`User-Agent: HKSV/3.0`, pistas separadas `high`/`audio1`, `AES-256-GCM`, `cmafSessionNumber` persistente y `prft` v1 flags=0), y actualiza dependencias compatibles manteniendo TypeScript `6.0.3` y las rutas H.264 intactas. Consulta el [Changelog](CHANGELOG.md) y el [documento de validación](docs/V083_CMAF_VALIDATION.md).

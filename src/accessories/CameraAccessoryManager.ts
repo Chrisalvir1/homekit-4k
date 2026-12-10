@@ -467,7 +467,13 @@ export class CameraAccessoryManager {
     return () => { this.ptzStateListeners.delete(listener); };
   }
 
-  async enable(cameraId: string, sourceId: string, videoMode?: HomeKitVideoMode, retrying = false): Promise<void> {
+  async enable(
+    cameraId: string,
+    sourceId: string,
+    videoMode?: HomeKitVideoMode,
+    retrying = false,
+    options: { fastUnlink?: boolean } = {},
+  ): Promise<void> {
     if (this.closed) throw new Error('HomeKit accessory manager is stopped');
     if (!cameraId.trim() || !sourceId.trim()) throw new Error('Camera ID and source ID are required');
     if (!retrying) this.cancelPublicationRetry(cameraId);
@@ -547,7 +553,7 @@ export class CameraAccessoryManager {
           exportEnabled: true, exportStoppedByUser: false }));
         await this.identities.getOrCreate(cameraId);
         await this.unpublish(cameraId);
-        await this.publish(cameraId, config.sourceId);
+        await this.publish(cameraId, config.sourceId, options);
         this.cancelPublicationRetry(cameraId);
       } catch (error) {
         const live = this.live.get(cameraId);
@@ -596,26 +602,10 @@ export class CameraAccessoryManager {
       this.statuses.delete(cameraId);
     });
     if (!sourceId) throw new Error('Pairing data was cleared, but no Camera.UI video source is available to republish this camera.');
-    // Wait briefly so normal cameras finish republishing and have a fresh QR
-    // ready before the Admin UI refreshes, without hanging on slow P2P probes.
-    const republish = this.enable(cameraId, sourceId).catch(error => {
-      this.diagnostics.logger.log({
-        severity: 'WARN', component: 'hap', stage: 'unlink-republish', cameraId, sourceId,
-        message: error instanceof Error ? error.message : String(error),
-      });
-    });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        republish,
-        new Promise<void>(resolve => {
-          timer = setTimeout(resolve, 4_000);
-          timer.unref?.();
-        }),
-      ]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
+    // Republish with fastUnlink (cached probes / SDK fallbacks) so the new
+    // accessory and its QR code are ready before unlink() returns to the UI.
+    await this.enable(cameraId, sourceId, undefined, false, { fastUnlink: true });
+    await this.pairingQr(cameraId).catch(() => undefined);
   }
 
   async ptzInfo(cameraId: string): Promise<AccessoryView['ptz']> {
@@ -938,7 +928,7 @@ export class CameraAccessoryManager {
     this.live.clear();
   }
 
-  private async publish(cameraId: string, sourceId?: string): Promise<void> {
+  private async publish(cameraId: string, sourceId?: string, options: { fastUnlink?: boolean } = {}): Promise<void> {
     const camera = this.host.cameraDevice(cameraId);
     if (!camera) throw new Error('Camera.UI camera is not currently assigned to HomeKit 4K');
     if (!sourceId) {
@@ -959,7 +949,7 @@ export class CameraAccessoryManager {
       ...(source.backchannelAudioCodec ? { codec: String(source.backchannelAudioCodec) } : {}), disabled: source.backchannelDisabled === true };
     let backchannel = sdkDeclaredBackchannel;
     try {
-      const probeResult = await this.host.probeBackchannel(cameraId, sourceId, { refresh: true });
+      const probeResult = await this.host.probeBackchannel(cameraId, sourceId, { refresh: !options.fastUnlink });
       source = this.host.cameraSource(cameraId, sourceId) ?? source;
       // If the live probe confirmed support, always use it. If the probe returned
       // supported:false but the SDK had already declared a codec and backchannel
@@ -1049,7 +1039,7 @@ export class CameraAccessoryManager {
     let pendingMediaConfirmation = false;
     if (videoMode === 'HKSV3_LOCAL_HEVC') {
       try {
-        secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId);
+        secureProfile = await this.measuredSecureVideoTiers(cameraId, sourceId, { fast: options.fastUnlink });
       } catch (error) {
         if (!(currentlyPaired && !config.exportStoppedByUser && config.videoMode === 'HKSV3_LOCAL_HEVC' &&
           config.sourceId === sourceId && config.recordingResolution)) {
@@ -1075,7 +1065,7 @@ export class CameraAccessoryManager {
         const sdkDeclaredSecure = { supported: !!high.source.backchannelAudioCodec && !high.source.backchannelDisabled,
           ...(high.source.backchannelAudioCodec ? { codec: String(high.source.backchannelAudioCodec) } : {}), disabled: high.source.backchannelDisabled === true };
         try {
-          const secureProbeResult = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: true });
+          const secureProbeResult = await this.host.probeBackchannel(cameraId, high.sourceId, { refresh: !options.fastUnlink });
           high.source = this.host.cameraSource(cameraId, high.sourceId) ?? high.source;
           // Apply same SDK-fallback logic as the primary source probe.
           if (secureProbeResult.supported || secureProbeResult.disabled || !sdkDeclaredSecure.supported) {
@@ -1592,24 +1582,35 @@ export class CameraAccessoryManager {
     return { audioSourceId: lowSource && lowRef ? lowRef.sourceId : sourceId, audioInputCodec: 'auto', tiers };
   }
 
-  private async measuredSecureVideoTiers(cameraId: string, sourceId: string): Promise<MeasuredSecureVideoProfile> {
+  private async measuredSecureVideoTiers(
+    cameraId: string,
+    sourceId: string,
+    options: { fast?: boolean } = {},
+  ): Promise<MeasuredSecureVideoProfile> {
     const camera = this.host.cameraDevice(cameraId);
     const source = this.host.cameraSource(cameraId, sourceId);
     if (!camera || !source) throw new Error('The selected Camera.UI HEVC source is no longer available');
     const measure = async (id: string, input: NonNullable<ReturnType<CameraUiAdapter['cameraSource']>>,
       quality: 2 | 4, identifier: number): Promise<import('../hksv3/LocalRtpDelegate.ts').MeasuredSecureVideoTier> => {
-      const probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
-        .find(item => item.sourceId === id);
+      let probed = options.fast
+        ? (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: false }))
+          .find(item => item.sourceId === id)
+        : undefined;
+      if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
+        probed = (await this.video.inspectCamera(cameraId, { probeSourceId: id, refresh: true }))
+          .find(item => item.sourceId === id);
+      }
       if (!probed || probed.probeStatus !== 'AVAILABLE' || probed.codec?.value !== 'HEVC' || probed.codec.provenance !== 'PROBED') {
         throw new Error(`Camera.UI source ${id} must be confirmed as HEVC before it can be advertised`);
       }
       let sample: import('../camera-ui/CameraUiAdapter.ts').VideoMediaLabSample | undefined;
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      const maxAttempts = options.fast ? 1 : 3;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
           sample = await this.host.captureVideoMediaSample(cameraId, id, 'FMP4', 'hevc', 1_500);
           if (sample && sample.fmp4SampleBytes && sample.durationMs > 0) break;
         } catch (error) {
-          if (attempt === 3) {
+          if (attempt === maxAttempts) {
             this.diagnostics.logger.log({ severity: 'WARN', component: 'hap-hksv3', stage: 'sample-measurement-fallback',
               cameraId, sourceId: id, message: 'FMP4 sample capture timed out or failed; falling back to RTP probed profile',
               details: { attempt, error: error instanceof Error ? error.message : String(error) } });
