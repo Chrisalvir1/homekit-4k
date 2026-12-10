@@ -274,9 +274,9 @@ packages:
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
 
-  '@homebridge/ciao@1.4.0':
-    resolution: {integrity: sha512-y3KXxXv3Ct9JJEwHamEmEcZCxLjKG4YJm+FYrRPVcV6nSsTJt/pTFNYRzbvm7FrV2Rd0FyHgwzBfSyL36OQHVw==}
-    engines: {node: '>=22'}
+  '@homebridge/ciao@1.4.2':
+    resolution: {integrity: sha512-8MNFOk6P7QIg7HypbQSv3t7gQk0AOEcNO06UV3sbbI3Xpy2G7GfsJ5F00xU5oQWyWn51HZ4YyZTh4EqJ7DciqQ==}
+    engines: {node: ^22.12.0 || ^24 || ^26}
     hasBin: true
 
   '@homebridge/hap-nodejs@file:vendor/hap-nodejs':
@@ -462,8 +462,9 @@ packages:
   bl@6.1.6:
     resolution: {integrity: sha512-jLsPgN/YSvPUg9UX0Kd73CXpm2Psg9FxMeCSXnk3WBO3CMT10JMwijubhGfHCnFu6TPn1ei3b975dxv7K2pWVg==}
 
-  bonjour-hap@3.11.0:
-    resolution: {integrity: sha512-JQeNwR7L1QeZj7NMnfqDW+M93Sz6mJNAHvOSu1MOGXBPUTnQlBY4i6+cKKZP4qi99BzcKginHWQf4NQNirXbRA==}
+  bonjour-hap@3.11.1:
+    resolution: {integrity: sha512-MA8tIi0IzNa3vlo+cCUai7QK4lgZ4lDQcKWT+w52jUaw/OoBL8MOo0DkqBsVX0Bj7CRu51Kc3s3LpMg1mme1yw==}
+    engines: {node: ^22.12.0 || ^24 || ^26}
 
   brace-expansion@5.0.12:
     resolution: {integrity: sha512-YovQ3rzhaLMIrDjNDMkNS01tea93qhEhG5xy8f6+R0l+dw3Ki+5sCoIoI942iuLZTHWogWktgwVDhU09iNEimQ==}
@@ -627,9 +628,9 @@ packages:
   fast-levenshtein@2.0.6:
     resolution: {integrity: sha512-DCXu6Ifhqcks7TZKY3Hxp3y6qphY5SJZmrWMDrKcERSOXWQdMhU9Ig/PYrzyw/ul9jOIyh0N4M0tbC5hodg8dw==}
 
-  fast-srp-hap@2.0.4:
-    resolution: {integrity: sha512-lHRYYaaIbMrhZtsdGTwPN82UbqD9Bv8QfOlKs+Dz6YRnByZifOh93EYmf2iEWFtkOEIqR2IK8cFD0UN5wLIWBQ==}
-    engines: {node: '>=10.17.0'}
+  fast-srp-hap@2.0.5:
+    resolution: {integrity: sha512-fIGwbIqiFGHjrCDd/XfjGg3aQ5CYswAViBw2jig699BUfucVv6pJ9ubET6S/NIeFQ2MgbgD63nBZZcZ3QK9jIQ==}
+    engines: {node: '>=18'}
 
   fast-string-truncated-width@3.0.3:
     resolution: {integrity: sha512-0jjjIEL6+0jag3l2XWWizO64/aZVtpiGE3t0Zgqxv0DPuxiMjvB3M24fCyhZUO4KomJQPj3LTSUnDP3GpdwC0g==}
@@ -676,10 +677,6 @@ packages:
   fs-extra@11.4.1:
     resolution: {integrity: sha512-KYAb4c9BJQI6QqGKthV68OHe0badztdXJWKo0WtBA9IuCFPTKvE5ZdUBglP833aMjhaSPNO4A5j/EkzZtGlKjA==}
     engines: {node: '>=14.14'}
-
-  futoin-hkdf@1.5.3:
-    resolution: {integrity: sha512-SewY5KdMpaoCeh7jachEWFsh1nNlaDjNHZXWqL5IGwtpEYHTgkr2+AMCgNwKWkcc0wpSYrZfR7he4WdmHFtDxQ==}
-    engines: {node: '>=8'}
 
   get-caller-file@2.0.5:
     resolution: {integrity: sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==}
@@ -1275,7 +1272,7 @@ snapshots:
       '@eslint/core': 1.2.1
       levn: 0.4.1
 
-  '@homebridge/ciao@1.4.0':
+  '@homebridge/ciao@1.4.2':
     dependencies:
       debug: 4.4.3
       fast-deep-equal: 3.1.3
@@ -1286,15 +1283,13 @@ snapshots:
 
   '@homebridge/hap-nodejs@file:vendor/hap-nodejs':
     dependencies:
-      '@homebridge/ciao': 1.4.0
+      '@homebridge/ciao': 1.4.2
       '@noble/ciphers': 2.4.0
-      bonjour-hap: 3.11.0
+      bonjour-hap: 3.11.1
       dbus-native: 0.16.3
       debug: 4.4.3
-      fast-srp-hap: 2.0.4
-      futoin-hkdf: 1.5.3
+      fast-srp-hap: 2.0.5
       source-map-support: 0.5.21
-      tslib: 2.9.1
     transitivePeerDependencies:
       - supports-color
 
@@ -1495,7 +1490,7 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 4.8.0
 
-  bonjour-hap@3.11.0:
+  bonjour-hap@3.11.1:
     dependencies:
       dns-packet: 5.6.1
       fast-deep-equal: 3.1.3
@@ -1707,7 +1702,7 @@ snapshots:
 
   fast-levenshtein@2.0.6: {}
 
-  fast-srp-hap@2.0.4: {}
+  fast-srp-hap@2.0.5: {}
 
   fast-string-truncated-width@3.0.3: {}
 
@@ -1757,8 +1752,6 @@ snapshots:
       graceful-fs: 4.2.11
       jsonfile: 6.2.1
       universalify: 2.0.1
-
-  futoin-hkdf@1.5.3: {}
 
   get-caller-file@2.0.5: {}
 

@@ -1,11 +1,11 @@
+import type { AccessoryJsonObject, MacAddress } from '../../types.js';
+import type { HAPConnection, HAPUsername } from '../util/eventedhttp.js';
 import { Buffer } from 'node:buffer';
-import { AccessoryJsonObject, MacAddress } from '../../types.js';
 import { Categories } from '../Accessory.js';
-import { HAPConnection, HAPUsername } from '../util/eventedhttp.js';
 /**
  * @group Model
  */
-export declare const enum PermissionTypes {
+export declare enum PermissionTypes {
     USER = 0,
     ADMIN = 1
 }
@@ -49,7 +49,7 @@ export declare class AccessoryInfo {
     listPairings(): PairingInformation[];
     /**
      * Remove a paired client from memory.
-     * @param connection - the session of the connection initiated the removal of the pairing
+     * @param connection - the session of the connection which initiated the removal of the pairing
      * @param {string} username
      */
     removePairedClient(connection: HAPConnection, username: HAPUsername): void;
@@ -64,7 +64,7 @@ export declare class AccessoryInfo {
     paired: () => boolean;
     /**
      * Checks based on the current accessory configuration if the current configuration number needs to be incremented.
-     * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS) version did grow.
+     * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS version did grow).
      *
      * @param configuration - The current accessory configuration.
      * @param checkFirmwareIncrement
@@ -89,4 +89,3 @@ export declare class AccessoryInfo {
     static remove(username: MacAddress): void;
     static assertValidUsername(username: MacAddress): void;
 }
-//# sourceMappingURL=AccessoryInfo.d.ts.map

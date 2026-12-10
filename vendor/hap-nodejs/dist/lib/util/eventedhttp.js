@@ -7,6 +7,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { getNetAddress } from '@homebridge/ciao/lib/util/domain-formatter.js';
 import createDebug from 'debug';
+import { errorMessage } from './errors.js';
 import * as hapCrypto from './hapCrypto.js';
 import { getOSLoopbackAddressIfAvailable } from './net-utils.js';
 import * as uuid from './uuid.js';
@@ -42,7 +43,6 @@ export class HAPEncryption {
 /**
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var EventedHTTPServerEvent;
 (function (EventedHTTPServerEvent) {
     EventedHTTPServerEvent["LISTENING"] = "listening";
@@ -55,7 +55,7 @@ export var EventedHTTPServerEvent;
  *
  * Implementation
  * --------------
- * In order to implement the "custom HTTP" server required by the HAP protocol (see HAPServer.js) without completely
+ * In order to implement the "custom HTTP" server required by the HAP protocol (see HAPServer.ts) without completely
  * reinventing the wheel, we create both a generic TCP socket server and a standard Node HTTP server.
  * The TCP socket server acts as a proxy, allowing users of this class to transform data (for encryption) as necessary
  * and passing through bytes directly to the HTTP server for processing. This way we get Node to do all
@@ -69,9 +69,9 @@ export var EventedHTTPServerEvent;
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class EventedHTTPServer extends EventEmitter {
-    static CONNECTION_TIMEOUT_LIMIT = 16; // if we have more (or equal) # connections we start the timeout
+    owner;
+    static CONNECTION_TIMEOUT_LIMIT = 16; // if we have more (or equal) connections, we start the timeout
     static MAX_CONNECTION_IDLE_TIME = 60 * 60 * 1000; // 1h
     tcpServer;
     /**
@@ -85,9 +85,47 @@ export class EventedHTTPServer extends EventEmitter {
     connectionsByUsername = new Map();
     connectionIdleTimeout;
     connectionLoggingInterval;
-    constructor() {
+    /**
+     * The port {@link listen} was asked for, to name it when the server fails before it has an address.
+     */
+    requestedPort;
+    /**
+     * @param owner - Names who the server belongs to, like the accessory. It is put in front of an error of the server.
+     */
+    constructor(owner) {
         super();
+        this.owner = owner;
         this.tcpServer = net.createServer();
+        this.tcpServer.on('error', this.onServerError.bind(this));
+    }
+    /**
+     * An error of the server itself, like a port which is in use, ends the process: nothing can serve the accessory without it.
+     * Without a listener Node.js throws the bare error, which names neither the accessory nor the server it came from.
+     * This throws as well, so it reaches the same `uncaughtException` handler, but with a message which says whose server failed.
+     */
+    onServerError(error) {
+        const address = this.tcpServer.address();
+        const port = address?.port ?? this.requestedPort;
+        const owner = this.owner?.();
+        const failure = new Error(`${owner
+            ? `[${owner}] `
+            : ''}The HAP server ${address ? 'failed' : 'could not start'}${port != null
+            ? ` on port ${port}`
+            : ''}: ${error.message}`, { cause: error });
+        // what code looking at the error of a server reads, like `code === 'EADDRINUSE'`
+        for (const key of [
+            'code',
+            'errno',
+            'syscall',
+            'address',
+            'port',
+        ]) {
+            const value = error[key];
+            if (value !== undefined) {
+                Object.assign(failure, { [key]: value });
+            }
+        }
+        throw failure;
     }
     scheduleNextConnectionIdleTimeout() {
         this.connectionIdleTimeout = undefined;
@@ -110,12 +148,14 @@ export class EventedHTTPServer extends EventEmitter {
         // without a connection left to time out, the next connection which reaches the limit starts the timer again
         if (this.connections.size >= EventedHTTPServer.CONNECTION_TIMEOUT_LIMIT && nextTimeout !== Infinity) {
             this.connectionIdleTimeout = setTimeout(this.scheduleNextConnectionIdleTimeout.bind(this), nextTimeout);
+            this.connectionIdleTimeout.unref(); // the server socket keeps the process alive, this check must not
         }
     }
     address() {
         return this.tcpServer.address();
     }
     listen(targetPort, hostname) {
+        this.requestedPort = targetPort;
         this.tcpServer.listen(targetPort, hostname, () => {
             const address = this.tcpServer.address(); // address() is only a string when listening to unix domain sockets
             debug('Server listening on %s:%s', address.family === 'IPv6'
@@ -128,7 +168,7 @@ export class EventedHTTPServer extends EventEmitter {
                 debug('Currently %d hap connections open: %s', this.connections.size, connectionInformation);
             }, 60_000);
             this.connectionLoggingInterval.unref();
-            this.emit("listening" /* EventedHTTPServerEvent.LISTENING */, address.port, address.address);
+            this.emit(EventedHTTPServerEvent.LISTENING, address.port, address.address);
         });
         this.tcpServer.on('connection', this.onConnection.bind(this));
     }
@@ -158,7 +198,7 @@ export class EventedHTTPServer extends EventEmitter {
      * @param iid - The instance id of the updated characteristic.
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
-     * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
+     * @param immediateDelivery - The HAP spec requires some characteristics to be delivered immediately.
      * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     broadcastEvent(aid, iid, value, originator, immediateDelivery) {
@@ -183,17 +223,30 @@ export class EventedHTTPServer extends EventEmitter {
         }
         return iids;
     }
+    /**
+     * Removes the event registrations every connection holds for a characteristic which does not exist anymore.
+     *
+     * @param exists - Tells if the characteristic with the given ids still exists.
+     * @returns the removed registrations, once for every connection that held one.
+     */
+    disableStaleEventNotifications(exists) {
+        const removed = [];
+        for (const connection of this.connections) {
+            removed.push(...connection.disableStaleEventNotifications(exists));
+        }
+        return removed;
+    }
     onConnection(socket) {
         // eslint-disable-next-line ts/no-use-before-define
         const connection = new HAPConnection(this, socket);
-        connection.on("request" /* HAPConnectionEvent.REQUEST */, (request, response) => {
-            this.emit("request" /* EventedHTTPServerEvent.REQUEST */, connection, request, response);
+        connection.on(HAPConnectionEvent.REQUEST, (request, response) => {
+            this.emit(EventedHTTPServerEvent.REQUEST, connection, request, response);
         });
-        connection.on("authenticated" /* HAPConnectionEvent.AUTHENTICATED */, this.handleConnectionAuthenticated.bind(this, connection));
-        connection.on("closed" /* HAPConnectionEvent.CLOSED */, this.handleConnectionClose.bind(this, connection));
+        connection.on(HAPConnectionEvent.AUTHENTICATED, this.handleConnectionAuthenticated.bind(this, connection));
+        connection.on(HAPConnectionEvent.CLOSED, this.handleConnectionClose.bind(this, connection));
         this.connections.add(connection);
         debug('[%s] New connection from client on interface %s (%s)', connection.remoteAddress, connection.networkInterface, connection.localAddress);
-        this.emit("connection-opened" /* EventedHTTPServerEvent.CONNECTION_OPENED */, connection);
+        this.emit(EventedHTTPServerEvent.CONNECTION_OPENED, connection);
         if (this.connections.size >= EventedHTTPServer.CONNECTION_TIMEOUT_LIMIT && !this.connectionIdleTimeout) {
             this.scheduleNextConnectionIdleTimeout();
         }
@@ -208,7 +261,7 @@ export class EventedHTTPServer extends EventEmitter {
         }
     }
     handleConnectionClose(connection) {
-        this.emit("connection-closed" /* EventedHTTPServerEvent.CONNECTION_CLOSED */, connection);
+        this.emit(EventedHTTPServerEvent.CONNECTION_CLOSED, connection);
         this.connections.delete(connection);
         if (connection.username) { // aka connection was authenticated
             const connections = this.connectionsByUsername.get(connection.username);
@@ -227,7 +280,7 @@ export class EventedHTTPServer extends EventEmitter {
      * This method is to be called when a given {@link HAPConnection} performs a request that should result in the disconnection
      * of all other {@link HAPConnection} with the same {@link HAPUsername}.
      *
-     * The initiator MUST be in the middle of a http request were the response was not served yet.
+     * The initiator MUST be in the middle of a http request where the response was not served yet.
      * Otherwise, the initiator connection might reside in a state where it isn't disconnected and can't make any further requests.
      *
      * @param initiator - The connection that requested to disconnect all connections of the same username.
@@ -246,7 +299,6 @@ export class EventedHTTPServer extends EventEmitter {
  * @private
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HAPConnectionState;
 (function (HAPConnectionState) {
     HAPConnectionState[HAPConnectionState["CONNECTING"] = 0] = "CONNECTING";
@@ -261,7 +313,6 @@ export var HAPConnectionState;
 /**
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HAPConnectionEvent;
 (function (HAPConnectionEvent) {
     HAPConnectionEvent["REQUEST"] = "request";
@@ -272,7 +323,6 @@ export var HAPConnectionEvent;
  * Manages a single iOS-initiated HTTP connection during its lifetime.
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class HAPConnection extends EventEmitter {
     /**
      * Delay in milliseconds before queued (non-immediate) characteristic event notifications are coalesced and flushed on
@@ -280,6 +330,11 @@ export class HAPConnection extends EventEmitter {
      * per change; events flagged for immediate delivery bypass this window entirely.
      */
     static EVENT_COALESCING_DELAY = 250;
+    /**
+     * Time in milliseconds after which data received from the controller, which did not turn into a request by then,
+     * no longer holds back event notifications.
+     */
+    static INCOMING_DATA_TIMEOUT = 500;
     /**
      * Local addresses {@link getLocalNetworkInterface} has already warned about. An address can stay unmatchable for
      * good - Node.js leaves out interfaces that are up but have no link, like an unused docker0 bridge - and then
@@ -291,7 +346,7 @@ export class HAPConnection extends EventEmitter {
      */
     server;
     sessionID; // uuid unique to every HAP connection
-    state = 0 /* HAPConnectionState.CONNECTING */;
+    state = HAPConnectionState.CONNECTING;
     localAddress;
     remoteAddress; // cache because it becomes undefined in 'onClientSocketClose'
     remotePort;
@@ -305,14 +360,22 @@ export class HAPConnection extends EventEmitter {
     pendingClientSocketData = Buffer.alloc(0); // data received from client before HTTP proxy is fully setup
     handlingRequest = false; // true while we are composing an HTTP response (so events can wait)
     /**
+     * The number of requests which arrived at the internal http server and were not answered yet.
+     */
+    pendingRequests = 0;
+    /**
+     * Runs out when data arrived which did not turn into a request, see {@link onTCPSocketData}.
+     */
+    incomingDataTimeout;
+    /**
      * Byte offset in the stream read by {@link httpSocket} at which the last finished HTTP response ends.
      * The internal HTTP server hands us a response in chunks of at most 64 KiB, so the first chunk is not the whole response.
      */
     httpResponseEnd;
     username; // username is unique to every user in the home, basically identifies an Apple ID
-    encryption; // created in handlePairVerifyStepOne
+    encryption; // created in handlePairVerifyM1
     srpServer;
-    _pairSetupState; // TODO ensure those two states are always correctly reset?
+    _pairSetupState;
     _pairVerifyState;
     registeredEvents = new Set();
     eventsTimer;
@@ -352,10 +415,13 @@ export class HAPConnection extends EventEmitter {
         this.internalHttpServer.listen(0, this.internalHttpServerAddress = HAPConnection.internalHttpServerListenAddress());
     }
     debugListenerRegistration(event, registration = true, beforeCount = -1) {
+        if (!debugEvents.enabled) {
+            return; // capturing a stack for every listener change is costly, and nobody reads it
+        }
         // eslint-disable-next-line unicorn/error-message -- only here to capture the stack
         const stackTrace = new Error().stack.split('\n')[3];
-        const eventCount = this.listeners(event).length;
-        const tabs1 = event === "authenticated" /* HAPConnectionEvent.AUTHENTICATED */
+        const eventCount = this.listenerCount(event);
+        const tabs1 = event === HAPConnectionEvent.AUTHENTICATED
             ? '\t'
             : '\t\t';
         const tabs2 = !registration
@@ -376,44 +442,44 @@ export class HAPConnection extends EventEmitter {
         return result;
     }
     removeListener(event, listener) {
-        const beforeCount = this.listeners(event).length;
+        const beforeCount = this.listenerCount(event);
         const result = super.removeListener(event, listener);
         this.debugListenerRegistration(event, false, beforeCount);
         return result;
     }
     off(event, listener) {
-        const beforeCount = this.listeners(event).length;
+        const beforeCount = this.listenerCount(event);
         const result = super.off(event, listener);
         this.debugListenerRegistration(event, false, beforeCount);
         return result;
     }
     /**
      * This method is called once the connection has gone through pair-verify.
-     * As any HomeKit controller will initiate a pair-verify after the pair-setup procedure, this method gets
+     * As any HomeKit controller will initiate a pair-verify after the pair-setup procedure, this method is
      * not called on the initial pair-setup.
      *
      * Once this method has been called, the connection is authenticated and encryption is turned on.
      */
     connectionAuthenticated(username) {
-        this.state = 2 /* HAPConnectionState.AUTHENTICATED */;
+        this.state = HAPConnectionState.AUTHENTICATED;
         this.username = username;
-        this.emit("authenticated" /* HAPConnectionEvent.AUTHENTICATED */, username);
+        this.emit(HAPConnectionEvent.AUTHENTICATED, username);
     }
     isAuthenticated() {
-        return this.state === 2 /* HAPConnectionState.AUTHENTICATED */;
+        return this.state === HAPConnectionState.AUTHENTICATED;
     }
     close() {
-        if (this.state >= 4 /* HAPConnectionState.CLOSING */) {
+        if (this.state >= HAPConnectionState.CLOSING) {
             return; // already closed/closing
         }
-        this.state = 4 /* HAPConnectionState.CLOSING */;
+        this.state = HAPConnectionState.CLOSING;
         this.tcpSocket.destroy();
     }
     closeConnectionAsOfUnpair(initiator) {
         if (this === initiator) {
             // the initiator of the unpair request is this connection, meaning it unpaired itself.
             // we still need to send the response packet to the unpair request.
-            this.state = 3 /* HAPConnectionState.TO_BE_TEARED_DOWN */;
+            this.state = HAPConnectionState.TO_BE_TEARED_DOWN;
         }
         else {
             // as HomeKit requires it, destroy any active session which got unpaired
@@ -466,7 +532,7 @@ export class HAPConnection extends EventEmitter {
     }
     handleEventsTimeout() {
         this.eventsTimer = undefined;
-        if (this.state > 2 /* HAPConnectionState.AUTHENTICATED */) {
+        if (this.state > HAPConnectionState.AUTHENTICATED) {
             // connection is closed or about to be closed. no need to send any further events
             return;
         }
@@ -499,8 +565,7 @@ export class HAPConnection extends EventEmitter {
     }
     /**
      * This will create an EVENT/1.0 notification header with the provided event notification.
-     * If currently an HTTP request is in progress the assembled packet will be
-     * added to the pending events list.
+     * It must not be called while an HTTP request is in progress: the events wait in the queue until the response went out.
      *
      * @param notification - The event which should be sent out
      */
@@ -541,6 +606,23 @@ export class HAPConnection extends EventEmitter {
         }
         return iids;
     }
+    /**
+     * Removes the event registrations of this connection for a characteristic which does not exist anymore.
+     *
+     * @param exists - Tells if the characteristic with the given ids still exists.
+     * @returns the removed registrations.
+     */
+    disableStaleEventNotifications(exists) {
+        const removed = [];
+        for (const event of this.registeredEvents) {
+            const [aid, iid] = event.split('.');
+            if (!exists(parseInt(aid, 10), parseInt(iid, 10))) {
+                this.registeredEvents.delete(event);
+                removed.push(event);
+            }
+        }
+        return removed;
+    }
     hasEventNotifications(aid, iid) {
         return this.registeredEvents.has(`${aid}.${iid}`);
     }
@@ -552,7 +634,7 @@ export class HAPConnection extends EventEmitter {
     }
     encrypt(data) {
         // if accessoryToControllerKey is not empty, then encryption is enabled for this connection. However, we'll
-        // need to be careful to ensure that we don't encrypt the last few bytes of the response from handlePairVerifyStepTwo.
+        // need to be careful to ensure that we don't encrypt the last few bytes of the response from handlePairVerifyM3.
         // Since all communication calls are asynchronous, we could easily receive this 'encrypt' event for those bytes.
         // So we want to make sure that we aren't encrypting data until we have *received* some encrypted data from the client first.
         if (this.encryption && this.encryption.accessoryToControllerKey.length > 0 && this.encryption.controllerToAccessoryCount > 0) {
@@ -587,7 +669,7 @@ export class HAPConnection extends EventEmitter {
             //  - clientSocket is connected to the iOS device
             //  - serverSocket is connected to the httpServer
             //  - ready to proxy data!
-            this.state = 1 /* HAPConnectionState.FULLY_SET_UP */;
+            this.state = HAPConnectionState.FULLY_SET_UP;
             debugCon('[%s] Internal HTTP socket connected. HAPConnection now fully set up!', this.remoteAddress);
             // start by flushing any pending buffered data received from the client while we were setting up
             if (this.pendingClientSocketData && this.pendingClientSocketData.length > 0) {
@@ -598,24 +680,44 @@ export class HAPConnection extends EventEmitter {
     }
     /**
      * This event handler is called when we receive data from a HomeKit controller on our tcp socket.
-     * We store the data if the internal http server is not read yet, or forward it to the http server.
+     * We store the data if the internal http server is not ready yet, or forward it to the http server.
      */
     onTCPSocketData(data) {
-        if (this.state > 2 /* HAPConnectionState.AUTHENTICATED */) {
+        if (this.state > HAPConnectionState.AUTHENTICATED) {
             // don't accept data of a connection which is about to be closed or already closed
             return;
         }
-        this.handlingRequest = true; // reverted to false once response was sent out
+        // Events wait from here on, so that none is written between a request and its response. It is reverted once the
+        // response was sent out. Data which never becomes a request (stray bytes, a request which stalls half way) gets
+        // no response though, so the events are let go again when no request came out of it in time.
+        this.handlingRequest = true;
+        if (this.incomingDataTimeout) {
+            clearTimeout(this.incomingDataTimeout);
+        }
+        if (this.pendingRequests === 0) {
+            this.incomingDataTimeout = setTimeout(() => {
+                this.incomingDataTimeout = undefined;
+                // a stalled event loop runs this timer before the poll phase hands the forwarded bytes to the internal
+                // http server, so let that phase run once before deciding that no request came out of them
+                setImmediate(() => {
+                    if (this.incomingDataTimeout === undefined && this.pendingRequests === 0 && this.httpResponseEnd === undefined
+                        && this.state <= HAPConnectionState.AUTHENTICATED) {
+                        this.requestHandlingFinished();
+                    }
+                });
+            }, HAPConnection.INCOMING_DATA_TIMEOUT);
+            this.incomingDataTimeout.unref();
+        }
         this.lastSocketOperation = Date.now();
         try {
             data = this.decrypt(data);
         }
         catch (error) { // decryption and/or verification failed, disconnect the client
-            debugCon('[%s] Error occurred trying to decrypt incoming packet: %s', this.remoteAddress, error.message);
+            debugCon('[%s] Error occurred trying to decrypt incoming packet: %s', this.remoteAddress, errorMessage(error));
             this.close();
             return;
         }
-        if (this.state < 1 /* HAPConnectionState.FULLY_SET_UP */) { // we're not setup yet, so add this data to our intermediate buffer
+        if (this.state < HAPConnectionState.FULLY_SET_UP) { // we're not setup yet, so add this data to our intermediate buffer
             this.pendingClientSocketData = Buffer.concat([this.pendingClientSocketData, data]);
         }
         else {
@@ -641,7 +743,7 @@ export class HAPConnection extends EventEmitter {
     }
     /**
      * This event handler is called when the internal http server receives a request.
-     * Meaning we received data from the HomeKit controller in {@link onTCPSocketData}, which then send the
+     * Meaning we received data from the HomeKit controller in {@link onTCPSocketData}, which then sent the
      * data unencrypted to the internal http server. And now it landed here, fully parsed as a http request.
      */
     handleHttpServerRequest(request, response) {
@@ -651,18 +753,25 @@ export class HAPConnection extends EventEmitter {
             request.socket.destroy();
             return;
         }
-        if (this.state > 2 /* HAPConnectionState.AUTHENTICATED */) {
+        if (this.state > HAPConnectionState.AUTHENTICATED) {
             // don't accept data of a connection which is about to be closed or already closed
             return;
         }
         debugCon('[%s] HTTP request: %s', this.remoteAddress, request.url);
         request.socket.setNoDelay(true);
+        this.handlingRequest = true;
+        this.pendingRequests++;
+        if (this.incomingDataTimeout) {
+            clearTimeout(this.incomingDataTimeout);
+            this.incomingDataTimeout = undefined;
+        }
         response.once('finish', () => {
+            this.pendingRequests--;
             // the response was handed to the server side of the proxy socket: it ends at the bytes written so far
             this.httpResponseEnd = request.socket.bytesWritten;
             this.handleHttpResponseCompleteIfReceived();
         });
-        this.emit("request" /* HAPConnectionEvent.REQUEST */, request, response);
+        this.emit(HAPConnectionEvent.REQUEST, request, response);
     }
     /**
      * This event handler is called by the socket which is connected to our internal http server.
@@ -685,11 +794,20 @@ export class HAPConnection extends EventEmitter {
         }
         this.httpResponseEnd = undefined;
         debugCon('[%s] HTTP Response is finished', this.remoteAddress);
+        if (this.pendingRequests > 0) {
+            return; // another request, sent along with this one, is still waiting for its response
+        }
+        this.requestHandlingFinished();
+    }
+    /**
+     * Called once no request is left to answer: the events which had to wait may be written now.
+     */
+    requestHandlingFinished() {
         this.handlingRequest = false;
-        if (this.state === 3 /* HAPConnectionState.TO_BE_TEARED_DOWN */) {
+        if (this.state === HAPConnectionState.TO_BE_TEARED_DOWN) {
             setTimeout(() => this.close(), 10);
         }
-        else if (this.state < 3 /* HAPConnectionState.TO_BE_TEARED_DOWN */) {
+        else if (this.state < HAPConnectionState.TO_BE_TEARED_DOWN) {
             if (!this.eventsTimer || this.eventsQueuedForImmediateDelivery) {
                 // we deliver events if there is no eventsTimer (meaning it ran out in the meantime)
                 // or when the queue contains events set to be delivered immediately
@@ -705,18 +823,22 @@ export class HAPConnection extends EventEmitter {
         // onTCPSocketClose will be called next
     }
     onTCPSocketClose() {
-        this.state = 5 /* HAPConnectionState.CLOSED */;
+        this.state = HAPConnectionState.CLOSED;
         debugCon('[%s] Client connection closed', this.remoteAddress);
         if (this.timedWriteTimeout) {
             clearTimeout(this.timedWriteTimeout);
             this.timedWriteTimeout = undefined;
             this.timedWritePid = undefined;
         }
+        if (this.incomingDataTimeout) {
+            clearTimeout(this.incomingDataTimeout);
+            this.incomingDataTimeout = undefined;
+        }
         if (this.httpSocket) {
             this.httpSocket.destroy();
         }
         this.internalHttpServer.close();
-        this.emit("closed" /* HAPConnectionEvent.CLOSED */); // sending final closed event
+        this.emit(HAPConnectionEvent.CLOSED); // sending final closed event
         this.removeAllListeners(); // cleanup listeners, we are officially dead now
     }
     onHttpServerError(err) {

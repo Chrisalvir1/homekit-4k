@@ -5,7 +5,7 @@ import * as hapCrypto from '../util/hapCrypto.js';
  * Type Length Value encoding/decoding, used by HAP as a wire format.
  * https://en.wikipedia.org/wiki/Type-length-value
  */
-const EMPTY_TLV_TYPE = 0x00; // and empty tlv with id 0 is usually used as delimiter for tlv lists
+const EMPTY_TLV_TYPE = 0x00; // an empty tlv with id 0 is usually used as delimiter for tlv lists
 /**
  * @group TLV8
  */
@@ -62,6 +62,9 @@ export function encode(type, data, ...args) {
     if (args.length >= 2) {
         // chop off the first two arguments which we already processed, and process the rest recursively
         const [nextType, nextData, ...nextArgs] = args;
+        if (typeof nextType !== 'number') {
+            throw new TypeError(`A TLV type must be a number, got ${typeof nextType}`);
+        }
         const remainingTLVBuffer = encode(nextType, nextData, ...nextArgs);
         // append the remaining encoded arguments directly to the buffer
         encodedTLVBuffers.push(remainingTLVBuffer);
@@ -70,7 +73,7 @@ export function encode(type, data, ...args) {
 }
 /**
  * This method is the legacy way of decoding tlv data.
- * It will not properly decode multiple list of the same id.
+ * It will not properly decode multiple lists of the same id.
  * Should the decoder encounter multiple instances of the same id, it will just concatenate the buffer data.
  *
  * @param buffer - TLV8 data
@@ -178,7 +181,7 @@ export function decodeWithLists(buffer) {
  * This method can be used to parse a TLV8 encoded list that was concatenated.
  *
  * If you are thinking about using this method, try to refactor the code to use {@link decodeWithLists} instead of {@link decode}.
- * The single reason of this method's existence are the shortcomings {@link decode}, as it concatenates multiple tlv8 list entries
+ * The single reason of this method's existence are the shortcomings of {@link decode}, as it concatenates multiple tlv8 list entries
  * into a single Buffer.
  * This method can be used to undo that, by specifying the concatenated buffer and the tlv id of the element that should
  * mark the beginning of a new tlv8 list entry.
@@ -194,8 +197,14 @@ export function decodeList(data, entryStartId) {
     let currentIndex = 0;
     let objects;
     for (; leftLength > 0;) {
+        if (leftLength < 2) {
+            throw new Error('TLV decode failure: incomplete type/length header');
+        }
         const type = data[currentIndex]; // T
         const length = data[currentIndex + 1]; // L
+        if (length > leftLength - 2) {
+            throw new Error(`TLV decode failure: declared length ${length} exceeds remaining buffer ${leftLength - 2}`);
+        }
         const value = data.subarray(currentIndex + 2, currentIndex + 2 + length); // V
         if (type === entryStartId) { // we got the start of a new entry
             if (objects !== undefined) { // save the previous entry
@@ -215,9 +224,10 @@ export function decodeList(data, entryStartId) {
         currentIndex += 2 + length;
         leftLength -= 2 + length;
     }
+    // push last entry
     if (objects !== undefined) {
         objectsList.push(objects);
-    } // push last entry
+    }
     return objectsList;
 }
 /**
@@ -225,7 +235,7 @@ export function decodeList(data, entryStartId) {
  */
 export function readUInt64LE(buffer, offset = 0) {
     const low = buffer.readUInt32LE(offset);
-    // javascript doesn't allow to shift by 32(?), therefore we multiply here
+    // javascript doesn't allow shifting by 32(?), therefore we multiply here
     return buffer.readUInt32LE(offset + 4) * 0x100000000 + low;
 }
 /**
@@ -293,6 +303,7 @@ export function readVariableUIntLE(buffer) {
  * - `UInt8`
  * - `UInt16LE`
  * - `UInt32LE`
+ * - `UInt64LE`
  * @param number
  * @group TLV8
  */

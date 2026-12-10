@@ -1,6 +1,7 @@
 /* global NodeJS */
 import util from 'node:util';
 import createDebug from 'debug';
+import { errorMessage, errorStack } from '../util/errors.js';
 import { HAPStorage } from './HAPStorage.js';
 const debug = createDebug('HAP-NodeJS:ControllerStorage');
 const hksvDebug = createDebug('HAP-NodeJS:HKSV');
@@ -130,11 +131,12 @@ export class ControllerStorage {
      */
     unlinkAccessory(accessory) {
         const storage = accessory.controllerStorage;
-        const index = this.linkedAccessories?.indexOf(storage) ?? -1;
-        if (index === -1) {
+        const linkedAccessories = this.linkedAccessories;
+        const index = linkedAccessories?.indexOf(storage) ?? -1;
+        if (!linkedAccessories || index === -1) {
             return;
         }
-        this.linkedAccessories.splice(index, 1);
+        linkedAccessories.splice(index, 1);
         storage.parent = undefined;
         if (this.initialized) {
             this.enqueueSaveRequest(100);
@@ -207,7 +209,7 @@ export class ControllerStorage {
                 controller.deserialize(controllerData.data);
             }
             catch (error) {
-                console.warn(`Could not initialize controller of type '${controller.controllerId()}' from data stored on disk. Resetting to default: ${error.stack}`);
+                console.warn(`Could not initialize controller of type '${controller.controllerId()}' from data stored on disk. Resetting to default: ${errorStack(error) ?? errorMessage(error)}`);
                 // the reset must be saved, otherwise the unreadable data stays on disk
                 this.restoring = false;
                 controller.handleFactoryReset();
@@ -216,10 +218,16 @@ export class ControllerStorage {
                 this.restoring = wasRestoring;
             }
             controllerData.purgeOnNextLoad = undefined;
+            // State changes are ignored while restoring, so a controller which found its stored data to be of no use any
+            // more (like an adaptive lighting schedule which ran out while the accessory was off) could not have it removed.
+            if (controller.serialize() === undefined && this.controllerData[controller.controllerId()] === controllerData) {
+                delete this.controllerData[controller.controllerId()];
+                this.enqueueSaveRequest(100);
+            }
         }
     }
     /**
-     * Called when this particular Storage object is feed with data loaded from disk.
+     * Called when this particular Storage object is fed with data loaded from disk.
      * This method is only called once.
      *
      * @param data - array of {@link StoredControllerData}. undefined if nothing was stored on disk for this particular storage object
@@ -266,7 +274,12 @@ export class ControllerStorage {
         }
         this.username = username;
         const key = ControllerStorage.persistKey(username);
-        const saved = HAPStorage.storage().getItem(key);
+        const stored = HAPStorage.storage().getItem(key);
+        // The storage hands out the object it keeps in memory. Entries are removed below as they are handed to their
+        // accessories, and that must happen on a copy: otherwise the next load in this process finds nothing.
+        const saved = stored && {
+            accessories: { ...stored.accessories },
+        };
         let ownData;
         if (saved) {
             this.fileCreated = true;
@@ -312,8 +325,9 @@ export class ControllerStorage {
         if (this.linkedAccessories) { // grab data from all linked storage objects
             this.linkedAccessories.forEach(accessory => accessories[accessory.accessoryUUID] = accessory.controllerData);
         }
-        // TODO removed accessories won't ever be deleted?
-        const accessoryData = this.restoredAccessories || {};
+        // A copy: what is written here must not end up in the restored data, or an entry that is cleared later comes back
+        // with every save. The restored data only holds the accessories which were not seen (again) yet.
+        const accessoryData = { ...this.restoredAccessories };
         Object.entries(accessories).forEach(([uuid, controllerData]) => {
             const entries = Object.entries(controllerData);
             if (entries.length > 0) {
@@ -343,6 +357,18 @@ export class ControllerStorage {
             hksvDebug('save remove %s (no controller data left)', key);
             HAPStorage.storage().removeItemSync(key);
             this.fileCreated = false;
+        }
+    }
+    /**
+     * Drops a save which is still queued. Called when the data of the accessory is removed from disk,
+     * as the queued save would write the removed file again.
+     *
+     * @private
+     */
+    cancelQueuedSave() {
+        if (this.queuedSaveTimeout) {
+            clearTimeout(this.queuedSaveTimeout);
+            this.queuedSaveTimeout = this.queuedSaveTime = undefined;
         }
     }
     static persistKey(username) {

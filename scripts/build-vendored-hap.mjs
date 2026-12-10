@@ -247,7 +247,7 @@ export declare function layerDecryptWithProvider(packet: Buffer, encryption: HAP
   if (!controllerText.includes('SecureVideoController.js')) throw new Error('SecureVideoController export is missing');
 }
 
-if (manifest.version.startsWith('2.3.0-homekit4k.')) await prepare230();
+if (/^2\.3\.\d+-homekit4k\./u.test(manifest.version)) await prepare230();
 else if (manifest.version.startsWith('2.2.3-homekit4k.')) await prepareLegacy223();
 else throw new Error(`Unsupported vendored HAP version ${manifest.version}`);
 
@@ -334,7 +334,7 @@ try {
 // the installed package used by TypeScript/runtime checks byte-aligned with the
 // generated vendor runtime. This is build-output synchronization only; no HAP
 // storage, accessory identity or Camera.UI state is touched.
-if (manifest.version.startsWith('2.3.0-homekit4k.')) {
+if (/^2\.3\.\d+-homekit4k\./u.test(manifest.version)) {
   await rm(join(installedHapRoot, 'dist'), { recursive: true, force: true });
   await cp(join(packageRoot, 'dist'), join(installedHapRoot, 'dist'), { recursive: true });
   await emitCommonJsTestMirror(join(installedHapRoot, 'dist'), join(installedHapRoot, '.compat-cjs'));
@@ -379,6 +379,6 @@ async function copyDependencies(sourceRoot, destinationRoot) {
 }
 await copyDependencies(installedHapRoot, bundlePackageRoot);
 console.log('Prepared pinned HAP compatibility runtime:', JSON.stringify({
-  upstream: manifest.version.startsWith('2.3.0-') ? 'homebridge/HAP-NodeJS@2.3.0 + HomeKit4K Secure Video overlay' : 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
+  upstream: /^2\.3\.\d+-/u.test(manifest.version) ? `homebridge/HAP-NodeJS@${manifest.version.split('-')[0]} + HomeKit4K Secure Video overlay` : 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
   runtimePackage: manifest.version,
 }));

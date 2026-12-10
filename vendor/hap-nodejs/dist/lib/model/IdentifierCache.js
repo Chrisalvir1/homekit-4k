@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import util from 'node:util';
 import { HAPStorage } from './HAPStorage.js';
 /**
@@ -14,7 +13,8 @@ export class IdentifierCache {
     username;
     _cache = {}; // cache[key:string] = id:number
     _usedCache = null; // for usage tracking and expiring old keys
-    _savedCacheHash = ''; // for checking if new cache need to be saved
+    // true when the cache differs from the saved file, so save() does not have to compare the whole cache on every call
+    dirty = true;
     constructor(username) {
         this.username = username;
     }
@@ -22,8 +22,19 @@ export class IdentifierCache {
         this._usedCache = {};
     }
     stopTrackingUsageAndExpireUnused() {
+        // The counter for the next accessory id is only touched when an id is handed out, so a pass without any bridged
+        // accessory would expire it, and an id HomeKit knows for a removed accessory would be given to a new one.
+        if (this._usedCache && this._cache['|nextAID'] !== undefined) {
+            this._usedCache['|nextAID'] = this._cache['|nextAID'];
+        }
         // simply rotate in the new cache that was built during our normal getXYZ() calls.
-        this._cache = this._usedCache || this._cache;
+        if (this._usedCache) {
+            // the new cache only holds keys of the old one, so a different number of keys means some of them expired
+            if (Object.keys(this._usedCache).length !== Object.keys(this._cache).length) {
+                this.dirty = true;
+            }
+            this._cache = this._usedCache;
+        }
         this._usedCache = null;
     }
     getCache(key) {
@@ -35,6 +46,9 @@ export class IdentifierCache {
         return value;
     }
     setCache(key, value) {
+        if (this._cache[key] !== value) {
+            this.dirty = true;
+        }
         this._cache[key] = value;
         // track this cache item if needed
         if (this._usedCache) {
@@ -71,15 +85,15 @@ export class IdentifierCache {
         return nextIID;
     }
     save() {
-        const newCacheHash = crypto.createHash('sha1').update(JSON.stringify(this._cache)).digest('hex'); // calculate hash of new cache
-        if (newCacheHash !== this._savedCacheHash) { // check if cache need to be saved and proceed accordingly
-            const saved = {
-                cache: this._cache,
-            };
-            const key = IdentifierCache.persistKey(this.username);
-            HAPStorage.storage().setItemSync(key, saved);
-            this._savedCacheHash = newCacheHash; // update hash of saved cache for future use
+        if (!this.dirty) {
+            return; // called on every pass over the accessories, which rarely changes an id
         }
+        const saved = {
+            cache: this._cache,
+        };
+        const key = IdentifierCache.persistKey(this.username);
+        HAPStorage.storage().setItemSync(key, saved);
+        this.dirty = false;
     }
     /**
      * Persisting to File System
@@ -94,8 +108,7 @@ export class IdentifierCache {
         if (saved) {
             const info = new IdentifierCache(username);
             info._cache = saved.cache;
-            // calculate hash of the saved hash to decide in future if saving of new cache is needed
-            info._savedCacheHash = crypto.createHash('sha1').update(JSON.stringify(info._cache)).digest('hex');
+            info.dirty = false; // the cache is what the file holds
             return info;
         }
         else {

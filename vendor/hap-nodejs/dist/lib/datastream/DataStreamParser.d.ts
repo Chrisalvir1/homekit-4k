@@ -51,7 +51,7 @@ export declare class UUID extends ValueWrapper<string> {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum DataFormatTags {
+export declare enum DataFormatTags {
     INVALID = 0,
     TRUE = 1,
     FALSE = 2,
@@ -61,7 +61,7 @@ export declare const enum DataFormatTags {
     DATE = 6,
     INTEGER_MINUS_ONE = 7,
     INTEGER_RANGE_START_0 = 8,
-    INTEGER_RANGE_STOP_39 = 46,
+    INTEGER_RANGE_STOP_39 = 47,
     INT8 = 48,
     INT16LE = 49,
     INT32LE = 50,
@@ -95,8 +95,28 @@ export declare const enum DataFormatTags {
  * @group HomeKit Data Streams (HDS)
  */
 export declare class DataStreamParser {
-    static decode(buffer: DataStreamReader): any;
-    static encode(data: any, buffer: DataStreamWriter): void;
+    /**
+     * How many arrays and dictionaries may be nested into each other. A real message is only a few levels deep,
+     * while a message made of nothing but array tags would otherwise use up the call stack.
+     */
+    private static readonly MAX_NESTING_DEPTH;
+    static decode(buffer: DataStreamReader): unknown;
+    /**
+     * Decodes the next value, which must not be a terminator.
+     * @param buffer - The reader to take the value from.
+     * @param depth - The number of arrays and dictionaries around this value.
+     */
+    private static decodeValue;
+    /**
+     * Decodes the next value. Unlike {@link decodeValue} it returns the terminator marker for a terminator tag.
+     */
+    private static decodeNext;
+    /**
+     * Stores a decoded entry as an own property of the dictionary.
+     * A key is a string on the wire, as the writer only writes strings; anything else is named by its string form.
+     */
+    private static setDictionaryEntry;
+    static encode(data: unknown, buffer: DataStreamWriter): void;
 }
 /**
  * @group HomeKit Data Streams (HDS)
@@ -107,7 +127,7 @@ export declare class DataStreamReader {
     private trackedCompressedData;
     constructor(data: Buffer);
     finished(): void;
-    decompressData(index: number): any;
+    decompressData(index: number): unknown;
     /**
      * Remembers a decoded value, so a later back-reference tag (`0xA0 + index`) can point to it.
      *
@@ -187,15 +207,12 @@ export declare class DataStreamWriter {
     private writeUTF8_Length16LE;
     private writeUTF8_Length32LE;
     private writeUTF8_Length64LE;
-    private writeUTF8_NULL_terminated;
     writeData(data: Buffer): void;
     private _writeData;
     private writeData_Length8;
     private writeData_Length16LE;
     private writeData_Length32LE;
     private writeData_Length64LE;
-    private writeData_terminated;
     writeSecondsSince2001_01_01(seconds: SecondsSince2001): void;
     writeUUID(uuid_string: string): void;
 }
-//# sourceMappingURL=DataStreamParser.d.ts.map

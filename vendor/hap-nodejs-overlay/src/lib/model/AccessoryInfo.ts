@@ -1,3 +1,6 @@
+import type { AccessoryJsonObject, CharacteristicJsonObject, MacAddress, ServiceJsonObject } from '../../types.js'
+import type { HAPConnection, HAPUsername } from '../util/eventedhttp.js'
+
 import assert from 'node:assert'
 import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
@@ -6,25 +9,25 @@ import util from 'node:util'
 
 import createDebug from 'debug'
 
-import { AccessoryJsonObject, CharacteristicJsonObject, MacAddress, ServiceJsonObject } from '../../types.js'
 import { Categories } from '../Accessory.js'
-import { EventedHTTPServer, HAPConnection, HAPUsername } from '../util/eventedhttp.js'
+import { EventedHTTPServer } from '../util/eventedhttp.js'
 import { generateEd25519KeyPair } from '../util/hapCrypto.js'
 import { HAPStorage } from './HAPStorage.js'
 
 const debug = createDebug('HAP-NodeJS:AccessoryInfo')
 
+let libraryVersion: string | undefined
+
 function getVersion(): string {
-  const packageJson = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf-8'))
-  const { version } = packageJson
-  return version
+  // the version cannot change while the process runs, so the file is read only once
+  libraryVersion ??= JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf-8')).version as string
+  return libraryVersion
 }
 
 /**
  * @group Model
  */
-// eslint-disable-next-line no-restricted-syntax
-export const enum PermissionTypes {
+export enum PermissionTypes {
   // noinspection JSUnusedGlobalSymbols
   USER = 0x00,
   ADMIN = 0x01, // admins are the only ones who can add/remove/list pairings (additionally some characteristics are restricted)
@@ -37,6 +40,23 @@ export interface PairingInformation {
   username: HAPUsername
   publicKey: Buffer
   permission: PermissionTypes
+}
+
+/**
+ * The shape in which an {@link AccessoryInfo} is persisted to disk.
+ */
+interface SavedAccessoryInfo {
+  displayName: string
+  category: Categories
+  pincode: string
+  signSk: string // hex
+  signPk: string // hex
+  pairedClients: Record<HAPUsername, string> // public key as hex, indexed by the username of the client
+  pairedClientsPermission: Record<HAPUsername, PermissionTypes>
+  configVersion: number
+  configHash: string
+  setupID: string
+  lastFirmwareVersion: string
 }
 
 /**
@@ -83,6 +103,10 @@ export class AccessoryInfo {
    * @param {PermissionTypes} permission
    */
   public addPairedClient(username: HAPUsername, publicKey: Buffer, permission: PermissionTypes): void {
+    if (this.pairedClients[username]?.permission === PermissionTypes.ADMIN) {
+      this.pairedAdminClients-- // paired as admin already: it must not be counted a second time below
+    }
+
     this.pairedClients[username] = {
       username,
       publicKey,
@@ -121,7 +145,7 @@ export class AccessoryInfo {
 
   /**
    * Remove a paired client from memory.
-   * @param connection - the session of the connection initiated the removal of the pairing
+   * @param connection - the session of the connection which initiated the removal of the pairing
    * @param {string} username
    */
   public removePairedClient(connection: HAPConnection, username: HAPUsername): void {
@@ -176,7 +200,7 @@ export class AccessoryInfo {
 
   /**
    * Checks based on the current accessory configuration if the current configuration number needs to be incremented.
-   * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS) version did grow.
+   * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS version did grow).
    *
    * @param configuration - The current accessory configuration.
    * @param checkFirmwareIncrement
@@ -277,7 +301,7 @@ export class AccessoryInfo {
   }
 
   save(): void {
-    const saved = {
+    const saved: SavedAccessoryInfo = {
       displayName: this.displayName,
       category: this.category,
       pincode: this.pincode,
@@ -295,9 +319,7 @@ export class AccessoryInfo {
     }
 
     for (const [username, pairingInformation] of Object.entries(this.pairedClients)) {
-      // @ts-expect-error: missing typing, object instead of Record
       saved.pairedClients[username] = pairingInformation.publicKey.toString('hex')
-      // @ts-expect-error: missing typing, object instead of Record
       saved.pairedClientsPermission[username] = pairingInformation.permission
     }
 
@@ -330,7 +352,8 @@ export class AccessoryInfo {
     AccessoryInfo.assertValidUsername(username)
 
     const key = AccessoryInfo.persistKey(username)
-    const saved = HAPStorage.storage().getItem(key)
+    // a file written by an older version, or one edited by hand, may lack any of the fields
+    const saved: Partial<SavedAccessoryInfo> | undefined = HAPStorage.storage().getItem(key)
 
     if (saved) {
       const info = new AccessoryInfo(username)
@@ -341,8 +364,9 @@ export class AccessoryInfo {
       info.signPk = Buffer.from(saved.signPk || '', 'hex')
 
       info.pairedClients = {}
-      for (const username of Object.keys(saved.pairedClients || {})) {
-        const publicKey = saved.pairedClients[username]
+      const savedPairedClients = saved.pairedClients || {}
+      for (const username of Object.keys(savedPairedClients)) {
+        const publicKey = savedPairedClients[username]
         let permission = saved.pairedClientsPermission ? saved.pairedClientsPermission[username] : undefined
         if (permission === undefined) {
           permission = PermissionTypes.ADMIN

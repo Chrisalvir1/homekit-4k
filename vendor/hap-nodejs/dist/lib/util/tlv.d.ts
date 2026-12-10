@@ -6,10 +6,10 @@ export type TLVEncodable = Buffer | number | string;
 /**
  * @group TLV8
  */
-export declare function encode(type: number, data: TLVEncodable | TLVEncodable[], ...args: any[]): Buffer;
+export declare function encode(type: number, data: TLVEncodable | TLVEncodable[], ...args: (number | TLVEncodable | TLVEncodable[])[]): Buffer;
 /**
  * This method is the legacy way of decoding tlv data.
- * It will not properly decode multiple list of the same id.
+ * It will not properly decode multiple lists of the same id.
  * Should the decoder encounter multiple instances of the same id, it will just concatenate the buffer data.
  *
  * @param buffer - TLV8 data
@@ -33,7 +33,7 @@ export declare function decodeWithLists(buffer: Buffer): Record<number, Buffer |
  * This method can be used to parse a TLV8 encoded list that was concatenated.
  *
  * If you are thinking about using this method, try to refactor the code to use {@link decodeWithLists} instead of {@link decode}.
- * The single reason of this method's existence are the shortcomings {@link decode}, as it concatenates multiple tlv8 list entries
+ * The single reason of this method's existence are the shortcomings of {@link decode}, as it concatenates multiple tlv8 list entries
  * into a single Buffer.
  * This method can be used to undo that, by specifying the concatenated buffer and the tlv id of the element that should
  * mark the beginning of a new tlv8 list entry.
@@ -84,8 +84,8 @@ export declare function readVariableUIntLE(buffer: Buffer): number;
  * - `UInt8`
  * - `UInt16LE`
  * - `UInt32LE`
+ * - `UInt64LE`
  * @param number
  * @group TLV8
  */
 export declare function writeVariableUIntLE(number: number): Buffer;
-//# sourceMappingURL=tlv.d.ts.map

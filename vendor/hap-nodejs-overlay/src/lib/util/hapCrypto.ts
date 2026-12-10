@@ -1,3 +1,5 @@
+import type { HAPEncryption } from './eventedhttp.js'
+
 /* global NodeJS */
 import assert from 'node:assert'
 import { Buffer } from 'node:buffer'
@@ -5,9 +7,6 @@ import crypto from 'node:crypto'
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js'
 import process from 'node:process'
 
-import hkdf from 'futoin-hkdf'
-
-import { HAPEncryption } from './eventedhttp.js'
 
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex')
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex')
@@ -127,7 +126,7 @@ export function ed25519Verify(message: Uint8Array, signature: Uint8Array, public
   }
   try {
     return crypto.verify(null, message, publicKeyObject(ED25519_SPKI_PREFIX, publicKey), signature)
-  } catch (error) {
+  } catch {
     return false
   }
 }
@@ -136,7 +135,7 @@ export function ed25519Verify(message: Uint8Array, signature: Uint8Array, public
  * @group Cryptography
  */
 export function HKDF(hashAlg: string, salt: Buffer, ikm: Buffer, info: Buffer, size: number): Buffer {
-  return hkdf(ikm, size, { hash: hashAlg, salt, info })
+  return Buffer.from(crypto.hkdfSync(hashAlg, ikm, salt, info, size))
 }
 
 const MAX_UINT32 = 0x00000000FFFFFFFF

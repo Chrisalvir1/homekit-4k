@@ -1,12 +1,12 @@
 # HomeKit 4K HAP compatibility package
 
-HomeKit 4K uses **official `@homebridge/hap-nodejs@2.3.0` as its runtime base**.
-The vendored package is identified as `2.3.0-homekit4k.1` so diagnostics can
+HomeKit 4K uses **official `@homebridge/hap-nodejs@2.3.1` as its runtime base**.
+The vendored package is identified as `2.3.1-homekit4k.1` so diagnostics can
 distinguish the upstream release from the HomeKit 4K compatibility layer.
 
 The runtime is rebuilt deterministically by
 `scripts/rebase-hap-nodejs-230.mjs` and `scripts/build-vendored-hap.mjs`.
-The official 2.3.0 npm package supplies the complete ESM distribution and all
+The official 2.3.1 npm package supplies the complete ESM distribution and all
 upstream fixes. HomeKit 4K then applies only the compatibility extensions that
 are not present upstream.
 

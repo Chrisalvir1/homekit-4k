@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { Characteristic } from '../Characteristic.js';
 import { Service } from '../Service.js';
 import * as tlv from '../util/tlv.js';
-// eslint-disable-next-line no-restricted-syntax
 var AccessControlTypes;
 (function (AccessControlTypes) {
     AccessControlTypes[AccessControlTypes["PASSWORD"] = 1] = "PASSWORD";
@@ -15,20 +14,19 @@ var AccessControlTypes;
  *
  * @group Television
  */
-// eslint-disable-next-line no-restricted-syntax
 export var AccessLevel;
 (function (AccessLevel) {
     // noinspection JSUnusedGlobalSymbols
     /**
-     * This access level is set when the users selects "Anyone" or "Anyone On The Same Network"
+     * This access level is set when the user selects "Anyone" or "Anyone On The Same Network"
      * in the Access Control settings.
      */
     AccessLevel[AccessLevel["ANYONE"] = 0] = "ANYONE";
     /**
-     * This access level is set when the users selects "Only People Sharing this Home" in the
+     * This access level is set when the user selects "Only People Sharing this Home" in the
      * Access Control settings.
      * On this level password setting is ignored.
-     * Requests to the HAPServer can only come from Home members anyways, so there is no real use to it.
+     * Requests to the HAPServer can only come from Home members anyway, so there is no real use to it.
      * This is pretty much only used for the AirPlay 2 protocol.
      */
     AccessLevel[AccessLevel["HOME_MEMBERS_ONLY"] = 1] = "HOME_MEMBERS_ONLY";
@@ -38,7 +36,6 @@ export var AccessLevel;
 /**
  * @group Television
  */
-// eslint-disable-next-line no-restricted-syntax
 export var AccessControlEvent;
 (function (AccessControlEvent) {
     AccessControlEvent["ACCESS_LEVEL_UPDATED"] = "update-control-level";
@@ -47,7 +44,6 @@ export var AccessControlEvent;
 /**
  * @group Television
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class AccessControlManagement extends EventEmitter {
     accessControlService;
     /**
@@ -55,7 +51,7 @@ export class AccessControlManagement extends EventEmitter {
      */
     accessLevel = 0;
     passwordRequired = false;
-    password; // undefined if passwordRequired = false
+    password; // kept when passwordRequired = false, but getPassword() does not return it then
     constructor(password, service) {
         super();
         this.accessControlService = service || new Service.AccessControl();
@@ -81,7 +77,7 @@ export class AccessControlManagement extends EventEmitter {
     }
     /**
      * This destroys the AccessControlManagement.
-     * It unregisters all GET or SET handler it has associated with the given AccessControl service.
+     * It unregisters all GET or SET handlers it has associated with the given AccessControl service.
      * It removes all event handlers which were registered to this object.
      */
     destroy() {
@@ -94,25 +90,23 @@ export class AccessControlManagement extends EventEmitter {
     handleAccessLevelChange(value) {
         this.accessLevel = value;
         setTimeout(() => {
-            this.emit("update-control-level" /* AccessControlEvent.ACCESS_LEVEL_UPDATED */, this.accessLevel);
+            // the value of this write, not the state at the time the timer fires: another write may have followed by then
+            this.emit(AccessControlEvent.ACCESS_LEVEL_UPDATED, value);
         }, 0).unref();
     }
     handlePasswordChange(value) {
         const data = Buffer.from(value, 'base64');
         const objects = tlv.decode(data);
-        if (objects[1 /* AccessControlTypes.PASSWORD */]) {
-            this.password = objects[1 /* AccessControlTypes.PASSWORD */].toString('utf8');
-        }
-        else {
-            this.password = undefined;
-        }
-        this.passwordRequired = !!objects[2 /* AccessControlTypes.PASSWORD_REQUIRED */][0];
+        const password = objects[AccessControlTypes.PASSWORD]?.toString('utf8');
+        const passwordRequired = !!objects[AccessControlTypes.PASSWORD_REQUIRED][0];
+        this.password = password;
+        this.passwordRequired = passwordRequired;
         setTimeout(() => {
-            this.emit("update-password" /* AccessControlEvent.PASSWORD_SETTING_UPDATED */, this.password, this.passwordRequired);
+            // the values of this write, not the state at the time the timer fires: another write may have followed by then
+            this.emit(AccessControlEvent.PASSWORD_SETTING_UPDATED, password, passwordRequired);
         }, 0).unref();
     }
     setupServiceHandlers(enabledPasswordCharacteristics) {
-        // perms: [Perms.NOTIFY, Perms.PAIRED_READ, Perms.PAIRED_WRITE],
         this.accessControlService.getCharacteristic(Characteristic.AccessControlLevel)
             .onSet(value => this.handleAccessLevelChange(value))
             .updateValue(0);

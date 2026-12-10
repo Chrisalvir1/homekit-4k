@@ -1,18 +1,18 @@
+import type { AccessoriesResponse, CharacteristicsReadRequest, CharacteristicsReadResponse, CharacteristicsWriteRequest, CharacteristicsWriteResponse, CharacteristicValue, Nullable, ResourceRequest, VoidCallback } from '../types.js';
+import type { AccessoryInfo, PairingInformation, PermissionTypes } from './model/AccessoryInfo.js';
+import type { HAPConnection, HAPUsername } from './util/eventedhttp.js';
 import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
-import { AccessoriesResponse, CharacteristicsReadRequest, CharacteristicsReadResponse, CharacteristicsWriteRequest, CharacteristicsWriteResponse, CharacteristicValue, Nullable, ResourceRequest, VoidCallback } from '../types.js';
-import { AccessoryInfo, PairingInformation, PermissionTypes } from './model/AccessoryInfo.js';
-import { HAPConnection, HAPUsername } from './util/eventedhttp.js';
 /**
  * TLV error codes for the `TLVValues.ERROR_CODE` field.
  *
  * @group HAP Accessory Server
  */
-export declare const enum TLVErrorCode {
+export declare enum TLVErrorCode {
     UNKNOWN = 1,
     INVALID_REQUEST = 2,
     AUTHENTICATION = 2,// setup code or signature verification failed
-    BACKOFF = 3,// // client must look at retry delay tlv item
+    BACKOFF = 3,// client must look at retry delay tlv item
     MAX_PEERS = 4,// server cannot accept any more pairings
     MAX_TRIES = 5,// server reached maximum number of authentication attempts
     UNAVAILABLE = 6,// server pairing method is unavailable
@@ -82,7 +82,7 @@ export declare enum HAPStatus {
  */
 export declare function IsKnownHAPStatusError(status: HAPStatus): boolean;
 /**
- * Those status codes are the one listed as appropriate for the HAP spec!
+ * Those status codes are the ones listed as appropriate for the HAP spec!
  *
  * When the response is a client error 4xx or server error 5xx, the response
  * must include a status {@link HAPStatus} property.
@@ -91,13 +91,13 @@ export declare function IsKnownHAPStatusError(status: HAPStatus): boolean;
  *
  * @group HAP Accessory Server
  */
-export declare const enum HAPHTTPCode {
+export declare enum HAPHTTPCode {
     OK = 200,
     NO_CONTENT = 204,
     MULTI_STATUS = 207,
     BAD_REQUEST = 400,// e.g. malformed request
     NOT_FOUND = 404,
-    UNPROCESSABLE_ENTITY = 422,// for well-formed requests tha contain invalid http parameters (semantics are wrong and not syntax)
+    UNPROCESSABLE_ENTITY = 422,// for well-formed requests that contain invalid http parameters (semantics are wrong and not syntax)
     INTERNAL_SERVER_ERROR = 500,
     SERVICE_UNAVAILABLE = 503
 }
@@ -107,7 +107,7 @@ export declare const enum HAPHTTPCode {
  *
  * @group HAP Accessory Server
  */
-export declare const enum HAPPairingHTTPCode {
+export declare enum HAPPairingHTTPCode {
     OK = 200,
     BAD_REQUEST = 400,// e.g. bad tlv, state errors, etc
     METHOD_NOT_ALLOWED = 405,
@@ -165,7 +165,7 @@ export type ResourceRequestCallback = (error: HAPHttpError | undefined, resource
 /**
  * @group HAP Accessory Server
  */
-export declare const enum HAPServerEventTypes {
+export declare enum HAPServerEventTypes {
     /**
      * Emitted when the server is fully set up and ready to receive connections.
      */
@@ -280,14 +280,21 @@ export declare class HAPServer extends EventEmitter {
      */
     disableEventNotificationsForAccessory(aid: number): number[];
     /**
-     * Send an even notification for given characteristic and changed value to all connected clients.
+     * Removes the event registrations every connected client holds for a characteristic which does not exist anymore.
+     *
+     * @param exists - Tells if the characteristic with the given ids still exists.
+     * @returns the removed registrations as `<aid>.<iid>`, once for every connection that held one.
+     */
+    disableStaleEventNotifications(exists: (aid: number, iid: number) => boolean): string[];
+    /**
+     * Send an event notification for the given characteristic and changed value to all connected clients.
      * If `originator` is specified, the given {@link HAPConnection} will be excluded from the broadcast.
      *
      * @param aid - The accessory id of the updated characteristic.
      * @param iid - The instance id of the updated characteristic.
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
-     * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
+     * @param immediateDelivery - The HAP spec requires some characteristics to be delivered immediately.
      * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     sendEventNotifications(aid: number, iid: number, value: Nullable<CharacteristicValue>, originator?: HAPConnection, immediateDelivery?: boolean): void;
@@ -300,6 +307,11 @@ export declare class HAPServer extends EventEmitter {
      */
     private handleIdentifyRequest;
     private handlePairSetup;
+    /**
+     * Ends a pair-setup on the connection, whether it worked or not. The SRP session holds the verifier of the setup
+     * code and the shared key, so it is dropped here rather than kept for as long as the connection stays open.
+     */
+    private static endPairSetup;
     private handlePairSetupM1;
     private handlePairSetupM3;
     private handlePairSetupM5;
@@ -314,4 +326,3 @@ export declare class HAPServer extends EventEmitter {
     private handlePrepareWrite;
     private handleResource;
 }
-//# sourceMappingURL=HAPServer.d.ts.map

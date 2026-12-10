@@ -1,9 +1,10 @@
+import type { SrpServer } from 'fast-srp-hap';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { AddressInfo, Socket } from 'node:net';
+import type { PairingStates } from '../../internal-types.js';
+import type { CharacteristicValue, Nullable, SessionIdentifier } from '../../types.js';
 import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
-import { IncomingMessage, ServerResponse } from 'node:http';
-import { AddressInfo, Socket } from 'node:net';
-import { SrpServer } from 'fast-srp-hap';
-import { CharacteristicValue, Nullable, SessionIdentifier } from '../../types.js';
 /**
  * @group HAP Accessory Server
  */
@@ -33,7 +34,7 @@ export declare class HAPEncryption {
 /**
  * @group HAP Accessory Server
  */
-export declare const enum EventedHTTPServerEvent {
+export declare enum EventedHTTPServerEvent {
     LISTENING = "listening",
     CONNECTION_OPENED = "connection-opened",
     REQUEST = "request",
@@ -54,7 +55,7 @@ export declare interface EventedHTTPServer {
  *
  * Implementation
  * --------------
- * In order to implement the "custom HTTP" server required by the HAP protocol (see HAPServer.js) without completely
+ * In order to implement the "custom HTTP" server required by the HAP protocol (see HAPServer.ts) without completely
  * reinventing the wheel, we create both a generic TCP socket server and a standard Node HTTP server.
  * The TCP socket server acts as a proxy, allowing users of this class to transform data (for encryption) as necessary
  * and passing through bytes directly to the HTTP server for processing. This way we get Node to do all
@@ -69,6 +70,7 @@ export declare interface EventedHTTPServer {
  * @group HAP Accessory Server
  */
 export declare class EventedHTTPServer extends EventEmitter {
+    private readonly owner?;
     private static readonly CONNECTION_TIMEOUT_LIMIT;
     private static readonly MAX_CONNECTION_IDLE_TIME;
     private readonly tcpServer;
@@ -83,7 +85,20 @@ export declare class EventedHTTPServer extends EventEmitter {
     private readonly connectionsByUsername;
     private connectionIdleTimeout?;
     private connectionLoggingInterval?;
-    constructor();
+    /**
+     * The port {@link listen} was asked for, to name it when the server fails before it has an address.
+     */
+    private requestedPort?;
+    /**
+     * @param owner - Names who the server belongs to, like the accessory. It is put in front of an error of the server.
+     */
+    constructor(owner?: (() => string) | undefined);
+    /**
+     * An error of the server itself, like a port which is in use, ends the process: nothing can serve the accessory without it.
+     * Without a listener Node.js throws the bare error, which names neither the accessory nor the server it came from.
+     * This throws as well, so it reaches the same `uncaughtException` handler, but with a message which says whose server failed.
+     */
+    private onServerError;
     private scheduleNextConnectionIdleTimeout;
     address(): AddressInfo;
     listen(targetPort: number, hostname?: string): void;
@@ -97,7 +112,7 @@ export declare class EventedHTTPServer extends EventEmitter {
      * @param iid - The instance id of the updated characteristic.
      * @param value - The newly set value of the characteristic.
      * @param originator - If specified, the connection will not get an event message.
-     * @param immediateDelivery - The HAP spec requires some characteristics to be delivery immediately.
+     * @param immediateDelivery - The HAP spec requires some characteristics to be delivered immediately.
      * Namely, for the {@link Characteristic.ButtonEvent} and the {@link Characteristic.ProgrammableSwitchEvent} characteristics.
      */
     broadcastEvent(aid: number, iid: number, value: Nullable<CharacteristicValue>, originator?: HAPConnection, immediateDelivery?: boolean): void;
@@ -108,6 +123,13 @@ export declare class EventedHTTPServer extends EventEmitter {
      * @returns the instance ids of the removed registrations, once for every connection that held one.
      */
     disableEventNotificationsForAccessory(aid: number): number[];
+    /**
+     * Removes the event registrations every connection holds for a characteristic which does not exist anymore.
+     *
+     * @param exists - Tells if the characteristic with the given ids still exists.
+     * @returns the removed registrations, once for every connection that held one.
+     */
+    disableStaleEventNotifications(exists: (aid: number, iid: number) => boolean): EventName[];
     private onConnection;
     private handleConnectionAuthenticated;
     private handleConnectionClose;
@@ -115,7 +137,7 @@ export declare class EventedHTTPServer extends EventEmitter {
      * This method is to be called when a given {@link HAPConnection} performs a request that should result in the disconnection
      * of all other {@link HAPConnection} with the same {@link HAPUsername}.
      *
-     * The initiator MUST be in the middle of a http request were the response was not served yet.
+     * The initiator MUST be in the middle of a http request where the response was not served yet.
      * Otherwise, the initiator connection might reside in a state where it isn't disconnected and can't make any further requests.
      *
      * @param initiator - The connection that requested to disconnect all connections of the same username.
@@ -127,7 +149,7 @@ export declare class EventedHTTPServer extends EventEmitter {
  * @private
  * @group HAP Accessory Server
  */
-export declare const enum HAPConnectionState {
+export declare enum HAPConnectionState {
     CONNECTING = 0,// initial state, setup is going on
     FULLY_SET_UP = 1,// internal http server is running and connection is established
     AUTHENTICATED = 2,// encryption is set up
@@ -138,7 +160,7 @@ export declare const enum HAPConnectionState {
 /**
  * @group HAP Accessory Server
  */
-export declare const enum HAPConnectionEvent {
+export declare enum HAPConnectionEvent {
     REQUEST = "request",
     AUTHENTICATED = "authenticated",
     CLOSED = "closed"
@@ -162,6 +184,11 @@ export declare class HAPConnection extends EventEmitter {
      * per change; events flagged for immediate delivery bypass this window entirely.
      */
     static readonly EVENT_COALESCING_DELAY = 250;
+    /**
+     * Time in milliseconds after which data received from the controller, which did not turn into a request by then,
+     * no longer holds back event notifications.
+     */
+    static readonly INCOMING_DATA_TIMEOUT = 500;
     /**
      * Local addresses {@link getLocalNetworkInterface} has already warned about. An address can stay unmatchable for
      * good - Node.js leaves out interfaces that are up but have no link, like an unused docker0 bridge - and then
@@ -187,6 +214,14 @@ export declare class HAPConnection extends EventEmitter {
     private pendingClientSocketData?;
     private handlingRequest;
     /**
+     * The number of requests which arrived at the internal http server and were not answered yet.
+     */
+    private pendingRequests;
+    /**
+     * Runs out when data arrived which did not turn into a request, see {@link onTCPSocketData}.
+     */
+    private incomingDataTimeout?;
+    /**
      * Byte offset in the stream read by {@link httpSocket} at which the last finished HTTP response ends.
      * The internal HTTP server hands us a response in chunks of at most 64 KiB, so the first chunk is not the whole response.
      */
@@ -194,8 +229,8 @@ export declare class HAPConnection extends EventEmitter {
     username?: HAPUsername;
     encryption?: HAPEncryption;
     srpServer?: SrpServer;
-    _pairSetupState?: number;
-    _pairVerifyState?: number;
+    _pairSetupState?: PairingStates;
+    _pairVerifyState?: PairingStates;
     private registeredEvents;
     private eventsTimer?;
     private readonly queuedEvents;
@@ -212,7 +247,7 @@ export declare class HAPConnection extends EventEmitter {
     off(event: string | symbol, listener: (...args: any[]) => void): this;
     /**
      * This method is called once the connection has gone through pair-verify.
-     * As any HomeKit controller will initiate a pair-verify after the pair-setup procedure, this method gets
+     * As any HomeKit controller will initiate a pair-verify after the pair-setup procedure, this method is
      * not called on the initial pair-setup.
      *
      * Once this method has been called, the connection is authenticated and encryption is turned on.
@@ -226,8 +261,7 @@ export declare class HAPConnection extends EventEmitter {
     private writeQueuedEventNotifications;
     /**
      * This will create an EVENT/1.0 notification header with the provided event notification.
-     * If currently an HTTP request is in progress the assembled packet will be
-     * added to the pending events list.
+     * It must not be called while an HTTP request is in progress: the events wait in the queue until the response went out.
      *
      * @param notification - The event which should be sent out
      */
@@ -241,6 +275,13 @@ export declare class HAPConnection extends EventEmitter {
      * @returns the instance ids of the removed registrations.
      */
     disableEventNotificationsForAccessory(aid: number): number[];
+    /**
+     * Removes the event registrations of this connection for a characteristic which does not exist anymore.
+     *
+     * @param exists - Tells if the characteristic with the given ids still exists.
+     * @returns the removed registrations.
+     */
+    disableStaleEventNotifications(exists: (aid: number, iid: number) => boolean): EventName[];
     hasEventNotifications(aid: number, iid: number): boolean;
     getRegisteredEvents(): Set<EventName>;
     clearRegisteredEvents(): void;
@@ -249,7 +290,7 @@ export declare class HAPConnection extends EventEmitter {
     private onHttpServerListening;
     /**
      * This event handler is called when we receive data from a HomeKit controller on our tcp socket.
-     * We store the data if the internal http server is not read yet, or forward it to the http server.
+     * We store the data if the internal http server is not ready yet, or forward it to the http server.
      */
     private onTCPSocketData;
     /**
@@ -260,7 +301,7 @@ export declare class HAPConnection extends EventEmitter {
     private onHttpServerConnection;
     /**
      * This event handler is called when the internal http server receives a request.
-     * Meaning we received data from the HomeKit controller in {@link onTCPSocketData}, which then send the
+     * Meaning we received data from the HomeKit controller in {@link onTCPSocketData}, which then sent the
      * data unencrypted to the internal http server. And now it landed here, fully parsed as a http request.
      */
     private handleHttpServerRequest;
@@ -276,6 +317,10 @@ export declare class HAPConnection extends EventEmitter {
      * in the middle of its body.
      */
     private handleHttpResponseCompleteIfReceived;
+    /**
+     * Called once no request is left to answer: the events which had to wait may be written now.
+     */
+    private requestHandlingFinished;
     private handleTCPSocketWriteFulfilled;
     private onTCPSocketError;
     private onTCPSocketClose;
@@ -291,4 +336,3 @@ export declare class HAPConnection extends EventEmitter {
     private static internalHttpServerListenAddress;
     private static getLocalNetworkInterface;
 }
-//# sourceMappingURL=eventedhttp.d.ts.map

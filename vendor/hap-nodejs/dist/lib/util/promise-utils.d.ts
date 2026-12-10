@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events';
+import type { EventEmitter } from 'node:events';
 /**
  * @group Utils
  */
@@ -11,4 +11,3 @@ export declare function awaitEventOnce<Obj extends EventEmitter, Event extends s
  * @group Utils
  */
 export declare function awaitEventOnce<Obj extends EventEmitter, Event extends string>(element: Obj, event: Event, timeout?: number): Promise<void>;
-//# sourceMappingURL=promise-utils.d.ts.map

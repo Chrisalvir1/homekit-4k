@@ -1,4 +1,4 @@
-import { CharacteristicValue, Nullable } from './types.js';
+import type { CharacteristicValue, Nullable } from './types.js';
 /**
  * @group HAP Accessory Server
  */
@@ -20,7 +20,7 @@ export declare function consideredTrue(input: string | null): boolean;
 /**
  * @group HAP Accessory Server
  */
-export declare const enum TLVValues {
+export declare enum TLVValues {
     REQUEST_TYPE = 0,
     METHOD = 0,// (match the terminology of the spec sheet but keep backwards compatibility with entry above)
     USERNAME = 1,
@@ -44,7 +44,7 @@ export declare const enum TLVValues {
 /**
  * @group HAP Accessory Server
  */
-export declare const enum PairMethods {
+export declare enum PairMethods {
     PAIR_SETUP = 0,
     PAIR_SETUP_WITH_AUTH = 1,
     PAIR_VERIFY = 2,
@@ -53,11 +53,11 @@ export declare const enum PairMethods {
     LIST_PAIRINGS = 5
 }
 /**
- * Pairing states (pair-setup or pair-verify). Encoded in {@link TLVValues.SEQUENCE_NUM}.
+ * Pairing states (pair-setup or pair-verify). Encoded in the TLV value `SEQUENCE_NUM` (0x06).
  *
  * @group HAP Accessory Server
  */
-export declare const enum PairingStates {
+export declare enum PairingStates {
     M1 = 1,
     M2 = 2,
     M3 = 3,
@@ -68,9 +68,8 @@ export declare const enum PairingStates {
 /**
  * @group HAP Accessory Server
  */
-export declare const enum HAPMimeTypes {
+export declare enum HAPMimeTypes {
     PAIRING_TLV8 = "application/pairing+tlv8",
     HAP_JSON = "application/hap+json",
     IMAGE_JPEG = "image/jpeg"
 }
-//# sourceMappingURL=internal-types.d.ts.map

@@ -23,4 +23,3 @@ export declare class HAPStorage {
     private checkStorageIsWritable;
     setCustomStoragePath(path: string): void;
 }
-//# sourceMappingURL=HAPStorage.d.ts.map

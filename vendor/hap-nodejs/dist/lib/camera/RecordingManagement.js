@@ -3,12 +3,14 @@ import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import createDebug from 'debug';
-import { Characteristic } from '../Characteristic.js';
-import { DataStreamManagement, HDSConnectionError, HDSProtocolError, HDSProtocolSpecificErrorReason, HDSStatus, } from '../datastream/index.js';
+import { Access, Characteristic, CharacteristicEventTypes } from '../Characteristic.js';
+import { DataStreamConnectionEvent, DataStreamManagement, HDSConnectionError, HDSConnectionErrorType, HDSProtocolError, HDSProtocolSpecificErrorReason, HDSStatus, Protocols, Topics, } from '../datastream/index.js';
 import { HAPStatus } from '../HAPServer.js';
 import { Service } from '../Service.js';
+import { errorMessage, errorStack } from '../util/errors.js';
 import { HapStatusError } from '../util/hapStatusError.js';
 import * as tlv from '../util/tlv.js';
+import { AudioBitrate } from './index.js';
 const debug = createDebug('HAP-NodeJS:Camera:RecordingManagement');
 const hksvDebug = createDebug('HAP-NodeJS:HKSV');
 /**
@@ -16,7 +18,6 @@ const hksvDebug = createDebug('HAP-NodeJS:HKSV');
  *
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var EventTriggerOption;
 (function (EventTriggerOption) {
     /**
@@ -36,19 +37,16 @@ export var EventTriggerOption;
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var MediaContainerType;
 (function (MediaContainerType) {
     MediaContainerType[MediaContainerType["FRAGMENTED_MP4"] = 0] = "FRAGMENTED_MP4";
 })(MediaContainerType || (MediaContainerType = {}));
-// eslint-disable-next-line no-restricted-syntax
 var VideoCodecConfigurationTypes;
 (function (VideoCodecConfigurationTypes) {
     VideoCodecConfigurationTypes[VideoCodecConfigurationTypes["CODEC_TYPE"] = 1] = "CODEC_TYPE";
     VideoCodecConfigurationTypes[VideoCodecConfigurationTypes["CODEC_PARAMETERS"] = 2] = "CODEC_PARAMETERS";
     VideoCodecConfigurationTypes[VideoCodecConfigurationTypes["ATTRIBUTES"] = 3] = "ATTRIBUTES";
 })(VideoCodecConfigurationTypes || (VideoCodecConfigurationTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var VideoCodecParametersTypes;
 (function (VideoCodecParametersTypes) {
     VideoCodecParametersTypes[VideoCodecParametersTypes["PROFILE_ID"] = 1] = "PROFILE_ID";
@@ -56,14 +54,12 @@ var VideoCodecParametersTypes;
     VideoCodecParametersTypes[VideoCodecParametersTypes["BITRATE"] = 3] = "BITRATE";
     VideoCodecParametersTypes[VideoCodecParametersTypes["IFRAME_INTERVAL"] = 4] = "IFRAME_INTERVAL";
 })(VideoCodecParametersTypes || (VideoCodecParametersTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var VideoAttributesTypes;
 (function (VideoAttributesTypes) {
     VideoAttributesTypes[VideoAttributesTypes["IMAGE_WIDTH"] = 1] = "IMAGE_WIDTH";
     VideoAttributesTypes[VideoAttributesTypes["IMAGE_HEIGHT"] = 2] = "IMAGE_HEIGHT";
     VideoAttributesTypes[VideoAttributesTypes["FRAME_RATE"] = 3] = "FRAME_RATE";
 })(VideoAttributesTypes || (VideoAttributesTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var SelectedCameraRecordingConfigurationTypes;
 (function (SelectedCameraRecordingConfigurationTypes) {
     SelectedCameraRecordingConfigurationTypes[SelectedCameraRecordingConfigurationTypes["SELECTED_RECORDING_CONFIGURATION"] = 1] = "SELECTED_RECORDING_CONFIGURATION";
@@ -73,7 +69,6 @@ var SelectedCameraRecordingConfigurationTypes;
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var AudioRecordingCodecType;
 (function (AudioRecordingCodecType) {
     AudioRecordingCodecType[AudioRecordingCodecType["AAC_LC"] = 0] = "AAC_LC";
@@ -82,7 +77,6 @@ export var AudioRecordingCodecType;
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var AudioRecordingSamplerate;
 (function (AudioRecordingSamplerate) {
     AudioRecordingSamplerate[AudioRecordingSamplerate["KHZ_8"] = 0] = "KHZ_8";
@@ -92,30 +86,25 @@ export var AudioRecordingSamplerate;
     AudioRecordingSamplerate[AudioRecordingSamplerate["KHZ_44_1"] = 4] = "KHZ_44_1";
     AudioRecordingSamplerate[AudioRecordingSamplerate["KHZ_48"] = 5] = "KHZ_48";
 })(AudioRecordingSamplerate || (AudioRecordingSamplerate = {}));
-// eslint-disable-next-line no-restricted-syntax
 var SupportedVideoRecordingConfigurationTypes;
 (function (SupportedVideoRecordingConfigurationTypes) {
     SupportedVideoRecordingConfigurationTypes[SupportedVideoRecordingConfigurationTypes["VIDEO_CODEC_CONFIGURATION"] = 1] = "VIDEO_CODEC_CONFIGURATION";
 })(SupportedVideoRecordingConfigurationTypes || (SupportedVideoRecordingConfigurationTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var SupportedCameraRecordingConfigurationTypes;
 (function (SupportedCameraRecordingConfigurationTypes) {
     SupportedCameraRecordingConfigurationTypes[SupportedCameraRecordingConfigurationTypes["PREBUFFER_LENGTH"] = 1] = "PREBUFFER_LENGTH";
     SupportedCameraRecordingConfigurationTypes[SupportedCameraRecordingConfigurationTypes["EVENT_TRIGGER_OPTIONS"] = 2] = "EVENT_TRIGGER_OPTIONS";
     SupportedCameraRecordingConfigurationTypes[SupportedCameraRecordingConfigurationTypes["MEDIA_CONTAINER_CONFIGURATIONS"] = 3] = "MEDIA_CONTAINER_CONFIGURATIONS";
 })(SupportedCameraRecordingConfigurationTypes || (SupportedCameraRecordingConfigurationTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var MediaContainerConfigurationTypes;
 (function (MediaContainerConfigurationTypes) {
     MediaContainerConfigurationTypes[MediaContainerConfigurationTypes["MEDIA_CONTAINER_TYPE"] = 1] = "MEDIA_CONTAINER_TYPE";
     MediaContainerConfigurationTypes[MediaContainerConfigurationTypes["MEDIA_CONTAINER_PARAMETERS"] = 2] = "MEDIA_CONTAINER_PARAMETERS";
 })(MediaContainerConfigurationTypes || (MediaContainerConfigurationTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var MediaContainerParameterTypes;
 (function (MediaContainerParameterTypes) {
     MediaContainerParameterTypes[MediaContainerParameterTypes["FRAGMENT_LENGTH"] = 1] = "FRAGMENT_LENGTH";
 })(MediaContainerParameterTypes || (MediaContainerParameterTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var AudioCodecParametersTypes;
 (function (AudioCodecParametersTypes) {
     AudioCodecParametersTypes[AudioCodecParametersTypes["CHANNEL"] = 1] = "CHANNEL";
@@ -123,13 +112,11 @@ var AudioCodecParametersTypes;
     AudioCodecParametersTypes[AudioCodecParametersTypes["SAMPLE_RATE"] = 3] = "SAMPLE_RATE";
     AudioCodecParametersTypes[AudioCodecParametersTypes["MAX_AUDIO_BITRATE"] = 4] = "MAX_AUDIO_BITRATE";
 })(AudioCodecParametersTypes || (AudioCodecParametersTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var AudioCodecConfigurationTypes;
 (function (AudioCodecConfigurationTypes) {
     AudioCodecConfigurationTypes[AudioCodecConfigurationTypes["CODEC_TYPE"] = 1] = "CODEC_TYPE";
     AudioCodecConfigurationTypes[AudioCodecConfigurationTypes["CODEC_PARAMETERS"] = 2] = "CODEC_PARAMETERS";
 })(AudioCodecConfigurationTypes || (AudioCodecConfigurationTypes = {}));
-// eslint-disable-next-line no-restricted-syntax
 var SupportedAudioRecordingConfigurationTypes;
 (function (SupportedAudioRecordingConfigurationTypes) {
     SupportedAudioRecordingConfigurationTypes[SupportedAudioRecordingConfigurationTypes["AUDIO_CODEC_CONFIGURATION"] = 1] = "AUDIO_CODEC_CONFIGURATION";
@@ -137,7 +124,6 @@ var SupportedAudioRecordingConfigurationTypes;
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 export var PacketDataType;
 (function (PacketDataType) {
     /**
@@ -176,7 +162,7 @@ export class RecordingManagement {
      * Array of sensor services (e.g. {@link Service.MotionSensor} or {@link Service.OccupancySensor}).
      * Any service in this array owns a {@link Characteristic.StatusActive} characteristic.
      * The value of the {@link Characteristic.HomeKitCameraActive} is mirrored towards the {@link Characteristic.StatusActive} characteristic.
-     * The array is initialized my the caller shortly after calling the constructor.
+     * The array is initialized by the caller shortly after calling the constructor.
      */
     sensorServices = [];
     /**
@@ -225,7 +211,7 @@ export class RecordingManagement {
             .onGet(this.handleSelectedCameraRecordingConfigurationRead.bind(this))
             .onSet(this.handleSelectedCameraRecordingConfigurationWrite.bind(this))
             .setProps({
-            adminOnlyAccess: [1 /* Access.WRITE */],
+            adminOnlyAccess: [Access.WRITE],
         });
         this.recordingManagementService.getCharacteristic(Characteristic.Active)
             .onSet((value) => {
@@ -236,14 +222,14 @@ export class RecordingManagement {
             hksvDebug('Active onSet: recordingActive -> %s', this.recordingActive);
             this.delegate.updateRecordingActive(this.recordingActive);
         })
-            .on("change" /* CharacteristicEventTypes.CHANGE */, () => this.stateChangeDelegate?.())
+            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.())
             .setProps({
-            adminOnlyAccess: [1 /* Access.WRITE */],
+            adminOnlyAccess: [Access.WRITE],
         });
         this.recordingManagementService.getCharacteristic(Characteristic.RecordingAudioActive)
-            .on("change" /* CharacteristicEventTypes.CHANGE */, () => this.stateChangeDelegate?.());
+            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.());
         this.operatingModeService.getCharacteristic(Characteristic.HomeKitCameraActive)
-            .on("change" /* CharacteristicEventTypes.CHANGE */, (change) => {
+            .on(CharacteristicEventTypes.CHANGE, (change) => {
             for (const service of this.sensorServices) {
                 service.setCharacteristic(Characteristic.StatusActive, !!change.newValue);
             }
@@ -253,44 +239,52 @@ export class RecordingManagement {
             this.stateChangeDelegate?.();
         })
             .setProps({
-            adminOnlyAccess: [1 /* Access.WRITE */],
+            adminOnlyAccess: [Access.WRITE],
         });
         this.operatingModeService.getCharacteristic(Characteristic.EventSnapshotsActive)
-            .on("change" /* CharacteristicEventTypes.CHANGE */, () => this.stateChangeDelegate?.())
+            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.())
             .setProps({
-            adminOnlyAccess: [1 /* Access.WRITE */],
+            adminOnlyAccess: [Access.WRITE],
         });
         this.operatingModeService.getCharacteristic(Characteristic.PeriodicSnapshotsActive)
-            .on("change" /* CharacteristicEventTypes.CHANGE */, () => this.stateChangeDelegate?.())
+            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.())
             .setProps({
-            adminOnlyAccess: [1 /* Access.WRITE */],
+            adminOnlyAccess: [Access.WRITE],
         });
         this.dataStreamManagement
-            .onRequestMessage("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, this.handleDataSendOpen.bind(this));
+            .onRequestMessage(Protocols.DATA_SEND, Topics.OPEN, this.handleDataSendOpen.bind(this));
     }
     handleDataSendOpen(connection, id, message) {
         // for message fields see https://github.com/Supereg/secure-video-specification#41-start
+        // the message is sent by the controller, so no field is known to have the expected type before it is checked
         const streamId = message.streamId;
         const type = message.type;
         const target = message.target;
         const reason = message.reason;
+        if (typeof streamId !== 'number') {
+            debug('[HDS %s] Received data send without a numeric streamId: %o. Rejecting...', connection.remoteAddress, streamId);
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+                status: HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE,
+            });
+            return;
+        }
         if (target !== 'controller' || type !== 'ipcamera.recording') {
             debug('[HDS %s] Received data send with unexpected target: %s or type: %d. Rejecting...', connection.remoteAddress, target, type);
-            connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
                 status: HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE,
             });
             return;
         }
         if (!this.recordingActive) {
             hksvDebug('[HDS %s] rejecting DATA_SEND OPEN: recordingActive=false', connection.remoteAddress);
-            connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
                 status: HDSProtocolSpecificErrorReason.NOT_ALLOWED,
             });
             return;
         }
         if (!this.operatingModeService.getCharacteristic(Characteristic.HomeKitCameraActive).value) {
             hksvDebug('[HDS %s] rejecting DATA_SEND OPEN: HomeKitCameraActive=false', connection.remoteAddress);
-            connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
                 status: HDSProtocolSpecificErrorReason.NOT_ALLOWED,
             });
             return;
@@ -298,14 +292,14 @@ export class RecordingManagement {
         if (this.recordingStream) {
             debug('[HDS %s] Rejecting DATA_SEND OPEN as another stream (%s) is already recording with streamId %d!', connection.remoteAddress, this.recordingStream.connection.remoteAddress, this.recordingStream.streamId);
             // there is already a recording stream running.
-            connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
                 status: HDSProtocolSpecificErrorReason.BUSY,
             });
             return;
         }
         if (!this.selectedConfiguration) {
             hksvDebug('[HDS %s] rejecting DATA_SEND OPEN: no selectedConfiguration (homebridge#3928)', connection.remoteAddress);
-            connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+            connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
                 status: HDSProtocolSpecificErrorReason.INVALID_CONFIGURATION,
             });
             return;
@@ -313,8 +307,8 @@ export class RecordingManagement {
         debug('[HDS %s] HDS DATA_SEND Open with reason \'%s\'.', connection.remoteAddress, reason);
         // eslint-disable-next-line ts/no-use-before-define
         this.recordingStream = new CameraRecordingStream(connection, this.delegate, id, streamId);
-        this.recordingStream.on("closed" /* CameraRecordingStreamEvents.CLOSED */, () => {
-            debug('[HDS %s] Removing active recoding session from recording management!', connection.remoteAddress);
+        this.recordingStream.on(CameraRecordingStreamEvents.CLOSED, () => {
+            debug('[HDS %s] Removing active recording session from recording management!', connection.remoteAddress);
             this.recordingStream = undefined;
         });
         this.recordingStream.startStreaming();
@@ -326,11 +320,12 @@ export class RecordingManagement {
         return this.selectedConfiguration.base64;
     }
     handleSelectedCameraRecordingConfigurationWrite(value) {
+        if (typeof value !== 'string') {
+            throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
+        }
         const configuration = this.parseSelectedConfiguration(value);
         const changed = this.selectedConfiguration?.base64 !== value;
-        hksvDebug('SelectedRecordingConfiguration write: changed=%s hasStateChangeDelegate=%s base64Len=%d', changed, !!this.stateChangeDelegate, typeof value === 'string'
-            ? value.length
-            : -1);
+        hksvDebug('SelectedRecordingConfiguration write: changed=%s hasStateChangeDelegate=%s base64Len=%d', changed, !!this.stateChangeDelegate, value.length);
         this.selectedConfiguration = {
             parsed: configuration,
             base64: value,
@@ -343,35 +338,35 @@ export class RecordingManagement {
     }
     parseSelectedConfiguration(value) {
         const decoded = tlv.decode(Buffer.from(value, 'base64'));
-        const recording = tlv.decode(decoded[1 /* SelectedCameraRecordingConfigurationTypes.SELECTED_RECORDING_CONFIGURATION */]);
-        const video = tlv.decode(decoded[2 /* SelectedCameraRecordingConfigurationTypes.SELECTED_VIDEO_CONFIGURATION */]);
-        const audio = tlv.decode(decoded[3 /* SelectedCameraRecordingConfigurationTypes.SELECTED_AUDIO_CONFIGURATION */]);
-        const prebufferLength = recording[1 /* SupportedCameraRecordingConfigurationTypes.PREBUFFER_LENGTH */].readInt32LE(0);
-        let eventTriggerOptions = recording[2 /* SupportedCameraRecordingConfigurationTypes.EVENT_TRIGGER_OPTIONS */].readInt32LE(0);
-        const mediaContainerConfiguration = tlv.decode(recording[3 /* SupportedCameraRecordingConfigurationTypes.MEDIA_CONTAINER_CONFIGURATIONS */]);
-        const containerType = mediaContainerConfiguration[1 /* MediaContainerConfigurationTypes.MEDIA_CONTAINER_TYPE */][0];
-        const mediaContainerParameters = tlv.decode(mediaContainerConfiguration[2 /* MediaContainerConfigurationTypes.MEDIA_CONTAINER_PARAMETERS */]);
-        const fragmentLength = mediaContainerParameters[1 /* MediaContainerParameterTypes.FRAGMENT_LENGTH */].readInt32LE(0);
-        const videoCodec = video[1 /* VideoCodecConfigurationTypes.CODEC_TYPE */][0];
-        const videoParameters = tlv.decode(video[2 /* VideoCodecConfigurationTypes.CODEC_PARAMETERS */]);
-        const videoAttributes = tlv.decode(video[3 /* VideoCodecConfigurationTypes.ATTRIBUTES */]);
-        const profile = videoParameters[1 /* VideoCodecParametersTypes.PROFILE_ID */][0];
-        const level = videoParameters[2 /* VideoCodecParametersTypes.LEVEL */][0];
-        const videoBitrate = videoParameters[3 /* VideoCodecParametersTypes.BITRATE */].readInt32LE(0);
-        const iFrameInterval = videoParameters[4 /* VideoCodecParametersTypes.IFRAME_INTERVAL */].readInt32LE(0);
-        const width = videoAttributes[1 /* VideoAttributesTypes.IMAGE_WIDTH */].readInt16LE(0);
-        const height = videoAttributes[2 /* VideoAttributesTypes.IMAGE_HEIGHT */].readInt16LE(0);
-        const framerate = videoAttributes[3 /* VideoAttributesTypes.FRAME_RATE */][0];
-        const audioCodec = audio[1 /* AudioCodecConfigurationTypes.CODEC_TYPE */][0];
-        const audioParameters = tlv.decode(audio[2 /* AudioCodecConfigurationTypes.CODEC_PARAMETERS */]);
-        const audioChannels = audioParameters[1 /* AudioCodecParametersTypes.CHANNEL */][0];
-        const samplerate = audioParameters[3 /* AudioCodecParametersTypes.SAMPLE_RATE */][0];
-        const audioBitrateMode = audioParameters[2 /* AudioCodecParametersTypes.BIT_RATE */][0];
-        const audioBitrate = audioParameters[4 /* AudioCodecParametersTypes.MAX_AUDIO_BITRATE */].readUInt32LE(0);
+        const recording = tlv.decode(decoded[SelectedCameraRecordingConfigurationTypes.SELECTED_RECORDING_CONFIGURATION]);
+        const video = tlv.decode(decoded[SelectedCameraRecordingConfigurationTypes.SELECTED_VIDEO_CONFIGURATION]);
+        const audio = tlv.decode(decoded[SelectedCameraRecordingConfigurationTypes.SELECTED_AUDIO_CONFIGURATION]);
+        const prebufferLength = recording[SupportedCameraRecordingConfigurationTypes.PREBUFFER_LENGTH].readInt32LE(0);
+        let eventTriggerOptions = recording[SupportedCameraRecordingConfigurationTypes.EVENT_TRIGGER_OPTIONS].readInt32LE(0);
+        const mediaContainerConfiguration = tlv.decode(recording[SupportedCameraRecordingConfigurationTypes.MEDIA_CONTAINER_CONFIGURATIONS]);
+        const containerType = mediaContainerConfiguration[MediaContainerConfigurationTypes.MEDIA_CONTAINER_TYPE][0];
+        const mediaContainerParameters = tlv.decode(mediaContainerConfiguration[MediaContainerConfigurationTypes.MEDIA_CONTAINER_PARAMETERS]);
+        const fragmentLength = mediaContainerParameters[MediaContainerParameterTypes.FRAGMENT_LENGTH].readInt32LE(0);
+        const videoCodec = video[VideoCodecConfigurationTypes.CODEC_TYPE][0];
+        const videoParameters = tlv.decode(video[VideoCodecConfigurationTypes.CODEC_PARAMETERS]);
+        const videoAttributes = tlv.decode(video[VideoCodecConfigurationTypes.ATTRIBUTES]);
+        const profile = videoParameters[VideoCodecParametersTypes.PROFILE_ID][0];
+        const level = videoParameters[VideoCodecParametersTypes.LEVEL][0];
+        const videoBitrate = videoParameters[VideoCodecParametersTypes.BITRATE].readInt32LE(0);
+        const iFrameInterval = videoParameters[VideoCodecParametersTypes.IFRAME_INTERVAL].readInt32LE(0);
+        const width = videoAttributes[VideoAttributesTypes.IMAGE_WIDTH].readInt16LE(0);
+        const height = videoAttributes[VideoAttributesTypes.IMAGE_HEIGHT].readInt16LE(0);
+        const framerate = videoAttributes[VideoAttributesTypes.FRAME_RATE][0];
+        const audioCodec = audio[AudioCodecConfigurationTypes.CODEC_TYPE][0];
+        const audioParameters = tlv.decode(audio[AudioCodecConfigurationTypes.CODEC_PARAMETERS]);
+        const audioChannels = audioParameters[AudioCodecParametersTypes.CHANNEL][0];
+        const samplerate = audioParameters[AudioCodecParametersTypes.SAMPLE_RATE][0];
+        const audioBitrateMode = audioParameters[AudioCodecParametersTypes.BIT_RATE][0];
+        const audioBitrate = audioParameters[AudioCodecParametersTypes.MAX_AUDIO_BITRATE].readUInt32LE(0);
         const typedEventTriggers = [];
         let bit_index = 0;
         while (eventTriggerOptions > 0) {
-            if (eventTriggerOptions & 0x01) { // of the lowest bit is set add the next event trigger option
+            if (eventTriggerOptions & 0x01) { // if the lowest bit is set, add the next event trigger option
                 typedEventTriggers.push(1 << bit_index);
             }
             eventTriggerOptions = eventTriggerOptions >> 1; // shift to right till we reach zero.
@@ -411,10 +406,10 @@ export class RecordingManagement {
         const eventTriggerOptions = Buffer.alloc(8);
         prebufferLength.writeInt32LE(options.prebufferLength, 0);
         eventTriggerOptions.writeInt32LE(this.eventTriggerOptions, 0);
-        return tlv.encode(1 /* SupportedCameraRecordingConfigurationTypes.PREBUFFER_LENGTH */, prebufferLength, 2 /* SupportedCameraRecordingConfigurationTypes.EVENT_TRIGGER_OPTIONS */, eventTriggerOptions, 3 /* SupportedCameraRecordingConfigurationTypes.MEDIA_CONTAINER_CONFIGURATIONS */, mediaContainers.map((config) => {
+        return tlv.encode(SupportedCameraRecordingConfigurationTypes.PREBUFFER_LENGTH, prebufferLength, SupportedCameraRecordingConfigurationTypes.EVENT_TRIGGER_OPTIONS, eventTriggerOptions, SupportedCameraRecordingConfigurationTypes.MEDIA_CONTAINER_CONFIGURATIONS, mediaContainers.map((config) => {
             const fragmentLength = Buffer.alloc(4);
             fragmentLength.writeInt32LE(config.fragmentLength, 0);
-            return tlv.encode(1 /* MediaContainerConfigurationTypes.MEDIA_CONTAINER_TYPE */, config.type, 2 /* MediaContainerConfigurationTypes.MEDIA_CONTAINER_PARAMETERS */, tlv.encode(1 /* MediaContainerParameterTypes.FRAGMENT_LENGTH */, fragmentLength));
+            return tlv.encode(MediaContainerConfigurationTypes.MEDIA_CONTAINER_TYPE, config.type, MediaContainerConfigurationTypes.MEDIA_CONTAINER_PARAMETERS, tlv.encode(MediaContainerParameterTypes.FRAGMENT_LENGTH, fragmentLength));
         })).toString('base64');
     }
     _supportedVideoRecordingConfiguration(videoOptions) {
@@ -424,8 +419,8 @@ export class RecordingManagement {
         if (!videoOptions.resolutions) {
             throw new Error('Video resolutions cannot be undefined');
         }
-        const codecParameters = tlv.encode(1 /* VideoCodecParametersTypes.PROFILE_ID */, videoOptions.parameters.profiles, 2 /* VideoCodecParametersTypes.LEVEL */, videoOptions.parameters.levels);
-        const videoStreamConfiguration = tlv.encode(1 /* VideoCodecConfigurationTypes.CODEC_TYPE */, videoOptions.type, 2 /* VideoCodecConfigurationTypes.CODEC_PARAMETERS */, codecParameters, 3 /* VideoCodecConfigurationTypes.ATTRIBUTES */, videoOptions.resolutions.map((resolution) => {
+        const codecParameters = tlv.encode(VideoCodecParametersTypes.PROFILE_ID, videoOptions.parameters.profiles, VideoCodecParametersTypes.LEVEL, videoOptions.parameters.levels);
+        const videoStreamConfiguration = tlv.encode(VideoCodecConfigurationTypes.CODEC_TYPE, videoOptions.type, VideoCodecConfigurationTypes.CODEC_PARAMETERS, codecParameters, VideoCodecConfigurationTypes.ATTRIBUTES, videoOptions.resolutions.map((resolution) => {
             if (resolution.length !== 3) {
                 throw new Error('Unexpected video resolution');
             }
@@ -435,9 +430,9 @@ export class RecordingManagement {
             width.writeUInt16LE(resolution[0], 0);
             height.writeUInt16LE(resolution[1], 0);
             frameRate.writeUInt8(resolution[2], 0);
-            return tlv.encode(1 /* VideoAttributesTypes.IMAGE_WIDTH */, width, 2 /* VideoAttributesTypes.IMAGE_HEIGHT */, height, 3 /* VideoAttributesTypes.FRAME_RATE */, frameRate);
+            return tlv.encode(VideoAttributesTypes.IMAGE_WIDTH, width, VideoAttributesTypes.IMAGE_HEIGHT, height, VideoAttributesTypes.FRAME_RATE, frameRate);
         }));
-        return tlv.encode(1 /* SupportedVideoRecordingConfigurationTypes.VIDEO_CODEC_CONFIGURATION */, videoStreamConfiguration).toString('base64');
+        return tlv.encode(SupportedVideoRecordingConfigurationTypes.VIDEO_CODEC_CONFIGURATION, videoStreamConfiguration).toString('base64');
     }
     _supportedAudioStreamConfiguration(audioOptions) {
         const audioCodecs = Array.isArray(audioOptions.codecs)
@@ -453,10 +448,10 @@ export class RecordingManagement {
             if (providedSamplerates.length === 0) {
                 throw new Error('CameraRecordingOptions.audio.codecs: Audio samplerate cannot be empty!');
             }
-            const audioParameters = tlv.encode(1 /* AudioCodecParametersTypes.CHANNEL */, Math.max(1, codec.audioChannels || 1), 2 /* AudioCodecParametersTypes.BIT_RATE */, codec.bitrateMode || 0 /* AudioBitrate.VARIABLE */, 3 /* AudioCodecParametersTypes.SAMPLE_RATE */, providedSamplerates);
-            return tlv.encode(1 /* AudioCodecConfigurationTypes.CODEC_TYPE */, codec.type, 2 /* AudioCodecConfigurationTypes.CODEC_PARAMETERS */, audioParameters);
+            const audioParameters = tlv.encode(AudioCodecParametersTypes.CHANNEL, Math.max(1, codec.audioChannels || 1), AudioCodecParametersTypes.BIT_RATE, codec.bitrateMode || AudioBitrate.VARIABLE, AudioCodecParametersTypes.SAMPLE_RATE, providedSamplerates);
+            return tlv.encode(AudioCodecConfigurationTypes.CODEC_TYPE, codec.type, AudioCodecConfigurationTypes.CODEC_PARAMETERS, audioParameters);
         });
-        return tlv.encode(1 /* SupportedAudioRecordingConfigurationTypes.AUDIO_CODEC_CONFIGURATION */, codecConfigurations).toString('base64');
+        return tlv.encode(SupportedAudioRecordingConfigurationTypes.AUDIO_CODEC_CONFIGURATION, codecConfigurations).toString('base64');
     }
     computeConfigurationHash(algorithm = 'sha256') {
         const configurationHash = crypto.createHash(algorithm);
@@ -524,7 +519,7 @@ export class RecordingManagement {
             }
         }
         catch (error) {
-            console.error(`Failed to properly initialize CameraRecordingDelegate from persistent storage: ${error.stack}`);
+            console.error(`Failed to properly initialize CameraRecordingDelegate from persistent storage: ${errorStack(error) ?? errorMessage(error)}`);
         }
         if (changedState) {
             this.stateChangeDelegate?.();
@@ -542,6 +537,7 @@ export class RecordingManagement {
     handleFactoryReset() {
         hksvDebug('handleFactoryReset: clearing selectedConfiguration and resetting recording state');
         this.selectedConfiguration = undefined;
+        this.recordingActive = false; // updateCharacteristic below does not run the set handler which keeps this in step
         this.recordingManagementService.updateCharacteristic(Characteristic.Active, false);
         this.recordingManagementService.updateCharacteristic(Characteristic.RecordingAudioActive, false);
         this.operatingModeService.updateCharacteristic(Characteristic.EventSnapshotsActive, true);
@@ -556,14 +552,13 @@ export class RecordingManagement {
             this.delegate.updateRecordingConfiguration(undefined);
         }
         catch (error) {
-            console.error(`CameraRecordingDelegate failed to update state after handleFactoryReset: ${error.stack}`);
+            console.error(`CameraRecordingDelegate failed to update state after handleFactoryReset: ${errorStack(error) ?? errorMessage(error)}`);
         }
     }
 }
 /**
  * @group Camera
  */
-// eslint-disable-next-line no-restricted-syntax
 var CameraRecordingStreamEvents;
 (function (CameraRecordingStreamEvents) {
     /**
@@ -579,7 +574,6 @@ var CameraRecordingStreamEvents;
  *
  * @group Camera
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 class CameraRecordingStream extends EventEmitter {
     connection;
     delegate;
@@ -588,15 +582,15 @@ class CameraRecordingStream extends EventEmitter {
     abortController;
     closed = false;
     eventHandler = {
-        ["close" /* Topics.CLOSE */]: this.handleDataSendClose.bind(this),
-        ["ack" /* Topics.ACK */]: this.handleDataSendAck.bind(this),
+        [Topics.CLOSE]: this.handleDataSendClose.bind(this),
+        [Topics.ACK]: this.handleDataSendAck.bind(this),
     };
     requestHandler = undefined;
     closeListener;
     generator;
     /**
      * This timeout is used to detect non-returning generators.
-     * When we signal the delegate that it is being closed its generator must return withing 10s.
+     * When we signal the delegate that it is being closed its generator must return within 10s.
      */
     generatorTimeout;
     /**
@@ -611,18 +605,14 @@ class CameraRecordingStream extends EventEmitter {
         this.delegate = delegate;
         this.hdsRequestId = requestId;
         this.streamId = streamId;
-        this.connection.on("closed" /* DataStreamConnectionEvent.CLOSED */, this.closeListener = this.handleDataStreamConnectionClosed.bind(this));
-        this.connection.addProtocolHandler("dataSend" /* Protocols.DATA_SEND */, this);
+        this.connection.on(DataStreamConnectionEvent.CLOSED, this.closeListener = this.handleDataStreamConnectionClosed.bind(this));
+        this.connection.addProtocolHandler(Protocols.DATA_SEND, this);
     }
     startStreaming() {
         // noinspection JSIgnoredPromiseFromCall
         this._startStreaming();
     }
     async _startStreaming() {
-        debug('[HDS %s] Sending DATA_SEND OPEN response for streamId %d', this.connection.remoteAddress, this.streamId);
-        this.connection.sendResponse("dataSend" /* Protocols.DATA_SEND */, "open" /* Topics.OPEN */, this.hdsRequestId, HDSStatus.SUCCESS, {
-            status: HDSStatus.SUCCESS,
-        });
         // 256 KiB (1KiB to 900 KiB)
         const maxChunk = 0x40000;
         // The first buffer which we receive from the generator is always the `mediaInitialization` packet (mp4 `moov` box).
@@ -631,6 +621,12 @@ class CameraRecordingStream extends EventEmitter {
         // tracks if the last received RecordingPacket was yielded with `isLast=true`.
         let lastFragmentWasMarkedLast = false;
         try {
+            // Inside the try: nobody waits for this method, so an error thrown here (e.g. the connection is
+            // closing already) would be an unhandled rejection, and the stream would be left marked as recording.
+            debug('[HDS %s] Sending DATA_SEND OPEN response for streamId %d', this.connection.remoteAddress, this.streamId);
+            this.connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, this.hdsRequestId, HDSStatus.SUCCESS, {
+                status: HDSStatus.SUCCESS,
+            });
             this.abortController = new AbortController();
             this.generator = this.delegate.handleRecordingStreamRequest(this.streamId, this.abortController.signal);
             for await (const packet of this.generator) {
@@ -638,14 +634,14 @@ class CameraRecordingStream extends EventEmitter {
                     debug('[HDS %s] Delegate yielded fragment after stream %d was already closed.', this.connection.remoteAddress, this.streamId);
                     break;
                 }
-                if (lastFragmentWasMarkedLast) {
-                    console.error(`[HDS ${this.connection.remoteAddress}] Delegate yielded fragment for stream ${this.streamId} after already signaling end of stream!`);
-                    break;
-                }
                 const fragment = packet.data;
+                if (fragment.length === 0 && !packet.isLast) {
+                    continue; // nothing to send, and no sequence number is used up
+                }
                 let offset = 0;
                 let dataChunkSequenceNumber = 1;
-                while (offset < fragment.length) {
+                // at least once: a last packet without data still has to tell the controller that the stream has ended
+                do {
                     if (this.closed) {
                         break;
                     }
@@ -658,7 +654,7 @@ class CameraRecordingStream extends EventEmitter {
                             {
                                 data,
                                 metadata: {
-                                    dataType: initialization ? "mediaInitialization" /* PacketDataType.MEDIA_INITIALIZATION */ : "mediaFragment" /* PacketDataType.MEDIA_FRAGMENT */,
+                                    dataType: initialization ? PacketDataType.MEDIA_INITIALIZATION : PacketDataType.MEDIA_FRAGMENT,
                                     dataSequenceNumber,
                                     dataChunkSequenceNumber,
                                     isLastDataChunk: offset >= fragment.length,
@@ -673,11 +669,10 @@ class CameraRecordingStream extends EventEmitter {
                             : undefined,
                     };
                     debug('[HDS %s] Sending DATA_SEND DATA for stream %d with metadata: %o and length %d; EoS: %s', this.connection.remoteAddress, this.streamId, event.packets[0].metadata, data.length, event.endOfStream);
-                    if (event.endOfStream === true) this.endOfStreamSent = true;
-                    this.connection.sendEvent("dataSend" /* Protocols.DATA_SEND */, "data" /* Topics.DATA */, event);
+                    this.connection.sendEvent(Protocols.DATA_SEND, Topics.DATA, event);
                     dataChunkSequenceNumber++;
                     initialization = false;
-                }
+                } while (offset < fragment.length);
                 lastFragmentWasMarkedLast = packet.isLast;
                 if (packet.isLast) {
                     break;
@@ -692,7 +687,7 @@ class CameraRecordingStream extends EventEmitter {
         }
         catch (error) {
             if (this.closed) {
-                console.warn(`[HDS ${this.connection.remoteAddress}] Encountered unexpected error on already closed recording stream ${this.streamId}: ${error.stack}`);
+                console.warn(`[HDS ${this.connection.remoteAddress}] Encountered unexpected error on already closed recording stream ${this.streamId}: ${errorStack(error) ?? errorMessage(error)}`);
             }
             else {
                 let closeReason = HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE;
@@ -700,13 +695,13 @@ class CameraRecordingStream extends EventEmitter {
                     closeReason = error.reason;
                     debug('[HDS %s] Delegate signaled to close the recording stream %d.', this.connection.remoteAddress, this.streamId);
                 }
-                else if (error instanceof HDSConnectionError && error.type === 2 /* HDSConnectionErrorType.CLOSED_SOCKET */) {
+                else if (error instanceof HDSConnectionError && error.type === HDSConnectionErrorType.CLOSED_SOCKET) {
                     // we are probably on a shutdown or just late. Connection is dead. End the stream!
                     debug('[HDS %s] Exited recording stream due to closed HDS socket: stream id %d.', this.connection.remoteAddress, this.streamId);
                     return; // execute finally and then exit (we want to skip the `sendEvent` below)
                 }
                 else {
-                    console.error(`[HDS ${this.connection.remoteAddress}] Encountered unexpected error for recording stream ${this.streamId}: ${error.stack}`);
+                    console.error(`[HDS ${this.connection.remoteAddress}] Encountered unexpected error for recording stream ${this.streamId}: ${errorStack(error) ?? errorMessage(error)}`);
                 }
                 // call close to go through standard close routine!
                 this.close(closeReason);
@@ -731,23 +726,28 @@ class CameraRecordingStream extends EventEmitter {
     handleDataSendAck(message) {
         const streamId = message.streamId;
         const endOfStream = message.endOfStream;
-        // Some controllers omit endOfStream from the ACK. The final packet sent
-        // locally and matching stream ID still delimit the acknowledgment.
-        if (streamId !== this.streamId || endOfStream === false || !this.endOfStreamSent) return;
+        if (streamId !== this.streamId) {
+            return; // an acknowledgment for another stream, like handleDataSendClose checks
+        }
         // The HomeKit Controller will send a DATA_SEND ACK if we set the `endOfStream` flag in the last packet
         // of our DATA_SEND DATA packet.
-        // To my testing the session is then considered complete and the HomeKit controller will close the HDS Connection after 5 seconds.
+        // In my testing the session is then considered complete and the HomeKit controller will close the HDS Connection after 5 seconds.
         debug('[HDS %s] Received DATA_SEND ACK packet for streamId %s. Acknowledged %s.', this.connection.remoteAddress, streamId, endOfStream);
         this.handleClosed(() => this.delegate.acknowledgeStream?.(this.streamId));
     }
     handleDataSendClose(message) {
         // see https://github.com/Supereg/secure-video-specification#43-close
         const streamId = message.streamId;
-        const reason = message.reason;
+        // a reason which is not a number is handled like a missing one
+        const reason = typeof message.reason === 'number'
+            ? message.reason
+            : undefined;
         if (streamId !== this.streamId) {
             return;
         }
-        debug('[HDS %s] Received DATA_SEND CLOSE for streamId %d with reason %s', this.connection.remoteAddress, streamId, HDSProtocolSpecificErrorReason[reason]);
+        debug('[HDS %s] Received DATA_SEND CLOSE for streamId %d with reason %s', this.connection.remoteAddress, streamId, reason !== undefined
+            ? HDSProtocolSpecificErrorReason[reason]
+            : reason);
         this.handleClosed(() => this.delegate.closeRecordingStream(streamId, reason));
     }
     handleDataStreamConnectionClosed() {
@@ -766,29 +766,29 @@ class CameraRecordingStream extends EventEmitter {
             clearTimeout(this.closingTimeout);
             this.closingTimeout = undefined;
         }
-        this.connection.removeProtocolHandler("dataSend" /* Protocols.DATA_SEND */, this);
-        this.connection.removeListener("closed" /* DataStreamConnectionEvent.CLOSED */, this.closeListener);
+        this.connection.removeProtocolHandler(Protocols.DATA_SEND, this);
+        this.connection.removeListener(DataStreamConnectionEvent.CLOSED, this.closeListener);
         if (this.generator) {
             // Signal the generator to terminate via the async generator protocol. The return is queued and takes effect
             // after the generator's current await completes. Combined with the AbortSignal above, this ensures the
             // generator terminates promptly even if the delegate doesn't check the signal. We catch rejections
             // to prevent unhandled promise warnings if the generator's cleanup throws.
-            // @ts-expect-error: AsyncGenerator.return() requires a value parameter, but we're signaling termination.
-            void this.generator.return().catch((error) => debug('[HDS %s] Error while closing recording generator for stream %d: %s', this.connection.remoteAddress, this.streamId, error.stack ?? String(error)));
+            void this.generator.return(undefined).catch((error) => debug('[HDS %s] Error while closing recording generator for stream %d: %s', this.connection.remoteAddress, this.streamId, error.stack ?? String(error)));
             // when this variable is defined, the generator hasn't returned yet.
             // we start a timeout to uncover potential programming mistakes where we await forever and can't free resources.
             this.generatorTimeout = setTimeout(() => {
                 console.error('[HDS %s] Recording download stream %d is still awaiting generator although stream was closed 10s ago! '
                     + 'This is a programming mistake by the camera implementation which prevents freeing up resources.', this.connection.remoteAddress, this.streamId);
             }, 10000);
+            this.generatorTimeout.unref(); // only reports a mistake, so it must not keep the process alive
         }
         try {
             closure();
         }
         catch (error) {
-            console.error(`[HDS ${this.connection.remoteAddress}] CameraRecordingDelegated failed to handle closing the stream ${this.streamId}: ${error.stack}`);
+            console.error(`[HDS ${this.connection.remoteAddress}] CameraRecordingDelegate failed to handle closing the stream ${this.streamId}: ${errorStack(error) ?? errorMessage(error)}`);
         }
-        this.emit("closed" /* CameraRecordingStreamEvents.CLOSED */);
+        this.emit(CameraRecordingStreamEvents.CLOSED);
     }
     /**
      * This method can be used to close a recording session from the outside.
@@ -799,9 +799,9 @@ class CameraRecordingStream extends EventEmitter {
             return;
         }
         debug('[HDS %s] Recording stream %d was closed manually with reason %s.', this.connection.remoteAddress, this.streamId, reason ? HDSProtocolSpecificErrorReason[reason] : 'CLOSED');
-        // the `isConsideredClosed` check just ensures that the won't ever throw here and that `handledClosed` is always executed.
+        // the `isConsideredClosed` check just ensures that we won't ever throw here and that `handledClosed` is always executed.
         if (!this.connection.isConsideredClosed()) {
-            this.connection.sendEvent("dataSend" /* Protocols.DATA_SEND */, "close" /* Topics.CLOSE */, {
+            this.connection.sendEvent(Protocols.DATA_SEND, Topics.CLOSE, {
                 streamId: this.streamId,
                 reason,
             });
@@ -819,6 +819,7 @@ class CameraRecordingStream extends EventEmitter {
             debug('[HDS %s] Recording stream %d took longer than expected to fully close. Force closing now!', this.connection.remoteAddress, this.streamId);
             this.close(HDSProtocolSpecificErrorReason.CANCELLED);
         }, 12000);
+        this.closingTimeout.unref();
     }
 }
 //# sourceMappingURL=RecordingManagement.js.map

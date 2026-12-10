@@ -1,6 +1,6 @@
-import { MacAddress } from '../../types.js';
-import { Accessory } from '../Accessory.js';
-import { SerializableController } from '../controller/index.js';
+import type { MacAddress } from '../../types.js';
+import type { Accessory } from '../Accessory.js';
+import type { SerializableController } from '../controller/index.js';
 /**
  * @group Model
  */
@@ -40,7 +40,7 @@ export declare class ControllerStorage {
     private handleStateChange;
     private restoreController;
     /**
-     * Called when this particular Storage object is feed with data loaded from disk.
+     * Called when this particular Storage object is fed with data loaded from disk.
      * This method is only called once.
      *
      * @param data - array of {@link StoredControllerData}. undefined if nothing was stored on disk for this particular storage object
@@ -48,7 +48,13 @@ export declare class ControllerStorage {
     private init;
     load(username: MacAddress): void;
     save(): void;
+    /**
+     * Drops a save which is still queued. Called when the data of the accessory is removed from disk,
+     * as the queued save would write the removed file again.
+     *
+     * @private
+     */
+    cancelQueuedSave(): void;
     static persistKey(username: MacAddress): string;
     static remove(username: MacAddress): void;
 }
-//# sourceMappingURL=ControllerStorage.d.ts.map

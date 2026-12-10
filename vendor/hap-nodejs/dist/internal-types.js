@@ -10,7 +10,6 @@ export function consideredTrue(input) {
 /**
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var TLVValues;
 (function (TLVValues) {
     // noinspection JSUnusedGlobalSymbols
@@ -41,7 +40,6 @@ export var TLVValues;
 /**
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var PairMethods;
 (function (PairMethods) {
     // noinspection JSUnusedGlobalSymbols
@@ -53,11 +51,10 @@ export var PairMethods;
     PairMethods[PairMethods["LIST_PAIRINGS"] = 5] = "LIST_PAIRINGS";
 })(PairMethods || (PairMethods = {}));
 /**
- * Pairing states (pair-setup or pair-verify). Encoded in {@link TLVValues.SEQUENCE_NUM}.
+ * Pairing states (pair-setup or pair-verify). Encoded in the TLV value `SEQUENCE_NUM` (0x06).
  *
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var PairingStates;
 (function (PairingStates) {
     PairingStates[PairingStates["M1"] = 1] = "M1";
@@ -70,7 +67,6 @@ export var PairingStates;
 /**
  * @group HAP Accessory Server
  */
-// eslint-disable-next-line no-restricted-syntax
 export var HAPMimeTypes;
 (function (HAPMimeTypes) {
     HAPMimeTypes["PAIRING_TLV8"] = "application/pairing+tlv8";

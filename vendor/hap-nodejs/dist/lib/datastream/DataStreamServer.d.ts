@@ -1,7 +1,7 @@
+import type { Socket } from 'node:net';
+import type { HAPConnection } from '../util/eventedhttp.js';
 import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
-import { Socket } from 'node:net';
-import { HAPConnection } from '../util/eventedhttp.js';
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -14,29 +14,35 @@ export interface PreparedDataStreamSession {
     connectTimeout?: NodeJS.Timeout;
 }
 /**
+ * The body of a HomeKit Data Stream message, or its header: a dictionary of named values.
+ *
+ * @group HomeKit Data Streams (HDS)
+ */
+export type HDSMessage = Record<string, unknown>;
+/**
  * @group HomeKit Data Streams (HDS)
  */
 export type PrepareSessionCallback = (error?: Error, preparedSession?: PreparedDataStreamSession) => void;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type EventHandler = (message: Record<any, any>) => void;
+export type EventHandler = (message: HDSMessage) => void;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type RequestHandler = (id: number, message: Record<any, any>) => void;
+export type RequestHandler = (id: number, message: HDSMessage) => void;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type ResponseHandler = (error: Error | undefined, status: HDSStatus | undefined, message: Record<any, any>) => void;
+export type ResponseHandler = (error: Error | undefined, status: HDSStatus | undefined, message: HDSMessage) => void;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type GlobalEventHandler = (connection: DataStreamConnection, message: Record<any, any>) => void;
+export type GlobalEventHandler = (connection: DataStreamConnection, message: HDSMessage) => void;
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export type GlobalRequestHandler = (connection: DataStreamConnection, id: number, message: Record<any, any>) => void;
+export type GlobalRequestHandler = (connection: DataStreamConnection, id: number, message: HDSMessage) => void;
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -47,7 +53,7 @@ export interface DataStreamProtocolHandler {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum Protocols {
+export declare enum Protocols {
     CONTROL = "control",
     TARGET_CONTROL = "targetControl",
     DATA_SEND = "dataSend"
@@ -55,7 +61,7 @@ export declare const enum Protocols {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum Topics {
+export declare enum Topics {
     HELLO = "hello",
     WHOAMI = "whoami",
     OPEN = "open",
@@ -116,7 +122,7 @@ export interface HDSFrame {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum MessageType {
+export declare enum MessageType {
     EVENT = 1,
     REQUEST = 2,
     RESPONSE = 3
@@ -130,12 +136,12 @@ export interface DataStreamMessage {
     topic: string;
     id?: number;
     status?: HDSStatus;
-    message: Record<any, any>;
+    message: HDSMessage;
 }
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum DataStreamServerEvent {
+export declare enum DataStreamServerEvent {
     /**
      * This event is emitted when a new client socket is received. At this point we have no idea to what
      * hap session this connection will be matched.
@@ -163,6 +169,10 @@ export declare class DataStreamServer extends EventEmitter {
     private static controllerToAccessoryInfo;
     private tcpServer?;
     private tcpPort?;
+    /**
+     * The prepared sessions which wait for the TCP server to start listening.
+     */
+    private readonly pendingBinds;
     preparedSessions: PreparedDataStreamSession[];
     private readonly connections;
     private removeListenersOnceClosed;
@@ -170,7 +180,7 @@ export declare class DataStreamServer extends EventEmitter {
     constructor();
     /**
      * Registers a new event handler to handle incoming event messages.
-     * The handler is only called for a connection if for the give protocol no ProtocolHandler
+     * The handler is only called for a connection if for the given protocol no ProtocolHandler
      * was registered on the connection level.
      *
      * @param protocol - name of the protocol to register the handler for
@@ -188,7 +198,7 @@ export declare class DataStreamServer extends EventEmitter {
     removeEventHandler(protocol: string | Protocols, event: string | Topics, handler: GlobalEventHandler): this;
     /**
      * Registers a new request handler to handle incoming request messages.
-     * The handler is only called for a connection if for the give protocol no ProtocolHandler
+     * The handler is only called for a connection if for the given protocol no ProtocolHandler
      * was registered on the connection level.
      *
      * @param protocol - name of the protocol to register the handler for
@@ -208,6 +218,15 @@ export declare class DataStreamServer extends EventEmitter {
     private timeoutPreparedSession;
     private checkTCPServerEstablished;
     private listening;
+    /**
+     * Without a listener, an `error` event of the TCP server (it can't listen, or it can't accept a connection,
+     * e.g. because the process ran out of file descriptors) is an uncaught exception.
+     */
+    private onServerError;
+    /**
+     * Answers everybody who waits for the TCP server to start listening with the given error, each of them once.
+     */
+    private failPendingBinds;
     private onConnection;
     private handleSessionIdentification;
     private handleMessageGlobally;
@@ -226,7 +245,7 @@ export type IdentificationCallback = (identifiedSession?: PreparedDataStreamSess
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum DataStreamConnectionEvent {
+export declare enum DataStreamConnectionEvent {
     /**
      * This event is emitted when the first HDSFrame is received from a new connection.
      * The connection expects the handler to identify the connection by trying to match the decryption keys.
@@ -254,7 +273,7 @@ export declare interface DataStreamConnection {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-export declare const enum HDSConnectionErrorType {
+export declare enum HDSConnectionErrorType {
     ILLEGAL_STATE = 1,
     CLOSED_SOCKET = 2,
     MAX_PAYLOAD_LENGTH = 3
@@ -285,7 +304,9 @@ export declare class DataStreamConnection extends EventEmitter {
     private readonly accessoryToControllerNonceBuffer;
     private controllerToAccessoryNonce;
     private readonly controllerToAccessoryNonceBuffer;
-    private frameBuffer?;
+    private incompleteFrame;
+    private incompleteFrameLength;
+    private incompleteFrameNeeded;
     private readonly hapConnectionClosedListener;
     private protocolHandlers;
     private responseHandlers;
@@ -316,17 +337,20 @@ export declare class DataStreamConnection extends EventEmitter {
      * @param event - name of the event (also referred to as topic. See {@link Topics} for some known ones)
      * @param message - message dictionary which gets sent along the event
      */
-    sendEvent(protocol: string | Protocols, event: string | Topics, message?: Record<any, any>): void;
+    sendEvent(protocol: string | Protocols, event: string | Topics, message?: HDSMessage): void;
     /**
      * Sends a new request message to the connected client.
+     *
+     * Throws an {@link HDSConnectionError} when the connection is closing or closed, is not identified yet, or the message is
+     * too large. The callback is not called for such a request.
      *
      * @param protocol - name of the protocol
      * @param request - name of the request (also referred to as topic. See {@link Topics} for some known ones)
      * @param message - message dictionary which gets sent along the request
-     * @param callback - handler which gets supplied with an error object if the response didn't
-     * arrive in time or the status and the message dictionary from the response
+     * @param callback - handler which gets supplied with the status and the message dictionary of the response, or with an
+     * error when the response did not arrive within 10 seconds or the connection closed before it arrived
      */
-    sendRequest(protocol: string | Protocols, request: string | Topics, message: Record<any, any> | undefined, callback: ResponseHandler): void;
+    sendRequest(protocol: string | Protocols, request: string | Topics, message: HDSMessage | undefined, callback: ResponseHandler): void;
     /**
      * Send a new response message to a received request message to the client.
      *
@@ -336,9 +360,10 @@ export declare class DataStreamConnection extends EventEmitter {
      * @param status - status indication if the request was successful. A status of zero indicates success.
      * @param message - message dictionary which gets sent along the response
      */
-    sendResponse(protocol: string | Protocols, response: string | Topics, id: number, status?: HDSStatus, message?: Record<any, any>): void;
+    sendResponse(protocol: string | Protocols, response: string | Topics, id: number, status?: HDSStatus, message?: HDSMessage): void;
     private onSocketData;
     private decodeHDSFrames;
+    private keepIncompleteFrame;
     /**
      * Answers a request which no handler took care of, so the controller doesn't wait for a response which never comes.
      *
@@ -357,4 +382,3 @@ export declare class DataStreamConnection extends EventEmitter {
     private onSocketError;
     private onSocketClose;
 }
-//# sourceMappingURL=DataStreamServer.d.ts.map

@@ -1,7 +1,8 @@
 import assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 import createDebug from 'debug';
-import { Characteristic } from './Characteristic.js';
+import { CharacteristicWarningType } from './Accessory.js';
+import { Characteristic, CharacteristicEventTypes } from './Characteristic.js';
 import { checkName } from './util/checkName.js';
 import { toShortForm } from './util/uuid.js';
 const debug = createDebug('HAP-NodeJS:Service');
@@ -12,7 +13,6 @@ const MAX_CHARACTERISTICS = 100;
 /**
  * @group Service
  */
-// eslint-disable-next-line no-restricted-syntax
 export var ServiceEventTypes;
 (function (ServiceEventTypes) {
     ServiceEventTypes["CHARACTERISTIC_CHANGE"] = "characteristic-change";
@@ -23,7 +23,7 @@ export var ServiceEventTypes;
  * Service represents a set of grouped values necessary to provide a logical function. For instance, a
  * "Door Lock Mechanism" service might contain two values, one for the "desired lock state" and one for the
  * "current lock state". A particular Service is distinguished from others by its "type", which is a UUID.
- * HomeKit provides a set of known Service UUIDs defined in HomeKit.ts along with a corresponding
+ * HomeKit provides a set of known Service UUIDs defined in ServiceDefinitions.ts along with a corresponding
  * concrete subclass that you can instantiate directly to set up the necessary values. These natively-supported
  * Services are expected to contain a particular set of Characteristics.
  *
@@ -41,7 +41,6 @@ export var ServiceEventTypes;
  *
  * @group Service
  */
-// eslint-disable-next-line ts/no-unsafe-declaration-merging
 export class Service extends EventEmitter {
     // Service MUST NOT have any other static variables
     // Pattern below is for automatic detection of the section of defined services. Used by the generator
@@ -199,6 +198,10 @@ export class Service extends EventEmitter {
      * @group Service Definitions
      */
     static LockMechanism;
+    /**
+     * @group Service Definitions
+     */
+    static ManufacturerFirmwareUpdate;
     /**
      * @group Service Definitions
      */
@@ -413,7 +416,7 @@ export class Service extends EventEmitter {
         }
         this.setupCharacteristicEventHandlers(characteristic);
         this.characteristics.push(characteristic);
-        this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */);
+        this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE);
         return characteristic;
     }
     /**
@@ -426,7 +429,7 @@ export class Service extends EventEmitter {
      */
     setPrimaryService(isPrimary = true) {
         this.isPrimaryService = isPrimary;
-        this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */);
+        this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE);
     }
     /**
      * Marks the service as hidden
@@ -435,7 +438,7 @@ export class Service extends EventEmitter {
      */
     setHiddenService(isHidden = true) {
         this.isHiddenService = isHidden;
-        this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */);
+        this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE);
     }
     /**
      * Adds a new link to the specified service. The service MUST be already added to
@@ -448,7 +451,7 @@ export class Service extends EventEmitter {
         if (!this.linkedServices.includes(service)) {
             this.linkedServices.push(service);
         }
-        this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */);
+        this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE);
     }
     /**
      * Removes a link to the specified service which was previously added with {@link addLinkedService}
@@ -456,19 +459,18 @@ export class Service extends EventEmitter {
      * @param service - Previously linked service
      */
     removeLinkedService(service) {
-        // TODO: Add a check if the service is on the same accessory.
         const index = this.linkedServices.indexOf(service);
         if (index !== -1) {
             this.linkedServices.splice(index, 1);
         }
-        this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */);
+        this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE);
     }
     removeCharacteristic(characteristic) {
         const index = this.characteristics.indexOf(characteristic);
         if (index !== -1) {
             this.characteristics.splice(index, 1);
             characteristic.removeAllListeners();
-            this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */);
+            this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE);
         }
     }
     getCharacteristic(name) {
@@ -480,26 +482,25 @@ export class Service extends EventEmitter {
                 return characteristic;
             }
             else {
-                // @ts-expect-error ('UUID' does not exist on type 'never')
-                if (typeof name === 'function' && ((characteristic instanceof name) || (name.UUID === characteristic.UUID))) {
+                if (typeof name === 'function' && ((name.UUID === characteristic.UUID) || (characteristic instanceof name))) {
                     return characteristic;
                 }
             }
         }
         if (typeof name === 'function') {
             for (const characteristic of this.optionalCharacteristics) {
-                // @ts-expect-error ('UUID' does not exist on type 'never')
-                if ((characteristic instanceof name) || (name.UUID === characteristic.UUID)) {
+                if ((name.UUID === characteristic.UUID) || (characteristic instanceof name)) {
                     return this.addCharacteristic(name);
                 }
             }
             const instance = this.addCharacteristic(name);
             // Not found in optional Characteristics. Adding anyway, but warning about it if it isn't the Name.
             if (name.UUID !== Characteristic.Name.UUID) {
-                this.emitCharacteristicWarningEvent(instance, "warn-message" /* CharacteristicWarningType.WARN_MESSAGE */, `Characteristic not in required or optional characteristic section for service ${this.constructor.name}. Adding anyway.`);
+                this.emitCharacteristicWarningEvent(instance, CharacteristicWarningType.WARN_MESSAGE, `Characteristic not in required or optional characteristic section for service ${this.constructor.name}. Adding anyway.`);
             }
             return instance;
         }
+        return undefined;
     }
     testCharacteristic(name) {
         // checks for the existence of a characteristic object in the service
@@ -508,8 +509,7 @@ export class Service extends EventEmitter {
                 return true;
             }
             else {
-                // @ts-expect-error ('UUID' does not exist on type 'never')
-                if (typeof name === 'function' && ((characteristic instanceof name) || (name.UUID === characteristic.UUID))) {
+                if (typeof name === 'function' && ((name.UUID === characteristic.UUID) || (characteristic instanceof name))) {
                     return true;
                 }
             }
@@ -517,7 +517,7 @@ export class Service extends EventEmitter {
         return false;
     }
     setCharacteristic(name, value) {
-        // @ts-expect-error: We know that both overloads exists individually. There is just no publicly exposed type for that!
+        // @ts-expect-error: We know that both overloads exist individually. There is just no publicly exposed type for that!
         this.getCharacteristic(name).setValue(value);
         return this; // for chaining
     }
@@ -536,11 +536,11 @@ export class Service extends EventEmitter {
     // noinspection JSUnusedGlobalSymbols
     /**
      * This method was created to copy all characteristics from another service to this.
-     * It's only adopting is currently in homebridge to merge the AccessoryInformation service. So some things
+     * It is currently only used in homebridge to merge the AccessoryInformation service. So some things
      * may be explicitly tailored towards this use case.
      *
      * It will not remove characteristics which are present currently but not added on the other characteristic.
-     * It will not replace the characteristic if the value is falsy (except of '0' or 'false')
+     * It will not replace the characteristic if the value is falsy (except for '0' or 'false')
      * @param service
      * @private
      */
@@ -560,7 +560,7 @@ export class Service extends EventEmitter {
                 characteristic.replaceBy(foreignCharacteristic);
             }
         });
-        // add all additional characteristics which where not present already
+        // add all additional characteristics which were not present already
         Object.values(foreignCharacteristics).forEach(characteristic => this.addCharacteristic(characteristic));
     }
     /**
@@ -572,6 +572,7 @@ export class Service extends EventEmitter {
                 return characteristic;
             }
         }
+        return undefined;
     }
     /**
      * @private
@@ -595,7 +596,7 @@ export class Service extends EventEmitter {
      * @private
      */
     toHAP(connection, contactGetHandlers = true) {
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
             assert(this.iid, `iid cannot be undefined for service '${this.displayName}'`);
             assert(this.characteristics.length, `service '${this.displayName}' does not have any characteristics!`);
             const service = {
@@ -610,7 +611,7 @@ export class Service extends EventEmitter {
                 for (const linked of this.linkedServices) {
                     if (!linked.iid) {
                         // we got a linked service which is not added to the accessory
-                        // as it doesn't "exists" we just ignore it.
+                        // as it doesn't "exist" we just ignore it.
                         // we have some (at least one) plugins on homebridge which link to the AccessoryInformation service.
                         // homebridge always creates its own AccessoryInformation service and ignores the user supplied one
                         // thus the link is automatically broken.
@@ -623,18 +624,27 @@ export class Service extends EventEmitter {
             const missingCharacteristics = new Set();
             let timeout = setTimeout(() => {
                 for (const characteristic of missingCharacteristics) {
-                    this.emitCharacteristicWarningEvent(characteristic, "slow-read" /* CharacteristicWarningType.SLOW_READ */, `The read handler for the characteristic '${characteristic.displayName}' was slow to respond!`);
+                    this.emitCharacteristicWarningEvent(characteristic, CharacteristicWarningType.SLOW_READ, `The read handler for the characteristic '${characteristic.displayName}' was slow to respond!`);
                 }
                 timeout = setTimeout(() => {
                     timeout = undefined;
-                    for (const characteristic of missingCharacteristics) {
-                        this.emitCharacteristicWarningEvent(characteristic, "timeout-read" /* CharacteristicWarningType.TIMEOUT_READ */, `The read handler for the characteristic '${characteristic?.displayName}' didn't respond at all!. Please check that you properly call the callback!`);
-                        service.characteristics.push(characteristic.internalHAPRepresentation()); // value is set to null
+                    try {
+                        for (const characteristic of missingCharacteristics) {
+                            this.emitCharacteristicWarningEvent(characteristic, CharacteristicWarningType.TIMEOUT_READ, `The read handler for the characteristic '${characteristic?.displayName}' didn't respond at all! Please check that you properly call the callback!`);
+                            service.characteristics.push(characteristic.internalHAPRepresentation()); // value is set to null
+                        }
+                    }
+                    catch (error) {
+                        // thrown inside a timer, this would end the process
+                        reject(error);
+                        return;
                     }
                     missingCharacteristics.clear();
                     resolve(service);
                 }, 6000);
+                timeout.unref();
             }, 3000);
+            timeout.unref(); // a slow read handler must not keep the process alive
             for (const characteristic of this.characteristics) {
                 missingCharacteristics.add(characteristic);
                 characteristic.toHAP(connection, contactGetHandlers).then((value) => {
@@ -650,6 +660,14 @@ export class Service extends EventEmitter {
                         }
                         resolve(service);
                     }
+                }, (error) => {
+                    // a characteristic which cannot be represented (like one with an invalid UUID, added after publish) fails the
+                    // whole request, which is answered with an error, instead of an unhandled rejection which ends the process
+                    if (timeout) {
+                        clearTimeout(timeout);
+                        timeout = undefined;
+                    }
+                    reject(error);
                 });
             }
         });
@@ -673,7 +691,7 @@ export class Service extends EventEmitter {
             for (const linked of this.linkedServices) {
                 if (!linked.iid) {
                     // we got a linked service which is not added to the accessory
-                    // as it doesn't "exists" we just ignore it.
+                    // as it doesn't "exist" we just ignore it.
                     // we have some (at least one) plugins on homebridge which link to the AccessoryInformation service.
                     // homebridge always creates its own AccessoryInformation service and ignores the user supplied one
                     // thus the link is automatically broken.
@@ -690,18 +708,18 @@ export class Service extends EventEmitter {
      */
     setupCharacteristicEventHandlers(characteristic) {
         // listen for changes in characteristics and bubble them up
-        characteristic.on("change" /* CharacteristicEventTypes.CHANGE */, (change) => {
-            this.emit("characteristic-change" /* ServiceEventTypes.CHARACTERISTIC_CHANGE */, { ...change, characteristic });
+        characteristic.on(CharacteristicEventTypes.CHANGE, (change) => {
+            this.emit(ServiceEventTypes.CHARACTERISTIC_CHANGE, { ...change, characteristic });
         });
-        characteristic.on("characteristic-warning" /* CharacteristicEventTypes.CHARACTERISTIC_WARNING */, this.emitCharacteristicWarningEvent.bind(this, characteristic));
+        characteristic.on(CharacteristicEventTypes.CHARACTERISTIC_WARNING, this.emitCharacteristicWarningEvent.bind(this, characteristic));
         // changed properties change the configuration served to HomeKit
-        characteristic.on("characteristic-configurationChange" /* CharacteristicEventTypes.CHARACTERISTIC_CONFIGURATION_CHANGE */, () => this.emit("service-configurationChange" /* ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE */));
+        characteristic.on(CharacteristicEventTypes.CHARACTERISTIC_CONFIGURATION_CHANGE, () => this.emit(ServiceEventTypes.SERVICE_CONFIGURATION_CHANGE));
     }
     /**
      * @private
      */
     emitCharacteristicWarningEvent(characteristic, type, message, stack) {
-        this.emit("characteristic-warning" /* ServiceEventTypes.CHARACTERISTIC_WARNING */, {
+        this.emit(ServiceEventTypes.CHARACTERISTIC_WARNING, {
             characteristic,
             type,
             message,
@@ -742,9 +760,12 @@ export class Service extends EventEmitter {
      */
     static deserialize(json) {
         let service;
-        if (json.constructorName && json.constructorName.charAt(0).toUpperCase() === json.constructorName.charAt(0)
-            && Service[json.constructorName]) { // MUST start with uppercase character and must exist on Service object
-            const constructor = Service[json.constructorName];
+        // The saved name must be one of the service definitions, and it must be the SAME service:
+        // a plugin's own class may share its name with a definition (e.g. "Switch") while having its own UUID.
+        const constructor = json.constructorName && Object.hasOwn(Service, json.constructorName)
+            ? Service[json.constructorName]
+            : undefined;
+        if (typeof constructor === 'function' && constructor.UUID === json.UUID) {
             service = new constructor(json.displayName, json.subtype);
         }
         else {

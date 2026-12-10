@@ -1,14 +1,14 @@
+import type { MDNSServerOptions, ServiceTxt } from '@homebridge/ciao';
+import type { InterfaceName, IPAddress } from '@homebridge/ciao/lib/NetworkManager.js';
+import type { AccessoryInfo } from './model/AccessoryInfo.js';
 import { EventEmitter } from 'node:events';
-import { MDNSServerOptions, ServiceTxt } from '@homebridge/ciao';
-import { InterfaceName, IPAddress } from '@homebridge/ciao/lib/NetworkManager.js';
-import { AccessoryInfo } from './model/AccessoryInfo.js';
 /**
  * This enum lists all bitmasks for all known status flags.
  * When the bit for the given bitmask is set, it represents the state described by the name.
  *
  * @group Advertiser
  */
-export declare const enum StatusFlag {
+export declare enum StatusFlag {
     NOT_PAIRED = 1,
     NOT_JOINED_WIFI = 2,
     PROBLEM_DETECTED = 4
@@ -19,16 +19,16 @@ export declare const enum StatusFlag {
  *
  * @group Advertiser
  */
-export declare const enum PairingFeatureFlag {
+export declare enum PairingFeatureFlag {
     SUPPORTS_HARDWARE_AUTHENTICATION = 1,
     SUPPORTS_SOFTWARE_AUTHENTICATION = 2
 }
 /**
  * @group Advertiser
  */
-export declare const enum AdvertiserEvent {
+export declare enum AdvertiserEvent {
     /**
-     * Emitted if the underlying mDNS advertisers signals, that the service name
+     * Emitted if the underlying mDNS advertiser signals that the service name
      * was automatically changed due to some naming conflicts on the network.
      */
     UPDATED_NAME = "updated-name"
@@ -69,8 +69,8 @@ export interface ServiceNetworkOptions {
 export interface Advertiser {
     initPort(port: number): void;
     startAdvertising(): Promise<void>;
-    updateAdvertisement(silent?: boolean): void;
-    destroy(): void;
+    updateAdvertisement(silent?: boolean): void | Promise<void>;
+    destroy(): void | Promise<void>;
     on(event: 'updated-name', listener: (name: string) => void): this;
     emit(event: 'updated-name', name: string): boolean;
 }
@@ -91,18 +91,20 @@ export declare class CiaoAdvertiser extends EventEmitter implements Advertiser {
     private readonly setupHash;
     private readonly responder;
     private readonly advertisedService;
+    private destroyPromise?;
     constructor(accessoryInfo: AccessoryInfo, responderOptions?: MDNSServerOptions, serviceOptions?: ServiceNetworkOptions);
     initPort(port: number): void;
     startAdvertising(): Promise<void>;
     updateAdvertisement(silent?: boolean): void;
     destroy(): Promise<void>;
+    private destroyService;
     static createTxt(accessoryInfo: AccessoryInfo, setupHash: string): ServiceTxt;
     static computeSetupHash(accessoryInfo: AccessoryInfo): string;
     static ff(...flags: PairingFeatureFlag[]): number;
     static sf(...flags: StatusFlag[]): number;
 }
 /**
- * Advertiser base on the legacy "bonjour-hap" library.
+ * Advertiser based on the legacy "bonjour-hap" library.
  *
  * @group Advertiser
  */
@@ -114,22 +116,30 @@ export declare class BonjourHAPAdvertiser extends EventEmitter implements Advert
     private advertisement?;
     private port?;
     private destroyed;
+    private destroyPromise?;
     constructor(accessoryInfo: AccessoryInfo, serviceOptions?: ServiceNetworkOptions);
     initPort(port: number): void;
     startAdvertising(): Promise<void>;
+    private publish;
+    /**
+     * Sends the goodbye for the current advertisement (if any) and resolves once it is out.
+     */
+    private stopAdvertisement;
     updateAdvertisement(silent?: boolean): void;
-    destroy(): void;
+    destroy(): Promise<void>;
+}
+/** The part of an error thrown by dbus-native which `DBusInvokeError` reads. */
+interface DBusErrorObject {
+    name: string;
+    message: string | string[];
+    dbusName?: string;
 }
 /**
  * @group Advertiser
  */
 export declare class DBusInvokeError extends Error {
     readonly errorName: string;
-    constructor(errorObject: {
-        name: string;
-        message: any;
-        dbusName?: string;
-    });
+    constructor(errorObject: DBusErrorObject);
 }
 /**
  * Advertiser based on the Avahi D-Bus library.
@@ -147,6 +157,7 @@ export declare class AvahiAdvertiser extends EventEmitter implements Advertiser 
     private bus?;
     private avahiServerInterface?;
     private path?;
+    private started;
     private readonly stateChangeHandler;
     constructor(accessoryInfo: AccessoryInfo);
     private createTxt;
@@ -160,6 +171,7 @@ export declare class AvahiAdvertiser extends EventEmitter implements Advertiser 
      */
     private handleStateChangedEvent;
     updateAdvertisement(silent?: boolean): Promise<void>;
+    private freeEntryGroup;
     destroy(): Promise<void>;
     static isAvailable(): Promise<boolean>;
     private static avahiInvoke;
@@ -177,15 +189,22 @@ export declare class ResolvedAdvertiser extends EventEmitter implements Advertis
     private port?;
     private bus?;
     private path?;
+    private queue;
     constructor(accessoryInfo: AccessoryInfo);
     private createTxt;
     initPort(port: number): void;
+    /**
+     * systemd-resolved can't change a record, so an update is "unregister, then register again".
+     * Every operation waits for the one before it, otherwise two updates at once would both register the service.
+     */
+    private enqueue;
     startAdvertising(): Promise<void>;
+    private registerService;
     updateAdvertisement(silent?: boolean): Promise<void>;
-    private stopAdvertising;
+    private unregisterService;
     destroy(): Promise<void>;
     static isAvailable(): Promise<boolean>;
     private static resolvedInvoke;
     private static managerInvoke;
 }
-//# sourceMappingURL=Advertiser.d.ts.map
+export {};

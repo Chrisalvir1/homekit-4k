@@ -1,8 +1,9 @@
+import type { CameraStreamingDelegate, ResourceRequestReason } from '../controller/CameraController.js';
+import type { StateChangeDelegate } from '../controller/Controller.js';
 import type { CameraRTPStreamManagement } from '../definitions/index.js';
 import { Buffer } from 'node:buffer';
-import { CameraStreamingDelegate, ResourceRequestReason, StateChangeDelegate } from '../controller/index.js';
 import RTPProxy from './RTPProxy.js';
-declare const enum StreamingStatus {
+declare enum StreamingStatus {
     AVAILABLE = 0,
     IN_USE = 1,// Session is marked IN_USE after the first setup request
     UNAVAILABLE = 2
@@ -10,13 +11,13 @@ declare const enum StreamingStatus {
 /**
  * @group Camera
  */
-export declare const enum VideoCodecType {
+export declare enum VideoCodecType {
     H264 = 0
 }
 /**
  * @group Camera
  */
-export declare const enum H264Profile {
+export declare enum H264Profile {
     BASELINE = 0,
     MAIN = 1,
     HIGH = 2
@@ -24,7 +25,7 @@ export declare const enum H264Profile {
 /**
  * @group Camera
  */
-export declare const enum H264Level {
+export declare enum H264Level {
     LEVEL3_1 = 0,
     LEVEL3_2 = 1,
     LEVEL4_0 = 2
@@ -32,20 +33,20 @@ export declare const enum H264Level {
 /**
  * @group Camera
  */
-export declare const enum VideoCodecPacketizationMode {
+export declare enum VideoCodecPacketizationMode {
     NON_INTERLEAVED = 0
 }
 /**
  * @group Camera
  */
-export declare const enum AudioBitrate {
+export declare enum AudioBitrate {
     VARIABLE = 0,
     CONSTANT = 1
 }
 /**
  * @group Camera
  */
-export declare const enum AudioSamplerate {
+export declare enum AudioSamplerate {
     KHZ_8 = 0,
     KHZ_16 = 1,
     KHZ_24 = 2
@@ -53,7 +54,7 @@ export declare const enum AudioSamplerate {
 /**
  * @group Camera
  */
-export declare const enum SRTPCryptoSuites {
+export declare enum SRTPCryptoSuites {
     AES_CM_128_HMAC_SHA1_80 = 0,
     AES_CM_256_HMAC_SHA1_80 = 1,
     NONE = 2
@@ -127,7 +128,7 @@ export interface AudioStreamingCodec {
 /**
  * @group Camera
  */
-export declare const enum AudioStreamingCodecType {
+export declare enum AudioStreamingCodecType {
     PCMU = "PCMU",
     PCMA = "PCMA",
     AAC_ELD = "AAC-eld",
@@ -139,7 +140,7 @@ export declare const enum AudioStreamingCodecType {
 /**
  * @group Camera
  */
-export declare const enum AudioStreamingSamplerate {
+export declare enum AudioStreamingSamplerate {
     KHZ_8 = 8,
     KHZ_16 = 16,
     KHZ_24 = 24
@@ -217,7 +218,7 @@ export interface ProxiedSourceResponse {
 /**
  * @group Camera
  */
-export declare const enum StreamRequestTypes {
+export declare enum StreamRequestTypes {
     RECONFIGURE = "reconfigure",
     START = "start",
     STOP = "stop"
@@ -327,6 +328,11 @@ export declare class RTPStreamManagement {
     selectedConfiguration: string;
     setupEndpointsResponse: string;
     /**
+     * The BUSY answers for the connections which asked for a stream while another session held it.
+     * They are kept apart from {@link setupEndpointsResponse}, which belongs to the session which holds the stream.
+     */
+    private busySetupEndpointsResponses;
+    /**
      * @private
      */
     audioProxy?: RTPProxy;
@@ -378,4 +384,3 @@ export declare class RTPStreamManagement {
     setupStateChangeDelegate(delegate?: StateChangeDelegate): void;
 }
 export {};
-//# sourceMappingURL=RTPStreamManagement.d.ts.map

@@ -4,7 +4,7 @@ import createDebug from 'debug';
 import * as hapCrypto from '../util/hapCrypto.js';
 import * as uuid from '../util/uuid.js';
 // welcome to hell :)
-// in this file lies madness and frustration. and It's not only about HDS. Also, JavaScript is hell
+// in this file lies madness and frustration. and it's not only about HDS. Also, JavaScript is hell
 const debug = createDebug('HAP-NodeJS:DataStream:Parser');
 class Magics {
     static TERMINATOR = { type: 'terminator' };
@@ -68,7 +68,6 @@ export class UUID extends ValueWrapper {
 /**
  * @group HomeKit Data Streams (HDS)
  */
-// eslint-disable-next-line no-restricted-syntax
 export var DataFormatTags;
 (function (DataFormatTags) {
     DataFormatTags[DataFormatTags["INVALID"] = 0] = "INVALID";
@@ -80,7 +79,7 @@ export var DataFormatTags;
     DataFormatTags[DataFormatTags["DATE"] = 6] = "DATE";
     DataFormatTags[DataFormatTags["INTEGER_MINUS_ONE"] = 7] = "INTEGER_MINUS_ONE";
     DataFormatTags[DataFormatTags["INTEGER_RANGE_START_0"] = 8] = "INTEGER_RANGE_START_0";
-    DataFormatTags[DataFormatTags["INTEGER_RANGE_STOP_39"] = 46] = "INTEGER_RANGE_STOP_39";
+    DataFormatTags[DataFormatTags["INTEGER_RANGE_STOP_39"] = 47] = "INTEGER_RANGE_STOP_39";
     DataFormatTags[DataFormatTags["INT8"] = 48] = "INT8";
     DataFormatTags[DataFormatTags["INT16LE"] = 49] = "INT16LE";
     DataFormatTags[DataFormatTags["INT32LE"] = 50] = "INT32LE";
@@ -114,133 +113,160 @@ export var DataFormatTags;
  * @group HomeKit Data Streams (HDS)
  */
 export class DataStreamParser {
+    /**
+     * How many arrays and dictionaries may be nested into each other. A real message is only a few levels deep,
+     * while a message made of nothing but array tags would otherwise use up the call stack.
+     */
+    static MAX_NESTING_DEPTH = 32;
     static decode(buffer) {
+        return this.decodeValue(buffer, 0);
+    }
+    /**
+     * Decodes the next value, which must not be a terminator.
+     * @param buffer - The reader to take the value from.
+     * @param depth - The number of arrays and dictionaries around this value.
+     */
+    static decodeValue(buffer, depth) {
+        const value = this.decodeNext(buffer, depth);
+        // a terminator only has a meaning where an array or a dictionary without a length looks for its end
+        if (value === Magics.TERMINATOR) {
+            throw new Error(`HDSDecoder: unexpected terminator tag on index ${buffer.readerIndex - 1}`);
+        }
+        return value;
+    }
+    /**
+     * Decodes the next value. Unlike {@link decodeValue} it returns the terminator marker for a terminator tag.
+     */
+    static decodeNext(buffer, depth) {
         const tag = buffer.readTag();
-        if (tag === 0 /* DataFormatTags.INVALID */) {
+        if (tag >= DataFormatTags.ARRAY_LENGTH_START && tag <= DataFormatTags.DICTIONARY_TERMINATED && depth >= this.MAX_NESTING_DEPTH) {
+            throw new Error(`HDSDecoder: arrays and dictionaries are nested more than ${this.MAX_NESTING_DEPTH} levels deep on index ${buffer.readerIndex - 1}`);
+        }
+        if (tag === DataFormatTags.INVALID) {
             throw new Error(`HDSDecoder: zero tag detected on index ${buffer.readerIndex}`);
         }
-        else if (tag === 1 /* DataFormatTags.TRUE */) {
+        else if (tag === DataFormatTags.TRUE) {
             return buffer.readTrue();
         }
-        else if (tag === 2 /* DataFormatTags.FALSE */) {
+        else if (tag === DataFormatTags.FALSE) {
             return buffer.readFalse();
         }
-        else if (tag === 3 /* DataFormatTags.TERMINATOR */) {
+        else if (tag === DataFormatTags.TERMINATOR) {
             return Magics.TERMINATOR;
         }
-        else if (tag === 4 /* DataFormatTags.NULL */) {
+        else if (tag === DataFormatTags.NULL) {
             return null;
         }
-        else if (tag === 5 /* DataFormatTags.UUID */) {
+        else if (tag === DataFormatTags.UUID) {
             return buffer.readUUID();
         }
-        else if (tag === 6 /* DataFormatTags.DATE */) {
+        else if (tag === DataFormatTags.DATE) {
             return buffer.readSecondsSince2001_01_01();
         }
-        else if (tag === 7 /* DataFormatTags.INTEGER_MINUS_ONE */) {
+        else if (tag === DataFormatTags.INTEGER_MINUS_ONE) {
             return buffer.readNegOne();
         }
-        else if (tag >= 8 /* DataFormatTags.INTEGER_RANGE_START_0 */ && tag <= 46 /* DataFormatTags.INTEGER_RANGE_STOP_39 */) {
+        else if (tag >= DataFormatTags.INTEGER_RANGE_START_0 && tag <= DataFormatTags.INTEGER_RANGE_STOP_39) {
             return buffer.readIntRange(tag); // integer values from 0-39
         }
-        else if (tag === 48 /* DataFormatTags.INT8 */) {
+        else if (tag === DataFormatTags.INT8) {
             return buffer.readInt8();
         }
-        else if (tag === 49 /* DataFormatTags.INT16LE */) {
+        else if (tag === DataFormatTags.INT16LE) {
             return buffer.readInt16LE();
         }
-        else if (tag === 50 /* DataFormatTags.INT32LE */) {
+        else if (tag === DataFormatTags.INT32LE) {
             return buffer.readInt32LE();
         }
-        else if (tag === 51 /* DataFormatTags.INT64LE */) {
+        else if (tag === DataFormatTags.INT64LE) {
             return buffer.readInt64LE();
         }
-        else if (tag === 53 /* DataFormatTags.FLOAT32LE */) {
+        else if (tag === DataFormatTags.FLOAT32LE) {
             return buffer.readFloat32LE();
         }
-        else if (tag === 54 /* DataFormatTags.FLOAT64LE */) {
+        else if (tag === DataFormatTags.FLOAT64LE) {
             return buffer.readFloat64LE();
         }
-        else if (tag >= 64 /* DataFormatTags.UTF8_LENGTH_START */ && tag <= 96 /* DataFormatTags.UTF8_LENGTH_STOP */) {
-            const length = tag - 64 /* DataFormatTags.UTF8_LENGTH_START */;
+        else if (tag >= DataFormatTags.UTF8_LENGTH_START && tag <= DataFormatTags.UTF8_LENGTH_STOP) {
+            const length = tag - DataFormatTags.UTF8_LENGTH_START;
             if (length === 0) {
                 return ''; // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
             }
             return buffer.readUTF8(length);
         }
-        else if (tag === 97 /* DataFormatTags.UTF8_LENGTH8 */) {
+        else if (tag === DataFormatTags.UTF8_LENGTH8) {
             return buffer.readUTF8_Length8();
         }
-        else if (tag === 98 /* DataFormatTags.UTF8_LENGTH16LE */) {
+        else if (tag === DataFormatTags.UTF8_LENGTH16LE) {
             return buffer.readUTF8_Length16LE();
         }
-        else if (tag === 99 /* DataFormatTags.UTF8_LENGTH32LE */) {
+        else if (tag === DataFormatTags.UTF8_LENGTH32LE) {
             return buffer.readUTF8_Length32LE();
         }
-        else if (tag === 100 /* DataFormatTags.UTF8_LENGTH64LE */) {
+        else if (tag === DataFormatTags.UTF8_LENGTH64LE) {
             return buffer.readUTF8_Length64LE();
         }
-        else if (tag === 111 /* DataFormatTags.UTF8_NULL_TERMINATED */) {
+        else if (tag === DataFormatTags.UTF8_NULL_TERMINATED) {
             return buffer.readUTF8_NULL_terminated();
         }
-        else if (tag >= 112 /* DataFormatTags.DATA_LENGTH_START */ && tag <= 144 /* DataFormatTags.DATA_LENGTH_STOP */) {
-            const length = tag - 112 /* DataFormatTags.DATA_LENGTH_START */;
+        else if (tag >= DataFormatTags.DATA_LENGTH_START && tag <= DataFormatTags.DATA_LENGTH_STOP) {
+            const length = tag - DataFormatTags.DATA_LENGTH_START;
             if (length === 0) {
                 return Buffer.alloc(0); // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
             }
             return buffer.readData(length);
         }
-        else if (tag === 145 /* DataFormatTags.DATA_LENGTH8 */) {
+        else if (tag === DataFormatTags.DATA_LENGTH8) {
             return buffer.readData_Length8();
         }
-        else if (tag === 146 /* DataFormatTags.DATA_LENGTH16LE */) {
+        else if (tag === DataFormatTags.DATA_LENGTH16LE) {
             return buffer.readData_Length16LE();
         }
-        else if (tag === 147 /* DataFormatTags.DATA_LENGTH32LE */) {
+        else if (tag === DataFormatTags.DATA_LENGTH32LE) {
             return buffer.readData_Length32LE();
         }
-        else if (tag === 148 /* DataFormatTags.DATA_LENGTH64LE */) {
+        else if (tag === DataFormatTags.DATA_LENGTH64LE) {
             return buffer.readData_Length64LE();
         }
-        else if (tag === 159 /* DataFormatTags.DATA_TERMINATED */) {
+        else if (tag === DataFormatTags.DATA_TERMINATED) {
             return buffer.readData_terminated();
         }
-        else if (tag >= 160 /* DataFormatTags.COMPRESSION_START */ && tag <= 207 /* DataFormatTags.COMPRESSION_STOP */) {
-            const index = tag - 160 /* DataFormatTags.COMPRESSION_START */;
+        else if (tag >= DataFormatTags.COMPRESSION_START && tag <= DataFormatTags.COMPRESSION_STOP) {
+            const index = tag - DataFormatTags.COMPRESSION_START;
             return buffer.decompressData(index);
         }
-        else if (tag >= 208 /* DataFormatTags.ARRAY_LENGTH_START */ && tag <= 222 /* DataFormatTags.ARRAY_LENGTH_STOP */) {
-            const length = tag - 208 /* DataFormatTags.ARRAY_LENGTH_START */;
+        else if (tag >= DataFormatTags.ARRAY_LENGTH_START && tag <= DataFormatTags.ARRAY_LENGTH_STOP) {
+            const length = tag - DataFormatTags.ARRAY_LENGTH_START;
             const array = [];
             for (let i = 0; i < length; i++) {
-                array.push(this.decode(buffer));
+                array.push(this.decodeValue(buffer, depth + 1));
             }
             return array;
         }
-        else if (tag === 223 /* DataFormatTags.ARRAY_TERMINATED */) {
+        else if (tag === DataFormatTags.ARRAY_TERMINATED) {
             const array = [];
             let element;
             // eslint-disable-next-line no-cond-assign
-            while ((element = this.decode(buffer)) !== Magics.TERMINATOR) {
+            while ((element = this.decodeNext(buffer, depth + 1)) !== Magics.TERMINATOR) {
                 array.push(element);
             }
             return array;
         }
-        else if (tag >= 224 /* DataFormatTags.DICTIONARY_LENGTH_START */ && tag <= 238 /* DataFormatTags.DICTIONARY_LENGTH_STOP */) {
-            const length = tag - 224 /* DataFormatTags.DICTIONARY_LENGTH_START */;
+        else if (tag >= DataFormatTags.DICTIONARY_LENGTH_START && tag <= DataFormatTags.DICTIONARY_LENGTH_STOP) {
+            const length = tag - DataFormatTags.DICTIONARY_LENGTH_START;
             const dictionary = {};
             for (let i = 0; i < length; i++) {
-                const key = this.decode(buffer);
-                dictionary[key] = this.decode(buffer);
+                const key = this.decodeValue(buffer, depth + 1);
+                this.setDictionaryEntry(dictionary, key, this.decodeValue(buffer, depth + 1));
             }
             return dictionary;
         }
-        else if (tag === 239 /* DataFormatTags.DICTIONARY_TERMINATED */) {
+        else if (tag === DataFormatTags.DICTIONARY_TERMINATED) {
             const dictionary = {};
             let key;
             // eslint-disable-next-line no-cond-assign
-            while ((key = this.decode(buffer)) !== Magics.TERMINATOR) {
-                dictionary[key] = this.decode(buffer); // decode value
+            while ((key = this.decodeNext(buffer, depth + 1)) !== Magics.TERMINATOR) {
+                this.setDictionaryEntry(dictionary, key, this.decodeValue(buffer, depth + 1));
             }
             return dictionary;
         }
@@ -248,13 +274,25 @@ export class DataStreamParser {
             throw new Error(`HDSDecoder: encountered unknown tag on index ${buffer.readerIndex}: ${tag.toString(16)}`);
         }
     }
-    // eslint-disable-next-line ts/explicit-module-boundary-types
+    /**
+     * Stores a decoded entry as an own property of the dictionary.
+     * A key is a string on the wire, as the writer only writes strings; anything else is named by its string form.
+     */
+    static setDictionaryEntry(dictionary, key, value) {
+        // a plain assignment to the key `__proto__` would replace the prototype of the dictionary instead of storing the value
+        Object.defineProperty(dictionary, String(key), {
+            value,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+    }
     static encode(data, buffer) {
         if (data === undefined) {
             throw new Error('HDSEncoder: cannot encode undefined');
         }
         if (data === null) {
-            buffer.writeTag(4 /* DataFormatTags.NULL */);
+            buffer.writeTag(DataFormatTags.NULL);
             return;
         }
         switch (typeof data) {
@@ -281,16 +319,16 @@ export class DataStreamParser {
                 if (Array.isArray(data)) {
                     const length = data.length;
                     if (length <= 12) {
-                        buffer.writeTag(208 /* DataFormatTags.ARRAY_LENGTH_START */ + length);
+                        buffer.writeTag(DataFormatTags.ARRAY_LENGTH_START + length);
                     }
                     else {
-                        buffer.writeTag(223 /* DataFormatTags.ARRAY_TERMINATED */);
+                        buffer.writeTag(DataFormatTags.ARRAY_TERMINATED);
                     }
                     data.forEach((element) => {
                         this.encode(element, buffer);
                     });
                     if (length > 12) {
-                        buffer.writeTag(3 /* DataFormatTags.TERMINATOR */);
+                        buffer.writeTag(DataFormatTags.TERMINATOR);
                     }
                 }
                 else if (data instanceof ValueWrapper) {
@@ -329,17 +367,17 @@ export class DataStreamParser {
                     const entries = Object.entries(data)
                         .filter(entry => entry[1] !== undefined); // explicitly setting undefined will result in an entry here
                     if (entries.length <= 14) {
-                        buffer.writeTag(224 /* DataFormatTags.DICTIONARY_LENGTH_START */ + entries.length);
+                        buffer.writeTag(DataFormatTags.DICTIONARY_LENGTH_START + entries.length);
                     }
                     else {
-                        buffer.writeTag(239 /* DataFormatTags.DICTIONARY_TERMINATED */);
+                        buffer.writeTag(DataFormatTags.DICTIONARY_TERMINATED);
                     }
                     entries.forEach((entry) => {
                         this.encode(entry[0], buffer); // encode key
                         this.encode(entry[1], buffer); // encode value
                     });
                     if (entries.length > 14) {
-                        buffer.writeTag(3 /* DataFormatTags.TERMINATOR */);
+                        buffer.writeTag(DataFormatTags.TERMINATOR);
                     }
                 }
                 break;
@@ -362,7 +400,7 @@ export class DataStreamReader {
     finished() {
         if (this.readerIndex < this.data.length) {
             const remainingHex = this.data.subarray(this.readerIndex, this.data.length).toString('hex');
-            debug('WARNING Finished reading HDS stream, but there are still %d bytes remaining () %s', this.data.length - this.readerIndex, remainingHex);
+            debug('WARNING Finished reading HDS stream, but there are still %d bytes remaining: %s', this.data.length - this.readerIndex, remainingHex);
         }
     }
     decompressData(index) {
@@ -405,7 +443,7 @@ export class DataStreamReader {
         return -1;
     }
     readIntRange(tag) {
-        return tag - 8 /* DataFormatTags.INTEGER_RANGE_START_0 */; // integer values from 0-39
+        return tag - DataFormatTags.INTEGER_RANGE_START_0; // integer values from 0-39
     }
     readInt8() {
         this.ensureLength(1);
@@ -539,7 +577,7 @@ export class DataStreamReader {
             if (nextByte === undefined) {
                 throw new Error('HDSDecoder: Reached end of data stream while reading terminated data!');
             }
-            else if (nextByte === 3 /* DataFormatTags.TERMINATOR */) {
+            else if (nextByte === DataFormatTags.TERMINATOR) {
                 break;
             }
             else {
@@ -625,7 +663,7 @@ export class DataStreamWriter {
         }
         else if (index <= DataStreamWriter.maxDirectReferenceIndex) {
             // data was already written and the index is in the applicable range => shorten the payload
-            this.writeTag(160 /* DataFormatTags.COMPRESSION_START */ + index);
+            this.writeTag(DataFormatTags.COMPRESSION_START + index);
             return true;
         }
         return false;
@@ -635,17 +673,17 @@ export class DataStreamWriter {
         this.data.writeUInt8(tag, this.writerIndex++);
     }
     writeTrue() {
-        this.writeTag(1 /* DataFormatTags.TRUE */);
+        this.writeTag(DataFormatTags.TRUE);
     }
     writeFalse() {
-        this.writeTag(2 /* DataFormatTags.FALSE */);
+        this.writeTag(DataFormatTags.FALSE);
     }
     writeNumber(number) {
         if (number === -1) {
-            this.writeTag(7 /* DataFormatTags.INTEGER_MINUS_ONE */);
+            this.writeTag(DataFormatTags.INTEGER_MINUS_ONE);
         }
         else if (number >= 0 && number <= 39) {
-            this.writeTag(8 /* DataFormatTags.INTEGER_RANGE_START_0 */ + number);
+            this.writeTag(DataFormatTags.INTEGER_RANGE_START_0 + number);
         }
         else if (number >= -128 && number <= 127) {
             this.writeInt8(new Int8(number));
@@ -656,7 +694,7 @@ export class DataStreamWriter {
         else if (number >= -2147483648 && number <= 2147483647) {
             this.writeInt32LE(new Int32(number));
         }
-        else if (number >= Number.MIN_SAFE_INTEGER && number <= Number.MAX_SAFE_INTEGER) { // use correct uin64 restriction when we convert to bigint
+        else if (number >= Number.MIN_SAFE_INTEGER && number <= Number.MAX_SAFE_INTEGER) { // a number can't hold a larger integer exactly
             this.writeInt64LE(new Int64(number));
         }
         else {
@@ -668,7 +706,7 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(2);
-        this.writeTag(48 /* DataFormatTags.INT8 */);
+        this.writeTag(DataFormatTags.INT8);
         this.data.writeInt8(int8.value, this.writerIndex++);
     }
     writeInt16LE(int16) {
@@ -676,7 +714,7 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(3);
-        this.writeTag(49 /* DataFormatTags.INT16LE */);
+        this.writeTag(DataFormatTags.INT16LE);
         this.data.writeInt16LE(int16.value, this.writerIndex);
         this.writerIndex += 2;
     }
@@ -685,7 +723,7 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(5);
-        this.writeTag(50 /* DataFormatTags.INT32LE */);
+        this.writeTag(DataFormatTags.INT32LE);
         this.data.writeInt32LE(int32.value, this.writerIndex);
         this.writerIndex += 4;
     }
@@ -694,9 +732,8 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(9);
-        this.writeTag(51 /* DataFormatTags.INT64LE */);
-        this.data.writeUInt32LE(int64.value, this.writerIndex); // TODO correctly implement int64; currently it's basically an int32
-        this.data.writeUInt32LE(0, this.writerIndex + 4);
+        this.writeTag(DataFormatTags.INT64LE);
+        this.data.writeBigInt64LE(BigInt(Math.trunc(int64.value)), this.writerIndex);
         this.writerIndex += 8;
     }
     writeFloat32LE(float32) {
@@ -704,7 +741,7 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(5);
-        this.writeTag(53 /* DataFormatTags.FLOAT32LE */);
+        this.writeTag(DataFormatTags.FLOAT32LE);
         this.data.writeFloatLE(float32.value, this.writerIndex);
         this.writerIndex += 4;
     }
@@ -713,7 +750,7 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(9);
-        this.writeTag(54 /* DataFormatTags.FLOAT64LE */);
+        this.writeTag(DataFormatTags.FLOAT64LE);
         this.data.writeDoubleLE(float64.value, this.writerIndex);
         this.writerIndex += 8;
     }
@@ -739,7 +776,7 @@ export class DataStreamWriter {
     writeUTF8(utf8) {
         if (utf8.length === 0) {
             // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
-            this.writeTag(64 /* DataFormatTags.UTF8_LENGTH_START */);
+            this.writeTag(DataFormatTags.UTF8_LENGTH_START);
             return;
         }
         if (this.compressDataIfPossible(utf8)) {
@@ -748,7 +785,7 @@ export class DataStreamWriter {
         const length = Buffer.byteLength(utf8);
         if (length <= 32) {
             this.ensureLength(1 + length);
-            this.writeTag(64 /* DataFormatTags.UTF8_LENGTH_START */ + length);
+            this.writeTag(DataFormatTags.UTF8_LENGTH_START + length);
             this._writeUTF8(utf8);
         }
         else if (length <= 255) {
@@ -760,11 +797,8 @@ export class DataStreamWriter {
         else if (length <= 4294967295) {
             this.writeUTF8_Length32LE(utf8);
         }
-        else if (length <= Number.MAX_SAFE_INTEGER) { // use correct uin64 restriction when we convert to bigint
+        else { // a string can never be longer than a number can count
             this.writeUTF8_Length64LE(utf8);
-        }
-        else {
-            this.writeUTF8_NULL_terminated(utf8);
         }
     }
     _writeUTF8(utf8) {
@@ -776,48 +810,42 @@ export class DataStreamWriter {
     writeUTF8_Length8(utf8) {
         const length = Buffer.byteLength(utf8);
         this.ensureLength(2 + length);
-        this.writeTag(97 /* DataFormatTags.UTF8_LENGTH8 */);
+        this.writeTag(DataFormatTags.UTF8_LENGTH8);
         this.writeLength8(length);
         this._writeUTF8(utf8);
     }
     writeUTF8_Length16LE(utf8) {
         const length = Buffer.byteLength(utf8);
         this.ensureLength(3 + length);
-        this.writeTag(98 /* DataFormatTags.UTF8_LENGTH16LE */);
+        this.writeTag(DataFormatTags.UTF8_LENGTH16LE);
         this.writeLength16LE(length);
         this._writeUTF8(utf8);
     }
     writeUTF8_Length32LE(utf8) {
         const length = Buffer.byteLength(utf8);
         this.ensureLength(5 + length);
-        this.writeTag(99 /* DataFormatTags.UTF8_LENGTH32LE */);
+        this.writeTag(DataFormatTags.UTF8_LENGTH32LE);
         this.writeLength32LE(length);
         this._writeUTF8(utf8);
     }
     writeUTF8_Length64LE(utf8) {
         const length = Buffer.byteLength(utf8);
         this.ensureLength(9 + length);
-        this.writeTag(100 /* DataFormatTags.UTF8_LENGTH64LE */);
+        this.writeTag(DataFormatTags.UTF8_LENGTH64LE);
         this.writeLength64LE(length);
         this._writeUTF8(utf8);
-    }
-    writeUTF8_NULL_terminated(utf8) {
-        this.ensureLength(1 + Buffer.byteLength(utf8) + 1);
-        this.writeTag(111 /* DataFormatTags.UTF8_NULL_TERMINATED */);
-        this._writeUTF8(utf8);
-        this.data.writeUInt8(0, this.writerIndex++);
     }
     writeData(data) {
         if (data.length === 0) {
             // a one-byte value, which is never tracked for back-references (see DataStreamReader.trackData)
-            this.writeTag(112 /* DataFormatTags.DATA_LENGTH_START */);
+            this.writeTag(DataFormatTags.DATA_LENGTH_START);
             return;
         }
         if (this.compressDataIfPossible(data)) {
             return;
         }
         if (data.length <= 32) {
-            this.writeTag(112 /* DataFormatTags.DATA_LENGTH_START */ + data.length);
+            this.writeTag(DataFormatTags.DATA_LENGTH_START + data.length);
             this._writeData(data);
         }
         else if (data.length <= 255) {
@@ -829,11 +857,8 @@ export class DataStreamWriter {
         else if (data.length <= 4294967295) {
             this.writeData_Length32LE(data);
         }
-        else if (data.length <= Number.MAX_SAFE_INTEGER) {
+        else { // a buffer can never be longer than a number can count
             this.writeData_Length64LE(data);
-        }
-        else {
-            this.writeData_terminated(data);
         }
     }
     _writeData(data) {
@@ -844,40 +869,34 @@ export class DataStreamWriter {
     }
     writeData_Length8(data) {
         this.ensureLength(2 + data.length);
-        this.writeTag(145 /* DataFormatTags.DATA_LENGTH8 */);
+        this.writeTag(DataFormatTags.DATA_LENGTH8);
         this.writeLength8(data.length);
         this._writeData(data);
     }
     writeData_Length16LE(data) {
         this.ensureLength(3 + data.length);
-        this.writeTag(146 /* DataFormatTags.DATA_LENGTH16LE */);
+        this.writeTag(DataFormatTags.DATA_LENGTH16LE);
         this.writeLength16LE(data.length);
         this._writeData(data);
     }
     writeData_Length32LE(data) {
         this.ensureLength(5 + data.length);
-        this.writeTag(147 /* DataFormatTags.DATA_LENGTH32LE */);
+        this.writeTag(DataFormatTags.DATA_LENGTH32LE);
         this.writeLength32LE(data.length);
         this._writeData(data);
     }
     writeData_Length64LE(data) {
         this.ensureLength(9 + data.length);
-        this.writeTag(148 /* DataFormatTags.DATA_LENGTH64LE */);
+        this.writeTag(DataFormatTags.DATA_LENGTH64LE);
         this.writeLength64LE(data.length);
         this._writeData(data);
-    }
-    writeData_terminated(data) {
-        this.ensureLength(1 + data.length + 1);
-        this.writeTag(159 /* DataFormatTags.DATA_TERMINATED */);
-        this._writeData(data);
-        this.writeTag(3 /* DataFormatTags.TERMINATOR */);
     }
     writeSecondsSince2001_01_01(seconds) {
         if (this.compressDataIfPossible(seconds)) {
             return;
         }
         this.ensureLength(9);
-        this.writeTag(6 /* DataFormatTags.DATE */);
+        this.writeTag(DataFormatTags.DATE);
         this.data.writeDoubleLE(seconds.value, this.writerIndex);
         this.writerIndex += 8;
     }
@@ -887,7 +906,7 @@ export class DataStreamWriter {
             return;
         }
         this.ensureLength(17);
-        this.writeTag(5 /* DataFormatTags.UUID */);
+        this.writeTag(DataFormatTags.UUID);
         uuid.write(uuid_string, this.data, this.writerIndex);
         this.writerIndex += 16;
     }

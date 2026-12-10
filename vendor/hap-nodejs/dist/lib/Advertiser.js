@@ -6,6 +6,7 @@ import ciao from '@homebridge/ciao';
 import bonjour from 'bonjour-hap';
 import dbus, { variantValue } from 'dbus-native';
 import createDebug from 'debug';
+import { errorStack } from './util/errors.js';
 import { PromiseTimeout } from './util/promise-utils.js';
 const debug = createDebug('HAP-NodeJS:Advertiser');
 /**
@@ -14,7 +15,6 @@ const debug = createDebug('HAP-NodeJS:Advertiser');
  *
  * @group Advertiser
  */
-// eslint-disable-next-line no-restricted-syntax
 export var StatusFlag;
 (function (StatusFlag) {
     StatusFlag[StatusFlag["NOT_PAIRED"] = 1] = "NOT_PAIRED";
@@ -27,7 +27,6 @@ export var StatusFlag;
  *
  * @group Advertiser
  */
-// eslint-disable-next-line no-restricted-syntax
 export var PairingFeatureFlag;
 (function (PairingFeatureFlag) {
     PairingFeatureFlag[PairingFeatureFlag["SUPPORTS_HARDWARE_AUTHENTICATION"] = 1] = "SUPPORTS_HARDWARE_AUTHENTICATION";
@@ -36,11 +35,10 @@ export var PairingFeatureFlag;
 /**
  * @group Advertiser
  */
-// eslint-disable-next-line no-restricted-syntax
 export var AdvertiserEvent;
 (function (AdvertiserEvent) {
     /**
-     * Emitted if the underlying mDNS advertisers signals, that the service name
+     * Emitted if the underlying mDNS advertiser signals that the service name
      * was automatically changed due to some naming conflicts on the network.
      */
     AdvertiserEvent["UPDATED_NAME"] = "updated-name";
@@ -62,6 +60,7 @@ export class CiaoAdvertiser extends EventEmitter {
     setupHash;
     responder;
     advertisedService;
+    destroyPromise;
     constructor(accessoryInfo, responderOptions, serviceOptions) {
         super();
         this.accessoryInfo = accessoryInfo;
@@ -76,7 +75,7 @@ export class CiaoAdvertiser extends EventEmitter {
             // host will default now to <displayName>.local, spaces replaced with dashes
             ...serviceOptions,
         });
-        this.advertisedService.on("name-change" /* ServiceEvent.NAME_CHANGED */, this.emit.bind(this, "updated-name" /* AdvertiserEvent.UPDATED_NAME */));
+        this.advertisedService.on("name-change" /* ServiceEvent.NAME_CHANGED */, this.emit.bind(this, AdvertiserEvent.UPDATED_NAME));
         debug(`Preparing Advertiser for '${this.accessoryInfo.displayName}' using ciao backend!`);
     }
     initPort(port) {
@@ -91,15 +90,21 @@ export class CiaoAdvertiser extends EventEmitter {
         debug('Updating txt record (txt: %o, silent: %d)', txt, silent);
         this.advertisedService.updateTxt(txt, silent);
     }
-    async destroy() {
-        // advertisedService.destroy(); is called implicitly via the shutdown call
+    destroy() {
+        this.destroyPromise ??= this.destroyService();
+        return this.destroyPromise;
+    }
+    async destroyService() {
+        // The responder is shared with every other advertiser created with the same options, and its shutdown()
+        // only does something for the last one of them. So the service must send its goodbye on its own first.
+        await this.advertisedService.destroy();
         await this.responder.shutdown();
         this.removeAllListeners();
     }
     static createTxt(accessoryInfo, setupHash) {
         const statusFlags = [];
         if (!accessoryInfo.paired()) {
-            statusFlags.push(1 /* StatusFlag.NOT_PAIRED */);
+            statusFlags.push(StatusFlag.NOT_PAIRED);
         }
         return {
             'c#': accessoryInfo.getConfigVersion(), // current configuration number
@@ -130,7 +135,7 @@ export class CiaoAdvertiser extends EventEmitter {
     }
 }
 /**
- * Advertiser base on the legacy "bonjour-hap" library.
+ * Advertiser based on the legacy "bonjour-hap" library.
  *
  * @group Advertiser
  */
@@ -142,6 +147,7 @@ export class BonjourHAPAdvertiser extends EventEmitter {
     advertisement;
     port;
     destroyed = false;
+    destroyPromise;
     constructor(accessoryInfo, serviceOptions) {
         super();
         this.accessoryInfo = accessoryInfo;
@@ -160,19 +166,46 @@ export class BonjourHAPAdvertiser extends EventEmitter {
         }
         debug(`Starting to advertise '${this.accessoryInfo.displayName}' using bonjour-hap backend!`);
         if (this.advertisement) {
-            this.destroy();
+            // the old advertisement must be gone before the new one is published under the same name
+            const port = this.port;
+            return this.stopAdvertisement().then(() => this.publish(port));
+        }
+        return this.publish(this.port);
+    }
+    publish(port) {
+        assert(!this.destroyed, 'Can\'t advertise on a destroyed bonjour instance!');
+        if (this.accessoryInfo.displayName.includes('.')) {
+            // bonjour-hap splits a name at every dot when it builds the packet, so the name announced is not the one given
+            console.warn(`[${this.accessoryInfo.displayName}] The name contains a dot, so Apple devices will not find this accessory `
+                + 'with the "bonjour-hap" advertiser. Remove the dot from the name, or use the "ciao" advertiser.');
         }
         const hostname = `${this.accessoryInfo.username.replace(/:/g, '_')}.local`;
         this.advertisement = this.bonjour.publish({
             name: this.accessoryInfo.displayName,
             type: 'hap',
-            port: this.port,
+            port,
             txt: CiaoAdvertiser.createTxt(this.accessoryInfo, this.setupHash),
             host: hostname,
             addUnsafeServiceEnumerationRecord: true,
             ...this.serviceOptions,
         });
         return PromiseTimeout(1);
+    }
+    /**
+     * Sends the goodbye for the current advertisement (if any) and resolves once it is out.
+     */
+    stopAdvertisement() {
+        const advertisement = this.advertisement;
+        if (!advertisement) {
+            return Promise.resolve();
+        }
+        this.advertisement = undefined;
+        return new Promise((resolve) => {
+            advertisement.stop(() => {
+                advertisement.destroy();
+                resolve();
+            });
+        });
     }
     updateAdvertisement(silent) {
         const txt = CiaoAdvertiser.createTxt(this.accessoryInfo, this.setupHash);
@@ -182,16 +215,10 @@ export class BonjourHAPAdvertiser extends EventEmitter {
         }
     }
     destroy() {
-        if (this.advertisement) {
-            this.advertisement.stop(() => {
-                this.advertisement.destroy();
-                this.advertisement = undefined;
-                this.bonjour.destroy();
-            });
-        }
-        else {
-            this.bonjour.destroy();
-        }
+        this.destroyed = true;
+        this.destroyPromise ??= this.stopAdvertisement()
+            .then(() => new Promise(resolve => this.bonjour.destroy(() => resolve())));
+        return this.destroyPromise;
     }
 }
 function messageBusConnectionResult(bus) {
@@ -228,6 +255,10 @@ export class DBusInvokeError extends Error {
         }
     }
 }
+/** Tells whether a value thrown by dbus-native has the shape `DBusInvokeError` reads. */
+function isDBusErrorObject(error) {
+    return typeof error === 'object' && error !== null && 'message' in error;
+}
 async function dbusInvoke(bus, destination, path, dbusInterface, member, others) {
     const command = {
         destination,
@@ -240,7 +271,12 @@ async function dbusInvoke(bus, destination, path, dbusInterface, member, others)
         return await bus.invoke(command);
     }
     catch (error) {
-        throw new DBusInvokeError(error);
+        throw new DBusInvokeError(isDBusErrorObject(error)
+            ? error
+            : {
+                name: 'Error',
+                message: String(error),
+            });
     }
 }
 /**
@@ -279,7 +315,6 @@ function systemBus() {
  *
  * @group Advertiser
  */
-// eslint-disable-next-line no-restricted-syntax
 var AvahiServerState;
 (function (AvahiServerState) {
     // noinspection JSUnusedGlobalSymbols
@@ -305,6 +340,7 @@ export class AvahiAdvertiser extends EventEmitter {
     bus;
     avahiServerInterface;
     path;
+    started = false;
     stateChangeHandler;
     constructor(accessoryInfo) {
         super();
@@ -330,22 +366,36 @@ export class AvahiAdvertiser extends EventEmitter {
             throw new Error('Tried to start Avahi advertisement on a destroyed advertiser!');
         }
         debug(`Starting to advertise '${this.accessoryInfo.displayName}' using Avahi backend!`);
-        this.path = await AvahiAdvertiser.avahiInvoke(this.bus, '/', 'Server', 'EntryGroupNew');
-        await AvahiAdvertiser.avahiInvoke(this.bus, this.path, 'EntryGroup', 'AddService', {
-            body: [
-                -1, // interface
-                -1, // protocol
-                0, // flags
-                this.accessoryInfo.displayName, // name
-                '_hap._tcp', // type
-                '', // domain
-                '', // host
-                this.port, // port
-                this.createTxt(), // txt
-            ],
-            signature: 'iiussssqaay',
-        });
-        await AvahiAdvertiser.avahiInvoke(this.bus, this.path, 'EntryGroup', 'Commit');
+        this.started = true;
+        const bus = this.bus;
+        // When Avahi reports "running" again without having been restarted, the old group still holds our name.
+        // After a real restart it is gone, and freeing it just fails.
+        await this.freeEntryGroup(bus);
+        const path = await AvahiAdvertiser.avahiInvoke(bus, '/', 'Server', 'EntryGroupNew');
+        try {
+            await AvahiAdvertiser.avahiInvoke(bus, path, 'EntryGroup', 'AddService', {
+                body: [
+                    -1, // interface
+                    -1, // protocol
+                    0, // flags
+                    this.accessoryInfo.displayName, // name
+                    '_hap._tcp', // type
+                    '', // domain
+                    '', // host
+                    this.port, // port
+                    this.createTxt(), // txt
+                ],
+                signature: 'iiussssqaay',
+            });
+            await AvahiAdvertiser.avahiInvoke(bus, path, 'EntryGroup', 'Commit');
+        }
+        catch (error) {
+            // don't keep a group which doesn't hold our service: later txt updates would go to it
+            await AvahiAdvertiser.avahiInvoke(bus, path, 'EntryGroup', 'Free')
+                .catch(reason => debug(`Freeing the unused Avahi entry group failed: ${reason}`));
+            throw error;
+        }
+        this.path = path;
         try {
             if (!this.avahiServerInterface) {
                 this.avahiServerInterface = await AvahiAdvertiser.avahiInterface(this.bus, 'Server');
@@ -356,8 +406,8 @@ export class AvahiAdvertiser extends EventEmitter {
             // We have some problem on Synology https://github.com/homebridge/HAP-NodeJS/issues/993
             console.warn('Failed to create listener for avahi-daemon server state. The system will not be notified about restarts of avahi-daemon '
                 + `and will therefore stay undiscoverable in those instances. Error message: ${error}`);
-            if (error.stack) {
-                debug(`Detailed error: ${error.stack}`);
+            if (errorStack(error)) {
+                debug(`Detailed error: ${errorStack(error)}`);
             }
         }
     }
@@ -368,7 +418,7 @@ export class AvahiAdvertiser extends EventEmitter {
      * @param state - The state the server changed into {@see AvahiServerState}.
      */
     handleStateChangedEvent(state) {
-        if (state === 2 /* AvahiServerState.RUNNING */ && this.path) {
+        if (state === AvahiServerState.RUNNING && this.started) {
             debug('Found Avahi daemon to have restarted!');
             this.startAdvertising()
                 .catch(reason => console.error(`Could not (re-)create mDNS advertisement. The HAP-Server won't be discoverable: ${reason}`));
@@ -401,20 +451,25 @@ export class AvahiAdvertiser extends EventEmitter {
             console.error(`Failed to update avahi advertisement: ${error}`);
         }
     }
-    async destroy() {
-        if (!this.bus) {
-            throw new Error('Tried to destroy Avahi advertisement on a destroyed advertiser!');
-        }
+    async freeEntryGroup(bus) {
         if (this.path) {
+            const path = this.path;
+            this.path = undefined;
             try {
-                await AvahiAdvertiser.avahiInvoke(this.bus, this.path, 'EntryGroup', 'Free');
+                await AvahiAdvertiser.avahiInvoke(bus, path, 'EntryGroup', 'Free');
             }
             catch (error) {
                 // Typically, this fails if e.g. avahi service was stopped in the meantime.
                 debug(`Destroying Avahi advertisement failed: ${error}`);
             }
-            this.path = undefined;
         }
+    }
+    async destroy() {
+        if (!this.bus) {
+            throw new Error('Tried to destroy Avahi advertisement on a destroyed advertiser!');
+        }
+        this.started = false;
+        await this.freeEntryGroup(this.bus);
         if (this.avahiServerInterface) {
             this.avahiServerInterface.removeListener('StateChanged', this.stateChangeHandler);
             this.avahiServerInterface = undefined;
@@ -481,6 +536,7 @@ export class ResolvedAdvertiser extends EventEmitter {
     port;
     bus;
     path;
+    queue = Promise.resolve();
     constructor(accessoryInfo) {
         super();
         this.accessoryInfo = accessoryInfo;
@@ -499,6 +555,15 @@ export class ResolvedAdvertiser extends EventEmitter {
     initPort(port) {
         this.port = port;
     }
+    /**
+     * systemd-resolved can't change a record, so an update is "unregister, then register again".
+     * Every operation waits for the one before it, otherwise two updates at once would both register the service.
+     */
+    enqueue(task) {
+        const result = this.queue.then(task);
+        this.queue = result.then(() => undefined, () => undefined);
+        return result;
+    }
     async startAdvertising() {
         if (this.port == null) {
             throw new Error('Tried starting systemd-resolved advertisement without initializing port!');
@@ -507,11 +572,19 @@ export class ResolvedAdvertiser extends EventEmitter {
             throw new Error('Tried to start systemd-resolved advertisement on a destroyed advertiser!');
         }
         debug(`Starting to advertise '${this.accessoryInfo.displayName}' using systemd-resolved backend!`);
+        await this.enqueue(() => this.registerService());
+    }
+    async registerService() {
+        if (!this.bus) {
+            return; // destroyed while waiting for its turn
+        }
         try {
             this.path = await ResolvedAdvertiser.managerInvoke(this.bus, 'RegisterService', {
                 body: [
-                    this.accessoryInfo.displayName, // name
-                    this.accessoryInfo.displayName, // name_template
+                    // id: only a local identifier, and it must be a valid file name, which a display name with a "/" is not
+                    this.accessoryInfo.username.replace(/:/g, '_'),
+                    // name_template: systemd expands "%" specifiers in it, so a literal "%" is written as "%%"
+                    this.accessoryInfo.displayName.replace(/%/g, '%%'),
                     '_hap._tcp', // type
                     this.port, // service_port
                     0, // service_priority
@@ -538,17 +611,24 @@ export class ResolvedAdvertiser extends EventEmitter {
         }
         debug('Updating txt record (txt: %o, silent: %d)', CiaoAdvertiser.createTxt(this.accessoryInfo, this.setupHash), silent);
         // Currently, systemd-resolved has no way to update an existing record.
-        await this.stopAdvertising();
-        await this.startAdvertising();
-    }
-    async stopAdvertising() {
-        if (!this.bus) {
-            throw new Error('Tried to destroy systemd-resolved advertisement on a destroyed advertiser!');
+        try {
+            await this.enqueue(async () => {
+                await this.unregisterService();
+                await this.registerService();
+            });
         }
-        if (this.path) {
+        catch (error) {
+            // the callers do not wait for this promise, so a rejection here would end the process
+            console.error(`Failed to update systemd-resolved advertisement: ${error}`);
+        }
+    }
+    async unregisterService() {
+        if (this.bus && this.path) {
+            const path = this.path;
+            this.path = undefined;
             try {
                 await ResolvedAdvertiser.managerInvoke(this.bus, 'UnregisterService', {
-                    body: [this.path],
+                    body: [path],
                     signature: 'o',
                 });
             }
@@ -556,16 +636,17 @@ export class ResolvedAdvertiser extends EventEmitter {
                 // Typically, this fails if e.g. systemd-resolved service was stopped in the meantime.
                 debug(`Destroying systemd-resolved advertisement failed: ${error}`);
             }
-            this.path = undefined;
         }
     }
     async destroy() {
         if (!this.bus) {
             throw new Error('Tried to destroy systemd-resolved advertisement on a destroyed advertiser!');
         }
-        await this.stopAdvertising();
-        this.bus.connection.stream.destroy();
-        this.bus = undefined;
+        await this.enqueue(async () => {
+            await this.unregisterService();
+            this.bus?.connection.stream.destroy();
+            this.bus = undefined;
+        });
     }
     static async isAvailable() {
         const bus = systemBus();
