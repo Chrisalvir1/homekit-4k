@@ -400,9 +400,9 @@ export class SecureVideoController extends EventEmitter {
         this.registerRead(buffer.getCharacteristic(Characteristic.CameraRecordingPublishingPoint), () => this.publishingPoint ? encodeCameraRecordingPublishingPoint(this.publishingPoint).toString("base64") : "");
         this.handleTLVWrite(buffer.getCharacteristic(Characteristic.CameraRecordingPublishingPoint), value => {
             const publishingPoint = value.length ? decodeCameraRecordingPublishingPoint(value) : undefined;
-            if (publishingPoint?.url !== this.publishingPoint?.url) {
-                this.cmafSessionNumber = 0n;
-            }
+            // Never reset cmafSessionNumber when the hub updates or rotates the publishing point:
+            // hub handoffs can keep the same iCloud zone while changing URL tokens, and iCloud
+            // rejects reused session_<n> paths with HTTP 400.
             this.publishingPoint = publishingPoint;
             ingestOptions.diagnostic?.("publishing-point", {
                 configured: Boolean(this.publishingPoint),

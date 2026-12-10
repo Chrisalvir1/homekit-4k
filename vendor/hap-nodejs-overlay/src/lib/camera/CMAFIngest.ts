@@ -569,7 +569,9 @@ export class CMAFIngest {
           // the target duration must not change once announced, the headroom absorbs keyframe jitter
           targetDuration ||= Math.ceil(segment.duration) + 1
           const known = [segment, ...window].map(entry => entry.parts)
-          current = await this.beginSession(connection, base, tracks, known, targetDuration, reserved ?? this.context.nextSessionNumber(), key)
+          current = await this.beginSessionWithCollisionRecovery(
+            connection, base, tracks, known, targetDuration, reserved ?? this.context.nextSessionNumber(), key,
+          )
           reserved = undefined
           if (current.failed) {
             return
@@ -618,8 +620,33 @@ export class CMAFIngest {
     return !!lastFollower && session.seconds + segment.duration + lastFollower.duration > MAX_SESSION_SECONDS
   }
 
-  private async beginSession(connection: IngestConnection, base: string, tracks: CMAFTrack[], known: CMAFTrackSegment[][], targetDuration: number,
-    number: bigint, key?: CMAFContentKey): Promise<CMAFSession> {
+  private async beginSessionWithCollisionRecovery(connection: IngestConnection, base: string, tracks: CMAFTrack[],
+    known: CMAFTrackSegment[][], targetDuration: number, initialNumber: bigint, key?: CMAFContentKey): Promise<CMAFSession> {
+    let number = initialNumber
+    for (let attempt = 0; ; attempt++) {
+      const result = await this.tryBeginSession(connection, base, tracks, known, targetDuration, number, key)
+      if (!result.collision) {
+        return result.session
+      }
+      if (attempt >= 6) {
+        this.context.reportError(result.session.number, CMAFError.HTTP_BAD_REQUEST, 'HTTP 400 session collision persisted after retries')
+        return result.session
+      }
+      // Jump monotonically past already-used session_<n> numbers on iCloud (1, 2, 4, 8, 16, 32).
+      const step = 1 << attempt
+      for (let i = 0; i < step; i++) {
+        number = this.context.nextSessionNumber()
+      }
+      this.context.diagnostic?.('cmaf-session-collision-retry', {
+        previousSessionId: String(result.session.number),
+        nextSessionId: String(number),
+        attempt: attempt + 1,
+      })
+    }
+  }
+
+  private async tryBeginSession(connection: IngestConnection, base: string, tracks: CMAFTrack[], known: CMAFTrackSegment[][], targetDuration: number,
+    number: bigint, key?: CMAFContentKey): Promise<{ session: CMAFSession; collision: boolean }> {
     const session: CMAFSession = {
       number,
       prefix: `${base}session_${number}/`,
@@ -648,20 +675,47 @@ export class CMAFIngest {
       sensorUUID: this.context.sensorUUID(),
       start,
     }))
-    if (!(await this.putChecked(connection, session, `${session.prefix}index.m3u8`, multivariant, PLAYLIST_CONTENT_TYPE))) {
-      return session
+    const mvResult = await this.transfer(connection, `${session.prefix}index.m3u8`, multivariant, PLAYLIST_CONTENT_TYPE, {})
+    if (mvResult.status === 400) {
+      return { session: { ...session, failed: true }, collision: true }
     }
+    if (mvResult.status < 200 || mvResult.status >= 300) {
+      this.failPut(session, `${session.prefix}index.m3u8`, multivariant.length, mvResult)
+      return { session, collision: false }
+    }
+    this.context.diagnostic?.('cmaf-put', {
+      cmafSessionId: String(session.number),
+      path: `${session.prefix}index.m3u8`.slice(session.prefix.indexOf('session_')),
+      bytes: multivariant.length,
+      status: mvResult.status,
+    })
+
     // Matter 1.6.1 11.7.1.8.2: tracks start after the multivariant playlist, each with its initial playlist and its
     // CMAF header, and are uploaded in parallel
+    let collision = false
     await Promise.all(tracks.map(async (track) => {
       const playlist = Buffer.from(buildMediaPlaylist(track, targetDuration, undefined, key))
-      if (!(await this.putChecked(connection, session, `${session.prefix}${track.name}/index.m3u8`, playlist, PLAYLIST_CONTENT_TYPE))) {
+      const playlistPath = `${session.prefix}${track.name}/index.m3u8`
+      const plResult = await this.transfer(connection, playlistPath, playlist, PLAYLIST_CONTENT_TYPE, {})
+      if (plResult.status === 400) {
+        collision = true
+        session.failed = true
         return
       }
+      if (plResult.status < 200 || plResult.status >= 300) {
+        this.failPut(session, playlistPath, playlist.length, plResult)
+        return
+      }
+      this.context.diagnostic?.('cmaf-put', {
+        cmafSessionId: String(session.number),
+        path: playlistPath.slice(playlistPath.indexOf('session_')),
+        bytes: playlist.length,
+        status: plResult.status,
+      })
       session.opened.add(track.id)
       await this.putChecked(connection, session, `${session.prefix}${track.name}/${track.name}.init`, seal(key, track.init), INIT_CONTENT_TYPE)
     }))
-    return session
+    return { session, collision }
   }
 
   private async putSegment(connection: IngestConnection, session: CMAFSession, part: CMAFTrackSegment, duration: number): Promise<void> {
@@ -714,13 +768,18 @@ export class CMAFIngest {
       }
       return true
     }
+    this.failPut(session, path, body.length, result)
+    return false
+  }
+
+  private failPut(session: CMAFSession, path: string, bodyLength: number, result: PutResult): void {
     if (!session.failed) {
       session.failed = true
+      const relativePath = path.slice(path.indexOf('session_'))
       const response = [result.body, result.headers].filter(Boolean).join(' ')
-      const detail = `PUT ${relativePath} (${body.length} bytes) -> ${result.status} ${response}`
+      const detail = `PUT ${relativePath} (${bodyLength} bytes) -> ${result.status} ${response}`
       this.context.reportError(session.number, mapStatus(result.status), detail)
     }
-    return false
   }
 
   // a 4xx refuses the request itself, sending it unchanged again cannot succeed; transport errors and 5xx are retried

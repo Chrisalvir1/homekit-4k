@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.3-beta.3] — `cmafSessionNumber` monotónico ante cambio de central/publishing point y recuperación HTTP 400
+
+- **Fix de colisión de sesión CMAF en `SecureVideoController`:** ya no reinicia `cmafSessionNumber` a `0` cuando la Central de la Casa cambia o actualiza `CameraRecordingPublishingPoint`, evitando que iCloud devuelva `HTTP 400` (`error=15`) al reutilizar rutas `session_<n>` existentes.
+- **Recuperación automática ante `HTTP 400` en `CMAFIngest`:** si iCloud responde `400` al abrir una sesión (`index.m3u8` / `<track>/index.m3u8`), avanza automáticamente `cmafSessionNumber` más allá de sesiones previas y reintenta sin perder el clip.
+
 ## [0.8.3-beta.2] — Telemetría diagnóstica de sesión y PUTs CMAF
 
 - **Diagnóstico saneado de subida CMAF (`CMAFIngest`, `SecureVideoController`):** agrega trazas `cmaf-session-start` (pistas, codecs, `targetDuration`, `encrypted`, `hasStartTimestamp`), `cmaf-put` (ruta relativa de `.m3u8` / `.init`, bytes y status HTTP), `cmaf-session-end` (`seconds`, `trackCounts`, `ended`) y `clipId` en `buffer-upload` sin exponer URLs ni claves.

@@ -154,3 +154,63 @@ test('HKSV3 CMAF uploads encrypted per-track segments, playlists, and HKSV/3.0 U
     (http2 as unknown as { connect: typeof http2.connect }).connect = originalConnect;
   }
 });
+
+test('CMAFIngest recovers monotonically when iCloud rejects reused session_<n> with HTTP 400', async () => {
+  const originalConnect = http2.connect;
+  const events: string[] = [];
+  const diagnostics: Array<{ stage: string; details: Record<string, string | number | boolean> }> = [];
+  let finish!: () => void;
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+
+  class MockRequest extends EventEmitter {
+    constructor(private readonly options: { ':path': string }) { super(); }
+    end(): void {
+      const path = this.options[':path'];
+      const match = path.match(/session_(\d+)\//);
+      const num = match ? Number(match[1]) : 0;
+      const status = num < 4 && path.endsWith('/high/index.m3u8') ? 400 : 201;
+      queueMicrotask(() => { this.emit('response', { ':status': status }); this.emit('end'); });
+    }
+  }
+
+  const fakeClient = Object.assign(new EventEmitter(), {
+    request(options: { ':path': string }) { return new MockRequest(options); },
+    close() {},
+  });
+  (http2 as unknown as { connect: typeof http2.connect }).connect = (() => fakeClient) as unknown as typeof http2.connect;
+
+  const init = makeSyntheticInit();
+  const media = makeSyntheticMedia();
+  const cameraKey = Buffer.alloc(32, 7);
+  let sessionSeq = 0n;
+  const ingest = new hap.CMAFIngest({
+    async *streamClip(): AsyncGenerator<CMAFSegment> {
+      yield { type: 'init', data: init };
+      yield { type: 'media', data: media, duration: 2, last: true };
+    },
+  }, {
+    userAgent: () => hap.formatUserAgent({ software: 'HomeKit4K-0.8.3', vendor: 'Vimtag', model: 'Vimtag PTZ', firmwareVersion: '0.8.3' }),
+    credentials: () => ({
+      publishingPoint: { url: 'https://example.invalid/ingest/', serverCACertificates: [] },
+      privateKey: 'test-private-key', clientCertificate: Buffer.from('test-client-certificate'), ca: undefined,
+      keys: [{ keyNumber: 1n, key: cameraKey }], currentKeyNumber: 1n,
+    }),
+    nextSessionNumber: () => { sessionSeq += 1n; return sessionSeq; },
+    contentKey: () => hap.deriveContentKey(cameraKey, 1n),
+    sensorUUID: () => '00000000-0000-4000-8000-000000000001',
+    reportSessionStart(id) { events.push(`start:${String(id)}`); },
+    reportSessionStop(id) { events.push(`stop:${String(id)}`); finish(); },
+    reportError(_id, error, detail) { finish(); assert.fail(`Unexpected error ${error}: ${detail ?? ''}`); },
+    diagnostic(stage, details) { diagnostics.push({ stage, details }); },
+  });
+
+  try {
+    ingest.handleUploadCommand({ sessionId: 9n, command: 2 });
+    await Promise.race([finished, new Promise((_, reject) => setTimeout(() => reject(new Error('CMAF collision recovery timed out')), 2_000))]);
+    assert.ok(events.includes('stop:4'), `expected stop:4, got ${events.join(',')}`);
+    assert.ok(diagnostics.some(d => d.stage === 'cmaf-session-collision-retry' && d.details.nextSessionId === '4'));
+  } finally {
+    ingest.destroy();
+    (http2 as unknown as { connect: typeof http2.connect }).connect = originalConnect;
+  }
+});
