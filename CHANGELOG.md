@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.4-beta.1] — Eliminación de saturación RTSP (`code=183`) y fallback automático a `go2rtc`
+
+- **HDS sobre `go2rtc` cuando CMAF está activo (`CameraAccessoryManager`):** cuando `cmafEnabled` está activo, `CameraUiHdsRecordingDelegate` ya no abre una segunda conexión RTSP directa contra la cámara (`inputOverride: undefined`), liberando el slot RTSP directo para `HevcOpusCmafDelegate` y evitando rechazos simultáneos (`FFmpeg exit 183`).
+- **Fallback automático a `go2rtc` en `AudioOnlyFmp4Session`:** si la conexión RTSP directa (`inputOverride`) falla antes de recibir `moov`, realiza fallback inmediato a `go2rtc` (`direct-rtsp-fallback`) conservando el audio real antes de recurrir al audio silencioso.
+
 ## [0.8.3] — HKSV3 + CMAF nativo para tvOS 27.3, HAP-NodeJS 2.3.1, estabilidad de HomeAI y desvinculación ágil
 
 Consolidación estable de `v0.8.3-beta.1` a `v0.8.3-beta.7` a partir de `v0.8.1` (`caf2fd7`), validada en producción real con `tvOS 27.3 RC` y cámaras HEVC/H.264 sin perder emparejamientos ni grabaciones históricas:

@@ -32,6 +32,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
   private initResolved = false;
   private firstFragmentLogged = false;
   private silentFallbackUsed = false;
+  private directInputFallbackUsed = false;
   private fallbackTimer?: ReturnType<typeof setTimeout>;
   private child?: ChildProcess;
   private exit?: Promise<void>;
@@ -60,8 +61,9 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
   private async spawnFfmpeg(binary: string, options: Fmp4SessionOptions, silentAudioFallback: boolean,
     requestedAudioCodec: CameraUiRtspAudioCodec = this.inputAudioCodec): Promise<void> {
     if (this.stopping) return;
-    const sameSource = Boolean(this.inputOverride) || !this.audioSource || this.audioSource === this.source || this.audioSource._id === this.source._id;
-    const input = this.inputOverride ?? this.source.generateRTSPUrl({
+    const effectiveInputOverride = this.directInputFallbackUsed ? undefined : this.inputOverride;
+    const sameSource = Boolean(effectiveInputOverride) || !this.audioSource || this.audioSource === this.source || this.audioSource._id === this.source._id;
+    const input = effectiveInputOverride ?? this.source.generateRTSPUrl({
       video: true, audio: sameSource && this.audioEnabled && !silentAudioFallback
         ? requestedAudioCodec === 'auto' ? true : requestedAudioCodec : false, backchannel: false, gop: false });
     const audioUrl = !sameSource && this.audioEnabled && !silentAudioFallback
@@ -77,7 +79,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       ...(input.startsWith('rtsp:')
         ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp']
         : []),
-      ...(this.inputOverride && !this.inputOverride.startsWith('rtsp:') ? ['-re'] : []), '-i', input,
+      ...(effectiveInputOverride && !effectiveInputOverride.startsWith('rtsp:') ? ['-re'] : []), '-i', input,
       ...(audioUrl
         ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-i', audioUrl]
         : []),
@@ -98,6 +100,18 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     this.diagnostic?.('ffmpeg-started', { pid: child.pid ?? -1, codec: this.codec, audio: this.audioCodec, silentAudioFallback });
+    const canDirectFallback = Boolean(effectiveInputOverride) && !this.directInputFallbackUsed;
+    const triggerDirectFallback = () => {
+      if (this.stopping || this.initResolved || this.child !== child || !canDirectFallback) return false;
+      if (this.fallbackTimer) { clearTimeout(this.fallbackTimer); this.fallbackTimer = undefined; }
+      this.directInputFallbackUsed = true;
+      this.diagnostic?.('direct-rtsp-fallback', {
+        reason: 'input-closed', route: 'go2rtc', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      void this.spawnFfmpeg(binary, options, silentAudioFallback, requestedAudioCodec)
+        .catch(err => this.fail(err instanceof Error ? err : new Error(String(err))));
+      return true;
+    };
     const canFallback = !silentAudioFallback && this.audioEnabled;
     const triggerFallback = (reason: 'audio-timeout' | 'input-closed') => {
       if (this.stopping || this.initResolved || this.child !== child) return false;
@@ -127,6 +141,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       child.once('error', error => { if (this.child === child) this.fail(error); resolve(); });
       child.once('close', code => {
         if (this.child === child) {
+          if (triggerDirectFallback()) { resolve(); return; }
           if (canFallback && triggerFallback('input-closed')) { resolve(); return; }
           if (!this.stopping) this.fail(new Error(`Recording FFmpeg ended (code=${String(code)}): ${new SecretRedactor().text(this.stderr)}`));
           this.wake?.();

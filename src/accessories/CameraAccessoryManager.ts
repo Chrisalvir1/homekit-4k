@@ -1136,21 +1136,6 @@ export class CameraAccessoryManager {
         vimtagTalkUrlProvider,
         ringSpeaker?.acquire,
         process.env.HOMEKIT4K_DTLS13_CAMERA_ID === cameraId);
-      const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
-      const audioSource = this.host.cameraSource(cameraId, audioSourceId);
-      recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
-        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
-        message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
-          videoCodec: 'hevc',
-          inputAudioCodec: secureProfile.audioInputCodec,
-          audioSource,
-          inputOverride: gardenAudio ? undefined : directCameraRtspUrl,
-          audioFilter,
-          sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
-          audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
-        },
-        (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
-          cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
       const flagSnapshot = await this.flags?.snapshot().catch(() => undefined);
       const cmafCameraOverride = flagSnapshot && Object.hasOwn(flagSnapshot.cameras, cameraId)
         ? flagSnapshot.cameras[cameraId]?.['recording.cmafExperimental']
@@ -1167,6 +1152,24 @@ export class CameraAccessoryManager {
       const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => this.diagnostics.logger.log({
         severity: 'INFO', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId, message: stage, details,
       });
+      const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
+      const audioSource = this.host.cameraSource(cameraId, audioSourceId);
+      // When CMAF is active, keep HDS on go2rtc (inputOverride: undefined) so
+      // HDS + CMAF do not open two direct RTSP sessions against cameras with
+      // strict concurrent RTSP limits (e.g. Vimtag returning FFmpeg exit 183).
+      recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
+        severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
+        message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
+          videoCodec: 'hevc',
+          inputAudioCodec: secureProfile.audioInputCodec,
+          audioSource,
+          inputOverride: (gardenAudio || cmafEnabled) ? undefined : directCameraRtspUrl,
+          audioFilter,
+          sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
+          audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
+        },
+        (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
+          cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
       if (cmafEnabled) {
         cmafDelegate = new HevcOpusCmafDelegate(
           high.source,
