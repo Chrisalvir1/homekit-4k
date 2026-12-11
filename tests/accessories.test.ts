@@ -469,6 +469,10 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     motionChanges.emit({ property: 'detected', value: true });
     context.mock.timers.tick(90_000);
     assert.equal(updatedValue, true, 'Host motion must keep recording beyond 45 seconds');
+    context.mock.timers.tick(30_000);
+    assert.equal(updatedValue, false, 'Stuck host motion sensor must release after 120s so new edges can trigger');
+    hostMotionActive = false;
+    motionChanges.emit({ property: 'detected', value: false });
 
     const longEvent = { id: 'continuing-detection', types: ['person', 'vehicle', 'animal'] };
     events.emit({ type: 'start', event: longEvent });

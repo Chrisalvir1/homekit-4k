@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.4-beta.4] — Liberación tras 120 s de sensores de movimiento anfitriones (`hostSensorActive`) atascados en `true`
+
+- **Fix raíz en `CameraAccessoryManager`:** varias cámaras mantenían el sensor `motion` de Camera.UI en `detected: true` indefinidamente, impidiendo que `MotionDetected` bajara a `false` incluso tras liberar `detection.update` a los `90 s`. Ahora `updateMotionState` libera el sensor anfitrión tras `120 s` continuos (`host-motion-stale-release`) para devolver `MotionDetected` a `false` y permitir que nuevos eventos `segment-start`, `moving: true` o cambios reales del sensor disparen grabaciones en todas las cámaras.
+
 ## [0.8.4-beta.3] — Reactivación inmediata de `MotionDetected` ante movimiento real (`moving: true` / `segment-start`)
 
 - **Re-disparo selectivo en eventos continuos (`DetectionMotion`, `CameraAccessoryManager`):** si un mismo `event.id` ya se liberó a los `90 s` por un objeto estático en escena, los heartbeats estáticos (`moving: false` / `update` sin movimiento) siguen ignorados para no saturar `HomeAI`, pero cualquier `segment-start` o detección con movimiento activo (`moving: true`) dentro de ese mismo `event.id` reactiva `MotionDetected` tras `1.5 s` de enfriamiento para capturar nuevos clips de inmediato.

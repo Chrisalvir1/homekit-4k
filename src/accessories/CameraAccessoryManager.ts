@@ -62,6 +62,8 @@ interface LiveAccessory {
   activeMotionEvents: Set<string>;
   staleMotionEvents: Map<string, number>;
   motionEventTimers: Map<string, ReturnType<typeof setTimeout>>;
+  hostMotionStale?: boolean;
+  hostMotionStaleTimer?: ReturnType<typeof setTimeout>;
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
@@ -1735,8 +1737,23 @@ export class CameraAccessoryManager {
 
   private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
     if (!live.controller?.motionService) return;
-    const hostSensorsDetected = this.host.sensorsForCamera(cameraId)
+    const hostSensorsRaw = this.host.sensorsForCamera(cameraId)
       .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
+    if (!hostSensorsRaw) {
+      live.hostMotionStale = false;
+      if (live.hostMotionStaleTimer) { clearTimeout(live.hostMotionStaleTimer); live.hostMotionStaleTimer = undefined; }
+    } else if (!live.hostMotionStale && !live.hostMotionStaleTimer) {
+      live.hostMotionStaleTimer = setTimeout(() => {
+        live.hostMotionStaleTimer = undefined;
+        if (this.closed || this.live.get(cameraId) !== live) return;
+        live.hostMotionStale = true;
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'host-motion-stale-release', cameraId,
+          message: 'Released stuck host motion sensor after 120s so HomeKit can detect new motion edges' });
+        this.updateMotionState(live, hap, cameraId);
+      }, 120_000);
+      live.hostMotionStaleTimer.unref?.();
+    }
+    const hostSensorsDetected = hostSensorsRaw && !live.hostMotionStale;
     const isMotion = hostSensorsDetected || live.activeMotionEvents.size > 0;
     if (isMotion && live.motionReleaseTimer) {
       clearTimeout(live.motionReleaseTimer);
@@ -1784,6 +1801,8 @@ export class CameraAccessoryManager {
     this.updateMotionState(live, hap, cameraId);
     live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
       if (change.property === 'detected') {
+        live.hostMotionStale = false;
+        if (live.hostMotionStaleTimer) { clearTimeout(live.hostMotionStaleTimer); live.hostMotionStaleTimer = undefined; }
         this.updateMotionState(live, hap, cameraId);
       }
     }));
@@ -2008,6 +2027,7 @@ export class CameraAccessoryManager {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     if (live.motionRefreshTimer) { clearTimeout(live.motionRefreshTimer); live.motionRefreshTimer = undefined; }
     if (live.motionRearmTimer) { clearTimeout(live.motionRearmTimer); live.motionRearmTimer = undefined; }
+    if (live.hostMotionStaleTimer) { clearTimeout(live.hostMotionStaleTimer); live.hostMotionStaleTimer = undefined; }
     for (const timer of live.motionEventTimers.values()) clearTimeout(timer);
     live.motionEventTimers.clear();
     live.staleMotionEvents.clear();
