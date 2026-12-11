@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.4-beta.2] — Liberación de eventos de detección estáticos a los 90 s sin saturar HomeAI
+
+- **Expiración de eventos continuos tras 90 s (`CameraAccessoryManager`):** cuando Camera.UI mantiene abierto un mismo `event.id` mediante `detection.update` por un objeto estático en escena, el plugin lo libera y marca como obsoleto a los `90 s` (`MotionDetected` vuelve a `false`). Los siguientes heartbeats `detection.update` de ese mismo `id` se ignoran para no saturar los 4 slots `HomeAI` de Apple TV, mientras que cualquier nuevo `detection.start` vuelve a disparar la grabación de inmediato.
+
 ## [0.8.4-beta.1] — Eliminación de saturación RTSP (`code=183`) y fallback automático a `go2rtc`
 
 - **HDS sobre `go2rtc` cuando CMAF está activo (`CameraAccessoryManager`):** cuando `cmafEnabled` está activo, `CameraUiHdsRecordingDelegate` ya no abre una segunda conexión RTSP directa contra la cámara (`inputOverride: undefined`), liberando el slot RTSP directo para `HevcOpusCmafDelegate` y evitando rechazos simultáneos (`FFmpeg exit 183`).

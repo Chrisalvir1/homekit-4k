@@ -474,13 +474,16 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     events.emit({ type: 'start', event: longEvent });
     hostMotionActive = false;
     motionChanges.emit({ property: 'detected', value: false });
-    context.mock.timers.tick(90_000);
+    context.mock.timers.tick(89_000);
     assert.equal(updatedValue, true, 'An active visual event must keep recording after the sensor clears');
-    context.mock.timers.tick(95_000);
-    assert.equal(updatedValue, true, 'Continuous static events must stay active without pulsing false every 185s');
-    context.mock.timers.tick(1_500);
-    assert.equal(updatedValue, true);
-    events.emit({ type: 'end', event: { ...longEvent, state: 'ended' } });
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false, 'Continuous static events must release after 90s so HomeKit can detect new motion edges');
+    events.emit({ type: 'update', event: longEvent });
+    assert.equal(updatedValue, false, 'Stale event heartbeats must not re-trigger MotionDetected');
+    events.emit({ type: 'start', event: { id: 'fresh-detection', types: ['person'] } });
+    assert.equal(updatedValue, true, 'A fresh detection start after stale release must re-trigger MotionDetected');
+    events.emit({ type: 'end', event: { id: 'fresh-detection', state: 'ended' } });
+    context.mock.timers.tick(1_000);
     assert.equal(updatedValue, false, 'Recording can finish when all motion sources clear');
 
     await manager.close();

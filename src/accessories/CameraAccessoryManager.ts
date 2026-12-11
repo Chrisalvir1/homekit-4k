@@ -60,6 +60,8 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
+  staleMotionEvents: Set<string>;
+  motionEventTimers: Map<string, ReturnType<typeof setTimeout>>;
   motionActive?: boolean;
   motionStartedAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
@@ -1438,6 +1440,7 @@ export class CameraAccessoryManager {
       ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(),
+      staleMotionEvents: new Set(), motionEventTimers: new Map(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
       ...(pendingMediaConfirmation ? { pendingMediaConfirmation: true } : {}) };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
@@ -1494,7 +1497,36 @@ export class CameraAccessoryManager {
     this.bindCameraEntities(live, cameraSensors, runtime);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
+      const eventId = event.id || 'unidentified-camera-event';
+      if (type === 'end' || event.state === 'ended') {
+        if (event.id) {
+          const t = live.motionEventTimers.get(eventId);
+          if (t) { clearTimeout(t); live.motionEventTimers.delete(eventId); }
+          live.staleMotionEvents.delete(eventId);
+        } else {
+          for (const t of live.motionEventTimers.values()) clearTimeout(t);
+          live.motionEventTimers.clear();
+          live.staleMotionEvents.clear();
+        }
+      } else {
+        if (type === 'start') live.staleMotionEvents.delete(eventId);
+        if (live.staleMotionEvents.has(eventId)) return;
+      }
       if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
+      if (live.activeMotionEvents.has(eventId) && !live.motionEventTimers.has(eventId)) {
+        const timer = setTimeout(() => {
+          live.motionEventTimers.delete(eventId);
+          if (this.closed || this.live.get(cameraId) !== live) return;
+          live.activeMotionEvents.delete(eventId);
+          live.staleMotionEvents.add(eventId);
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-event-stale-release', cameraId,
+            message: 'Released continuous detection event after 90s so HomeKit can detect new motion edges',
+            details: { eventId, activeEvents: live.activeMotionEvents.size } });
+          this.updateMotionState(live, runtime, cameraId);
+        }, 90_000);
+        timer.unref?.();
+        live.motionEventTimers.set(eventId, timer);
+      }
       const categories = detectionCategories(event);
       if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
         message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
@@ -1972,6 +2004,9 @@ export class CameraAccessoryManager {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     if (live.motionRefreshTimer) { clearTimeout(live.motionRefreshTimer); live.motionRefreshTimer = undefined; }
     if (live.motionRearmTimer) { clearTimeout(live.motionRearmTimer); live.motionRearmTimer = undefined; }
+    for (const timer of live.motionEventTimers.values()) clearTimeout(timer);
+    live.motionEventTimers.clear();
+    live.staleMotionEvents.clear();
     if (live.vimtagRetryTimer) { clearTimeout(live.vimtagRetryTimer); live.vimtagRetryTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
