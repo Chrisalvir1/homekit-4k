@@ -42,7 +42,7 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
-import { applyDetectionMotion, detectionCategories } from './DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, hasMovingDetection } from './DetectionMotion.ts';
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
@@ -60,7 +60,7 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
-  staleMotionEvents: Set<string>;
+  staleMotionEvents: Map<string, number>;
   motionEventTimers: Map<string, ReturnType<typeof setTimeout>>;
   motionActive?: boolean;
   motionStartedAt?: number;
@@ -1440,7 +1440,7 @@ export class CameraAccessoryManager {
       ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(),
-      staleMotionEvents: new Set(), motionEventTimers: new Map(),
+      staleMotionEvents: new Map(), motionEventTimers: new Map(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
       ...(pendingMediaConfirmation ? { pendingMediaConfirmation: true } : {}) };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
@@ -1509,8 +1509,12 @@ export class CameraAccessoryManager {
           live.staleMotionEvents.clear();
         }
       } else {
-        if (type === 'start') live.staleMotionEvents.delete(eventId);
-        if (live.staleMotionEvents.has(eventId)) return;
+        const staleAt = live.staleMotionEvents.get(eventId);
+        if (staleAt !== undefined) {
+          const activeCue = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
+          if (!activeCue || Date.now() - staleAt < 1_500) return;
+          live.staleMotionEvents.delete(eventId);
+        }
       }
       if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
       if (live.activeMotionEvents.has(eventId) && !live.motionEventTimers.has(eventId)) {
@@ -1518,7 +1522,7 @@ export class CameraAccessoryManager {
           live.motionEventTimers.delete(eventId);
           if (this.closed || this.live.get(cameraId) !== live) return;
           live.activeMotionEvents.delete(eventId);
-          live.staleMotionEvents.add(eventId);
+          live.staleMotionEvents.set(eventId, Date.now());
           this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-event-stale-release', cameraId,
             message: 'Released continuous detection event after 90s so HomeKit can detect new motion edges',
             details: { eventId, activeEvents: live.activeMotionEvents.size } });

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.4-beta.3] — Reactivación inmediata de `MotionDetected` ante movimiento real (`moving: true` / `segment-start`)
+
+- **Re-disparo selectivo en eventos continuos (`DetectionMotion`, `CameraAccessoryManager`):** si un mismo `event.id` ya se liberó a los `90 s` por un objeto estático en escena, los heartbeats estáticos (`moving: false` / `update` sin movimiento) siguen ignorados para no saturar `HomeAI`, pero cualquier `segment-start` o detección con movimiento activo (`moving: true`) dentro de ese mismo `event.id` reactiva `MotionDetected` tras `1.5 s` de enfriamiento para capturar nuevos clips de inmediato.
+
 ## [0.8.4-beta.2] — Liberación de eventos de detección estáticos a los 90 s sin saturar HomeAI
 
 - **Expiración de eventos continuos tras 90 s (`CameraAccessoryManager`):** cuando Camera.UI mantiene abierto un mismo `event.id` mediante `detection.update` por un objeto estático en escena, el plugin lo libera y marca como obsoleto a los `90 s` (`MotionDetected` vuelve a `false`). Los siguientes heartbeats `detection.update` de ese mismo `id` se ignoran para no saturar los 4 slots `HomeAI` de Apple TV, mientras que cualquier nuevo `detection.start` vuelve a disparar la grabación de inmediato.

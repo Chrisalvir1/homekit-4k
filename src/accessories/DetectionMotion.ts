@@ -6,7 +6,7 @@ export interface DetectionMotionEvent {
   triggers?: Array<{ type: string }>;
   det?: Array<{ label?: string }>;
   detections?: Array<{ label?: string }>;
-  segments?: Array<{ detections?: Array<{ label?: string }>; attributes?: Array<{ type?: string; label?: string }> }>;
+  segments?: Array<{ detections?: Array<{ label?: string; moving?: boolean }>; attributes?: Array<{ type?: string; label?: string }> }>;
   labels?: string[];
   label?: string;
 }
@@ -75,4 +75,9 @@ export function applyDetectionMotion(active: Set<string>, type: string, event: D
   // All segments of one SDK event share its ID; updates must not create new events.
   active.add(event.id || 'unidentified-camera-event');
   return true;
+}
+
+/** True when any segment detection explicitly reports active movement (`moving: true`). */
+export function hasMovingDetection(event: DetectionMotionEvent): boolean {
+  return Boolean(event.segments?.some(segment => segment.detections?.some(detection => detection.moving === true)));
 }
