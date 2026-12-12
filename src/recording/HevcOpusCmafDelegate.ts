@@ -5,8 +5,11 @@ import { isoBoxes, isoChild, isoChildren } from '../audio/IsoBmff.ts';
 import { AudioOnlyFmp4Session, type RecordingFmp4Session } from './AudioOnlyFmp4Session.ts';
 import { normalizeFragmentTfdt, prependProducerReferenceTime } from './RecordingTiming.ts';
 
-interface Fragment { data: Buffer; start: number; end: number; duration: number; decodeTime?: number; firstNalTypes: number[] }
+interface Fragment { data: Buffer; start: number; end: number; receivedAt: number; duration: number; decodeTime?: number; firstNalTypes: number[] }
 interface Consumer { sessionId: bigint; fragments: Fragment[]; stopMs: number; wake?: () => void; error?: Error }
+
+const MAX_PREBUFFER_AGE_MS = 20_000;
+const FRAGMENT_WATCHDOG_TIMEOUT_MS = 35_000;
 
 /** Native HEVC + audio-only Opus encoding for HKSV3 CMAF recording. */
 export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
@@ -21,6 +24,10 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   private readonly consumers = new Set<Consumer>();
   private init?: Buffer;
   private failure?: Error;
+  private lastFragmentAt = 0;
+  private watchdogTimer?: ReturnType<typeof setInterval>;
+  private recoveryTimer?: ReturnType<typeof setTimeout>;
+  private recoveryAttempts = 0;
   constructor(source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void,
     private readonly factory = (audio: boolean): RecordingFmp4Session => new AudioOnlyFmp4Session(source, 'hevc', audio, undefined, undefined, 'opus'),
     private readonly reportState: (active: boolean, audioActive: boolean) => void = () => undefined,
@@ -65,7 +72,14 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   private ensureStarted(): Promise<void> {
     if (!this.active) return Promise.reject(new Error('HKSV3 recording is disabled by Apple Home'));
     if (this.starting) return this.starting;
-    if (this.session && this.init && !this.failure) return Promise.resolve();
+    if (this.session && this.init && !this.failure) {
+      if (this.lastFragmentAt > 0 && Date.now() - this.lastFragmentAt >= FRAGMENT_WATCHDOG_TIMEOUT_MS) {
+        this.resetStuckSession('stale-session-on-demand');
+      } else {
+        return Promise.resolve();
+      }
+    }
+    this.clearRecoveryTimer();
     this.starting = this.start().finally(() => { this.starting = undefined; });
     return this.starting;
   }
@@ -79,6 +93,16 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       if (video.codec !== 'hevc') throw new Error('HKSV3 CMAF source is not HEVC');
       if (this.audio && !hasOpusTrack(init)) throw new Error('HKSV3 CMAF output has no valid mono Opus audio track');
       this.init = init;
+      this.lastFragmentAt = Date.now();
+      this.clearWatchdog();
+      this.watchdogTimer = setInterval(() => {
+        if (this.session !== session || !this.active || Date.now() - this.lastFragmentAt < FRAGMENT_WATCHDOG_TIMEOUT_MS) return;
+        const timeoutErr = new Error(`CMAF recording producer delivered no fragments for ${FRAGMENT_WATCHDOG_TIMEOUT_MS / 1000} seconds`);
+        this.report('cmaf-fragment-timeout', timeoutErr);
+        for (const consumer of this.consumers) { consumer.error = timeoutErr; consumer.wake?.(); }
+        this.resetStuckSession('fragment-watchdog', session);
+      }, 5_000);
+      this.watchdogTimer.unref?.();
       this.diagnostic('media-init', {
         codec: video.codec,
         sampleEntry: video.sampleEntry,
@@ -140,27 +164,58 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
               start = end - durationMs;
             }
             lastEndMs = end;
-            const fragment: Fragment = { data, start, end, duration, decodeTime: samples.decodeTime, firstNalTypes };
+            const now = Date.now();
+            this.lastFragmentAt = now;
+            this.recoveryAttempts = 0;
+            const fragment: Fragment = { data, start, end, receivedAt: now, duration, decodeTime: samples.decodeTime, firstNalTypes };
             this.buffered.push(fragment);
-            while (this.buffered.length > 8 || this.buffered[0]!.end < end - 8_000 || this.buffered.reduce((sum, item) => sum + item.data.length, 0) > 64 * 1024 * 1024) this.buffered.shift();
+            while (
+              this.buffered.length > 8 ||
+              this.buffered[0]!.end < end - 8_000 ||
+              now - this.buffered[0]!.receivedAt > MAX_PREBUFFER_AGE_MS ||
+              this.buffered.reduce((sum, item) => sum + item.data.length, 0) > 64 * 1024 * 1024
+            ) this.buffered.shift();
             for (const consumer of this.consumers) {
               if (consumer.fragments.length >= 8) consumer.error = new Error('CMAF upload consumer exceeded bounded queue');
               else consumer.fragments.push(fragment);
               consumer.wake?.();
             }
           }
+          if (!abort.signal.aborted && this.session === session) {
+            this.clearWatchdog();
+            this.session = undefined;
+            void session.stop().catch(() => undefined);
+            this.diagnostic('cmaf-producer-ended', { active: this.active });
+            if (this.active) this.scheduleRecovery();
+          }
         } catch (error) {
           if (abort.signal.aborted) return;
           this.failure = asError(error); this.report('cmaf-fragments', this.failure);
-          if (this.session === session) { this.session = undefined; this.init = undefined; }
+          if (this.session === session) {
+            this.clearWatchdog();
+            this.session = undefined;
+            this.init = undefined;
+          }
+          void session.stop().catch(() => undefined);
           for (const consumer of this.consumers) { consumer.error = this.failure; consumer.wake?.(); }
+          if (this.active) this.scheduleRecovery();
         }
       })();
-    } catch (error) { await session.stop(); if (this.session === session) { this.session = undefined; this.init = undefined; } throw error; }
+    } catch (error) {
+      this.clearWatchdog();
+      await session.stop();
+      if (this.session === session) { this.session = undefined; this.init = undefined; }
+      if (this.active && !abort.signal.aborted) this.scheduleRecovery();
+      throw error;
+    }
   }
   async *streamClip(request: CMAFClipRequest): AsyncGenerator<CMAFSegment> {
     await this.lifecycle; await this.ensureStarted();
     if (!this.init) throw new Error('HKSV3 CMAF initialization unavailable');
+    const now = Date.now();
+    while (this.buffered.length && now - this.buffered[0]!.receivedAt > MAX_PREBUFFER_AGE_MS) {
+      this.buffered.shift();
+    }
     const start = request.command.start === undefined ? -Infinity : ntpMilliseconds(request.command.start);
     const initialStop = request.command.stop === undefined ? Infinity : ntpMilliseconds(request.command.stop);
     const matching = this.buffered.filter(fragment => fragment.end > start);
@@ -180,13 +235,28 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
     try {
       while (!consumer.fragments.length) {
         if (this.failure || consumer.error) throw this.failure ?? consumer.error;
-        await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal); consumer.wake = undefined;
+        try {
+          await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal);
+        } catch (error) {
+          if (asError(error).message === 'CMAF segment timeout') this.resetStuckSession('clip-initial-segment-timeout');
+          throw error;
+        }
+        consumer.wake = undefined;
       }
       yield { type: 'init', data: this.init };
       while (this.active && !request.signal.aborted) {
         if (consumer.error || this.failure) throw consumer.error ?? this.failure;
         const fragment = consumer.fragments.shift();
-        if (!fragment) { await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal); consumer.wake = undefined; continue; }
+        if (!fragment) {
+          try {
+            await deadline(new Promise<void>(resolve => { consumer.wake = resolve; }), request.signal);
+          } catch (error) {
+            if (asError(error).message === 'CMAF segment timeout') this.resetStuckSession('clip-stream-segment-timeout');
+            throw error;
+          }
+          consumer.wake = undefined;
+          continue;
+        }
         if (fragment.start >= consumer.stopMs) return;
         const last = fragment.end >= consumer.stopMs;
         const normalized = normalizeFragmentTfdt(fragment.data, offsets);
@@ -203,8 +273,37 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       }
     } finally { request.signal.removeEventListener('abort', wake); this.consumers.delete(consumer); }
   }
-  async close(): Promise<void> { this.active = false; ++this.revision; await this.lifecycle; await this.stop(); }
+  private clearWatchdog(): void {
+    if (this.watchdogTimer) { clearInterval(this.watchdogTimer); this.watchdogTimer = undefined; }
+  }
+  private clearRecoveryTimer(): void {
+    if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = undefined; }
+  }
+  private resetStuckSession(reason: string, targetSession = this.session): void {
+    if (!targetSession || this.session !== targetSession) return;
+    this.clearWatchdog();
+    this.abort?.abort();
+    this.session = undefined;
+    this.init = undefined;
+    this.buffered.length = 0;
+    this.diagnostic('cmaf-session-reset', { reason });
+    void targetSession.stop().catch(() => undefined);
+    if (this.active) this.scheduleRecovery();
+  }
+  private scheduleRecovery(): void {
+    if (this.recoveryTimer || !this.active || this.session || this.starting) return;
+    const delayMs = Math.min(60_000, 2_000 * 2 ** Math.min(this.recoveryAttempts++, 5));
+    this.diagnostic('cmaf-retry-scheduled', { delayMs });
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = undefined;
+      if (!this.active || this.session || this.starting) return;
+      void this.ensureStarted().catch(error => this.report('cmaf-recovery', asError(error)));
+    }, delayMs);
+    this.recoveryTimer.unref?.();
+  }
+  async close(): Promise<void> { this.active = false; ++this.revision; this.clearRecoveryTimer(); await this.lifecycle; await this.stop(); }
   private async stop(): Promise<void> {
+    this.clearRecoveryTimer(); this.clearWatchdog();
     this.abort?.abort(); const session = this.session; this.session = undefined; this.init = undefined; this.failure = undefined; this.buffered.length = 0;
     for (const consumer of this.consumers) { consumer.error = new Error('CMAF recording stopped'); consumer.wake?.(); }
     if (session) await session.stop();

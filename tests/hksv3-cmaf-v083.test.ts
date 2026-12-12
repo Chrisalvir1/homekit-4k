@@ -200,6 +200,79 @@ test('HevcOpusCmafDelegate logs rejected/skipped fragments and prepends prft on 
   await delegate.close();
 });
 
+test('HevcOpusCmafDelegate auto-recovers from producer EOF and watchdog hangs while evicting stale frozen fragments', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const init = makeSyntheticHevcInit();
+  const idrFrag = makeSyntheticHevcFragment(19, 0n, 0x00000000);
+  let runs = 0;
+
+  const factory = (): RecordingFmp4Session => {
+    const run = ++runs;
+    return {
+      initSegment: Promise.resolve(init),
+      async startStream() { /* synthetic */ },
+      async *streamBoxes(signal?: AbortSignal) {
+        if (run === 1) {
+          yield idrFrag;
+          return; // Simulates clean FFmpeg EOF (code=0)
+        }
+        if (run === 2) {
+          // Simulates hung TCP RTSP socket until watchdog aborts
+          await new Promise<void>(resolve => { signal?.addEventListener('abort', () => resolve(), { once: true }); });
+          return;
+        }
+        yield makeSyntheticHevcFragment(19, 180_000n, 0x00000000);
+      },
+      async stop() { /* synthetic */ },
+    };
+  };
+
+  const errors: string[] = [];
+  const diagnostics: Array<{ stage: string; details: Record<string, string | number | boolean> }> = [];
+  const delegate = new HevcOpusCmafDelegate(
+    {} as CameraDeviceSource,
+    (stage, err) => errors.push(`${stage}:${err.message}`),
+    factory,
+    () => undefined,
+    (stage, details) => diagnostics.push({ stage, details }),
+  );
+
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
+  delegate.updateRecordingActive(true, false);
+  await flush();
+
+  assert.equal(runs, 1);
+  assert.ok(diagnostics.some(d => d.stage === 'cmaf-producer-ended'));
+  assert.ok(diagnostics.some(d => d.stage === 'cmaf-retry-scheduled'));
+
+  // Advance 2s to trigger run #2 (which hangs)
+  context.mock.timers.tick(2_500);
+  await flush();
+  assert.equal(runs, 2);
+
+  // Advance 40s so run #1's fragment is >20s old AND run #2 triggers 35s watchdog
+  context.mock.timers.tick(40_000);
+  await flush();
+  assert.ok(errors.some(e => e.startsWith('cmaf-fragment-timeout:')));
+  assert.ok(diagnostics.some(d => d.stage === 'cmaf-session-reset' && d.details.reason === 'fragment-watchdog'));
+
+  // Advance backoff so run #3 produces a fresh fragment
+  context.mock.timers.tick(5_000);
+  await flush();
+  assert.equal(runs, 3);
+
+  const abort = new AbortController();
+  const gen = delegate.streamClip({ cmafSessionId: 2n, command: { sessionId: 8n, command: 1 }, signal: abort.signal });
+  const first = await gen.next();
+  assert.equal(first.value?.type, 'init');
+  const second = await gen.next();
+  assert.equal(second.value?.type, 'media');
+  abort.abort();
+  await gen.return(undefined);
+  await delegate.close();
+});
+
 test('SecureVideoController removes legacy streamManagement0 under CMAF and survives malformed recordingManagement on deserialize', () => {
   const sensorUuid = hap.uuid.generate('v083-cmaf-migration-test');
   const controller = new hap.SecureVideoController({

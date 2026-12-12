@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.4-beta.5] — Watchdog CMAF de 35 s, reconexión automática de prebuffer y descarte de fragmentos obsoletos congelados
+
+- **Watchdog y auto-recuperación en `HevcOpusCmafDelegate`:**
+  - Detecta sesiones FFmpeg colgadas en sockets TCP RTSP tras `35 s` sin fragmentos (`cmaf-fragment-timeout`), aborta el proceso zombi y reconecta automáticamente el prebuffer en segundo plano (`cmaf-retry-scheduled`, backoff `2s..60s`) — corrigiendo fallos repetidos `CMAF segment timeout` (p. ej. `COCHERA`) y cámaras que dejaban de emitir `buffer-activity` tras desconexiones nocturnas (`OFICINA`, `RECAMARA`, `NOOIE`).
+  - Limpia `this.session` y programa reconexión también cuando `streamBoxes` termina con `code=0` (`cmaf-producer-ended`).
+  - Descarta fragmentos prebufferizados con más de `20 s` de antigüedad (`receivedAt`) para nunca servir un fotograma viejo congelado al iniciar un clip nuevo, y fuerza reinicio inmediato de la sesión si ocurre `CMAF segment timeout`.
+
 ## [0.8.4-beta.4] — Liberación tras 120 s de sensores de movimiento anfitriones (`hostSensorActive`) atascados en `true`
 
 - **Fix raíz en `CameraAccessoryManager`:** varias cámaras mantenían el sensor `motion` de Camera.UI en `detected: true` indefinidamente, impidiendo que `MotionDetected` bajara a `false` incluso tras liberar `detection.update` a los `90 s`. Ahora `updateMotionState` libera el sensor anfitrión tras `120 s` continuos (`host-motion-stale-release`) para devolver `MotionDetected` a `false` y permitir que nuevos eventos `segment-start`, `moving: true` o cambios reales del sensor disparen grabaciones en todas las cámaras.
