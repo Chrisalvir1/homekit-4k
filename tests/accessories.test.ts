@@ -474,7 +474,7 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     hostMotionActive = false;
     motionChanges.emit({ property: 'detected', value: false });
 
-    const longEvent = { id: 'continuing-detection', types: ['person', 'vehicle', 'animal'] };
+    const longEvent = { id: 'continuing-detection', types: ['person', 'vehicle', 'animal'], segments: [{ detections: [{ label: 'vehicle', maxCount: 2, moving: false }] }] };
     events.emit({ type: 'start', event: longEvent });
     hostMotionActive = false;
     motionChanges.emit({ property: 'detected', value: false });
@@ -482,10 +482,15 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     assert.equal(updatedValue, true, 'An active visual event must keep recording after the sensor clears');
     context.mock.timers.tick(1_000);
     assert.equal(updatedValue, false, 'Continuous static events must release after 90s so HomeKit can detect new motion edges');
-    events.emit({ type: 'segment-update', event: { ...longEvent, segments: [{ detections: [{ label: 'person', moving: false }] }] } });
-    assert.equal(updatedValue, false, 'Static segment heartbeats must not re-trigger MotionDetected');
+    events.emit({ type: 'segment-update', event: longEvent });
+    assert.equal(updatedValue, false, 'Static segment heartbeats with identical counts must not re-trigger MotionDetected');
     context.mock.timers.tick(1_500);
-    events.emit({ type: 'segment-update', event: { ...longEvent, segments: [{ detections: [{ label: 'person', moving: true }] }] } });
+    events.emit({ type: 'segment-update', event: { ...longEvent, segments: [{ detections: [{ label: 'vehicle', maxCount: 2, moving: false }, { label: 'person', maxCount: 1, moving: false }] }] } });
+    assert.equal(updatedValue, true, 'A newly born object changing segment signature must re-trigger MotionDetected even if moving is false');
+    context.mock.timers.tick(90_000);
+    assert.equal(updatedValue, false);
+    context.mock.timers.tick(1_500);
+    events.emit({ type: 'segment-update', event: { ...longEvent, segments: [{ detections: [{ label: 'vehicle', maxCount: 2, moving: false }, { label: 'person', maxCount: 1, moving: true }] }] } });
     assert.equal(updatedValue, true, 'Active movement on the same event ID must re-trigger MotionDetected after edge cooldown');
     events.emit({ type: 'end', event: { ...longEvent, state: 'ended' } });
     context.mock.timers.tick(1_000);

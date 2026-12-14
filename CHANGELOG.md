@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.4-beta.6] — Despertar automático de eventos estáticos cuando nace un nuevo objeto (`EZVIZ PATIO TRASERO` y H.264/HEVC)
+
+- **Detección de cambio de firma en `DetectionMotion` y `CameraAccessoryManager`:** cuando un `event.id` ya estaba marcado como obsoleto tras `90 s` (p. ej. coches estacionados en `EZVIZ PATIO TRASERO`), si nace un objeto nuevo o cambia el conteo por etiqueta (`person`, `vehicle`, `animal`, etc.) o `segmentIndex`, `detectionSegmentSignature` reactiva `MotionDetected` de inmediato aunque `moving` sea `false` o `undefined`.
+
 ## [0.8.4-beta.5] — Watchdog CMAF de 35 s, reconexión automática de prebuffer y descarte de fragmentos obsoletos congelados
 
 - **Watchdog y auto-recuperación en `HevcOpusCmafDelegate`:**

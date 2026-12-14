@@ -6,7 +6,8 @@ export interface DetectionMotionEvent {
   triggers?: Array<{ type: string }>;
   det?: Array<{ label?: string }>;
   detections?: Array<{ label?: string }>;
-  segments?: Array<{ detections?: Array<{ label?: string; moving?: boolean }>; attributes?: Array<{ type?: string; label?: string }> }>;
+  segmentIndex?: number;
+  segments?: Array<{ detections?: Array<{ label?: string; moving?: boolean; maxCount?: number }>; attributes?: Array<{ type?: string; label?: string }> }>;
   labels?: string[];
   label?: string;
 }
@@ -80,4 +81,18 @@ export function applyDetectionMotion(active: Set<string>, type: string, event: D
 /** True when any segment detection explicitly reports active movement (`moving: true`). */
 export function hasMovingDetection(event: DetectionMotionEvent): boolean {
   return Boolean(event.segments?.some(segment => segment.detections?.some(detection => detection.moving === true)));
+}
+
+/** Compact signature of segment index and per-label counts so newly born objects wake stale events. */
+export function detectionSegmentSignature(event: DetectionMotionEvent): string {
+  const counts = new Map<string, number>();
+  for (const segment of event.segments ?? []) {
+    for (const det of segment.detections ?? []) {
+      const label = det.label?.toLowerCase();
+      if (!label) continue;
+      counts.set(label, Math.max(counts.get(label) ?? 0, det.maxCount ?? 1));
+    }
+  }
+  const summary = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${k}:${v}`).join(',');
+  return `${event.segmentIndex ?? ''}|${summary}`;
 }

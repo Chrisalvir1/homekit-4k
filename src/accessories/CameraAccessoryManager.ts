@@ -42,7 +42,7 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
-import { applyDetectionMotion, detectionCategories, hasMovingDetection } from './DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, hasMovingDetection } from './DetectionMotion.ts';
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
@@ -60,7 +60,8 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
-  staleMotionEvents: Map<string, number>;
+  staleMotionEvents: Map<string, { staleAt: number; signature: string }>;
+  motionEventSignatures: Map<string, string>;
   motionEventTimers: Map<string, ReturnType<typeof setTimeout>>;
   hostMotionStale?: boolean;
   hostMotionStaleTimer?: ReturnType<typeof setTimeout>;
@@ -1442,7 +1443,7 @@ export class CameraAccessoryManager {
       ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(),
-      staleMotionEvents: new Map(), motionEventTimers: new Map(),
+      staleMotionEvents: new Map(), motionEventSignatures: new Map(), motionEventTimers: new Map(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
       ...(pendingMediaConfirmation ? { pendingMediaConfirmation: true } : {}) };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
@@ -1500,21 +1501,26 @@ export class CameraAccessoryManager {
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
       const eventId = event.id || 'unidentified-camera-event';
+      const sig = event.segments?.length ? detectionSegmentSignature(event) : undefined;
+      if (sig) live.motionEventSignatures.set(eventId, sig);
       if (type === 'end' || event.state === 'ended') {
         if (event.id) {
           const t = live.motionEventTimers.get(eventId);
           if (t) { clearTimeout(t); live.motionEventTimers.delete(eventId); }
           live.staleMotionEvents.delete(eventId);
+          live.motionEventSignatures.delete(eventId);
         } else {
           for (const t of live.motionEventTimers.values()) clearTimeout(t);
           live.motionEventTimers.clear();
           live.staleMotionEvents.clear();
+          live.motionEventSignatures.clear();
         }
       } else {
-        const staleAt = live.staleMotionEvents.get(eventId);
-        if (staleAt !== undefined) {
-          const activeCue = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
-          if (!activeCue || Date.now() - staleAt < 1_500) return;
+        const stale = live.staleMotionEvents.get(eventId);
+        if (stale !== undefined) {
+          const signatureChanged = Boolean(sig && sig !== stale.signature);
+          const activeCue = type === 'start' || type === 'segment-start' || hasMovingDetection(event) || signatureChanged;
+          if (!activeCue || Date.now() - stale.staleAt < 1_500) return;
           live.staleMotionEvents.delete(eventId);
         }
       }
@@ -1524,7 +1530,10 @@ export class CameraAccessoryManager {
           live.motionEventTimers.delete(eventId);
           if (this.closed || this.live.get(cameraId) !== live) return;
           live.activeMotionEvents.delete(eventId);
-          live.staleMotionEvents.set(eventId, Date.now());
+          live.staleMotionEvents.set(eventId, {
+            staleAt: Date.now(),
+            signature: live.motionEventSignatures.get(eventId) ?? '',
+          });
           this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-event-stale-release', cameraId,
             message: 'Released continuous detection event after 90s so HomeKit can detect new motion edges',
             details: { eventId, activeEvents: live.activeMotionEvents.size } });
@@ -2031,6 +2040,7 @@ export class CameraAccessoryManager {
     for (const timer of live.motionEventTimers.values()) clearTimeout(timer);
     live.motionEventTimers.clear();
     live.staleMotionEvents.clear();
+    live.motionEventSignatures.clear();
     if (live.vimtagRetryTimer) { clearTimeout(live.vimtagRetryTimer); live.vimtagRetryTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
