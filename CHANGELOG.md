@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.4-beta.7] — Actualización de dependencias compatibles
+
+- **Dependencias actualizadas:** `@camera.ui/sdk` (`1.5.4` → `1.5.5`), `werift` (`0.29.3` → `0.29.4`), `@camera.ui/cli` (`0.2.6` → `0.2.8`), `@types/node` (`26.6.11` → `26.6.12`) y `eslint` (`10.16.0` → `10.17.0`).
+- **TypeScript `6.0.3` conservado:** es la última versión 6.x publicada en npm (`typescript-eslint` requiere `<6.1.0`).
+
 ## [0.8.4-beta.6] — Despertar automático de eventos estáticos cuando nace un nuevo objeto (`EZVIZ PATIO TRASERO` y H.264/HEVC)
 
 - **Detección de cambio de firma en `DetectionMotion` y `CameraAccessoryManager`:** cuando un `event.id` ya estaba marcado como obsoleto tras `90 s` (p. ej. coches estacionados en `EZVIZ PATIO TRASERO`), si nace un objeto nuevo o cambia el conteo por etiqueta (`person`, `vehicle`, `animal`, etc.) o `segmentIndex`, `detectionSegmentSignature` reactiva `MotionDetected` de inmediato aunque `moving` sea `false` o `undefined`.
