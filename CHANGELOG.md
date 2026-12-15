@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.4-beta.12] — CameraControl experimental
+
+- Añade la opción por cámara para inclinación vertical, horizontal y zoom óptico calibrado. Requiere seleccionar un sensor con realimentación y activar explícitamente PTZ.
+- Respeta el proveedor elegido en Camera.UI, rechaza asignaciones ambiguas y bloquea órdenes HAP durante patrullaje o seguimiento automático.
+- Combina escrituras rápidas y limita la espera de movimientos. Envía parada incluso si el proveedor de velocidad deja de responder.
+- Conserva las rutas HKSV de beta.11. La visibilidad del control en Apple Casa sigue sin verificar. Véase la [investigación](docs/NATIVE_PTZ_RESEARCH.md).
+
 ## [0.8.4-beta.11] — Detección y recuperación de grabaciones HDS
 
 - Tras liberar un evento persistente, el plugin reconoce nuevas ocurrencias de movimiento y segmentos aunque Camera.UI conserve el identificador y las categorías. Si falta el historial de ocurrencias, una pausa de tres segundos entre marcas de detección permite reactivar el movimiento.

@@ -1,3 +1,5 @@
+import { NativePtzService, calibration, cameraControl } from '../src/hap/NativePtzService.ts';
+import type { SensorLike } from '@camera.ui/sdk';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -140,6 +142,44 @@ test('P0 persistence audit: upgrade v0.8.1 -> v0.8.3-beta.1 -> rollback preserve
   const dir = mkdtempSync(join(tmpdir(), 'hk4k-p0-audit-'));
   try {
     HAPStorage.setCustomStoragePath(dir);
+
+    // beta.11 graph -> beta.12 opt-in -> restart -> disable/rollback.
+    for (const hevc of [false, true]) {
+      const username = hevc ? 'AA:BB:CC:DD:EE:91' : 'AA:BB:CC:DD:EE:92';
+      const uuid = hap.uuid.generate(username);
+      let baseline: unknown;
+      let previous = 0;
+      let ptzId: number | undefined;
+      for (const phase of ['beta11', 'beta12', 'restart', 'disable', 'rollback']) {
+        const accessory = new Accessory('Camera', uuid);
+        accessory.configureController(hevc ? makeDummySecureVideoController(uuid, true) : makeDummyH264Controller());
+        const active = phase === 'beta12' || phase === 'restart';
+        if (active) {
+          const observable = { subscribe: () => ({ dispose() {} }) };
+          const sensor = { id: 'lab', connected: true, capabilities: ['absolutePosition','tilt'],
+            onConnectedChanged: observable, onPropertyChanged: observable,
+            getValue: (key: string) => key === 'moving' ? false : { pan: 0, tilt: 0, zoom: 0 } } as unknown as SensorLike;
+          new NativePtzService(accessory, hap, sensor, calibration('{"feedback":true,"sensorId":"lab","tilt":[-40,40]}'),
+            () => true, () => true, async () => {}, () => {});
+        }
+        attachAndPersistIsolated(accessory, username, '111-22-333');
+        const { pairedClients, signPk, configVersion } = readPersistedInfo(dir, username);
+        const existing = { pairedClients, signPk, aid: accessory.aid,
+          ids: accessory.services.filter(s => s.UUID !== cameraControl).map(s =>
+            [s.UUID, s.subtype, s.iid, s.characteristics.map(ch => [ch.UUID, ch.iid])]) };
+        baseline ??= existing;
+        assert.deepEqual(existing, baseline);
+        const service = accessory.services.find(s => s.UUID === cameraControl);
+        assert.equal(Boolean(service), active);
+        if (service) {
+          ptzId ??= service.iid!;
+          assert.equal(service.iid, ptzId);
+          assert.equal(await service.getCharacteristic(Characteristic.CurrentVerticalTiltAngle).handleGetRequest(), 0);
+        }
+        if (previous) assert.equal(configVersion !== previous, phase === 'beta12' || phase === 'disable');
+        previous = configVersion;
+      }
+    }
 
     // 1. Simulate existing v0.8.1 H.264 accessory persistence
     const h264User = 'AA:BB:CC:DD:EE:01';

@@ -37,6 +37,7 @@ export default class HomeKit4K extends BasePlugin {
   readonly mqtt: MqttPtzBridge;
   readonly admin: AdminController;
   private unbind: () => void;
+  private readonly ptzForms = new Map<string, () => Promise<void>>();
   private stopping?: Promise<void>;
   private starting?: Promise<void>;
   constructor(logger: LoggerService, api: PluginAPI, storage: DeviceStorage) {
@@ -61,6 +62,7 @@ export default class HomeKit4K extends BasePlugin {
       this.flags);
     this.host.onSensorsChanged(() => {
       if (this.stopping) return;
+      for (const refresh of this.ptzForms.values()) void refresh().catch(error => this.diagnostics.error(error));
       this.accessories.sensorsChanged().catch(error => this.diagnostics.error(error));
     });
     this.mqtt = new MqttPtzBridge(this.host, this.accessories, this.diagnostics, api.storagePath);
@@ -82,6 +84,20 @@ export default class HomeKit4K extends BasePlugin {
     // the HAP runtime before it is ready.
     await this.start();
     if (this.stopping) return;
+    const fields = (): JsonSchema[] => {
+      const sensor = this.accessories.nativeProvider(camera.id);
+      const common = { group: 'HOMEKIT 4K PTZ', store: false, hidden: !sensor };
+      return [
+        { ...common, type: 'string', key: 'nativeCalibration', title: 'Calibración PTZ (JSON)',
+          description: 'Sensor ' + (sensor?.id ?? '') + '. Usa rangos medidos y posición verificada. Guardar desactiva el control.',
+          onGet: async () => (await this.accessories.config.get(camera.id)).nativeCalibration ?? '',
+          onSet: async value => this.accessories.configureNative(camera.id, false, String(value)) },
+        { ...common, type: 'boolean', key: 'nativePtz', title: 'Native Apple Home PTZ (Experimental)', defaultValue: false,
+          description: 'Requiere PTZ habilitado y calibración absoluta. Interfaz de Casa sin verificar.',
+          onGet: async () => (await this.accessories.config.get(camera.id)).nativePtz === true,
+          onSet: async value => this.accessories.configureNative(camera.id, value === true) },
+      ];
+    };
     const cameraSettingsStorage: ReturnType<CameraDevice['createStorage']> | undefined = camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {
       let source = (await this.video.inspectCamera(camera.id, { probeSourceId: sourceId, refresh: false })).find(item => item.sourceId === sourceId);
       const declaredSource = camera.sources.find(s => s._id === sourceId);
@@ -95,13 +111,17 @@ export default class HomeKit4K extends BasePlugin {
       }
       if (!mode) throw new Error('No se pudo confirmar H.264 o HEVC en la fuente seleccionada');
       await this.accessories.enable(camera.id, sourceId, mode);
-    }, () => cameraSettingsStorage));
+    }, () => cameraSettingsStorage, fields()));
+    this.ptzForms.set(camera.id, async () => {
+      for (const field of fields()) await cameraSettingsStorage?.changeSchema(field.key!, field);
+    });
     try { await this.identities.getOrCreate(camera.id); } catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'identity', stage: 'camera-create' }); }
     try { await this.accessories.cameraAvailable(camera.id); } catch (error) { this.diagnostics.error(error, { cameraId: camera.id, component: 'hap', stage: 'camera-available' }); }
     await this.accessories.provisionIfNeeded(camera.id);
     await this.mqtt.refresh();
   }
   async onCameraReleased(cameraId: string): Promise<void> {
+    this.ptzForms.delete(cameraId);
     const results = await this.sessions.closeCamera(cameraId);
     for (const result of results) if (result.status === 'rejected') this.diagnostics.error(result.reason, { cameraId, component: 'session', stage: 'close-camera' });
     try { await this.accessories.cameraUnavailable(cameraId); } catch (error) { this.diagnostics.error(error, { cameraId, component: 'hap', stage: 'camera-unavailable' }); }

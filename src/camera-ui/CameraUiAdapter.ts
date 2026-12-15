@@ -155,8 +155,8 @@ export class CameraUiAdapter {
           value: typeof event.value === 'boolean' || typeof event.value === 'number' ? event.value : undefined,
           observedAt: event.timestamp });
       }));
-      if (sensor.onCapabilitiesChanged) subscriptions.push(sensor.onCapabilitiesChanged.subscribe(() => changed('sensor-capabilities')));
-      if (sensor.onConnectedChanged) subscriptions.push(sensor.onConnectedChanged.subscribe(connected => changed('sensor-connection', { connected })));
+      if (sensor.onCapabilitiesChanged) subscriptions.push(sensor.onCapabilitiesChanged.subscribe(() => { changed('sensor-capabilities'); if (sensor.type === 'ptz') this.notifySensorsChanged(); }));
+      if (sensor.onConnectedChanged) subscriptions.push(sensor.onConnectedChanged.subscribe(connected => { changed('sensor-connection', { connected }); if (sensor.type === 'ptz') this.notifySensorsChanged(); }));
       if (sensor.onAssignmentChanged) subscriptions.push(sensor.onAssignmentChanged.subscribe(() => {
         changed('sensor-assignment');
         this.notifySensorsChanged();
