@@ -1519,8 +1519,11 @@ export class CameraAccessoryManager {
         const stale = live.staleMotionEvents.get(eventId);
         if (stale !== undefined) {
           const signatureChanged = Boolean(sig && sig !== stale.signature);
-          const activeCue = type === 'start' || type === 'segment-start' || hasMovingDetection(event) || signatureChanged;
-          if (!activeCue || Date.now() - stale.staleAt < 1_500) return;
+          const movingOrStart = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
+          const activeCue = movingOrStart || signatureChanged;
+          // Static count jitter must not immediately re-lock one of Apple TV's 4 mediaanalysisd slots.
+          const cooldownMs = movingOrStart ? 1_500 : 30_000;
+          if (!activeCue || Date.now() - stale.staleAt < cooldownMs) return;
           live.staleMotionEvents.delete(eventId);
         }
       }
@@ -1535,10 +1538,10 @@ export class CameraAccessoryManager {
             signature: live.motionEventSignatures.get(eventId) ?? '',
           });
           this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-event-stale-release', cameraId,
-            message: 'Released continuous detection event after 90s so HomeKit can detect new motion edges',
+            message: 'Released continuous detection event after 45s so HomeKit can detect new motion edges',
             details: { eventId, activeEvents: live.activeMotionEvents.size } });
           this.updateMotionState(live, runtime, cameraId);
-        }, 90_000);
+        }, 45_000);
         timer.unref?.();
         live.motionEventTimers.set(eventId, timer);
       }
@@ -1757,9 +1760,9 @@ export class CameraAccessoryManager {
         if (this.closed || this.live.get(cameraId) !== live) return;
         live.hostMotionStale = true;
         this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'host-motion-stale-release', cameraId,
-          message: 'Released stuck host motion sensor after 120s so HomeKit can detect new motion edges' });
+          message: 'Released stuck host motion sensor after 60s so HomeKit can detect new motion edges' });
         this.updateMotionState(live, hap, cameraId);
-      }, 120_000);
+      }, 60_000);
       live.hostMotionStaleTimer.unref?.();
     }
     const hostSensorsDetected = hostSensorsRaw && !live.hostMotionStale;

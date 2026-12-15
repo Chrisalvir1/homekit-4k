@@ -404,3 +404,41 @@ test('HDS recording delegate schedules automatic restart when stuck on silent au
     assert.ok(stages.includes('silent-audio-recovery-restart'));
   } finally { await recorder.close(); }
 });
+
+test('HDS silent-audio recovery backs off across consecutive fallbacks', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const init = Buffer.from('....hvc1....mp4a....');
+  let starts = 0;
+  const source = {} as unknown as CameraDeviceSource;
+  const recorder = new CameraUiHdsRecordingDelegate(source, undefined, 8_000, 8, {
+    videoCodec: 'hevc',
+    sessionFactory: (_audioEnabled, _inputOverride, emitDiagnostic) => {
+      starts++;
+      return {
+        async startStream() {
+          emitDiagnostic?.('ffmpeg-started', { silentAudioFallback: true });
+        },
+        initSegment: Promise.resolve(init),
+        async *streamBoxes(signal?: AbortSignal) {
+          if (!signal?.aborted) await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+        async stop() {},
+      };
+    },
+  });
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 1);
+    context.mock.timers.tick(120_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 2, 'first silent-audio fallback retries at 120s');
+    context.mock.timers.tick(120_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 2, 'second silent-audio fallback must back off to 240s');
+    context.mock.timers.tick(120_000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(starts, 3, 'second silent-audio fallback retries at 240s');
+  } finally { await recorder.close(); context.mock.timers.reset(); }
+});

@@ -31,6 +31,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private fragmentWatchdog?: ReturnType<typeof setInterval>;
   private lastFragmentAt = 0;
   private silentAudioFallbackActive = false;
+  private silentAudioFallbacks = 0;
   private silentAudioRetryTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
@@ -211,7 +212,13 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     const sessionDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => {
       this.diagnostic(stage, details);
       if (stage === 'rtsp-input' || stage === 'ffmpeg-started') {
-        this.silentAudioFallbackActive = details.silentAudioFallback === true;
+        const silentFallback = details.silentAudioFallback === true;
+        if (silentFallback && !this.silentAudioFallbackActive) {
+          this.silentAudioFallbacks++;
+        } else if (!silentFallback) {
+          this.silentAudioFallbacks = 0;
+        }
+        this.silentAudioFallbackActive = silentFallback;
         if (this.silentAudioFallbackActive && this.audioEnabled) {
           this.scheduleSilentAudioRecovery();
         } else if (!this.silentAudioFallbackActive && this.silentAudioRetryTimer) {
@@ -286,8 +293,12 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.scheduleRecovery();
   }
 
-  private scheduleSilentAudioRecovery(delayMs = this.options.silentAudioRetryMs ?? 120_000): void {
+  private scheduleSilentAudioRecovery(delayMs?: number): void {
     if (this.silentAudioRetryTimer || this.stopped || !this.active || !this.audioEnabled || !this.configuration) return;
+    const baseDelayMs = this.options.silentAudioRetryMs ?? 120_000;
+    const effectiveDelayMs = delayMs ?? (this.options.silentAudioRetryMs !== undefined
+      ? baseDelayMs
+      : Math.min(1_920_000, baseDelayMs * 2 ** Math.min(Math.max(0, this.silentAudioFallbacks - 1), 4)));
     this.silentAudioRetryTimer = setTimeout(() => {
       this.silentAudioRetryTimer = undefined;
       if (this.stopped || !this.active || !this.audioEnabled || !this.silentAudioFallbackActive || !this.session) return;
@@ -300,7 +311,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         this.report('silent-audio-recovery', asError(error));
         this.scheduleRecovery();
       });
-    }, delayMs);
+    }, effectiveDelayMs);
     this.silentAudioRetryTimer.unref?.();
   }
 
