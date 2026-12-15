@@ -127,6 +127,10 @@ export default class HomeKit4K extends BasePlugin {
           description: 'Requiere PTZ habilitado y calibración absoluta. Interfaz de Casa sin verificar.',
           onGet: async () => (await this.accessories.config.get(camera.id)).nativePtz === true,
           onSet: async value => this.accessories.configureNative(camera.id, value === true) },
+        { ...common, type: 'boolean', key: 'appleHomePtzSwitches', title: 'Controles PTZ en app Casa (Switches)', defaultValue: false,
+          description: 'Expone botones reales de giro/inclinación y presets en Apple Home cuando PTZ está habilitado.',
+          onGet: async () => (await this.accessories.config.get(camera.id)).appleHomePtzSwitches === true,
+          onSet: async value => this.accessories.setAppleHomePtzSwitchesEnabled(camera.id, value === true) },
       ];
     };
     const cameraSettingsStorage: ReturnType<CameraDevice['createStorage']> | undefined = camera.createStorage(cameraSettingsSchema(camera, this.admin, async sourceId => {

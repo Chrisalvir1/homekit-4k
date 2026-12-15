@@ -1,4 +1,5 @@
 import { NativePtzService, calibration, selectPtz, supported, cameraControl } from '../hap/NativePtzService.ts';
+import { AppleHomePtzSwitches } from '../hap/AppleHomePtzSwitches.ts';
 import { normalizeSpeakerAudio, SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
 import { RingMediaSpeaker } from '../audio/RingMediaSpeaker.ts';
 import { isNooieCamera, NooieSpeaker, resolveNooieControlEndpoint } from '../nooie/NooieSpeaker.ts';
@@ -48,6 +49,7 @@ import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
   native?: NativePtzService;
+  ptzSwitches?: AppleHomePtzSwitches;
   nativeReady?: boolean;
   ptzSummary?: string;
   offline?: boolean;
@@ -645,7 +647,7 @@ export class CameraAccessoryManager {
     if (!supported(sensor, calibration(config.nativeCalibration)).length) return prefix + 'Revisa proveedor, ejes y telemetría';
     if (!config.nativePtz) return prefix + 'Calibrado, servicio apagado';
     if (config.patrolEnabled || this.patrolJobs.has(cameraId)) return prefix + 'Patrullaje activo';
-    if (this.host.cameraDevice(cameraId)?.ptzAutotrack?.enabled !== false) return prefix + 'Seguimiento activo o desconocido';
+    if (this.host.cameraDevice(cameraId)?.ptzAutotrack?.enabled === true) return prefix + 'Seguimiento activo';
     return prefix + (this.live.get(cameraId)?.native?.service.iid ? 'Servicio HAP con IID. Interfaz de Casa sin verificar' : 'Pendiente de publicación HAP');
   }
 
@@ -664,11 +666,27 @@ export class CameraAccessoryManager {
     });
   }
 
+  async setAppleHomePtzSwitchesEnabled(cameraId: string, enabled: boolean): Promise<void> {
+    await this.queue(cameraId, async () => {
+      await this.config.update(cameraId, current => ({ ...current, appleHomePtzSwitches: enabled }));
+      const live = this.live.get(cameraId);
+      if (live) await this.syncNative(cameraId, live);
+    });
+  }
+
   private async syncNative(cameraId: string, live: LiveAccessory) {
     if (!live.nativeReady) return;
     const config = await this.config.get(cameraId);
     if (this.live.get(cameraId) !== live) return;
     const sensor = this.nativeProvider(cameraId);
+    live.ptzSwitches ??= new AppleHomePtzSwitches(live.accessory, this.runtime());
+    live.ptzSwitches.sync({
+      sensor,
+      ptzEnabled: Boolean(config.ptzEnabled && config.appleHomePtzSwitches),
+      presets: config.presets,
+      onStep: (pan, tilt) => this.jogPtz(cameraId, pan, tilt, 0),
+      onPreset: slot => this.moveToPtzPreset(cameraId, slot),
+    });
     const summary = JSON.stringify([sensor?.id, sensor?.connected, sensor?.capabilities, config.ptzEnabled, config.nativePtz, !!config.nativeCalibration]);
     if (summary !== live.ptzSummary) {
       live.ptzSummary = summary;
@@ -698,7 +716,7 @@ export class CameraAccessoryManager {
       if (this.jogs.has(cameraId) || !current() || !enabled() || !sensor.connected || state.control !== sensor || !state.config.nativePtz ||
         !state.config.ptzEnabled || state.config.patrolEnabled || this.patrolJobs.has(cameraId) ||
         this.stoppingPtz.has(cameraId) || this.pendingPositionMoves.has(cameraId) ||
-        this.host.cameraDevice(cameraId)?.ptzAutotrack?.enabled !== false) throw Error('Motor unavailable');
+        this.host.cameraDevice(cameraId)?.ptzAutotrack?.enabled === true) throw Error('Motor unavailable');
       claim();
       await this.sendPosition(cameraId, sensor, p, true);
     }, log);
@@ -808,6 +826,8 @@ export class CameraAccessoryManager {
         includeInPatrol: presets[slot]?.includeInPatrol ?? true };
       return { ...current, presets };
     });
+    const live = this.live.get(cameraId);
+    if (live) await this.syncNative(cameraId, live);
     this.refreshStatus(cameraId);
   }
 
@@ -832,6 +852,8 @@ export class CameraAccessoryManager {
     if (!Number.isInteger(slot) || slot < 0 || slot >= 5 || !config.presets[slot]) throw new Error('Choose a saved PTZ position from slots 1–5');
     await this.config.update(cameraId, current => ({ ...current, presets: current.presets.map((preset, index) => index === slot ? null : preset),
       ...(current.defaultPreset === slot ? { defaultPreset: undefined } : {}) }));
+    const live = this.live.get(cameraId);
+    if (live) await this.syncNative(cameraId, live);
     this.refreshStatus(cameraId);
   }
 
@@ -2217,6 +2239,7 @@ export class CameraAccessoryManager {
   private async disposeLive(live: LiveAccessory): Promise<void> {
     live.nativeReady = false;
     live.native?.close();
+    live.ptzSwitches?.close();
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     if (live.motionRefreshTimer) { clearTimeout(live.motionRefreshTimer); live.motionRefreshTimer = undefined; }
     if (live.motionRearmTimer) { clearTimeout(live.motionRearmTimer); live.motionRearmTimer = undefined; }

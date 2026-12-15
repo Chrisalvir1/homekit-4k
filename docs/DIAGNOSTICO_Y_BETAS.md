@@ -1,0 +1,170 @@
+# Diagnóstico de Camera.UI y publicación de betas
+
+## Punto de partida
+
+Referencia de esta guía: `v0.8.4-beta.9`, commit `3a6653a`. La versión instalada en producción debe comprobarse en cada auditoría.
+
+- Worktree de betas: `/Users/chrisalvir/.codex/worktrees/v0.8.3-hksv3-cmaf/homekit-4k`.
+- Rama de trabajo: `feat/v0.8.4-beta.1`.
+- Checkout estable: `/Users/chrisalvir/Desktop/GITHUB PROJECT/HOMEKIT 4K PLUGIN CUI`, rama `main`. Mantener estable en 0.8.3 hasta validar 0.8.4 en producción y recibir confirmación para fusionar y promover a `latest`.
+- Producción: `gecko@192.168.110.62`, SSH con contraseña interactiva. Para scripts por SSH, enviar el archivo por entrada estándar evita problemas con comillas.
+- Logs: `/Users/gecko/Library/Application Support/camera.ui/camera.ui/volume/camera.ui.log*`.
+- Estado HAP: `/Users/gecko/Library/Application Support/camera.ui/camera.ui/volume/plugins/storage/@chrisalvir1/camera-ui-homekit-4k/hap/`. Preservar identidades, claves y emparejamientos.
+
+Antes de trabajar, verificar `git status --short --branch`, `git worktree list` y `git log -4 --oneline`. No sobrescribir cambios existentes. Las rutas anteriores describen este entorno y no deben incorporarse al código del plugin.
+
+## Auditoría de solo lectura
+
+Seguir por cámara la secuencia `visual-event` → `motion-state` → `hds-stream-start/end` → `buffer-upload` (comandos 1 y 3) → `clip-uploaded` (pipeline HEVC/CMAF). Revisar también errores y sesiones simultáneas. H.264 clásico puede abrir HDS y subir buffers sin emitir `clip-uploaded`.
+
+Desde la raíz del worktree:
+
+```bash
+ssh gecko@192.168.110.62 'python3 -' < scripts/audit-camera-ui-logs.py
+```
+
+Para una cámara concreta, usar su prefijo de ocho caracteres. El detalle excluye eventos visuales repetitivos.
+
+```bash
+ssh gecko@192.168.110.62 'python3 - --camera ffd37848' < scripts/audit-camera-ui-logs.py
+```
+
+El script lee los logs rotados, ordena los eventos por timestamp y muestra los contadores, últimos eventos y un máximo estimado de cámaras con HDS abierto. El máximo se basa en cámaras distintas y puede diferir del número de sesiones reales si faltan cierres o se solapan sesiones de una cámara. Compararlo con los límites observados del Apple TV y sus registros. El entorno anterior mostraba presión alrededor de cuatro slots de `mediaanalysisd`. Revisar el intervalo y la rotación antes de atribuir un error a la versión instalada.
+
+## Investigación y corrección
+
+1. Confirmar versión instalada, hora y cámara afectada. Capturar la secuencia cronológica y el error anterior al fallo.
+2. Localizar la causa en el código y añadir una prueba de regresión. Comparar cámaras HEVC y H.264, especialmente cuando varios eventos se solapan.
+3. Revisar los componentes correspondientes
+   - Detección y estado de movimiento en `src/accessories/DetectionMotion.ts` y `CameraAccessoryManager.ts`, incluidos `onDetectionEvent` y `updateMotionState`.
+   - Prebuffer y audio en `src/recording/AudioOnlyFmp4Session.ts` y `CameraUiHdsRecordingDelegate.ts`.
+   - Subida HEVC/CMAF en `src/recording/HevcOpusCmafDelegate.ts`.
+4. Registrar evidencia, cambios, pruebas y validación pendiente. Tras instalar la beta, repetir la auditoría y comprobar clips en Apple Home.
+
+### Antecedentes de beta.9
+
+- Los eventos agregados podían permanecer abiertos durante horas. El tratamiento de `segment-end` libera el movimiento correspondiente y limpia sus temporizadores y estado obsoleto. Verificar que un nuevo segmento vuelva a activar movimiento y que otros eventos activos se conserven.
+- El fallback de audio AAC pasó a 15 s frente al timeout de inicio de 45 s. El margen permite reiniciar el audio silencioso antes del límite. Opus conserva su temporizador de 8 s.
+- La auditoría anterior reportó 345 pruebas aprobadas y 9 omitidas por falta de `HK4K_FFMPEG`. La validación física de COCHERA y la reducción de concurrencia HDS requieren comprobar los logs después de instalar la beta.
+
+## Preparar una beta nueva
+
+Comprobar primero la versión y los tags existentes. Elegir el siguiente número libre, sin modificar tags publicados. La rama de trabajo conserva su nombre histórico.
+
+```bash
+git status --short --branch
+git tag --list 'v0.8.4-beta.*' --sort=-version:refname
+pnpm run build && pnpm run typecheck && pnpm run lint && pnpm test
+```
+
+Actualizar `package.json` a `0.8.4-beta.N` y mantener `homekit4k.releaseChannel` en `beta`. Revisar cambios del lockfile si corresponde. Para que el workflow de consistencia pase, actualizar también la versión actual del README y la primera entrada de CHANGELOG a la misma beta. En beta.9 esos documentos todavía indicaban beta.7.
+
+```bash
+pnpm run bundle:camera-ui && pnpm run smoke:bundle
+```
+
+El bundle ejecuta build, `cui bundle` y `scripts/finalize-camera-ui-bundle.mjs`. Revisar `git diff` y preparar únicamente los archivos de la corrección y del release.
+
+## Publicar y verificar
+
+Cuando el usuario autorice publicar una beta, sustituir `N` por el número elegido. Los siguientes comandos ilustran el flujo; revisar la rama y los archivos preparados antes de ejecutar.
+
+```bash
+git add <archivos-revisados>
+git -c commit.gpgsign=false commit -m "chore(release): v0.8.4-beta.N"
+git -c tag.gpgsign=false tag -a v0.8.4-beta.N -m "v0.8.4-beta.N"
+git push origin feat/v0.8.4-beta.1 v0.8.4-beta.N
+```
+
+El push del tag inicia `Publish npm package` en `.github/workflows/publish-npm.yml`. El workflow comprueba la versión y el canal, ejecuta checks, construye y verifica el bundle, publica con el dist-tag `beta` mediante trusted publishing y crea el prerelease de GitHub.
+
+Verificar el resultado del workflow y el registro:
+
+```bash
+npm view @chrisalvir1/camera-ui-homekit-4k dist-tags --json --registry=https://registry.npmjs.org/
+npm view @chrisalvir1/camera-ui-homekit-4k@0.8.4-beta.N version --registry=https://registry.npmjs.org/
+```
+
+Si falla `Verify release dependencies and Node LTS compatibility`, inspeccionar el job concreto. La consistencia exige que README, CHANGELOG, package y tag coincidan. El workflow de publicación fija pnpm 11.28.9 y el de compatibilidad usa la versión declarada en el paquete. Revisar por separado la matriz Node 22/24/26 y los fallos de publicación. No considerar exitoso un release hasta comprobar el registro.
+
+## Continuidad entre sesiones
+
+Guardar en esta guía o en un informe fechado la versión, commit, cámara, ventana temporal, evidencia, causa confirmada o pendiente, archivos modificados, resultados de pruebas y comprobación en producción. Si faltan datos, dejarlo explícito. Las nuevas sesiones deben continuar desde el worktree y revisar el estado real antes de proponer otra beta. No fusionar a `main` ni promover a `latest` sin confirmación del usuario.
+
+## Beta.10 local — segunda auditoría de beta.9, 14 de diciembre de 2026
+
+COCHERA volvió a emitir el primer fragmento tras varios timeouts. RING BODEGA seguía sin inicializar en la muestra. El audio silencioso por sí solo no garantizaba video. En beta.10 la recuperación HEVC gestionada pide el GOP, conserva paquetes de sondeo y limita la vida del FFmpeg sustituido. El reintento CMAF se programa al liberar la promesa de arranque. Un nuevo segment-start puede reactivar de inmediato un ID liberado por el temporizador de 45 s.
+
+Se aprobaron 347 pruebas, se omitieron 9 y pasaron compilación, tipos, lint y smoke del bundle. Pendiente de validación real. Tras actualizar, aislar registros posteriores al reinicio y verificar hds-source-ready, first-fragment y clip-uploaded en COCHERA y RING BODEGA. Repetir con dos movimientos consecutivos y comparar con RECÁMARA. Verificar buffer-upload en OFICINA y NOOIE, que entregaban fragmentos sin orden visible de subida. Ambas RING H.264 recuperaron la fuente tras interrupciones de 30 s. Verificar continuidad y reproducción. WYZE requiere confirmar disponibilidad y exportación. No inferir saturación a partir del máximo agregado.
+
+## Auditoría del 14 de diciembre de 2026, 21:30:10 a 22:03:29 CR
+
+La captura de beta.10 comienza después de las 17:48 reportadas. El controlador recibe BufferActivityCommand desde la central. En vendor/hap-nodejs/dist/lib/camera/SecureVideoTypes.js, 1 equivale a SHOULD_RECORD y 2 a SHOULD_NOT_RECORD. Son decisiones por intervalo y no identifican el motivo. COCHERA recibió 38 indicaciones de tipo 2 y NOOIE 26, sin órdenes de subida registradas. OFICINA recibió ambos tipos y subió un clip. RING BODEGA notificó una transición diferida de HKSV3_LOCAL_HEVC a CLASSIC_H264. Confirmar el códec de la fuente antes de cambiar el controlador. Conservar el emparejamiento.
+
+La candidata local beta.11 trata la reactivación por disparadores antiguos y los reintentos de audio. No fuerza las decisiones de la central. Usar scripts/audit-history.py por SSH con python3 - y una fecha ISO con zona para buscar en el volumen, incluidos registros del worker. El signo ? indica versión no observada para esa cámara. Comprobar cobertura y archivos disponibles antes de inferir ausencias.
+
+### Aclaración del propietario y seguimiento hasta las 22:07:04
+
+COCHERA y OFICINA tienen seleccionados personas, animales y vehículos. RING BODEGA es HEVC y estaba desconectada de la energía. Excluirla de esta investigación y conservar su modo y emparejamiento. El aviso de cambio diferido con la cámara apagada no acredita un cambio real de códec.
+
+El histórico recuperado comienza a las 21:30:10. Usar python3 - --comparar con scripts/audit-history.py por entrada estándar para ver las categorías de Camera.UI y las instrucciones de la central por orden de recepción. Las etiquetas del SDK pueden ser agregadas. No prueban qué objeto reconoció la central ni que estuviera en movimiento. El diagnóstico se basa en eventos visibles y puede tener huecos por rotación.
+
+### Prueba de movimiento del 14 de diciembre, 22:10 a 22:15 CR
+
+En beta.10, COCHERA inició HDS a las 22:12:48, recibió la orden de subida a las 22:12:56 y confirmó el clip a las 22:13:28. OFICINA confirmó otro a las 22:11:45. Ambas se reactivaron un segundo después de segment-end con un update. El log anterior no incluía lastSeen ni identificadores para confirmar si el disparador era antiguo. La beta.11 registra motion-aggregate-ignored al descartar actualizaciones de categorías sin disparador reciente y h264-stalled-on-request al recuperar un productor H.264 detenido durante al menos cinco intervalos y 20 segundos.
+
+Evaluar siempre las 15 cámaras previstas, salvo que el propietario cambie el inventario. El modo --comparar de scripts/audit-history.py ahora incluye todas, excluye RING BODEGA y muestra identificadores publicados desconocidos. Buscar clip-uploaded para HEVC. Para H.264 examinar fragmentos, finalización, cierres y ACK. Confirmar reproducción en Casa. No considerar la ausencia de registros como prueba de que una cámara funciona o está desconectada.
+
+### Línea base de las 15 cámaras en beta.10, 14 de diciembre, 21:48:26 a 22:20:10 CR
+
+Se observaron 22 cierres de segmento con reactivación en hasta dos segundos. En 21 apareció un update intermedio (OFICINA 3, SALA 6, COCHERA 2, RING-f992 2 y H264-5b61 8). En SALA se observó además un segment-start nuevo. El orden temporal no demuestra que el ID o el disparador sean idénticos. Comparar reactivación_2s.update, reactivación_2s.segment-start y motion-aggregate-ignored en beta.11 sin penalizar segmentos nuevos. Se registraron 45 clip-uploaded en seis cámaras HEVC, incluidos COCHERA y NOOIE. SALA tuvo 13 cambios a audio silencioso. RING-5019 y RING-f992 recuperaron la fuente en 4–5 s tras cinco errores. H264-5b61 tuvo un cierre TIMEOUT y otro UNEXPECTED_FAILURE. reason=0 equivale a NORMAL aunque el generador termine con aborted=true. JARDÍN, H264-ec11, EZVIZ PATIO, H264-cba1 y H264-c39a no tienen evidencia de grabación en este intervalo. WYZE no tiene registros. No comparar conteos absolutos entre ventanas solapadas ni sumar capturas.
+
+### Log del proceso del plugin, 14 de diciembre de 2026, 21:53:00 a 22:21:31 CR
+
+Ventana solapada con la anterior. Se observaron 37 clip-uploaded y 264 cmaf-put con HTTP 201. Los contadores acumulados del SDK siguieron creciendo en JARDÍN, H264-ec11, EZVIZ PATIO, H264-cba1 y H264-c39a sin motion-state ni aperturas HDS en esta muestra. No representan eventos independientes. El comparador ahora separa sus incrementos de las señales de HomeKit. WYZE sigue sin aparecer. Cinco cortes RING por falta de fragmentos se espaciaron unos 12 minutos por cámara y las fuentes volvieron en 4–5 segundos. Investigar la disponibilidad de la fuente antes de asumir que un cambio de temporizador corrige el origen. NOOIE recuperó el primer fragmento siete segundos después del timeout.
+
+### Beta.11 local — eventos persistentes y RING H.264
+
+Los registros de JARDÍN, ec11, cba1, c39a y EZVIZ PATIO conservan contadores del SDK, sin los disparadores individuales. Se reprodujo en pruebas un bloqueo después de liberar el movimiento a los 45 s. Una nueva ocurrencia con el mismo ID no producía un cambio de firma. La versión local acepta inicios posteriores en occurrences, firstSeen de disparadores visuales y segmentos nuevos que llegan por segment-update. Si el SDK omite occurrences, se usa una pausa de 3 s entre lastSeen como indicio de nuevo movimiento. Este umbral requiere validación con las cámaras físicas.
+
+El informe --comparar distingue motion-stale-held, motion-stale-rearmed y motion-aggregate-ignored. Probar movimiento separado por una pausa después de 45 s, incluyendo una segunda entrada con la misma categoría. Comparar un período sin movimiento para descartar activaciones artificiales. Revisar ON, HDS, fragmentos y clips visibles en Casa. Confirmar que una detección de audio aislada no se propaga.
+
+RING-5019 tuvo intervalos de 720 y 722 s entre errores y RING-f992 de 721 s. Los cinco errores ocurrieron sin transmisión HDS abierta en los registros disponibles. No se encontró un temporizador del plugin con ese período. Se mantiene el arranque normal y se acorta la recuperación solo para RING H.264 establecida sin bytes. En h264-producer-stall revisar gapMs, idleMs, uptimeMs, established y ring, junto a hds-source-ready. Observar al menos 40 minutos en producción y correlacionar los cortes con los registros de la fuente RING y go2rtc. No se puede deducir la causa de la interrupción de origen a partir del watchdog.
+
+Validación local con el FFmpeg incluido en Camera.UI. Configurar HOMEKIT4K_H264_FFMPEG y HK4K_FFMPEG con su ruta y HK4K_RECORDING_FIXTURE con un MP4 HEVC/AAC sintético de 8 segundos con GOP de 2 segundos. La prueba CMAF verifica las pistas reales y la lista multivariante generada por HAP.
+
+## Auditoría de beta.11 para beta.12 · 15 de diciembre de 2026
+
+Lectura SSH, hora de Costa Rica. Identidades cotejadas con el nombre HAP y los registros del Frame Worker. Los mapas anteriores invertían GYM y OFICINA y asignaban WYZE a una Tapo. Se corrigieron los tres scripts locales. Las 16 exportaciones tenían el control PTZ del plugin apagado. Bodega queda excluida por desconexión eléctrica.
+
+Los segmentos son líneas de inicio de Camera.UI entre 00–03 y 06–09. El guion indica cobertura insuficiente. Las dos últimas columnas corresponden únicamente a 09:05:12–09:39:54, ventana retenida del plugin. HDS cuenta aperturas. CMAF cuenta clip-uploaded. Ninguno demuestra por sí solo que Casa reproduzca un clip.
+
+| Cámara | ID | Segmentos madrugada | Mañana | HDS | CMAF |
+|---|---|---:|---:|---:|---:|
+| GYM | 25237d2a | 7 | 25 | 7 | 2 |
+| OFICINA | c0abed4c | 26 | 4 | 0 | 0 |
+| RECÁMARA | 5715a9d4 | — | — | 8 | 3 |
+| SALA | af880e8a | — | — | 20 | 9 |
+| JARDÍN | c47abc56 | 11 | 154 | 25 | 18 |
+| NOOIE | ee06ecea | — | 33 | 10 | 0 |
+| COCHERA | ffd37848 | 3 | 114 | 13 | 10 |
+| Tapo C120 | ec110a11 | 17 | 15 | 1 | n/a |
+| EZVIZ patio | 4661fae4 | — | — | 16 | n/a |
+| WYZE patio | cba17b87 | 4 | 2 | 0 | n/a |
+| Tapo C402 | 5199854c | — | — | — | n/a |
+| Ring lavandería | 5019a1a4 | — | 20 | 16 | n/a |
+| Ring cocina | f9922b88 | 9 | 21 | 15 | n/a |
+| EZVIZ visita | c39aa73d | 17 | 9 | 1 | n/a |
+| Tapo C402 | 5b61c0dc | — | — | 29 | n/a |
+
+COCHERA cambió al flujo principal para análisis 407 veces de madrugada y 68 por la mañana. El rastreador creó 0 y 18 pistas de persona respectivamente. JARDÍN cambió 359 y 21 veces. El tráfico y la iluminación no están controlados. En OFICINA hubo más segmentos nocturnos. En la ventana HAP solo hubo resúmenes del SDK para OFICINA y WYZE. NOOIE entregó 183 fragmentos con decisión de descarte, sin solicitud de subida observada. Comprobar la clasificación del hub y los filtros con una persona presente. Tapo 5199 tiene identidad sin actividad observada, verificar asignación antes de considerar cambios. Conservar ambas identidades.
+
+Ring cocina presentó 45 líneas de lectura RTSP fallida en cada franja y 180 solicitudes de captura agotadas en cada una. Para HDS se registraron interrupciones a las 09:15:19, 09:27:21 y 09:39:20. Lavandería tuvo cinco avisos, incluyendo un reintento fallido a las 09:23:27 y recuperación a las 09:23:32. Hubo una sesión vacía por Ring. Tapo 5b61 tuvo dos cierres por timeout y una recuperación al solicitar grabación. Investigar continuidad de origen y renovación de sesión antes de ajustar el watchdog.
+
+Para repetir, generar tres pasos de persona separados en las mismas zonas de día y con IR. Anotar hora, iluminación y clip visible. Ejecutar scripts/audit-history.py --comparar por SSH inmediatamente después de cada serie antes de que roten los archivos. Correlacionar el primer punto ausente entre Frame Worker, visual-event, motion-state, apertura HDS, fragmentos, decisión del hub y subida. No contar cierres normales como fallos ni inferir falsas negativas a partir de períodos sin actividad conocida.
+
+Segunda muestra solapada de 09:24:20 a 09:49:40. Para el Frame Worker de OFICINA, de 09:05 a 09:49 hubo 2.483 actualizaciones de segmento con la marca static, ninguna con moving y ningún inicio o cierre de segmento. Se crearon cinco pistas de persona. El SDK siguió notificando actualizaciones, sin apertura HDS en las dos ventanas. Una pista nueva no garantiza una persona nueva. Conviene contrastar una caminata con el historial de ocurrencias y las marcas de movimiento antes de cambiar la política de reactivación. WYZE tampoco abrió segmentos en esa muestra. NOOIE tuvo 13 inicios de segmento de origen y etiquetas estáticas. COCHERA registró 12 inicios y 85 líneas que contenían moving. Las ventanas se solapan y sus conteos no se suman.
+
+## Corrección de inventario · beta.13
+
+Existe una única Tapo C402 activa (5b61c0dc). La referencia 5199854c queda fuera del censo, incluso si reaparece un anuncio HAP. No eliminar su almacenamiento. Hay 15 cámaras físicas, 14 bajo observación cuando Ring Bodega está sin energía. Este criterio sustituye los recuentos históricos anteriores.
