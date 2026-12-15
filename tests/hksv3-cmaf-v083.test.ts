@@ -348,3 +348,31 @@ test('SecureVideoController removes legacy streamManagement0 under CMAF and surv
   assert.equal(serialized?.eventSequenceNumber, '99');
   controller.handleControllerRemoved();
 });
+
+test('CMAF retries failed initialization with backoff and cancels pending retries on close', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let runs = 0;
+  const delegate = new HevcOpusCmafDelegate({} as CameraDeviceSource, () => undefined, () => ({
+    async startStream() { runs++; },
+    get initSegment() { return Promise.reject(new Error('no init')); },
+    async *streamBoxes() { /* unavailable */ },
+    async stop() { /* synthetic */ },
+  }));
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  delegate.updateRecordingActive(true, false);
+  await flush();
+  assert.equal(runs, 1);
+  context.mock.timers.tick(2_000);
+  await flush();
+  assert.equal(runs, 2);
+  context.mock.timers.tick(3_999);
+  await flush();
+  assert.equal(runs, 2);
+  context.mock.timers.tick(1);
+  await flush();
+  assert.equal(runs, 3);
+  await delegate.close();
+  context.mock.timers.tick(60_000);
+  await flush();
+  assert.equal(runs, 3);
+});

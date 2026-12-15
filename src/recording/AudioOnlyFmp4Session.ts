@@ -63,9 +63,11 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     if (this.stopping) return;
     const effectiveInputOverride = this.directInputFallbackUsed ? undefined : this.inputOverride;
     const sameSource = Boolean(effectiveInputOverride) || !this.audioSource || this.audioSource === this.source || this.audioSource._id === this.source._id;
+    // Keep the first keyframe during probing on a managed video-only retry.
+    const retryVideo = silentAudioFallback && !effectiveInputOverride && this.codec === 'hevc';
     const input = effectiveInputOverride ?? this.source.generateRTSPUrl({
       video: true, audio: sameSource && this.audioEnabled && !silentAudioFallback
-        ? requestedAudioCodec === 'auto' ? true : requestedAudioCodec : false, backchannel: false, gop: false });
+        ? requestedAudioCodec === 'auto' ? true : requestedAudioCodec : false, backchannel: false, gop: retryVideo });
     const audioUrl = !sameSource && this.audioEnabled && !silentAudioFallback
       ? this.audioSource!.generateRTSPUrl({ video: false, audio: true, backchannel: false })
       : undefined;
@@ -77,7 +79,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     });
     const args = ['-hide_banner', '-loglevel', 'error',
       ...(input.startsWith('rtsp:')
-        ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp']
+        ? ['-fflags', retryVideo ? '+discardcorrupt' : '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp']
         : []),
       ...(effectiveInputOverride && !effectiveInputOverride.startsWith('rtsp:') ? ['-re'] : []), '-i', input,
       ...(audioUrl
@@ -100,6 +102,13 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     this.diagnostic?.('ffmpeg-started', { pid: child.pid ?? -1, codec: this.codec, audio: this.audioCodec, silentAudioFallback });
+    const retireChild = () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const force = setTimeout(() => child.kill('SIGKILL'), 1000);
+      force.unref();
+      child.once('close', () => clearTimeout(force));
+      child.kill('SIGTERM');
+    };
     const canDirectFallback = Boolean(effectiveInputOverride) && !this.directInputFallbackUsed;
     const triggerDirectFallback = () => {
       if (this.stopping || this.initResolved || this.child !== child || !canDirectFallback) return false;
@@ -107,7 +116,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       this.directInputFallbackUsed = true;
       this.diagnostic?.('direct-rtsp-fallback', {
         reason: 'input-closed', route: 'go2rtc', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
-      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      retireChild();
       void this.spawnFfmpeg(binary, options, silentAudioFallback, requestedAudioCodec)
         .catch(err => this.fail(err instanceof Error ? err : new Error(String(err))));
       return true;
@@ -120,7 +129,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       this.silentFallbackUsed = true;
       this.diagnostic?.('audio-input-fallback', {
         reason, route: 'silent', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
-      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      retireChild();
       void this.spawnFfmpeg(binary, options, true, requestedAudioCodec)
         .catch(err => this.fail(err instanceof Error ? err : new Error(String(err))));
       return true;

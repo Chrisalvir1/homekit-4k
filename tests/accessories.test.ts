@@ -464,6 +464,17 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(1);
     assert.equal(updatedValue, false, 'The brief-event latch must release after one second');
 
+    const reused = { id: 'reused', types: ['motion'] };
+    events.emit({ type: 'segment-start', event: reused });
+    context.mock.timers.tick(45_000);
+    assert.equal(updatedValue, false);
+    context.mock.timers.tick(500);
+    events.emit({ type: 'segment-start', event: reused });
+    assert.equal(updatedValue, true, 'New segment must survive the stale update cooldown');
+    events.emit({ type: 'segment-end', event: reused });
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false);
+
     let hostMotionActive = true;
     (motion as unknown as { getValue: () => boolean }).getValue = () => hostMotionActive;
     motionChanges.emit({ property: 'detected', value: true });

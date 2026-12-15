@@ -5,4 +5,10 @@ minimumReleaseAgeExclude:
   - '@camera.ui/sdk@1.5.2 || 1.5.4'
   - '@camera.ui/cli@0.2.3 || 0.2.6'
 overrides:
-  minimatch: 11.0.4
+  minimatch: 11.0.10
+  cross-spawn: 7.1.1
+  ws: 8.23.0
+packageExtensions:
+  '@camera.ui/cli@0.2.8':
+    dependencies:
+      typescript: 5.9.3

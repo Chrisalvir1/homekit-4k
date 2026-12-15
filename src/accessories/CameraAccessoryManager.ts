@@ -1522,7 +1522,8 @@ export class CameraAccessoryManager {
           const movingOrStart = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
           const activeCue = movingOrStart || signatureChanged;
           // Static count jitter must not immediately re-lock one of Apple TV's 4 mediaanalysisd slots.
-          const cooldownMs = movingOrStart ? 1_500 : 30_000;
+          // A new SDK segment is an explicit edge, even when the aggregate ID is reused.
+          const cooldownMs = type === 'segment-start' ? 0 : movingOrStart ? 1_500 : 30_000;
           if (!activeCue || Date.now() - stale.staleAt < cooldownMs) return;
           live.staleMotionEvents.delete(eventId);
         }
@@ -1547,7 +1548,7 @@ export class CameraAccessoryManager {
       }
       const categories = detectionCategories(event);
       if (categories.length) this.diagnostics.logger.log({ severity: 'INFO', component: 'detection-bridge', stage: 'visual-event', cameraId,
-        message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT' } });
+        message: `Camera.UI visual event: ${categories.join(',')}`, details: { categories, origin: 'SDK_EVENT', eventType: type } });
       this.updateMotionState(live, runtime, cameraId);
     }));
     this.live.set(cameraId, live);

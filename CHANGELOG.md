@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.4-beta.10] — Recuperación de grabación y detección
+
+- CMAF vuelve a intentar el arranque si falla la inicialización.
+- El reintento HEVC con audio silencioso solicita el GOP y conserva los paquetes del sondeo. Se limita la vida del proceso FFmpeg sustituido.
+- Un nuevo segmento puede reactivar un evento recién liberado sin esperar el intervalo de las actualizaciones repetidas.
+- Se aisló TypeScript 5 para la CLI de Camera.UI y se actualizaron minimatch, cross-spawn y ws en el lockfile.
+
 ## [0.8.4-beta.7] — Actualización de dependencias compatibles
 
 - **Dependencias actualizadas:** `@camera.ui/sdk` (`1.5.4` → `1.5.5`), `werift` (`0.29.3` → `0.29.4`), `@camera.ui/cli` (`0.2.6` → `0.2.8`), `@types/node` (`26.6.11` → `26.6.12`) y `eslint` (`10.16.0` → `10.17.0`).

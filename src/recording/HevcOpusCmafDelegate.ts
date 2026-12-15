@@ -80,7 +80,11 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       }
     }
     this.clearRecoveryTimer();
-    this.starting = this.start().finally(() => { this.starting = undefined; });
+    this.starting = this.start().finally(() => {
+      this.starting = undefined;
+      // Startup failure or immediate EOF can occur before this promise settles.
+      if (!this.session) this.scheduleRecovery();
+    });
     return this.starting;
   }
   private async start(): Promise<void> {
@@ -203,9 +207,8 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       })();
     } catch (error) {
       this.clearWatchdog();
-      await session.stop();
       if (this.session === session) { this.session = undefined; this.init = undefined; }
-      if (this.active && !abort.signal.aborted) this.scheduleRecovery();
+      await session.stop().catch(stopError => this.report('cmaf-start-cleanup', asError(stopError)));
       throw error;
     }
   }
