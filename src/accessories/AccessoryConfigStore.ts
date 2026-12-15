@@ -25,6 +25,8 @@ export interface CameraAccessoryConfig {
   videoMode: HomeKitVideoMode;
   /** Locked H.264 recording tuple [width, height, fps] so HAP keeps selectedConfiguration across probe jitter. */
   recordingResolution?: [number, number, number];
+  nativePtz?: boolean;
+  nativeCalibration?: string;
   ptzEnabled: boolean;
   patrolEnabled: boolean;
   patrolIntervalSeconds: number;
@@ -91,6 +93,8 @@ function decode(value: unknown): State {
         raw.recordingAudioPolicyVersion >= 0 ? raw.recordingAudioPolicyVersion : raw.recordingAudioDefaultInitialized === true ? 1 : 0,
       videoMode: raw.videoMode === 'HKSV3_LOCAL_HEVC' ? 'HKSV3_LOCAL_HEVC' : 'CLASSIC_H264', ptzEnabled: raw.ptzEnabled,
       ...(parseRecordingResolution(raw.recordingResolution) ? { recordingResolution: parseRecordingResolution(raw.recordingResolution) } : {}),
+      nativePtz: raw.nativePtz === true,
+      nativeCalibration: typeof raw.nativeCalibration === 'string' ? raw.nativeCalibration : '',
       patrolEnabled: typeof raw.patrolEnabled === 'boolean' ? raw.patrolEnabled : false,
       ...(typeof raw.sourceId === 'string' && raw.sourceId ? { sourceId: raw.sourceId } : {}), presets,
       patrolIntervalSeconds: typeof raw.patrolIntervalSeconds === 'number' && Number.isInteger(raw.patrolIntervalSeconds) &&

@@ -24,6 +24,7 @@ export function cameraSettingsSchema(
   admin: AdminController,
   publish: (sourceId: string) => Promise<void>,
   getStorage: () => DeviceStorage | undefined = () => undefined,
+  nativeFields: JsonSchema[] = [],
 ): JsonSchema[] {
   const sources = camera.sources.map(source => source._id);
   const selected = camera.streamSource?._id ?? sources[0] ?? '';
@@ -68,6 +69,7 @@ export function cameraSettingsSchema(
 
   return [
     ...speakerFields,
+    ...nativeFields,
     {
       type: 'string',
       key: 'homekit4kVideoCompatibility',

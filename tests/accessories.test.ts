@@ -922,3 +922,27 @@ test('paired camera retains persisted videoMode during startup publish even if h
     FakeAccessoryInfo.records.clear();
   }
 });
+
+test('native disabled by default, relative PTZ preserved and stalled velocity stopped on deadline', async () => {
+  const t = await temporary();
+  const f = hostFixture();
+  const manager = new CameraAccessoryManager(f.host, { available: true, module: fakeHap } as unknown as InspectableHapAdapter,
+    new IdentityStore(t.root), f.video, new Diagnostics(), t.root);
+  try {
+    assert.ok(!(await manager.config.get(f.camera.id)).nativePtz);
+    await manager.setPtzEnabled(f.camera.id, true);
+    Object.assign(f.ptz, { connected: true, capabilities: ['pan','relativeMove'] });
+    await manager.movePtzRelative(f.camera.id, 0.1, 0, 0);
+    assert.equal(f.writes.at(-1)?.property, 'relativeMove');
+    await manager.configureNative(f.camera.id, false, '{"sensorId":"ptz-lab","pan":[-60,60],"feedback":true}');
+    await assert.rejects(manager.configureNative(f.camera.id, true));
+    const speeds: number[] = [];
+    Object.assign(f.ptz, { capabilities: ['pan','velocityControl'],
+      updateValue: async (_key: string, v: { panSpeed: number }) => {
+        speeds.push(v.panSpeed);
+        if (v.panSpeed) await new Promise(() => {});
+      } });
+    await assert.rejects(manager.jogPtz(f.camera.id, 0.2, 0, 0), /timeout/u);
+    assert.deepEqual(speeds, [0.2, 0]);
+  } finally { await manager.close(); await t.close(); }
+});

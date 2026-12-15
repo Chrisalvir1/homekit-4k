@@ -1,3 +1,4 @@
+import { NativePtzService, calibration, selectPtz, supported, cameraControl } from '../hap/NativePtzService.ts';
 import { normalizeSpeakerAudio, SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
 import { RingMediaSpeaker } from '../audio/RingMediaSpeaker.ts';
 import { isNooieCamera, NooieSpeaker, resolveNooieControlEndpoint } from '../nooie/NooieSpeaker.ts';
@@ -46,6 +47,9 @@ import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, f
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
+  native?: NativePtzService;
+  nativeReady?: boolean;
+  offline?: boolean;
   cameraId: string;
   username: string;
   accessory: Accessory;
@@ -330,6 +334,7 @@ export class CameraAccessoryManager {
   private closed = false;
   private readonly patrolJobs = new Map<string, PtzPatrolJob>();
   private readonly pendingPositionMoves = new Map<string, Promise<void>>();
+  private readonly jogs = new Map<string, { sensor: SensorLike; stop: () => Promise<void> }>();
   private readonly stoppingPtz = new Set<string>();
   private readonly speakerAudio = new Map<string, SpeakerAlertAudioStore>();
   private readonly speakerListeners = new Set<() => void>();
@@ -447,6 +452,11 @@ export class CameraAccessoryManager {
   }
 
   async sensorsChanged(): Promise<void> {
+    for (const [id, jog] of this.jogs) {
+      if (!jog.sensor.connected || this.findPtz(id) !== jog.sensor) await jog.stop().catch(() =>
+        this.diagnostics.logger.log({ severity: 'WARN', cameraId: id, component: 'ptz',
+          stage: 'PTZ_COMMAND_FAILED', message: 'Stop failed on provider change' }));
+    }
     // Sensor discovery (for example OpenCV registering Motion a few seconds
     // after startup) must not replace the camera accessory. Replacement
     // interrupts HomeKit setup and an in-flight live negotiation. Newly
@@ -463,6 +473,7 @@ export class CameraAccessoryManager {
           if (sensor.type === 'motion') this.bindMotion(live, sensor, runtime, cameraId);
           this.bindCameraEntities(live, [sensor], runtime);
         }
+        await this.syncNative(cameraId, live);
       } catch (error) { this.diagnostics.error(error, { cameraId, component: 'hap', stage: 'sensor-reconcile' }); }
       this.refreshStatus(cameraId);
     }
@@ -614,6 +625,59 @@ export class CameraAccessoryManager {
     await this.pairingQr(cameraId).catch(() => undefined);
   }
 
+  nativeProvider(cameraId: string) {
+    const s = this.findPtz(cameraId);
+    return s && ['pan', 'tilt', 'zoom'].some(a => s.capabilities.includes(a)) &&
+      ['relativeMove', 'absolutePosition', 'velocityControl'].some(a => s.capabilities.includes(a)) ? s : undefined;
+  }
+
+  async configureNative(cameraId: string, enabled?: boolean, raw?: string) {
+    await this.queue(cameraId, async () => {
+      const config = await this.config.get(cameraId);
+      const sensor = this.nativeProvider(cameraId);
+      if (raw) calibration(raw);
+      if (enabled && (!sensor || !config.ptzEnabled || !supported(sensor, calibration(config.nativeCalibration || '{}')).length)) {
+        throw Error('Enable PTZ and calibrate a connected absolute sensor first');
+      }
+      await this.config.update(cameraId, current => ({ ...current, nativePtz: enabled ?? false,
+        nativeCalibration: raw ?? current.nativeCalibration }));
+      const live = this.live.get(cameraId);
+      if (live) await this.syncNative(cameraId, live);
+    });
+  }
+
+  private async syncNative(cameraId: string, live: LiveAccessory) {
+    if (!live.nativeReady) return;
+    const config = await this.config.get(cameraId);
+    if (this.live.get(cameraId) !== live) return;
+    const sensor = this.nativeProvider(cameraId);
+    if (!config.nativePtz || !config.ptzEnabled || !config.nativeCalibration) {
+      live.native?.close();
+      live.native = undefined;
+      return;
+    }
+    if (!sensor || !sensor.connected) { live.native?.cancel(); return; }
+    const c = calibration(config.nativeCalibration);
+    const axes = supported(sensor, c);
+    if (!axes.length) { live.native?.cancel(); return; }
+    if (sensor === live.native?.sensor && live.native.axisKey === axes.join(',')) { live.native.refresh(); return; }
+    live.native?.close();
+    const log = (stage: string, details: Record<string, unknown>) => this.diagnostics.logger.log({
+      severity: stage === 'PTZ_COMMAND_FAILED' ? 'WARN' : 'INFO', component: 'ptz', cameraId, stage, message: stage, details });
+    log('PTZ_PROVIDER_DETECTED', { uuid: cameraControl, capabilities: [...sensor.capabilities] });
+    const current = () => this.findPtz(cameraId) === sensor && !live.offline && !this.closed;
+    const enabled = () => this.host.cameraDevice(cameraId)?.disabled === false;
+    live.native = new NativePtzService(live.accessory, this.runtime(), sensor, c, current, enabled, async (p, claim) => {
+      const state = await this.requirePtz(cameraId, true);
+      if (this.jogs.has(cameraId) || !current() || !enabled() || !sensor.connected || state.control !== sensor || !state.config.nativePtz ||
+        !state.config.ptzEnabled || state.config.patrolEnabled || this.patrolJobs.has(cameraId) ||
+        this.stoppingPtz.has(cameraId) || this.pendingPositionMoves.has(cameraId) ||
+        this.host.cameraDevice(cameraId)?.ptzAutotrack?.enabled !== false) throw Error('Motor unavailable');
+      claim();
+      await this.sendPosition(cameraId, sensor, p, true);
+    }, log);
+  }
+
   async ptzInfo(cameraId: string): Promise<AccessoryView['ptz']> {
     const control = this.findPtz(cameraId);
     if (!control) return { available: false, enabled: false, patrolEnabled: false, capabilities: [], positions: [null, null, null, null, null], patrolIntervalSeconds: 15 };
@@ -637,9 +701,13 @@ export class CameraAccessoryManager {
       }
     } else {
       const config = await this.config.get(cameraId);
+      await this.jogs.get(cameraId)?.stop();
+      this.live.get(cameraId)?.native?.cancel();
       if (config.patrolEnabled || this.patrolJobs.has(cameraId)) await this.setPtzPatrolEnabled(cameraId, false);
     }
-    await this.config.update(cameraId, current => ({ ...current, ptzEnabled: enabled }));
+    await this.config.update(cameraId, current => ({ ...current, ptzEnabled: enabled, nativePtz: enabled && current.nativePtz }));
+    const live = this.live.get(cameraId);
+    if (live) await this.syncNative(cameraId, live);
     this.refreshStatus(cameraId);
   }
 
@@ -657,6 +725,7 @@ export class CameraAccessoryManager {
       if (config.defaultPreset === undefined || !config.presets[config.defaultPreset]) {
         throw new Error('PTZ patrol is incomplete: save a default position before starting patrol');
       }
+      if (this.jogs.has(cameraId) || this.live.get(cameraId)?.native?.busy) throw Error('Manual PTZ busy');
       const job: PtzPatrolJob = { route, nextIndex: 1 };
       this.patrolJobs.set(cameraId, job);
       const initialMove = this.moveToSavedPosition(cameraId, route[0]!);
@@ -766,9 +835,34 @@ export class CameraAccessoryManager {
     }
     if (!control.capabilities.includes('velocityControl')) throw new Error('Camera.UI does not expose relative movement or velocity control');
     const velocity = { panSpeed: pan, tiltSpeed: tilt, zoomSpeed: zoom };
-    await control.updateValue('velocity', velocity);
-    try { await new Promise(resolve => setTimeout(resolve, 250)); }
-    finally { await control.updateValue('velocity', { panSpeed: 0, tiltSpeed: 0, zoomSpeed: 0 }); }
+    if (this.jogs.has(cameraId) || this.closed || control.connected === false ||
+      this.patrolJobs.has(cameraId) || this.live.get(cameraId)?.native?.busy) throw Error('Motor unavailable');
+    // Start the deadline before dispatch. A hung provider must not suppress STOP.
+    let stopped: Promise<void> | undefined;
+    const halt = async () => {
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([control.updateValue('velocity', { panSpeed: 0, tiltSpeed: 0, zoomSpeed: 0 }),
+          new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(Error('PTZ stop timeout')), 1000); })]);
+      } finally { clearTimeout(deadline); }
+    };
+    const stop = () => stopped ??= halt();
+    this.jogs.set(cameraId, { sensor: control, stop });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const command = Promise.resolve(control.updateValue('velocity', velocity));
+      void command.then(() => stopped ? halt() : undefined, () => {}).catch(() =>
+        this.diagnostics.logger.log({ severity: 'WARN', cameraId, component: 'ptz',
+          stage: 'PTZ_COMMAND_FAILED', message: 'Delayed stop failed' }));
+      await Promise.race([command, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('PTZ velocity timeout')), 500);
+      })]);
+      clearTimeout(timer);
+      if (!stopped) await new Promise(resolve => setTimeout(resolve, 250));
+    } finally {
+      clearTimeout(timer);
+      try { await stop(); } finally { this.jogs.delete(cameraId); }
+    }
   }
 
   async stopPtz(cameraId: string): Promise<void> {
@@ -918,6 +1012,8 @@ export class CameraAccessoryManager {
 
   async close(): Promise<void> {
     this.closed = true;
+    for (const live of this.live.values()) live.native?.cancel();
+    await Promise.allSettled([...this.jogs.values()].map(job => job.stop()));
     for (const timer of this.publicationRetryTimers.values()) clearTimeout(timer);
     this.publicationRetryTimers.clear(); this.publicationAttempts.clear();
     for (const timer of this.sourceReconcileTimers.values()) clearTimeout(timer);
@@ -1480,10 +1576,21 @@ export class CameraAccessoryManager {
       this.scheduleSourceReconcile(cameraId);
       void this.attachVimtagLight(live, runtime);
     });
+    live.sensorSubscriptions.push(camera.onPropertyChange(['assignments', 'disabled', 'ptzAutotrack']).subscribe(() => {
+      if (camera.disabled || camera.ptzAutotrack?.enabled || live.native?.sensor !== this.findPtz(cameraId)) live.native?.cancel();
+      void this.syncNative(cameraId, live).catch(() => this.diagnostics.logger.log({ severity: 'WARN',
+        component: 'ptz', stage: 'PTZ_COMMAND_FAILED', cameraId, message: 'Native PTZ refresh failed' }));
+    }));
     // A camera reboot may reconnect the same source ID without changing Camera.UI
     // metadata. Re-probe after the RTSP buffer has settled so its actual codec and
     // dimensions—not stale source declarations—select the HomeKit media route.
     if (camera.onConnected) live.sensorSubscriptions.push(camera.onConnected.subscribe(connected => {
+      live.offline = !connected;
+      if (!connected) {
+        live.native?.cancel();
+        void this.jogs.get(cameraId)?.stop().catch(() => this.diagnostics.logger.log({ severity: 'WARN',
+          cameraId, component: 'ptz', stage: 'PTZ_COMMAND_FAILED', message: 'Stop failed on disconnect' }));
+      }
       this.refreshStatus(cameraId);
       if (connected) {
         this.scheduleSourceReconcile(cameraId, 8_000);
@@ -1604,6 +1711,9 @@ export class CameraAccessoryManager {
       await this.attachVimtagLight(live, runtime);
       await accessory.publish({ username, pincode: pincode as `${number}${number}${number}-${number}${number}-${number}${number}${number}`,
         category: 17, ...(hapBind ? { bind: hapBind } : {}) });
+      live.nativeReady = true;
+      await this.syncNative(cameraId, live).catch(() => this.diagnostics.logger.log({ severity: 'WARN',
+        component: 'ptz', stage: 'PTZ_COMMAND_FAILED', cameraId, message: 'Native PTZ unavailable' }));
       // Apply each codec's recording-audio default only after HAP restores its
       // per-accessory state. Independent versions leave a saved choice intact
       // when the same camera changes between H.264 and HEVC routes.
@@ -2079,6 +2189,8 @@ export class CameraAccessoryManager {
   }
 
   private async disposeLive(live: LiveAccessory): Promise<void> {
+    live.nativeReady = false;
+    live.native?.close();
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     if (live.motionRefreshTimer) { clearTimeout(live.motionRefreshTimer); live.motionRefreshTimer = undefined; }
     if (live.motionRearmTimer) { clearTimeout(live.motionRearmTimer); live.motionRearmTimer = undefined; }
@@ -2291,7 +2403,7 @@ export class CameraAccessoryManager {
   }
 
   private findPtz(cameraId: string): SensorLike | undefined {
-    return this.host.sensorsForCamera(cameraId).find(sensor => sensor.type === 'ptz');
+    return selectPtz(this.host.cameraDevice?.(cameraId), this.host.sensorsForCamera(cameraId));
   }
 
   private presetNames(control: SensorLike): string[] {
@@ -2365,7 +2477,8 @@ export class CameraAccessoryManager {
     this.patrolJobs.delete(cameraId);
   }
 
-  private async requirePtz(cameraId: string): Promise<{ control: SensorLike; config: Awaited<ReturnType<AccessoryConfigStore['get']>> }> {
+  private async requirePtz(cameraId: string, native = false): Promise<{ control: SensorLike; config: Awaited<ReturnType<AccessoryConfigStore['get']>> }> {
+    if (!native && this.live.get(cameraId)?.native?.busy) throw Error('Native PTZ busy');
     if (this.patrolJobs.has(cameraId) || this.stoppingPtz.has(cameraId)) throw new Error('Stop PTZ patrol before sending a manual movement command');
     const control = this.findPtz(cameraId);
     if (!control) throw new Error('Camera.UI does not expose an assigned PTZ control for this camera');
@@ -2379,10 +2492,21 @@ export class CameraAccessoryManager {
     if (!Number.isInteger(slot) || slot < 0 || slot >= 5) throw new Error('PTZ position slot must be between 1 and 5');
     const preset = (await this.config.get(cameraId)).presets[slot];
     if (!preset) throw new Error('The selected saved PTZ position is empty');
-    const operation = Promise.resolve(control.updateValue('position', { ...preset.position }));
+    await this.sendPosition(cameraId, control, preset.position);
+  }
+
+  private async sendPosition(cameraId: string, control: SensorLike, position: { pan: number; tilt: number; zoom: number }, native = false) {
+    const write = Promise.resolve(control.updateValue('position', { ...position }));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const operation = native ? Promise.race([write, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(Error('Position write timed out')), 3000);
+    })]) : write;
     this.pendingPositionMoves.set(cameraId, operation);
     try { await operation; }
-    finally { if (this.pendingPositionMoves.get(cameraId) === operation) this.pendingPositionMoves.delete(cameraId); }
+    finally {
+      clearTimeout(timer);
+      if (this.pendingPositionMoves.get(cameraId) === operation) this.pendingPositionMoves.delete(cameraId);
+    }
   }
 
   private async stopPtzMovement(cameraId: string): Promise<void> {
