@@ -127,3 +127,15 @@ test('live accessory survives native enable, assignment loss and disable with au
     assert.deepEqual(accessory.services, before);
   } finally { state.live.clear(); await manager.close(); await tmp.close(); }
 });
+
+test('guided calibration binds measured axes to the selected sensor and rejects unsafe ranges', async () => {
+  const { measuredCalibration } = await import('../src/camera-ui/ptzCalibration.ts');
+  const f = fixture();
+  const form = { nativeFeedback: true, rangetilt: '45, -30', rangepan: '' };
+  assert.deepEqual(JSON.parse(measuredCalibration(f.handle, form)), { sensorId: 'motor', feedback: true, tilt: [45,-30] });
+  for (const bad of [{ nativeFeedback: false }, { rangetilt: '0,' }, { rangetilt: '-100,100' }, { rangezoom: '1,3' }])
+    assert.throws(() => measuredCalibration(f.handle, { ...form, ...bad }));
+  f.disconnect();
+  assert.throws(() => measuredCalibration(f.handle, form));
+  f.native.close();
+});

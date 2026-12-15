@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.4-beta.13] — Diagnóstico del proveedor PTZ
+
+- Muestra por cámara el estado del proveedor, sus capacidades y los requisitos pendientes. Registra PTZ_DISCOVERY al iniciar y al cambiar el estado.
+- Sustituye el JSON manual por extremos medidos por eje y confirmación de realimentación. Conserva la calibración existente y exige activación explícita.
+- Mantiene la gestión de movimiento y grabación de beta.12. La interfaz de Casa sigue pendiente de prueba física.
+
 ## [0.8.4-beta.12] — CameraControl experimental
 
 - Añade la opción por cámara para inclinación vertical, horizontal y zoom óptico calibrado. Requiere seleccionar un sensor con realimentación y activar explícitamente PTZ.

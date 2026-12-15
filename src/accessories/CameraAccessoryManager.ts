@@ -49,6 +49,7 @@ import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 interface LiveAccessory {
   native?: NativePtzService;
   nativeReady?: boolean;
+  ptzSummary?: string;
   offline?: boolean;
   cameraId: string;
   username: string;
@@ -631,6 +632,23 @@ export class CameraAccessoryManager {
       ['relativeMove', 'absolutePosition', 'velocityControl'].some(a => s.capabilities.includes(a)) ? s : undefined;
   }
 
+  async nativeStatus(cameraId: string): Promise<string> {
+    const sensor = this.findPtz(cameraId);
+    if (!sensor) return this.host.sensorsForCamera(cameraId).some(s => s.type === 'ptz')
+      ? 'Revisa el proveedor PTZ seleccionado en Camera.UI.' : 'Camera.UI no ha entregado un sensor PTZ.';
+    const config = await this.config.get(cameraId);
+    const prefix = sensor.capabilities.join(', ') + ' · ';
+    if (!sensor.connected) return prefix + 'Desconectado';
+    if (!sensor.capabilities.includes('absolutePosition')) return prefix + 'Sin posición absoluta';
+    if (!config.ptzEnabled) return prefix + 'Comandos apagados';
+    if (!config.nativeCalibration) return prefix + 'Falta calibrar';
+    if (!supported(sensor, calibration(config.nativeCalibration)).length) return prefix + 'Revisa proveedor, ejes y telemetría';
+    if (!config.nativePtz) return prefix + 'Calibrado, servicio apagado';
+    if (config.patrolEnabled || this.patrolJobs.has(cameraId)) return prefix + 'Patrullaje activo';
+    if (this.host.cameraDevice(cameraId)?.ptzAutotrack?.enabled !== false) return prefix + 'Seguimiento activo o desconocido';
+    return prefix + (this.live.get(cameraId)?.native?.service.iid ? 'Servicio HAP con IID. Interfaz de Casa sin verificar' : 'Pendiente de publicación HAP');
+  }
+
   async configureNative(cameraId: string, enabled?: boolean, raw?: string) {
     await this.queue(cameraId, async () => {
       const config = await this.config.get(cameraId);
@@ -651,6 +669,14 @@ export class CameraAccessoryManager {
     const config = await this.config.get(cameraId);
     if (this.live.get(cameraId) !== live) return;
     const sensor = this.nativeProvider(cameraId);
+    const summary = JSON.stringify([sensor?.id, sensor?.connected, sensor?.capabilities, config.ptzEnabled, config.nativePtz, !!config.nativeCalibration]);
+    if (summary !== live.ptzSummary) {
+      live.ptzSummary = summary;
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'ptz', cameraId, stage: 'PTZ_DISCOVERY',
+        message: 'Camera.UI PTZ inventory', details: { available: !!sensor, connected: sensor?.connected,
+          capabilities: sensor?.capabilities ?? [], commands: config.ptzEnabled, calibrated: !!config.nativeCalibration,
+          native: !!config.nativePtz } });
+    }
     if (!config.nativePtz || !config.ptzEnabled || !config.nativeCalibration) {
       live.native?.close();
       live.native = undefined;
