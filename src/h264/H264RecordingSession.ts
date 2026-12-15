@@ -23,11 +23,18 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
     '-flush_packets', '1', '-f', 'mp4', 'pipe:1'];
 }
+/** Shorten recovery only for an established Ring feed with no bytes on stdout.
+ * A slow GOP that is still producing data retains the normal watchdog. */
+export function recordingStallLimitMs(ring: boolean, established: boolean, fragmentMs: number): number {
+  return ring && established ? Math.min(30_000, Math.max(15_000, 4 * fragmentMs)) : 30_000;
+}
+
 /** H264-only fMP4 producer. Missing audio fails explicitly; synthetic silence is never substituted. */
 export class H264RecordingSession implements RecordingFmp4Session {
   readonly initSegment: Promise<Buffer>;
   private resolveInit!: (data: Buffer) => void; private rejectInit!: (error: Error) => void;
   private child?: ChildProcess; private exited?: Promise<void>; private stopping = false; private closing?: Promise<void>;
+  private hasMedia = false;
   private watchdog?: ReturnType<typeof setInterval>; private lastOutput = Date.now();
   private error?: Error; private pending = Buffer.alloc(0); private initParts: Buffer[] = []; private init?: Buffer;
   private video?: Fmp4InitSummary; private audio?: AudioTrackInfo; private moof?: Buffer;
@@ -36,7 +43,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
     private readonly configuration: CameraRecordingConfiguration, private readonly binaryPath?: string,
     private readonly inputOverride?: string, private readonly report: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
     private readonly videoPlan?: H264VideoPlan,
-    private readonly resolutionRecovery?: { normalize: boolean }) {
+    private readonly resolutionRecovery?: { normalize: boolean }, private readonly ring = false) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; }); void this.initSegment.catch(() => undefined);
   }
   async startStream(options: Fmp4SessionOptions): Promise<void> {
@@ -62,11 +69,23 @@ export class H264RecordingSession implements RecordingFmp4Session {
       }
       const child = spawn(runtime.binary, h264RecordingArgs(input, this.audioEnabled, bitrate, fragmentUs, plan,
         videoBitrate, resolution[2]), { stdio: ['ignore', 'pipe', 'pipe'] });
-      this.child = child; this.lastOutput = Date.now();
-      this.watchdog = setInterval(() => { if (Date.now() - this.lastOutput > 30_000) this.fail(new Error('H264 HKSV produced no media for 30 seconds')); }, 1000); this.watchdog.unref();
+      this.child = child;
+      const startedAt = Date.now();
+      this.lastOutput = startedAt;
+      let lastByteAt = startedAt;
+      this.watchdog = setInterval(() => {
+        const now = Date.now();
+        const gapMs = now - this.lastOutput;
+        const idleMs = now - lastByteAt;
+        const limit = recordingStallLimitMs(this.ring, this.hasMedia, fragmentUs / 1000);
+        if (gapMs <= 30_000 && idleMs <= limit) return;
+        this.report('h264-producer-stall', { gapMs, idleMs, uptimeMs: now - startedAt, ring: this.ring, established: this.hasMedia });
+        this.fail(new Error(`H264 HKSV produced no media for ${Math.floor(gapMs / 1000)} seconds`));
+      }, 1000);
+      this.watchdog.unref();
       let stderr = '';
       child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-4096); });
-      child.stdout.on('data', (chunk: Buffer) => { try { this.consume(chunk); } catch (error) { this.fail(safeError(error)); } });
+      child.stdout.on('data', (chunk: Buffer) => { lastByteAt = Date.now(); try { this.consume(chunk); } catch (error) { this.fail(safeError(error)); } });
       this.exited = new Promise<void>(resolve => {
         child.once('error', error => { this.fail(safeError(error)); resolve(); });
         child.once('close', code => { if (!this.stopping) this.fail(safeError(new Error(`H264 HKSV FFmpeg exited ${String(code)}: ${stderr}`))); resolve(); });
@@ -121,7 +140,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
           this.nextAudioTime = audio.endDecodeTime;
         }
         if (this.queue.length >= 8 || this.queue.reduce((sum, data) => sum + data.length, 0) + fragment.length > 64 * 1024 * 1024) throw new Error('H264 HKSV consumer queue exceeded bounds');
-        this.lastOutput = Date.now(); this.resolveInit(this.init); this.queue.push(fragment); this.wake?.();
+        this.hasMedia = true; this.lastOutput = Date.now(); this.resolveInit(this.init); this.queue.push(fragment); this.wake?.();
       }
     }
   }
@@ -156,12 +175,12 @@ export class H264HksvRecordingDelegate extends CameraUiHdsRecordingDelegate {
   private selectedKey?: string; private recordingActive = false;
   constructor(source: CameraDeviceSource, report: (stage: string, error: Error) => void,
     diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
-    inputOverride?: string, videoPlan?: H264VideoPlan, sourceProvider?: () => CameraDeviceSource, normalizeVideo = false) {
+    inputOverride?: string, videoPlan?: H264VideoPlan, sourceProvider?: () => CameraDeviceSource, normalizeVideo = false, ring = false) {
     let selected: CameraRecordingConfiguration | undefined;
     const resolutionRecovery = { normalize: normalizeVideo };
     super(source, report, 8_000, 8, { videoCodec: 'h264', sourceProvider, normalizeTiming: true, sessionFactory: audio => {
       if (!selected) throw new Error('HKSV has not negotiated a recording configuration');
-      return new H264RecordingSession(sourceProvider?.() ?? source, audio, selected, undefined, inputOverride, diagnostic, videoPlan, resolutionRecovery);
+      return new H264RecordingSession(sourceProvider?.() ?? source, audio, selected, undefined, inputOverride, diagnostic, videoPlan, resolutionRecovery, ring);
     } }, diagnostic);
     this.selectConfiguration = configuration => { selected = configuration; };
   }

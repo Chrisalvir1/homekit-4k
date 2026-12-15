@@ -3,11 +3,11 @@ export interface DetectionMotionEvent {
   id?: string;
   state?: string;
   types?: string[];
-  triggers?: Array<{ type: string }>;
+  triggers?: Array<{ type: string; firstSeen?: number; lastSeen?: number; occurrences?: [number, number][] }>;
   det?: Array<{ label?: string }>;
   detections?: Array<{ label?: string }>;
   segmentIndex?: number;
-  segments?: Array<{ detections?: Array<{ label?: string; moving?: boolean; maxCount?: number }>; attributes?: Array<{ type?: string; label?: string }> }>;
+  segments?: Array<{ firstSeen?: number; detections?: Array<{ label?: string; moving?: boolean; maxCount?: number }>; attributes?: Array<{ type?: string; label?: string }> }>;
   labels?: string[];
   label?: string;
 }
@@ -76,6 +76,27 @@ export function applyDetectionMotion(active: Set<string>, type: string, event: D
   // All segments of one SDK event share its ID; updates must not create new events.
   active.add(event.id || 'unidentified-camera-event');
   return true;
+}
+
+/** The SDK can keep one aggregate ID across many separate bursts of motion. */
+export function freshVisualCue(event: DetectionMotionEvent, after: number, previousSeen: number): {
+  reason?: 'segment' | 'occurrence' | 'resumed-trigger'; lastSeen: number;
+} {
+  let lastSeen = previousSeen;
+  let reason: 'segment' | 'occurrence' | 'resumed-trigger' | undefined;
+  for (const trigger of event.triggers ?? []) {
+    if (!['motion', 'line-crossing', 'occupancy'].includes(trigger.type)) continue;
+    const last = trigger.lastSeen;
+    if (last !== undefined && Number.isFinite(last)) lastSeen = Math.max(lastSeen, last);
+    // A continuously advancing end time is not another occurrence.
+    const start = trigger.occurrences?.at(-1)?.[0] ?? trigger.firstSeen;
+    if (start !== undefined && Number.isFinite(start) && start > after) reason = 'occurrence';
+    else if (!trigger.occurrences?.length && last !== undefined && Number.isFinite(last) &&
+      last > after && last - previousSeen >= 3_000) reason ??= 'resumed-trigger';
+  }
+  if (event.segments?.some(s => s.firstSeen !== undefined && Number.isFinite(s.firstSeen) && s.firstSeen > after &&
+    (s.detections?.length || s.attributes?.length))) reason = 'segment';
+  return { reason, lastSeen };
 }
 
 /** True when any segment detection explicitly reports active movement (`moving: true`). */

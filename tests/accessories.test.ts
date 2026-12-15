@@ -475,6 +475,51 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     context.mock.timers.tick(1_000);
     assert.equal(updatedValue, false);
 
+    const aggregate = { id: 'garage', types: ['motion'], triggers: [{ type: 'motion', lastSeen: 100 }] };
+    events.emit({ type: 'segment-start', event: aggregate });
+    context.mock.timers.tick(15_000);
+    events.emit({ type: 'segment-end', event: { ...aggregate, segments: [{ lastSeen: 110 }] } });
+    assert.equal(updatedValue, false);
+    context.mock.timers.tick(1_000);
+    events.emit({ type: 'update', event: { ...aggregate, types: ['person', 'animal', 'vehicle'], triggers: [] } });
+    assert.equal(updatedValue, false, 'Historical categories alone cannot start a new segment');
+    events.emit({ type: 'update', event: aggregate });
+    assert.equal(updatedValue, false, 'Replayed trigger must not restart a closed segment');
+    events.emit({ type: 'update', event: { ...aggregate, triggers: [
+      { type: 'motion', lastSeen: 120, occurrences: [[90, 120]] },
+    ] } });
+    assert.equal(updatedValue, false, 'An extended trigger from before closure is not a new occurrence');
+    events.emit({ type: 'update', event: { ...aggregate, triggers: [{ type: 'motion', lastSeen: 111 }] } });
+    assert.equal(updatedValue, true, 'Fresh motion on the same aggregate must be accepted');
+    events.emit({ type: 'end', event: aggregate });
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false);
+
+    // Simulate an update-only camera that keeps one ID for the entire evening.
+    const persistent = { id: 'persistent', types: ['motion'] };
+    events.emit({ type: 'start', event: persistent });
+    context.mock.timers.tick(45_000);
+    assert.equal(updatedValue, false);
+    const release = Date.now();
+    const update = (start: number, last: number) => events.emit({ type: 'update',
+      event: { ...persistent, triggers: [{ type: 'motion', firstSeen: release - 45_000,
+        lastSeen: last, occurrences: [[start, last]] }] } });
+    context.mock.timers.tick(500);
+    update(release - 45_000, Date.now());
+    assert.equal(updatedValue, false, 'Extending a continuous occurrence must not reopen motion');
+    update(Date.now(), Date.now());
+    assert.equal(updatedValue, true, 'A new occurrence within 1.5 seconds must survive the stale guard');
+    context.mock.timers.tick(45_000);
+    update(release + 500, release + 500);
+    assert.equal(updatedValue, false, 'Old SDK messages cannot replay an accepted burst');
+    context.mock.timers.tick(500);
+    events.emit({ type: 'segment-update', event: { ...persistent, segments: [{
+      firstSeen: Date.now(), detections: [{ label: 'car', moving: false }] }] } });
+    assert.equal(updatedValue, true, 'New segment can arrive without a segment-start message');
+    events.emit({ type: 'end', event: persistent });
+    context.mock.timers.tick(1_000);
+    assert.equal(updatedValue, false);
+
     let hostMotionActive = true;
     (motion as unknown as { getValue: () => boolean }).getValue = () => hostMotionActive;
     motionChanges.emit({ property: 'detected', value: true });

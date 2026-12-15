@@ -10,6 +10,8 @@ import { SourceBitstreamExtractor } from '../src/media/SourceBitstreamExtractor.
 import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
 import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts';
 import { temporary } from './helpers.ts';
+import { splitInitSegment, splitMediaSegment } from '@homebridge/hap-nodejs/dist/lib/camera/CMAFTracks.js';
+import { buildMultivariantPlaylist } from '@homebridge/hap-nodejs/dist/lib/camera/CMAFIngest.js';
 import { HevcOpusCmafDelegate } from '../src/recording/HevcOpusCmafDelegate.ts';
 
 test('Camera.UI probe codecs map only to RTSP audio routes the SDK supports', () => {
@@ -61,10 +63,18 @@ test('HKSV3 CMAF delegate produces a native HEVC/Opus init and timed media throu
     const clip = delegate.streamClip({ cmafSessionId: 1n, command: { sessionId: 1n, command: 1 }, signal: abort.signal });
     const init = await clip.next(); assert.equal(init.value?.type, 'init');
     if (init.value?.type !== 'init') throw new Error('Expected init');
-    assert.match(init.value.media?.codecs ?? '', /^hvc1\..+,opus$/u);
-    assert.ok(init.value.media!.bitrate > 1); assert.ok(init.value.data.includes(Buffer.from('Opus')));
-    assert.ok(init.value.data.includes(Buffer.from('dOps')));
-    const fragment = await clip.next(); assert.equal(fragment.value?.type, 'media'); assert.ok(fragment.value!.duration! > 0);
+    // The HAP controller builds the manifest from muxed media, not delegate metadata.
+    const tracks = splitInitSegment(init.value.data);
+    assert.ok(init.value.data.includes(Buffer.from('Opus'))); assert.ok(init.value.data.includes(Buffer.from('dOps')));
+    const fragment = await clip.next();
+    if (fragment.done || fragment.value.type !== 'media') throw new Error('Expected media');
+    assert.ok(fragment.value.duration! > 0);
+    const parts = splitMediaSegment(fragment.value.data, tracks);
+    assert.deepEqual(parts.map(part => part.track.kind).sort(), ['audio', 'video']);
+    assert.ok(parts.every(part => part.samples > 0 && part.duration > 0));
+    const manifest = buildMultivariantPlaylist(tracks, [parts]);
+    assert.match(manifest, /CODECS="hvc1\.[^"]+,Opus"/u);
+    assert.match(manifest, /:BANDWIDTH=[1-9]\d+,AVERAGE-BANDWIDTH=[1-9]\d+/u);
     abort.abort(); await clip.return(undefined);
   } finally { await delegate.close(); }
   assert.deepEqual(errors, []);

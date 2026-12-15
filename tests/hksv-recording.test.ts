@@ -416,6 +416,9 @@ test('HDS silent-audio recovery backs off across consecutive fallbacks', async c
       starts++;
       return {
         async startStream() {
+          emitDiagnostic?.('rtsp-input', { silentAudioFallback: false });
+          emitDiagnostic?.('ffmpeg-started', { silentAudioFallback: false });
+          emitDiagnostic?.('rtsp-input', { silentAudioFallback: true });
           emitDiagnostic?.('ffmpeg-started', { silentAudioFallback: true });
         },
         initSegment: Promise.resolve(init),
@@ -441,4 +444,28 @@ test('HDS silent-audio recovery backs off across consecutive fallbacks', async c
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(starts, 3, 'second silent-audio fallback retries at 240s');
   } finally { await recorder.close(); context.mock.timers.reset(); }
+});
+
+test('H264 restarts a stalled producer on demand but reuses fresh video', async context => {
+  context.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  const fake = fakeSource();
+  const stages: string[] = [];
+  const recorder = new CameraUiHdsRecordingDelegate(fake.source, undefined, 8000, 8,
+    { videoCodec: 'h264' }, stage => stages.push(stage));
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const first = recorder.handleRecordingStreamRequest(1);
+    await first.next();
+    await first.return(undefined);
+    assert.equal(fake.stopped(), 0);
+    context.mock.timers.tick(21_000);
+    const second = recorder.handleRecordingStreamRequest(2);
+    assert.equal((await second.next()).value?.data.toString(), '....avc1....mp4a....');
+    assert.equal(fake.stopped(), 1);
+    assert.equal((await second.next()).value?.data.toString(), 'moof+mdat-1');
+    assert.equal(stages.filter(s => s === 'h264-stalled-on-request').length, 1);
+    await second.return(undefined);
+  } finally { await recorder.close(); }
 });

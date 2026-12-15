@@ -42,7 +42,7 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
-import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, hasMovingDetection } from './DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, freshVisualCue, hasMovingDetection } from './DetectionMotion.ts';
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
 
 interface LiveAccessory {
@@ -60,7 +60,8 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
-  staleMotionEvents: Map<string, { staleAt: number; signature: string }>;
+  endedSegmentAt: Map<string, { time: number; reported: boolean }>;
+  staleMotionEvents: Map<string, { staleAt: number; signature: string; lastSeen: number; reported?: boolean }>;
   motionEventSignatures: Map<string, string>;
   motionEventTimers: Map<string, ReturnType<typeof setTimeout>>;
   hostMotionStale?: boolean;
@@ -1401,7 +1402,7 @@ export class CameraAccessoryManager {
           message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, recordingVideoPlan,
         () => this.host.cameraSource(cameraId, sourceId) ?? source,
         isRing && (h264VideoPlan.sourceWidth !== recordingResolution[0] ||
-          h264VideoPlan.sourceHeight !== recordingResolution[1]));
+          h264VideoPlan.sourceHeight !== recordingResolution[1]), isRing);
       controller = makeCameraController(runtime, delegate, true, recordingDelegate,
         buildH264RecordingResolutions(recordingResolution[0], recordingResolution[1]));
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
@@ -1442,7 +1443,7 @@ export class CameraAccessoryManager {
       ...(recordingDelegate ? { recordingDelegate } : {}),
       ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
-      sensorSubscriptions: [], activeMotionEvents: new Set(),
+      sensorSubscriptions: [], activeMotionEvents: new Set(), endedSegmentAt: new Map(),
       staleMotionEvents: new Map(), motionEventSignatures: new Map(), motionEventTimers: new Map(),
       boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
       ...(pendingMediaConfirmation ? { pendingMediaConfirmation: true } : {}) };
@@ -1501,6 +1502,34 @@ export class CameraAccessoryManager {
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
       const eventId = event.id || 'unidentified-camera-event';
+      // Aggregate updates can replay the same trigger long after its segment ended.
+      // Compare SDK timestamps, not the wall clock or the event's dwell expiry.
+      if (type === 'end' || event.state === 'ended') {
+        if (event.id) live.endedSegmentAt.delete(eventId);
+        else live.endedSegmentAt.clear();
+      } else if (type === 'segment-end' && event.id) {
+        const last = event.segments?.[0]?.lastSeen;
+        if (last !== undefined && Number.isFinite(last)) {
+          live.endedSegmentAt.set(eventId, { time: last, reported: false });
+          if (live.endedSegmentAt.size > 256) live.endedSegmentAt.delete(live.endedSegmentAt.keys().next().value!);
+        }
+      } else if (type === 'update' && live.endedSegmentAt.has(eventId)) {
+        const ended = live.endedSegmentAt.get(eventId)!;
+        const triggers = event.triggers?.filter(trigger => trigger.type !== 'audio') ?? [];
+        // A category list alone is aggregate history. Preserve explicit new visual cues.
+        if (!event.segments?.length &&
+          triggers.every(trigger => Number.isFinite(trigger.lastSeen) && (trigger.occurrences?.at(-1)?.[0] ?? trigger.lastSeen) <= ended.time)) {
+          if (!ended.reported) {
+            ended.reported = true;
+            this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
+              stage: 'motion-aggregate-ignored', message: 'Ignored aggregate update after segment end',
+              details: { triggerCount: triggers.length } });
+          }
+          return;
+        }
+      } else if (type === 'start' || type === 'segment-start') {
+        live.endedSegmentAt.delete(eventId);
+      }
       const sig = event.segments?.length ? detectionSegmentSignature(event) : undefined;
       if (sig) live.motionEventSignatures.set(eventId, sig);
       if (type === 'end' || type === 'segment-end' || event.state === 'ended') {
@@ -1520,11 +1549,23 @@ export class CameraAccessoryManager {
         if (stale !== undefined) {
           const signatureChanged = Boolean(sig && sig !== stale.signature);
           const movingOrStart = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
-          const activeCue = movingOrStart || signatureChanged;
-          // Static count jitter must not immediately re-lock one of Apple TV's 4 mediaanalysisd slots.
-          // A new SDK segment is an explicit edge, even when the aggregate ID is reused.
-          const cooldownMs = type === 'segment-start' ? 0 : movingOrStart ? 1_500 : 30_000;
-          if (!activeCue || Date.now() - stale.staleAt < cooldownMs) return;
+          const cue = freshVisualCue(event, stale.staleAt, stale.lastSeen);
+          stale.lastSeen = cue.lastSeen;
+          // Explicit starts and new occurrences can be the only notification of a brief event.
+          const immediate = type === 'segment-start' || type === 'start' || !!cue.reason;
+          const cooldownMs = immediate ? 0 : movingOrStart ? 1_500 : 30_000;
+          if ((!immediate && !movingOrStart && !signatureChanged) || Date.now() - stale.staleAt < cooldownMs) {
+            if (!stale.reported) {
+              stale.reported = true;
+              this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
+                stage: 'motion-stale-held', message: 'Waiting for new visual activity on a released event',
+                details: { eventType: type, signatureChanged, movingOrStart, triggerCount: event.triggers?.length ?? 0 } });
+            }
+            return;
+          }
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
+            stage: 'motion-stale-rearmed', message: 'New visual activity on a released event',
+            details: { eventType: type, reason: cue.reason ?? (immediate ? type : movingOrStart ? 'moving' : 'signature') } });
           live.staleMotionEvents.delete(eventId);
         }
       }
@@ -1534,8 +1575,9 @@ export class CameraAccessoryManager {
           live.motionEventTimers.delete(eventId);
           if (this.closed || this.live.get(cameraId) !== live) return;
           live.activeMotionEvents.delete(eventId);
+          const staleAt = Date.now();
           live.staleMotionEvents.set(eventId, {
-            staleAt: Date.now(),
+            staleAt, lastSeen: staleAt,
             signature: live.motionEventSignatures.get(eventId) ?? '',
           });
           this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-event-stale-release', cameraId,
@@ -2045,6 +2087,7 @@ export class CameraAccessoryManager {
     live.motionEventTimers.clear();
     live.staleMotionEvents.clear();
     live.motionEventSignatures.clear();
+    live.endedSegmentAt.clear();
     if (live.vimtagRetryTimer) { clearTimeout(live.vimtagRetryTimer); live.vimtagRetryTimer = undefined; }
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }

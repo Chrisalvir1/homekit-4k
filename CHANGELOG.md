@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.4-beta.11] — Detección y recuperación de grabaciones HDS
+
+- Tras liberar un evento persistente, el plugin reconoce nuevas ocurrencias de movimiento y segmentos aunque Camera.UI conserve el identificador y las categorías. Si falta el historial de ocurrencias, una pausa de tres segundos entre marcas de detección permite reactivar el movimiento.
+- En RING H.264 con video ya recibido, el plugin inicia la recuperación tras 15 a 30 segundos sin bytes de FFmpeg según la duración de fragmento. El arranque y las demás cámaras conservan el límite original.
+- Las actualizaciones de un evento con disparadores visuales anteriores o iguales al cierre de su segmento ya no vuelven a activar el movimiento. Un segmento nuevo o un disparador más reciente sigue siendo válido.
+- Al solicitar una grabación H.264, se recupera el productor si dejó de entregar fragmentos durante al menos 20 segundos y cinco intervalos negociados, sin interrumpir consumidores activos.
+- La espera entre intentos de recuperar el audio aumenta si FFmpeg vuelve al silencio antes de inicializar la pista AAC.
+
 ## [0.8.4-beta.10] — Recuperación de grabación y detección
 
 - CMAF vuelve a intentar el arranque si falla la inicialización.

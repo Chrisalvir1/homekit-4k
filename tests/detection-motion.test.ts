@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDetectionMotion, detectionCategories } from '../src/accessories/DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, freshVisualCue } from '../src/accessories/DetectionMotion.ts';
 
 test('diagnostics distinguish SDK vehicle/animal observations without retaining detector identities', () => {
   assert.deepEqual(detectionCategories({ types: ['motion'], segments: [{ detections: [
@@ -45,4 +45,18 @@ test('OpenCV and CoreML direct detections and specific animal/vehicle types trig
   assert.equal(applyDetectionMotion(active, 'start', { id: 'bird-event', types: ['coreml'], segments: [{ attributes: [{ type: 'bird', label: 'falcon' }] }] }), true);
   assert.equal(active.has('bird-event'), true);
   assert.deepEqual(detectionCategories({ detections: [{ label: 'cat' }], types: ['vehicle'] }), ['animal', 'vehicle']);
+});
+
+test('SDK trigger fallback requires a quiet interval, not a steady series of timestamps', () => {
+  let last = 100_000;
+  for (let i = 1; i <= 1650; i++) {
+    const cue = freshVisualCue({ triggers: [{ type: 'motion', lastSeen: last + 1000 }] }, 100_000, last);
+    assert.equal(cue.reason, undefined);
+    last = cue.lastSeen;
+  }
+  assert.equal(freshVisualCue({ triggers: [{ type: 'motion', lastSeen: last + 5000 }] }, 100_000, last).reason, 'resumed-trigger');
+  assert.equal(freshVisualCue({ triggers: [{ type: 'audio', firstSeen: last + 5000 }] }, 100_000, last).reason, undefined);
+  assert.equal(freshVisualCue({ triggers: [{ type: 'motion', occurrences: [[500, last + 5000]],
+    lastSeen: last + 5000 }] }, 100_000, last).reason, undefined);
+  assert.equal(freshVisualCue({ triggers: [{ type: 'line-crossing', firstSeen: last + 1 }] }, 100_000, last).reason, 'occurrence');
 });

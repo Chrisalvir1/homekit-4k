@@ -9,7 +9,8 @@ import type { CameraDeviceSource } from '@camera.ui/sdk';
 import type { CameraRecordingConfiguration } from '@homebridge/hap-nodejs';
 import { inspectH264AudioRuntime, probeH264Audio } from '../src/h264/AudioRuntime.ts';
 import { H264LiveRtpSession, liveArgs, type H264LiveProfile } from '../src/h264/LiveRtpSession.ts';
-import { H264RecordingSession, h264RecordingArgs } from '../src/h264/H264RecordingSession.ts';
+import { makeFmp4Init, makeFmp4Fragment } from './fmp4-fixture.ts';
+import { H264RecordingSession, h264RecordingArgs, recordingStallLimitMs } from '../src/h264/H264RecordingSession.ts';
 import { h264SenderReport } from '../src/h264/H264CameraStreamDelegate.ts';
 import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts';
 import { Fmp4Inspector } from '../src/media/Fmp4Inspector.ts';
@@ -242,4 +243,43 @@ test('normalized Ring recording decodes full-frame across a midstream resolution
     await session.stop();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test('Ring watchdog preserves startup and long GOP margins and leaves other cameras unchanged', () => {
+  assert.equal(recordingStallLimitMs(false, true, 4000), 30000);
+  assert.equal(recordingStallLimitMs(true, false, 4000), 30000);
+  assert.equal(recordingStallLimitMs(true, true, 4000), 16000);
+  assert.equal(recordingStallLimitMs(true, true, 1000), 15000);
+  assert.equal(recordingStallLimitMs(true, true, 10000), 30000);
+});
+
+test('an established Ring recording wakes the collector after stdout stalls', {
+  skip: process.platform === 'win32', timeout: 10000,
+}, async context => {
+  const dir = await mkdtemp(join(tmpdir(), 'h264-ring-stall-'));
+  const stub = join(dir, 'ffmpeg');
+  const media = Buffer.concat([makeFmp4Init(), makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x65, 0x88])])]);
+  await writeFile(stub, `#!/usr/bin/env node
+if (process.argv.includes('-encoders')) console.log('libopus aac');
+else {
+  process.stdout.write(Buffer.from('${media.toString('base64')}', 'base64'));
+  setInterval(() => {}, 1000);
+}
+`, { mode: 0o700 });
+  const stages: string[] = [];
+  const session = new H264RecordingSession({} as CameraDeviceSource, false, configuration, stub, 'test',
+    stage => stages.push(stage), undefined, undefined, true);
+  context.mock.timers.enable({ apis: ['Date', 'setInterval'] });
+  try {
+    await session.startStream({ fragDuration: 4_000_000 });
+    await session.initSegment;
+    const stream = session.streamBoxes();
+    assert.ok((await stream.next()).value);
+    context.mock.timers.tick(16_000);
+    assert.ok(!stages.includes('h264-producer-stall'));
+    const pending = stream.next();
+    context.mock.timers.tick(1000);
+    await assert.rejects(pending, /produced no media/);
+    assert.equal(stages.filter(s => s === 'h264-producer-stall').length, 1);
+  } finally { context.mock.timers.reset(); await session.stop(); await rm(dir, { recursive: true, force: true }); }
 });

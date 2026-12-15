@@ -100,6 +100,22 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     let consumer: RecordingConsumer | undefined;
     try {
       await this.ensureSession();
+      // H.264 init can still be available after the producer stopped delivering video.
+      // Recover before attaching this consumer, without interrupting an existing stream.
+      if (!this.configuration || this.stopped || !this.active) return;
+      const current = this.session;
+      const maxGap = Math.max(20_000, 5 * this.configuration.mediaContainerConfiguration.fragmentLength);
+      if (this.options.videoCodec === 'h264' && current && !signal?.aborted &&
+        this.prebuffer.length && Date.now() - this.lastFragmentAt >= maxGap) {
+        await this.enqueue(async () => {
+          if (this.session !== current || this.consumers.size || signal?.aborted ||
+            this.activeStreamId !== streamId || Date.now() - this.lastFragmentAt < maxGap) return;
+          this.diagnostic('h264-stalled-on-request', { gapMs: Date.now() - this.lastFragmentAt });
+          await this.stopSession();
+          await this.startSession();
+        });
+      }
+      if (signal?.aborted || this.activeStreamId !== streamId) return;
       const session = this.session;
       if (!session) throw new Error('Camera.UI FMP4 recording session is unavailable');
       const initial = await waitFor(session.initSegment, signal, 35_000, 'Init segment timeout');
@@ -215,8 +231,6 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         const silentFallback = details.silentAudioFallback === true;
         if (silentFallback && !this.silentAudioFallbackActive) {
           this.silentAudioFallbacks++;
-        } else if (!silentFallback) {
-          this.silentAudioFallbacks = 0;
         }
         this.silentAudioFallbackActive = silentFallback;
         if (this.silentAudioFallbackActive && this.audioEnabled) {
@@ -240,6 +254,8 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       if (codec === 'hevc' ? !containsBoxType(init, 'hvc1') && !containsBoxType(init, 'hev1')
         : !containsBoxType(init, 'avc1') && !containsBoxType(init, 'avc3')) throw new Error(`FMP4 recording output has no ${codec} sample entry`);
       if (this.audioEnabled && !containsBoxType(init, 'mp4a')) throw new Error('FMP4 recording output has no AAC sample entry');
+      // An attempted real-audio restart can still fall back before init.
+      if (this.audioEnabled && !this.silentAudioFallbackActive) this.silentAudioFallbacks = 0;
       this.refreshSource = false;
       this.diagnostic('hds-source-ready', { videoCodec: codec, audioCodec: this.audioEnabled ? 'aac-lc' : 'none', initBytes: init.length });
       this.lastFragmentAt = Date.now();
