@@ -127,8 +127,8 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     };
     if (canFallback) {
       // Fallback silencioso: 8s en Opus/CMAF (para entrar dentro del deadline de 25s del upload)
-      // y 40s en HDS/AAC donde las cámaras lentas pueden tardar ~13s en emitir su primer keyframe.
-      const fallbackMs = this.audioCodec === 'opus' ? 8_000 : 40_000;
+      // y 15s en HDS/AAC para dejar margen amplio antes del Init segment timeout de 45s.
+      const fallbackMs = this.audioCodec === 'opus' ? 8_000 : 15_000;
       this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, fallbackMs);
       this.fallbackTimer.unref();
     }

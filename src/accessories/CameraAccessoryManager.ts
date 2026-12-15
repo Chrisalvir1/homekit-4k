@@ -1503,7 +1503,7 @@ export class CameraAccessoryManager {
       const eventId = event.id || 'unidentified-camera-event';
       const sig = event.segments?.length ? detectionSegmentSignature(event) : undefined;
       if (sig) live.motionEventSignatures.set(eventId, sig);
-      if (type === 'end' || event.state === 'ended') {
+      if (type === 'end' || type === 'segment-end' || event.state === 'ended') {
         if (event.id) {
           const t = live.motionEventTimers.get(eventId);
           if (t) { clearTimeout(t); live.motionEventTimers.delete(eventId); }

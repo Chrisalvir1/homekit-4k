@@ -17,7 +17,8 @@ test('visual SDK events accept detector labels without person-only filtering', (
     applyDetectionMotion(active, 'segment-update', { id: 'event', segments: [{ detections: [{ label }] }] });
     assert.equal(active.size, 1);
     applyDetectionMotion(active, 'segment-end', { id: 'event', segments: [{ detections: [{ label }] }] });
-    assert.equal(active.size, 1, 'segment end is not the end of the aggregate SDK event');
+    assert.equal(active.size, 0, 'segment-end releases motion so long-lived aggregate events do not saturate Apple TV slots');
+    assert.equal(applyDetectionMotion(active, 'segment-start', { id: 'event', segments: [{ detections: [{ label }] }] }), true);
     applyDetectionMotion(active, 'end', { id: 'event', types: ['audio'] });
     assert.equal(active.size, 0, 'terminal event releases motion even without matching labels');
   }

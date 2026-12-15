@@ -38,8 +38,8 @@ export function detectionCategories(event: DetectionMotionEvent): string[] {
 }
 
 export function applyDetectionMotion(active: Set<string>, type: string, event: DetectionMotionEvent): boolean {
-  // Terminal messages often omit detection details. Always release their event.
-  if (type === 'end' || event.state === 'ended') {
+  // Terminal messages (and segment-end on long-lived aggregate events) release motion.
+  if (type === 'end' || type === 'segment-end' || event.state === 'ended') {
     if (event.id) active.delete(event.id);
     else active.clear();
     return true;
