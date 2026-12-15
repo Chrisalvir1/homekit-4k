@@ -1,3 +1,5 @@
+import { measuredCalibration } from './camera-ui/ptzCalibration.ts';
+import { calibration } from './hap/NativePtzService.ts';
 import { importSavedVimtagAccount } from './vimtag/VimtagStorage.ts';
 import { VimtagLights } from './vimtag/VimtagLights.ts';
 import { BasePlugin } from '@camera.ui/sdk';
@@ -86,13 +88,42 @@ export default class HomeKit4K extends BasePlugin {
     if (this.stopping) return;
     const fields = (): JsonSchema[] => {
       const sensor = this.accessories.nativeProvider(camera.id);
-      const common = { group: 'HOMEKIT 4K PTZ', store: false, hidden: !sensor };
+      const common = { group: 'HOMEKIT 4K PTZ', description: 'Control físico mediante el proveedor seleccionado en Camera.UI.', store: false, hidden: !sensor };
+      const hidden = !sensor?.capabilities.includes('absolutePosition');
+      const ranges: JsonSchema[] = (['tilt','pan','zoom'] as const).map(axis => ({
+        ...common, type: 'string', key: 'range' + axis, hidden: hidden || !sensor?.capabilities.includes(axis),
+        title: { tilt: 'Inclinación vertical (°)', pan: 'Giro horizontal (°)', zoom: 'Zoom óptico (×)' }[axis],
+        description: 'Extremos físicos medidos separados por coma. Deja vacío para omitir este eje.',
+        onGet: async () => {
+          const raw = (await this.accessories.config.get(camera.id)).nativeCalibration;
+          const c = raw ? calibration(raw) : undefined;
+          return c && c.sensorId === sensor?.id ? c[axis]?.join(', ') ?? '' : '';
+        },
+      }));
       return [
-        { ...common, type: 'string', key: 'nativeCalibration', title: 'Calibración PTZ (JSON)',
-          description: 'Sensor ' + (sensor?.id ?? '') + '. Usa rangos medidos y posición verificada. Guardar desactiva el control.',
-          onGet: async () => (await this.accessories.config.get(camera.id)).nativeCalibration ?? '',
-          onSet: async value => this.accessories.configureNative(camera.id, false, String(value)) },
-        { ...common, type: 'boolean', key: 'nativePtz', title: 'Native Apple Home PTZ (Experimental)', defaultValue: false,
+        { ...common, type: 'string', key: 'nativeStatus', title: 'Diagnóstico PTZ', readonly: true, hidden: false,
+          onGet: () => this.accessories.nativeStatus(camera.id) },
+        { ...common, type: 'boolean', key: 'nativeCommands', title: 'Habilitar comandos PTZ',
+          onGet: async () => (await this.accessories.config.get(camera.id)).ptzEnabled,
+          onSet: async value => this.accessories.setPtzEnabled(camera.id, value === true) },
+        ...ranges,
+        { ...common, type: 'boolean', key: 'nativeOptical', hidden: hidden || !sensor?.capabilities.includes('zoom'),
+          title: 'Confirmo que el zoom es óptico', defaultValue: false },
+        { ...common, type: 'boolean', key: 'nativeFeedback', hidden, defaultValue: false,
+          title: 'Verifiqué la posición física y los avisos de movimiento y parada' },
+        { ...common, ...{ hidden }, type: 'submit', key: 'nativeSave', title: 'Guardar calibración',
+          description: 'Guardar desactiva el servicio hasta volver a habilitarlo.',
+          onClick: async (v?: Record<string, unknown> & { config?: Record<string, unknown> }) => {
+            if (!sensor || sensor !== this.accessories.nativeProvider(camera.id))
+              return { toast: { type: 'warning', message: 'Proveedor cambiado. Abre de nuevo los ajustes.' } };
+            try {
+              await this.accessories.configureNative(camera.id, false, measuredCalibration(sensor, v?.config ?? v ?? {}));
+              return { toast: { type: 'success', message: 'Calibración guardada. Activa PTZ experimental.' } };
+            } catch {
+              return { toast: { type: 'error', message: 'Revisa límites, confirmaciones y conexión.' } };
+            }
+          } },
+        { ...common, type: 'boolean', key: 'nativePtz', hidden, title: 'Native Apple Home PTZ (Experimental)', defaultValue: false,
           description: 'Requiere PTZ habilitado y calibración absoluta. Interfaz de Casa sin verificar.',
           onGet: async () => (await this.accessories.config.get(camera.id)).nativePtz === true,
           onSet: async value => this.accessories.configureNative(camera.id, value === true) },

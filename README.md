@@ -3,14 +3,16 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.4-beta.12** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.4-beta.13** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **HOMEKIT 4K** exporta las cámaras configuradas en **Camera.UI** hacia **Apple Home (HomeKit)** como accesorios IP independientes, conservando el códec nativo de cada cámara (**H.264** clásico mediante HDS o **HEVC/H.265** 2K/4K mediante **HKSV3 + CMAF** preparado para **tvOS 27.3 / iOS 26.x+**).
 
 ---
 
-## PTZ experimental en beta.12
+## PTZ experimental en beta.13
+
+En los ajustes de cada cámara, **Diagnóstico PTZ** muestra lo que comunica el proveedor. Activa los comandos y escribe los dos extremos medidos de cada eje separados por coma. Usa punto decimal para el zoom óptico. Deja vacíos los ejes sin calibrar. Confirma la telemetría, guarda y activa la opción experimental. La configuración anterior se conserva.
 
 La opción **Native Apple Home PTZ (Experimental)** está apagada por defecto. Añade CameraControl al accesorio existente cuando el proveedor PTZ admite posición absoluta y existe una calibración verificada. Empieza por la inclinación vertical. La interfaz de Apple Casa y el movimiento desde ella siguen pendientes de validación física.
 

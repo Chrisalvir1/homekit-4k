@@ -31,6 +31,10 @@ La [presentación de Apple y LG](https://www.apple.com/newsroom/2026/10/introduc
 
 La [guía de compatibilidad HKSV](https://developer-mdn.apple.com/download/files/HomeKit-Secure-Video-Open-Source-Compatibility-Guide.pdf), secciones 3.1, 3.2 y 4.5, y el archivo local identifican 8010/8011 y CameraGlobalOperatingMode 8032. El servicio 8032 exige indicador, HomeKit Camera Active y Streaming Enabled. Night Vision y Manually Disabled figuran como opcionales. Camera Privacy Zones 8020 gestiona zonas. No se identificó Privacy Tilt ni un bit público para habilitarlo. Se dejan intactos TLV, modos y grabación. Para comparar una LG, usar exclusivamente un controlador ya autorizado, registrar UUID, permisos y transiciones en reposo, consulta en directo, botón físico y cierre, y comparar con la prueba de ángulos. Omitir identificadores, tokens y material de emparejamiento.
 
+## Cambios de beta.13
+
+Los pasos de JSON de beta.12 documentan el formato interno. La interfaz nueva recibe cada par por separado, por ejemplo `-30,60` para una inclinación medida con esos extremos. El SDK proporciona coordenadas normalizadas, sin equivalencia física universal. Verifica el movimiento real antes de confirmar. El formulario asocia la calibración al sensor seleccionado y conserva los ajustes anteriores si se cancela. Consulta Diagnóstico PTZ y el registro PTZ_DISCOVERY antes de intentar activar CameraControl.
+
 ## Integración y límites del proveedor
 
 Revisar [PTZ de Camera.UI](https://docs.cameraui.com/sensors/ptz) y la [integración de Home Assistant](https://docs.cameraui.com/home-assistant/integration). El contrato local de @camera.ui/sdk 1.5.5 declara SensorType.PTZ, valor ptz, proveedor único en assignments.ptz con id y sensorId opcional. CameraUiAdapter entrega los sensores de la cámara y reconcilia asignaciones, conexión y capacidades. Se rechazan coincidencias ambiguas. El SDK inicia position en cero y puede reflejar un destino mediante setPosition. Antes de habilitar, comprobar que el proveedor informa telemetría física independiente y moving. La marca feedback es una declaración del operador. El plugin no puede autenticar físicamente esa telemetría.
