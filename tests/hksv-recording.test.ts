@@ -80,13 +80,14 @@ test('failed recording refreshes the host source before retry and stops retrying
     recorder.updateRecordingConfiguration(configuration); recorder.updateRecordingActive(true);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(starts, 1);
-    await assert.rejects(recorder.handleRecordingStreamRequest(1).next(), /recovering/);
+    const stream = recorder.handleRecordingStreamRequest(1);
+    const pending = stream.next();
     context.mock.timers.tick(1_000);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(probes, 1); assert.equal(starts, 2);
-    const stream = recorder.handleRecordingStreamRequest(2);
-    assert.equal((await stream.next()).value?.data.toString(), '....avc1....mp4a....');
-    recorder.closeRecordingStream(2); await stream.return(undefined);
+    context.mock.timers.tick(100);
+    assert.equal((await pending).value?.data.toString(), '....avc1....mp4a....');
+    recorder.closeRecordingStream(1); await stream.return(undefined);
     await recorder.close();
     context.mock.timers.tick(120_000);
     await new Promise<void>(resolve => setImmediate(resolve));
