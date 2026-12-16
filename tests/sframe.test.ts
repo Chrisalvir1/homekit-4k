@@ -38,7 +38,7 @@ test('SFrame frame cipher round-trips, increments unique counters and authentica
     assert.equal(decodeSFrameHeader(first).counter, 0n);
     assert.equal(decodeSFrameHeader(second).counter, 1n);
     assert.deepEqual(receiver.decrypt(first, Buffer.from('audio')), plaintext);
-    assert.throws(() => receiver.decrypt(first, Buffer.from('video')), /authenticate|unsupported|operation/u);
+    assert.throws(() => receiver.decrypt(first, Buffer.from('video')), /authenticate|unsupported|operation|bad decrypt/u);
     const tampered = Buffer.from(second); tampered[tampered.length - 1] = tampered[tampered.length - 1]! ^ 0x01;
     assert.throws(() => receiver.decrypt(tampered, Buffer.from('audio')));
   } finally { sender.close(); receiver.close(); }

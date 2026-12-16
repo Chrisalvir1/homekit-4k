@@ -639,9 +639,13 @@ export class CameraAccessoryManager {
     if (!sensor) return this.host.sensorsForCamera(cameraId).some(s => s.type === 'ptz')
       ? 'Revisa el proveedor PTZ seleccionado en Camera.UI.' : 'Camera.UI no ha entregado un sensor PTZ.';
     const config = await this.config.get(cameraId);
-    const prefix = sensor.capabilities.join(', ') + ' · ';
+    const count = this.live.get(cameraId)?.ptzSwitches?.publishedCount ?? 0;
+    const prefix = 'Sensor PTZ recibido · ' + (sensor.capabilities.join(', ') || 'Sin capacidades') +
+      ' · Botones HAP con IID: ' + count + ' · ';
     if (!sensor.connected) return prefix + 'Desconectado';
-    if (!sensor.capabilities.includes('absolutePosition')) return prefix + 'Sin posición absoluta';
+    if (!this.nativeProvider(cameraId)) return prefix + 'El proveedor no declara ejes y movimiento compatibles';
+    if (!sensor.capabilities.includes('absolutePosition')) return prefix +
+      (config.ptzEnabled ? 'Comandos activos' : 'Comandos apagados') + ' · Sin inclinación absoluta';
     if (!config.ptzEnabled) return prefix + 'Comandos apagados';
     if (!config.nativeCalibration) return prefix + 'Falta calibrar';
     if (!supported(sensor, calibration(config.nativeCalibration)).length) return prefix + 'Revisa proveedor, ejes y telemetría';
@@ -668,7 +672,12 @@ export class CameraAccessoryManager {
 
   async setAppleHomePtzSwitchesEnabled(cameraId: string, enabled: boolean): Promise<void> {
     await this.queue(cameraId, async () => {
-      await this.config.update(cameraId, current => ({ ...current, appleHomePtzSwitches: enabled }));
+      const sensor = this.nativeProvider(cameraId);
+      if (enabled && (!sensor?.connected || sensor.sourceState === 'unavailable' || sensor.sourceState === 'removed')) {
+        throw Error('No hay un sensor PTZ compatible conectado');
+      }
+      await this.config.update(cameraId, current => ({ ...current, appleHomePtzSwitches: enabled,
+        ptzEnabled: enabled || current.ptzEnabled }));
       const live = this.live.get(cameraId);
       if (live) await this.syncNative(cameraId, live);
     });
@@ -687,11 +696,13 @@ export class CameraAccessoryManager {
       onStep: (pan, tilt) => this.jogPtz(cameraId, pan, tilt, 0),
       onPreset: slot => this.moveToPtzPreset(cameraId, slot),
     });
-    const summary = JSON.stringify([sensor?.id, sensor?.connected, sensor?.capabilities, config.ptzEnabled, config.nativePtz, !!config.nativeCalibration]);
+    const selected = this.findPtz(cameraId);
+    const buttons = live.ptzSwitches.publishedCount;
+    const summary = JSON.stringify([buttons, config.appleHomePtzSwitches, selected?.id, selected?.connected, sensor?.id, sensor?.connected, sensor?.capabilities, config.ptzEnabled, config.nativePtz, !!config.nativeCalibration]);
     if (summary !== live.ptzSummary) {
       live.ptzSummary = summary;
       this.diagnostics.logger.log({ severity: 'INFO', component: 'ptz', cameraId, stage: 'PTZ_DISCOVERY',
-        message: 'Camera.UI PTZ inventory', details: { available: !!sensor, connected: sensor?.connected,
+        message: 'Camera.UI PTZ inventory', details: { received: !!selected, buttons, switches: !!config.appleHomePtzSwitches, available: !!sensor, connected: selected?.connected,
           capabilities: sensor?.capabilities ?? [], commands: config.ptzEnabled, calibrated: !!config.nativeCalibration,
           native: !!config.nativePtz } });
     }

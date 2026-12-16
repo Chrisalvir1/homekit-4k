@@ -15,6 +15,10 @@ export class AppleHomePtzSwitches {
   private key = '';
   private closed = false;
 
+  get publishedCount(): number {
+    return [...this.services.values()].filter(entry => !!entry.service.iid && this.accessory.services.includes(entry.service)).length;
+  }
+
   constructor(
     private readonly accessory: Accessory,
     private readonly hap: HapRuntimeModule,

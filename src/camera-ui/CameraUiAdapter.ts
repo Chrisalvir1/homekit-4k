@@ -106,8 +106,11 @@ export class CameraUiAdapter {
     const subscriptions: Disposable[] = []; this.cameraSubscriptions.set(camera.id, subscriptions);
     try {
       if (camera.onConnected) subscriptions.push(camera.onConnected.subscribe(connected => this.change('connection', camera.id, { connected })));
-      if (camera.onPropertyChange) subscriptions.push(camera.onPropertyChange(['name', 'sources', 'info', 'disabled'])
-        .subscribe(change => this.change(`property.${change.property}`, camera.id, { property: change.property })));
+      if (camera.onPropertyChange) subscriptions.push(camera.onPropertyChange(['name', 'sources', 'info', 'disabled', 'assignments'])
+        .subscribe(change => {
+          this.change(`property.${change.property}`, camera.id, { property: change.property });
+          if (change.property === 'assignments') this.notifySensorsChanged();
+        }));
       // Detection payloads may contain images/objects. Record only the event kind, never raw payloads.
       if (camera.onDetectionEvent) subscriptions.push(camera.onDetectionEvent.subscribe(event =>
         this.change(`detection.${event.type}`, camera.id, { type: event.type, origin: 'unknown' })));

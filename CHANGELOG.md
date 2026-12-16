@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.4-beta.15] — Diagnóstico y publicación de controles PTZ
+
+- Reacciona a cambios de asignación PTZ de Camera.UI sin reconstruir la cámara.
+- El diagnóstico indica si el sensor llegó, las capacidades y cuántos controles Switch de HomeKit tienen IID.
+- Activar los controles PTZ habilita también los comandos por cámara y exige proveedor compatible conectado.
+- Se acepta el texto de error OpenSSL `bad decrypt` como rechazo de autenticación en la prueba SFrame.
+
+
 ## [0.8.4-beta.13] — Diagnóstico del proveedor PTZ
 
 - Muestra por cámara el estado del proveedor, sus capacidades y los requisitos pendientes. Registra PTZ_DISCOVERY al iniciar y al cambiar el estado.
