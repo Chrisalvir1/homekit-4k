@@ -168,3 +168,11 @@ Segunda muestra solapada de 09:24:20 a 09:49:40. Para el Frame Worker de OFICINA
 ## Corrección de inventario · beta.13
 
 Existe una única Tapo C402 activa (5b61c0dc). La referencia 5199854c queda fuera del censo, incluso si reaparece un anuncio HAP. No eliminar su almacenamiento. Hay 15 cámaras físicas, 14 bajo observación cuando Ring Bodega está sin energía. Este criterio sustituye los recuentos históricos anteriores.
+
+## Auditoría del 16 de diciembre de 2026
+
+- Wyze OG ya debe transmitir y grabar. Entregó 14 fragmentos tras recargar HOMEKIT 4K.
+- Wyze Patio Trasero volvió a transmitir y entregó 29 fragmentos tras actualizar su autenticación. La corrección local de Wyze 1.3.0 guarda los tokens desde el inicio de sesión y pertenece al proveedor oficial instalado en el servidor.
+- Cochera recuperó el flujo principal tras un reinicio físico y confirmó una subida de clip a las 09:17:48.
+- Ring Lavandería reprodujo un corte del flujo. Ring Cocina y Nooie entregaron fragmentos en sesiones posteriores. Queda pendiente observar el ajuste de 25 segundos durante otro corte de Ring.
+- Ring Bodega permanece fuera de la auditoría mientras esté desconectada. Para H.264, comprobar también los clips en Casa además de verificar fragmentos HDS.

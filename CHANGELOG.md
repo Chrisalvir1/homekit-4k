@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.4-beta.19] — Recuperación de grabaciones
+
+- Conserva la solicitud HDS mientras se recupera el productor y vuelve a abrir flujos HEVC o H.264 que dejaron de entregar fragmentos.
+- Reactiva el movimiento ante nuevas ocurrencias de objetos en eventos persistentes de Camera.UI.
+- Amplía a 25 segundos el margen de recuperación de Ring cuando el flujo establecido deja de entregar datos.
+
 ## [0.8.4-beta.15] — Diagnóstico y publicación de controles PTZ
 
 - Reacciona a cambios de asignación PTZ de Camera.UI sin reconstruir la cámara.
