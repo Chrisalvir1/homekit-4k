@@ -81,6 +81,10 @@ jobs:
       - name: Verify installable package
         run: pnpm smoke:bundle
 
+      - name: Verify bundled release version
+        working-directory: bundle
+        run: test "$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME#v}"
+
       - name: Install npm with OIDC trusted publishing support
         run: npm install --global npm@11.21.0
 

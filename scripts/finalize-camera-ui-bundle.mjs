@@ -1,6 +1,8 @@
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 const path = new URL('../bundle/package.json', import.meta.url);
 const manifest = JSON.parse(await readFile(path, 'utf8'));
+const sourceManifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+manifest.version = sourceManifest.version;
 if (!['file:vendor/hap-nodejs', 'file:dist/vendor/hap-nodejs'].includes(manifest.dependencies?.['@homebridge/hap-nodejs'])) {
   throw new Error('Unexpected bundle HAP dependency; refusing non-reproducible rewrite');
 }
