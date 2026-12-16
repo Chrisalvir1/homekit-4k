@@ -470,3 +470,62 @@ test('H264 restarts a stalled producer on demand but reuses fresh video', async 
     await second.return(undefined);
   } finally { await recorder.close(); }
 });
+
+test('a single HDS request survives successive scheduled source retries', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const fake = fakeSource();
+  let starts = 0;
+  const source = { ...fake.source, createFmp4Session: () => {
+    const session = fake.source.createFmp4Session();
+    session.startStream = async () => { if (++starts < 3) throw new Error('offline'); };
+    return session;
+  } } as unknown as CameraDeviceSource;
+  const recorder = new CameraUiHdsRecordingDelegate(source);
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const stream = recorder.handleRecordingStreamRequest(42);
+    const first = stream.next();
+    for (let i = 0; i < 32; i++) {
+      context.mock.timers.tick(100);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    assert.equal((await first).value?.data.toString(), '....avc1....mp4a....');
+    assert.equal(starts, 3);
+    await stream.return(undefined);
+  } finally { await recorder.close(); }
+});
+
+test('HEVC init without media switches to the managed route on a late request', async context => {
+  context.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  const inputs: (string | undefined)[] = [];
+  const init = makeFmp4Init('hevc');
+  const direct = 'rtsp://example.test/direct';
+  const recorder = new CameraUiHdsRecordingDelegate(fakeSource().source, undefined, 8000, 8, {
+    videoCodec: 'hevc', inputOverride: direct,
+    sessionFactory: (_audio, input) => {
+      inputs.push(input);
+      return {
+        async startStream() {}, initSegment: Promise.resolve(init),
+        async *streamBoxes(signal?: AbortSignal) {
+          if (!input) yield makeFmp4Fragment([Buffer.from([0, 0, 0, 2, 0x26, 0x01])]);
+          if (!signal?.aborted) await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+        async stop() {},
+      };
+    },
+  });
+  try {
+    recorder.setAudioEnabled(false);
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(21_000);
+    const stream = recorder.handleRecordingStreamRequest(4);
+    assert.deepEqual((await stream.next()).value?.data, init);
+    assert.deepEqual(inputs, [direct, undefined]);
+    assert.ok((await stream.next()).value?.data.includes(Buffer.from('mdat')));
+    await stream.return(undefined);
+  } finally { await recorder.close(); }
+});

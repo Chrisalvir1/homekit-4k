@@ -60,3 +60,10 @@ test('SDK trigger fallback requires a quiet interval, not a steady series of tim
     lastSeen: last + 5000 }] }, 100_000, last).reason, undefined);
   assert.equal(freshVisualCue({ triggers: [{ type: 'line-crossing', firstSeen: last + 1 }] }, 100_000, last).reason, 'occurrence');
 });
+
+test('a fresh object trigger can rearm a stale aggregate without replaying old occurrences', () => {
+  for (const type of ['person', 'Vehicle', 'dog', 'animal']) {
+    assert.equal(freshVisualCue({ triggers: [{ type, occurrences: [[101, 105]] }] }, 100, 100).reason, 'occurrence');
+    assert.equal(freshVisualCue({ triggers: [{ type, occurrences: [[90, 105]] }] }, 100, 100).reason, undefined);
+  }
+});

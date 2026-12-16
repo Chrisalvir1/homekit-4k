@@ -37,6 +37,12 @@ export function detectionCategories(event: DetectionMotionEvent): string[] {
   return [...categories].sort();
 }
 
+const visualTriggers = new Set([
+  'motion', 'line-crossing', 'occupancy', 'person', 'vehicle', 'animal', 'package', 'face',
+  'car', 'truck', 'bus', 'motorcycle', 'bicycle', 'dog', 'cat', 'bird', 'pet', 'object',
+  'detector', 'opencv', 'coreml', 'yolo', 'smart', 'custom',
+]);
+
 export function applyDetectionMotion(active: Set<string>, type: string, event: DetectionMotionEvent): boolean {
   // Terminal messages (and segment-end on long-lived aggregate events) release motion.
   if (type === 'end' || type === 'segment-end' || event.state === 'ended') {
@@ -50,11 +56,6 @@ export function applyDetectionMotion(active: Set<string>, type: string, event: D
     && (!event.det?.length && !event.detections?.length && !event.segments?.length);
   if (isAudioOnly) return false;
 
-  const visualTriggers = new Set([
-    'motion', 'line-crossing', 'occupancy', 'person', 'vehicle', 'animal', 'package', 'face',
-    'car', 'truck', 'bus', 'motorcycle', 'bicycle', 'dog', 'cat', 'bird', 'pet', 'object',
-    'detector', 'opencv', 'coreml', 'yolo', 'smart', 'custom',
-  ]);
   const objects = [
     ...(event.det ?? []),
     ...(event.detections ?? []),
@@ -85,7 +86,7 @@ export function freshVisualCue(event: DetectionMotionEvent, after: number, previ
   let lastSeen = previousSeen;
   let reason: 'segment' | 'occurrence' | 'resumed-trigger' | undefined;
   for (const trigger of event.triggers ?? []) {
-    if (!['motion', 'line-crossing', 'occupancy'].includes(trigger.type)) continue;
+    if (!visualTriggers.has(trigger.type.toLowerCase())) continue;
     const last = trigger.lastSeen;
     if (last !== undefined && Number.isFinite(last)) lastSeen = Math.max(lastSeen, last);
     // A continuously advancing end time is not another occurrence.

@@ -99,30 +99,35 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     let emittedBytes = 0;
     let consumer: RecordingConsumer | undefined;
     try {
-      // Give a scheduled producer restart time to serve the motion event.
-      const pendingRecovery = this.recoveryTimer;
-      if (pendingRecovery) {
-        this.diagnostic('hds-waiting-for-recovery', { streamId });
-        const deadline = Date.now() + 15_000;
-        while (!signal?.aborted && this.activeStreamId === streamId &&
-          this.recoveryTimer === pendingRecovery && Date.now() < deadline) {
-          await new Promise<void>(resolve => setTimeout(resolve, 100));
+      // A failed restart can replace the retry timer while the same hub request waits.
+      const deadline = Date.now() + 15_000;
+      let waiting = false;
+      while (true) {
+        if (signal?.aborted || this.activeStreamId !== streamId || this.stopped || !this.active || !this.configuration) return;
+        if (!this.recoveryTimer) {
+          try {
+            await this.ensureSession();
+            break;
+          } catch (error) {
+            if (!this.recoveryTimer) throw error;
+          }
         }
+        if (Date.now() >= deadline) throw new Error('Recording source recovery timed out');
+        if (!waiting) this.diagnostic('hds-waiting-for-recovery', { streamId });
+        waiting = true;
+        await new Promise<void>(resolve => setTimeout(resolve, 100));
       }
-      if (signal?.aborted || this.activeStreamId !== streamId) return;
-      await this.ensureSession();
-      // H.264 init can still be available after the producer stopped delivering video.
-      // Recover before attaching this consumer, without interrupting an existing stream.
-      if (!this.configuration || this.stopped || !this.active) return;
+      if (!this.configuration || this.stopped || !this.active || this.activeStreamId !== streamId) return;
       const current = this.session;
       const maxGap = Math.max(20_000, 5 * this.configuration.mediaContainerConfiguration.fragmentLength);
-      if (this.options.videoCodec === 'h264' && current && !signal?.aborted &&
-        this.prebuffer.length && Date.now() - this.lastFragmentAt >= maxGap) {
+      if (current && !signal?.aborted && Date.now() - this.lastFragmentAt >= maxGap) {
         await this.enqueue(async () => {
           if (this.session !== current || this.consumers.size || signal?.aborted ||
             this.activeStreamId !== streamId || Date.now() - this.lastFragmentAt < maxGap) return;
-          this.diagnostic('h264-stalled-on-request', { gapMs: Date.now() - this.lastFragmentAt });
+          const hevc = this.options.videoCodec === 'hevc';
+          this.diagnostic(hevc ? 'hevc-stalled-on-request' : 'h264-stalled-on-request', { gapMs: Date.now() - this.lastFragmentAt });
           await this.stopSession();
+          if (hevc && this.options.inputOverride) this.switchRecordingInput();
           await this.startSession();
         });
       }
