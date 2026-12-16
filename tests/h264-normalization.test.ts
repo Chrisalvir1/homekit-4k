@@ -248,8 +248,8 @@ test('normalized Ring recording decodes full-frame across a midstream resolution
 test('Ring watchdog preserves startup and long GOP margins and leaves other cameras unchanged', () => {
   assert.equal(recordingStallLimitMs(false, true, 4000), 30000);
   assert.equal(recordingStallLimitMs(true, false, 4000), 30000);
-  assert.equal(recordingStallLimitMs(true, true, 4000), 16000);
-  assert.equal(recordingStallLimitMs(true, true, 1000), 15000);
+  assert.equal(recordingStallLimitMs(true, true, 4000), 25000);
+  assert.equal(recordingStallLimitMs(true, true, 1000), 25000);
   assert.equal(recordingStallLimitMs(true, true, 10000), 30000);
 });
 
@@ -275,7 +275,7 @@ else {
     await session.initSegment;
     const stream = session.streamBoxes();
     assert.ok((await stream.next()).value);
-    context.mock.timers.tick(16_000);
+    context.mock.timers.tick(25_000);
     assert.ok(!stages.includes('h264-producer-stall'));
     const pending = stream.next();
     context.mock.timers.tick(1000);

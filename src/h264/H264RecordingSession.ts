@@ -23,10 +23,10 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
     '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-min_frag_duration', String(Math.min(2_000_000, fragmentUs)),
     '-flush_packets', '1', '-f', 'mp4', 'pipe:1'];
 }
-/** Shorten recovery only for an established Ring feed with no bytes on stdout.
- * A slow GOP that is still producing data retains the normal watchdog. */
+/** Allow an established Ring feed time to recover from a P2P interruption.
+ * Keep the general 30-second limit for startup and incomplete fragments. */
 export function recordingStallLimitMs(ring: boolean, established: boolean, fragmentMs: number): number {
-  return ring && established ? Math.min(30_000, Math.max(15_000, 4 * fragmentMs)) : 30_000;
+  return ring && established ? Math.min(30_000, Math.max(25_000, 4 * fragmentMs)) : 30_000;
 }
 
 /** H264-only fMP4 producer. Missing audio fails explicitly; synthetic silence is never substituted. */
