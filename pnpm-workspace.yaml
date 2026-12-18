@@ -1,6 +1,7 @@
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
+  - 'ws@8.23.4'
   - 'typescript@7.1.2'
   - '@typescript/typescript-aix-ppc64@7.1.2'
   - '@typescript/typescript-android-arm64@7.1.2'
@@ -29,7 +30,7 @@ minimumReleaseAgeExclude:
 overrides:
   minimatch: 11.0.10
   cross-spawn: 7.1.1
-  ws: 8.23.0
+  ws: 8.23.4
 packageExtensions:
   '@camera.ui/cli@0.2.8':
     dependencies:

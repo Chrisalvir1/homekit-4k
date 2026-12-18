@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.4-beta.21] — Mantenimiento de dependencias
+
+- Actualiza la dependencia transitiva `ws` a 8.23.4 en el paquete distribuido.
+- Alinea la versión del README con el paquete, el changelog y el futuro tag.
+- No cambia la lógica de clips, el audio ni el emparejamiento.
+
 ## [0.8.4-beta.20] — Actualizaciones y recuperación de video
 
 - Actualiza MQTT a 5.18.0 y typescript-eslint a 8.76.0.
