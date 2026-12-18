@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.4-beta.20] — Actualizaciones y recuperación de video
+
+- Actualiza MQTT a 5.18.0 y typescript-eslint a 8.76.0.
+- Incorpora TypeScript 7.1.2 como compilador nativo y configura el destino ES2026, conservando TypeScript 6 para las herramientas que requieren su API JavaScript.
+- Corrige recuperación de sesiones HDS y eventos de detección persistentes.
+- Amplía a 25 segundos el margen de recuperación de flujos Ring establecidos.
+- Usa audio gestionado por Camera.UI para WebRTC de Cochera y evita la conexión RTSP directa adicional que fallaba en la vista en vivo.
+
 ## [0.8.4-beta.19] — Recuperación de grabaciones
 
 - Conserva la solicitud HDS mientras se recupera el productor y vuelve a abrir flujos HEVC o H.264 que dejaron de entregar fragmentos.

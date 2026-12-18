@@ -1,7 +1,7 @@
 {
   "name": "@chrisalvir1/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.8.4-beta.19",
+  "version": "0.8.4-beta.20",
   "description": "Exports Camera.UI cameras to Apple Home with H.264/HKSV and HEVC/HKSV3 streaming paths.",
   "homepage": "https://github.com/Chrisalvir1/homekit-4k",
   "repository": {
@@ -49,10 +49,10 @@
   ],
   "scripts": {
     "build": "node scripts/build-vendored-hap.mjs && node scripts/build.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.tests.json",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit -p tsconfig.tests.json",
     "lint": "eslint src tests scripts contract.ts cameraui.config.ts",
-    "test": "tsc -p tsconfig.tests.json && node --test .test-dist/tests/*.test.js",
-    "test:coverage": "tsc -p tsconfig.tests.json && node --experimental-test-coverage --test-coverage-include='**/.test-dist/src/**' --test-coverage-exclude='**/generated/**' --test .test-dist/tests/*.test.js",
+    "test": "node node_modules/typescript-native/bin/tsc -p tsconfig.tests.json && node --test .test-dist/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript-native/bin/tsc -p tsconfig.tests.json && node --experimental-test-coverage --test-coverage-include='**/.test-dist/src/**' --test-coverage-exclude='**/generated/**' --test .test-dist/tests/*.test.js",
     "test:media": "npm run build && node scripts/media-lab/test-controlled-transcode.mjs",
     "test:fixture-determinism": "npm run build && node scripts/media-lab/test-fixture-determinism.mjs",
     "verify:phase3-evidence": "node scripts/media-lab/verify-phase3-evidence.mjs",
@@ -72,7 +72,7 @@
     "des.js": "1.1.0",
     "fflate": "0.8.4",
     "json5": "2.2.3",
-    "mqtt": "5.17.0",
+    "mqtt": "5.18.0",
     "qrcode": "1.5.4",
     "werift": "0.29.4"
   },
@@ -82,7 +82,8 @@
     "@types/qrcode": "1.5.6",
     "eslint": "10.17.0",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0"
+    "typescript-eslint": "8.76.0",
+    "typescript-native": "npm:typescript@7.1.2"
   },
   "homekit4k": {
     "releaseChannel": "beta"
