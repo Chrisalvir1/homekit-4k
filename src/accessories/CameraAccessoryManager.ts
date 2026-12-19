@@ -1717,10 +1717,10 @@ export class CameraAccessoryManager {
           const movingOrStart = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
           const cue = freshVisualCue(event, stale.staleAt, stale.lastSeen);
           stale.lastSeen = cue.lastSeen;
-          // Explicit starts and new occurrences can be the only notification of a brief event.
-          const immediate = type === 'segment-start' || type === 'start' || !!cue.reason;
-          const cooldownMs = immediate ? 0 : movingOrStart ? 1_500 : 30_000;
-          if ((!immediate && !movingOrStart && !signatureChanged) || Date.now() - stale.staleAt < cooldownMs) {
+          // Genuine starts pass immediately; update-only fresh cues wait 5s so Apple TV can release HDS slots.
+          const immediate = type === 'segment-start' || type === 'start';
+          const cooldownMs = immediate ? 0 : cue.reason ? 5_000 : movingOrStart ? 1_500 : 30_000;
+          if ((!immediate && !cue.reason && !movingOrStart && !signatureChanged) || Date.now() - stale.staleAt < cooldownMs) {
             if (!stale.reported) {
               stale.reported = true;
               this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,

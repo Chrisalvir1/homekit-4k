@@ -508,14 +508,17 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     update(release - 45_000, Date.now());
     assert.equal(updatedValue, false, 'Extending a continuous occurrence must not reopen motion');
     update(Date.now(), Date.now());
-    assert.equal(updatedValue, true, 'A new occurrence within 1.5 seconds must survive the stale guard');
+    assert.equal(updatedValue, false, 'Update-only fresh cues wait 5s so Apple TV can close HDS slots');
+    context.mock.timers.tick(4_500);
+    update(Date.now(), Date.now());
+    assert.equal(updatedValue, true, 'A new occurrence after the 5s cooldown must reopen motion');
     context.mock.timers.tick(45_000);
     update(release + 500, release + 500);
     assert.equal(updatedValue, false, 'Old SDK messages cannot replay an accepted burst');
-    context.mock.timers.tick(500);
+    context.mock.timers.tick(5_000);
     events.emit({ type: 'segment-update', event: { ...persistent, segments: [{
       firstSeen: Date.now(), detections: [{ label: 'car', moving: false }] }] } });
-    assert.equal(updatedValue, true, 'New segment can arrive without a segment-start message');
+    assert.equal(updatedValue, true, 'New segment can arrive without a segment-start message after 5s');
     events.emit({ type: 'end', event: persistent });
     context.mock.timers.tick(1_000);
     assert.equal(updatedValue, false);
