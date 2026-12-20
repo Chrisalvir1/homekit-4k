@@ -7,7 +7,7 @@ settings:
 overrides:
   minimatch: 11.0.10
   cross-spawn: 7.1.1
-  ws: 8.23.0
+  ws: 8.23.4
 
 packageExtensionsChecksum: sha256-Rk6sG3/lPtGc2JU0WWCkv+dBjqyLJ05rGjtbkhHlkb0=
 
@@ -37,8 +37,8 @@ importers:
         specifier: 2.2.3
         version: 2.2.3
       mqtt:
-        specifier: 5.17.0
-        version: 5.17.0
+        specifier: 5.18.0
+        version: 5.18.0
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
@@ -785,8 +785,8 @@ packages:
   mqtt-packet@9.0.2:
     resolution: {integrity: sha512-MvIY0B8/qjq7bKxdN1eD+nrljoeaai+qjLJgfRn3TiMuz0pamsIWY2bFODPZMSNmabsLANXsLl4EMoWvlaTZWA==}
 
-  mqtt@5.17.0:
-    resolution: {integrity: sha512-ZW1PXUkJ6EwnLHy68r6r9eHpmaSB1HEE1vA+w3PgKrto2xV/iB1eNAoaTxpgopovYlAnokkvO3b9S5NgCLGb+Q==}
+  mqtt@5.18.0:
+    resolution: {integrity: sha512-Q5Xmjmc2JxsWXGZj0xJH1n/YgR5HMO0gfysrMrUQfJIQaZ4oJG3jtoa37h1jG4SbT5HZrVakOHrHTk2i2Q6ctQ==}
     engines: {node: '>=16.0.0'}
     hasBin: true
 
@@ -1049,8 +1049,8 @@ packages:
     resolution: {integrity: sha512-r6lPcBGxZXlIcymEu7InxDMhdW0KDxpLgoFLcguasxCaJ/SOIZwINatK9KY/tf+ZrlywOKU0UDj3ATXUBfxJXA==}
     engines: {node: '>=8'}
 
-  ws@8.23.0:
-    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -1567,7 +1567,7 @@ snapshots:
       '@socket.io/component-emitter': 3.1.2
       debug: 4.4.3
       engine.io-parser: 5.2.3
-      ws: 8.23.0
+      ws: 8.23.4
       xmlhttprequest-ssl: 2.1.2
     transitivePeerDependencies:
       - bufferutil
@@ -1819,7 +1819,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  mqtt@5.17.0:
+  mqtt@5.18.0:
     dependencies:
       '@types/readable-stream': 4.0.25
       '@types/ws': 8.18.2
@@ -1835,7 +1835,7 @@ snapshots:
       socks: 2.8.10
       split2: 4.2.0
       worker-timers: 8.0.34
-      ws: 8.23.0
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -2096,7 +2096,7 @@ snapshots:
       string-width: 4.2.3
       strip-ansi: 6.0.1
 
-  ws@8.23.0: {}
+  ws@8.23.4: {}
 
   xml2js@0.6.2:
     dependencies:

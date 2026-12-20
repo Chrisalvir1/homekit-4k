@@ -1,7 +1,7 @@
 {
   "name": "@chrisalvir1/camera-ui-homekit-4k",
   "displayName": "HOMEKIT 4K — by Chrisalvir",
-  "version": "0.8.4-beta.23",
+  "version": "0.8.4-beta.24",
   "description": "Exports Camera.UI cameras to Apple Home with H.264/HKSV and HEVC/HKSV3 streaming paths.",
   "homepage": "https://github.com/Chrisalvir1/homekit-4k",
   "repository": {
@@ -72,7 +72,7 @@
     "des.js": "1.1.0",
     "fflate": "0.8.4",
     "json5": "2.2.3",
-    "mqtt": "5.17.0",
+    "mqtt": "5.18.0",
     "qrcode": "1.5.4",
     "werift": "0.29.4"
   },
