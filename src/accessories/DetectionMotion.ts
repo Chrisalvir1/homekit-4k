@@ -105,16 +105,18 @@ export function hasMovingDetection(event: DetectionMotionEvent): boolean {
   return Boolean(event.segments?.some(segment => segment.detections?.some(detection => detection.moving === true)));
 }
 
-/** Compact signature of segment index and per-label counts so newly born objects wake stale events. */
+/** Compact signature of segment index, per-label counts, and attribute count so newly classified objects wake stale events. */
 export function detectionSegmentSignature(event: DetectionMotionEvent): string {
   const counts = new Map<string, number>();
+  let attrCount = 0;
   for (const segment of event.segments ?? []) {
     for (const det of segment.detections ?? []) {
       const label = det.label?.toLowerCase();
       if (!label) continue;
       counts.set(label, Math.max(counts.get(label) ?? 0, det.maxCount ?? 1));
     }
+    attrCount += segment.attributes?.length ?? 0;
   }
   const summary = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `${k}:${v}`).join(',');
-  return `${event.segmentIndex ?? ''}|${summary}`;
+  return attrCount > 0 ? `${event.segmentIndex ?? ''}|${summary}|attr:${attrCount}` : `${event.segmentIndex ?? ''}|${summary}`;
 }

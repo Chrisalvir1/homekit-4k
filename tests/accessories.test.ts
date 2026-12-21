@@ -519,6 +519,35 @@ test('Camera detection events for person, vehicle, and visual triggers update Ho
     events.emit({ type: 'segment-update', event: { ...persistent, segments: [{
       firstSeen: Date.now(), detections: [{ label: 'car', moving: false }] }] } });
     assert.equal(updatedValue, true, 'New segment can arrive without a segment-start message after 5s');
+    // Static continuous segment (e.g. parked car): new classified attribute wakes motion after 30s cooldown.
+    const staticSegStart = Date.now();
+    const parked = {
+      id: 'parked',
+      segmentIndex: 3,
+      segments: [{
+        firstSeen: staticSegStart,
+        detections: [{ label: 'vehicle', maxCount: 6, moving: false }],
+        attributes: [{ type: 'clip', label: 'vehicle' }],
+      }],
+    };
+    events.emit({ type: 'segment-start', event: parked });
+    context.mock.timers.tick(45_000);
+    assert.equal(updatedValue, false);
+    const parkedWithNewAttr = {
+      ...parked,
+      segments: [{
+        firstSeen: staticSegStart,
+        detections: [{ label: 'vehicle', maxCount: 6, moving: false }],
+        attributes: [{ type: 'clip', label: 'vehicle' }, { type: 'clip', label: 'person' }],
+      }],
+    };
+    context.mock.timers.tick(5_000);
+    events.emit({ type: 'segment-update', event: parkedWithNewAttr });
+    assert.equal(updatedValue, false, 'Attribute-only signature change must respect 30s stale cooldown');
+    context.mock.timers.tick(25_000);
+    events.emit({ type: 'segment-update', event: parkedWithNewAttr });
+    assert.equal(updatedValue, true, 'New attribute on a continuous static segment must rearm after 30s');
+    events.emit({ type: 'end', event: parked });
     events.emit({ type: 'end', event: persistent });
     context.mock.timers.tick(1_000);
     assert.equal(updatedValue, false);

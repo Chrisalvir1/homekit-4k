@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.4-beta.25] — Reactivación de segmentos estáticos continuos
+
+- Incluye el conteo de atributos del segmento (`attr:<n>`) en `detectionSegmentSignature` para que nuevos objetos clasificados (`clip`, personas, vehículos, placas) dentro de un segmento estático continuo (por ejemplo, una cámara apuntando a un vehículo estacionado con vista a la calle) vuelvan a activar `MotionDetected` en HomeKit respetando el enfriamiento de 30 segundos.
+- Añade pruebas unitarias y de integración en `detection-motion.test.ts` y `accessories.test.ts` para validar que la firma permanece estable sin cambios y se reactiva tras los 30 segundos al crecer los atributos del segmento.
+
+## [0.8.4-beta.24] — Actualización de `mqtt` y `ws`
+
+- Actualiza `mqtt` a `5.18.0` y `ws` a `8.23.4`.
+
+## [0.8.4-beta.23] — Actualización de SDK, CLI y linter
+
+- Actualiza `@camera.ui/sdk` a `1.5.6`, `@camera.ui/cli` a `0.2.9` y `typescript-eslint` a `8.76.0` (manteniendo `typescript` en `6.0.3` y `@homebridge/hap-nodejs` en `2.3.1-homekit4k.1`).
+
+## [0.8.4-beta.22] — Enfriamiento en reactivaciones por actualización
+
+- Añade un enfriamiento de 5 segundos para reactivaciones basadas únicamente en actualizaciones sobre eventos liberados, manteniendo respuesta inmediata en `start` y `segment-start`.
+
 ## [0.8.4-beta.19] — Recuperación de grabaciones
 
 - Conserva la solicitud HDS mientras se recupera el productor y vuelve a abrir flujos HEVC o H.264 que dejaron de entregar fragmentos.
