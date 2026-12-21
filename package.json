@@ -74,7 +74,7 @@
     "json5": "2.2.3",
     "mqtt": "5.17.0",
     "qrcode": "1.5.4",
-    "werift": "0.29.3"
+    "werift": "0.29.4"
   },
   "devDependencies": {
     "@camera.ui/cli": "0.2.6",
