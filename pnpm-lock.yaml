@@ -43,8 +43,8 @@ importers:
         version: 0.29.3
     devDependencies:
       '@camera.ui/cli':
-        specifier: 0.2.6
-        version: 0.2.6(typescript@6.0.3)
+        specifier: 0.2.8
+        version: 0.2.8(typescript@6.0.3)
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
@@ -73,12 +73,15 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@camera.ui/cli@0.2.6':
-    resolution: {integrity: sha512-ZIuINIcJLrKXkz9tL1m7/EfEZajm+v5bv6PZteUaM4ryGZ/8CtMLUNqi73nBaIF49EzCc/RXzNih+Sy9FwvsMQ==}
+  '@camera.ui/cli@0.2.8':
+    resolution: {integrity: sha512-jhu7h9FVeUkPhZMlGJ/DHFt0NgRTtDxGqMJ5rFRBTT58PxjDuBejhW4r1uXgL+EZwr8t/F4fU8PrVdPqreI+bQ==}
     hasBin: true
 
   '@camera.ui/sdk@1.5.4':
     resolution: {integrity: sha512-0zNKTH6skECqAc+ve2Dkt7qQIrtnIjCsSorJlruAHRjfgD7BDrsBQl62hODkNMXh1D6GKdR3KhPvGZHmS82CoQ==}
+
+  '@camera.ui/sdk@1.5.5':
+    resolution: {integrity: sha512-oYQgklWfRgAyJMRxzkcbTp7VaHbrTKdaueoXvvBBtI03kOyev2RnokMydk5QPFnOoUj2Bmhp9n980nUcr4EB9w==}
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
@@ -1110,9 +1113,9 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@camera.ui/cli@0.2.6(typescript@6.0.3)':
+  '@camera.ui/cli@0.2.8(typescript@6.0.3)':
     dependencies:
-      '@camera.ui/sdk': 1.5.4
+      '@camera.ui/sdk': 1.5.5
       '@clack/prompts': 1.9.0
       adm-zip: 0.6.1
       commander: 15.1.0
@@ -1130,6 +1133,8 @@ snapshots:
       - utf-8-validate
 
   '@camera.ui/sdk@1.5.4': {}
+
+  '@camera.ui/sdk@1.5.5': {}
 
   '@clack/core@1.6.0':
     dependencies:
