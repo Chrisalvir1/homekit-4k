@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.8.4-beta.26] — Margen de cierre HDS de 30 segundos
+
+- Amplía `closingTimeout` en el runtime HAP vendored (`RecordingManagement.ts`) de 12 a 30 segundos antes de enviar `HDSProtocolSpecificErrorReason.CANCELLED (3)`. Esto evita que se cancelen grabaciones H.264/HEVC finalizadas (como Tapo C402, Ring y otras cámaras con fragmentos grandes) mientras Apple TV termina de drenar y confirmar (`ack`) el flujo.
+
 ## [0.8.4-beta.25] — Reactivación de segmentos estáticos continuos
 
 - Incluye el conteo de atributos del segmento (`attr:<n>`) en `detectionSegmentSignature` para que nuevos objetos clasificados (`clip`, personas, vehículos, placas) dentro de un segmento estático continuo (por ejemplo, una cámara apuntando a un vehículo estacionado con vista a la calle) vuelvan a activar `MotionDetected` en HomeKit respetando el enfriamiento de 30 segundos.

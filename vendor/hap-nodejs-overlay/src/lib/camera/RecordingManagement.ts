@@ -1294,7 +1294,7 @@ class CameraRecordingStream extends EventEmitter implements DataStreamProtocolHa
 
       debug('[HDS %s] Recording stream %d took longer than expected to fully close. Force closing now!', this.connection.remoteAddress, this.streamId)
       this.close(HDSProtocolSpecificErrorReason.CANCELLED)
-    }, 12000)
+    }, 30000)
     this.closingTimeout.unref()
   }
 }
