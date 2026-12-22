@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.4] — Estabilidad HKSV, reactivación de segmentos estáticos, PTZ y actualización de dependencias
+
+Consolidación estable de `v0.8.4-beta.1` a `v0.8.4-beta.26`, validada en producción real con 16 accesorios emparejados (HEVC HKSV3+CMAF y H.264 clásico):
+
+- **Margen de cierre HDS de 30 segundos (`beta.26`):** amplía `closingTimeout` en el runtime HAP vendored (`RecordingManagement.ts`) de 12 a 30 segundos antes de enviar `HDSProtocolSpecificErrorReason.CANCELLED (3)`, eliminando cancelaciones prematuras en cámaras con fragmentos pesados.
+- **Reactivación de segmentos estáticos continuos (`beta.25`):** incluye el conteo de atributos del segmento (`attr:<n>`) en `detectionSegmentSignature` para que nuevos objetos clasificados dentro de un segmento continuo estático vuelvan a activar `MotionDetected` respetando el enfriamiento de 30 segundos.
+- **Enfriamiento equilibrado en eventos persistentes (`beta.22`):** añade enfriamiento de 5 segundos en reactivaciones basadas únicamente en actualizaciones sobre eventos liberados, manteniendo respuesta inmediata en `start` y `segment-start`.
+- **Recuperación de grabaciones y detección (`beta.11`–`beta.19`):** conserva la solicitud HDS mientras se recupera el productor, reactiva el movimiento ante nuevas ocurrencias en eventos persistentes y amplía el margen de recuperación de Ring H.264 a 25 segundos.
+- **PTZ y diagnóstico (`beta.12`–`beta.15`):** controles Switch PTZ funcionales cuando Camera.UI expone sensores compatibles, diagnóstico `PTZ_DISCOVERY` por cámara y calibración por extremos medidos.
+- **Dependencias actualizadas (`beta.23`–`beta.24`):** `@camera.ui/sdk@1.5.6`, `@camera.ui/cli@0.2.9`, `mqtt@5.18.0`, `ws@8.23.4`, `typescript-eslint@8.76.0` (manteniendo `typescript@6.0.3` y `@homebridge/hap-nodejs@2.3.1-homekit4k.1`).
+
 ## [0.8.4-beta.26] — Margen de cierre HDS de 30 segundos
 
 - Amplía `closingTimeout` en el runtime HAP vendored (`RecordingManagement.ts`) de 12 a 30 segundos antes de enviar `HDSProtocolSpecificErrorReason.CANCELLED (3)`. Esto evita que se cancelen grabaciones H.264/HEVC finalizadas (como Tapo C402, Ring y otras cámaras con fragmentos grandes) mientras Apple TV termina de drenar y confirmar (`ack`) el flujo.

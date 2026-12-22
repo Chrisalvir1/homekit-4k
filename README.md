@@ -3,7 +3,7 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.4-beta.13** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.4** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **HOMEKIT 4K** exporta las cámaras configuradas en **Camera.UI** hacia **Apple Home (HomeKit)** como accesorios IP independientes, conservando el códec nativo de cada cámara (**H.264** clásico mediante HDS o **HEVC/H.265** 2K/4K mediante **HKSV3 + CMAF** preparado para **tvOS 27.3 / iOS 26.x+**).
@@ -17,6 +17,19 @@ En los ajustes de cada cámara, **Diagnóstico PTZ** muestra lo que comunica el 
 La opción **Native Apple Home PTZ (Experimental)** está apagada por defecto. Añade CameraControl al accesorio existente cuando el proveedor PTZ admite posición absoluta y existe una calibración verificada. Empieza por la inclinación vertical. La interfaz de Apple Casa y el movimiento desde ella siguen pendientes de validación física.
 
 Consulta [requisitos, calibración y prueba reversible](docs/NATIVE_PTZ_RESEARCH.md). Conserva el emparejamiento actual. El servicio experimental no cambia los filtros de grabación ni controla la privacidad.
+
+## Novedades clave de v0.8.4 (estable)
+
+- **Estabilidad de grabación HDS y CMAF:**
+  - Margen de cierre HDS (`closingTimeout`) ampliado de 12 a **30 segundos** en el runtime HAP vendored (`2.3.1-homekit4k.1`) para evitar cancelaciones prematuras (`CANCELLED / reason 3`) en grabaciones H.264/HEVC pesadas mientras Apple TV drena y confirma (`ack`).
+  - Recuperación automática de flujos H.264/HEVC y preservación de la solicitud HDS mientras el productor se restablece.
+- **Detección continua y segmentos estáticos:**
+  - Reactivación inteligente de `MotionDetected` ante nuevos atributos clasificados (`attr:<n>`) en segmentos estáticos continuos (p. ej. vehículos estacionados con vista a la calle) respetando un enfriamiento de **30 segundos**.
+  - Enfriamiento de **5 segundos** en reactivaciones basadas únicamente en actualizaciones sobre eventos liberados, manteniendo respuesta inmediata en `start` y `segment-start`.
+- **Controles PTZ funcionales y diagnóstico:**
+  - Publicación y reactividad de controles Switch PTZ cuando Camera.UI expone sensores compatibles, más diagnóstico `PTZ_DISCOVERY` por cámara.
+- **Dependencias actualizadas:**
+  - `@camera.ui/sdk@1.5.6`, `@camera.ui/cli@0.2.9`, `mqtt@5.18.0`, `ws@8.23.4`, `typescript-eslint@8.76.0` (manteniendo `typescript@6.0.3` y `@homebridge/hap-nodejs@2.3.1-homekit4k.1`).
 
 ## Novedades clave de v0.8.3 (preparado para tvOS 27.3)
 
