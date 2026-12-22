@@ -85,7 +85,7 @@
     "typescript-eslint": "8.76.0"
   },
   "homekit4k": {
-    "releaseChannel": "beta"
+    "releaseChannel": "stable"
   },
   "packageManager": "pnpm@11.28.9",
   "keywords": [
