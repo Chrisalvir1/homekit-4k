@@ -1358,6 +1358,7 @@ export class CameraAccessoryManager {
         (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
           cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
       if (cmafEnabled) {
+        let directRetryAt = 0;
         cmafDelegate = new HevcOpusCmafDelegate(
           high.source,
           (stage, error) => this.diagnostics.logger.log({
@@ -1366,8 +1367,14 @@ export class CameraAccessoryManager {
           }),
           audio => new AudioOnlyFmp4Session(
             this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
-            'hevc', audio, undefined, gardenAudio ? undefined : directCameraRtspUrl, 'opus',
-            (stage, details) => cmafDiagnostic(`ffmpeg-${stage}`, details),
+            'hevc', audio, undefined, gardenAudio || Date.now() < directRetryAt ? undefined : directCameraRtspUrl, 'opus',
+            (stage, details) => {
+              if (stage === 'direct-rtsp-fallback') {
+                directRetryAt = Date.now() + 120_000;
+                cmafDiagnostic('direct-route-paused', { retryMs: 120_000 });
+              }
+              cmafDiagnostic(`ffmpeg-${stage}`, details);
+            },
             secureProfile!.audioInputCodec,
             this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
             audioFilter,

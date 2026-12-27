@@ -47,7 +47,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
     private readonly configuration: CameraRecordingConfiguration, private readonly binaryPath?: string,
     private readonly inputOverride?: string, private readonly report: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined,
     private readonly videoPlan?: H264VideoPlan,
-    private readonly resolutionRecovery?: { normalize: boolean }, private readonly ring = false) {
+    private readonly resolutionRecovery?: { normalize: boolean; retryWithoutGop?: boolean }, private readonly ring = false) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; }); void this.initSegment.catch(() => undefined);
   }
   async startStream(options: Fmp4SessionOptions): Promise<void> {
@@ -57,7 +57,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const bitrate = this.configuration.audioCodec.bitrate;
       if (!Number.isFinite(bitrate) || bitrate <= 0 || bitrate > 512) throw new Error('Invalid negotiated HKSV audio bitrate');
       const runtime = await inspectH264AudioRuntime(this.binaryPath);
-      const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: true });
+      const input = this.inputOverride ?? this.source.generateRTSPUrl({ video: true, audio: this.audioEnabled, backchannel: false, gop: !this.resolutionRecovery?.retryWithoutGop });
       if (this.stopping) throw new Error('H264 recording startup cancelled');
       const fragmentUs = options.fragDuration ?? 4_000_000;
       if (!Number.isFinite(fragmentUs) || fragmentUs <= 0 || fragmentUs > 10_000_000) throw new Error('Invalid HKSV fragment duration');
@@ -83,6 +83,10 @@ export class H264RecordingSession implements RecordingFmp4Session {
         const idleMs = now - lastByteAt;
         const limit = recordingStallLimitMs(this.ring, this.hasMedia, fragmentUs / 1000, now - startedAt);
         if (gapMs <= 30_000 && idleMs <= limit) return;
+        if (!this.hasMedia && !this.inputOverride && !this.ring && this.resolutionRecovery) {
+          this.resolutionRecovery.retryWithoutGop = !this.resolutionRecovery.retryWithoutGop;
+          this.report('h264-retry-route', { gop: !this.resolutionRecovery.retryWithoutGop });
+        }
         this.report('h264-producer-stall', { gapMs, idleMs, limitMs: limit, uptimeMs: now - startedAt, ring: this.ring, established: this.hasMedia });
         this.fail(new Error(`H264 HKSV produced no media for ${Math.floor(gapMs / 1000)} seconds`));
       }, 1000);

@@ -218,3 +218,32 @@ Producción en solo lectura. Desde las 12:01:16 hasta las 12:44:29 las 14 cámar
 ### Validación en Casa tras instalar
 
 Comprobar dos clips anteriores, uno por códec, y las identidades HAP sin desvincular accesorios. Observar al menos tres renovaciones por Ring durante 40 minutos con actividad conocida. Comparar aperturas, errores, duración de cortes y fragmentos posteriores. Verificar presencia real con hora anotada en Nooie, Recámara, C120 y Cochera. Registrar por separado decisiones de la central, subidas CMAF y reproducción en Casa.
+
+## Auditoría del 27/12/2026 y candidata local 0.8.5-beta.3
+
+Mac mini en beta.2. Los dos logs generales disponibles cubrieron 15:24:22–16:05:21 CR. Se excluye Ring Bodega sin alimentación. Los fragmentos se suman al cierre de HDS y pueden cruzar el inicio de la ventana. Los cambios de movimiento incluyen activación y desactivación. La reproducción en Casa se verifica aparte.
+
+| Cámara | ID | Cambios de movimiento | Aperturas HDS | Fragmentos | Subidas CMAF |
+|---|---|---:|---:|---:|---:|
+| Wyze OG | 053bf033 |67|68|187|—|
+| Gym |25237d2a|18|9|96|7|
+| Wyze Patio |3d63e96f|4|2|10|—|
+| EZVIZ Patio |4661fae4|120|64|318|—|
+| Ring Lavandería |5019a1a4|19|11|200|—|
+| Recámara |5715a9d4|0|0|0|0|
+| Tapo C402 |5b61c0dc|31|20|193|—|
+| Sala |af880e8a|15|8|124|7|
+| Oficina |c0abed4c|12|7|91|3|
+| EZVIZ Visita |c39aa73d|6|4|17|—|
+| Jardín |c47abc56|46|22|197|12|
+| Tapo C120 |ec110a11|4|2|25|—|
+| Nooie |ee06ecea|4|3|30|0|
+| Ring Cocina |f9922b88|42|26|471|—|
+| Cochera |ffd37848|0|0|0|0|
+
+### Evidencia y límites
+
+- Las lecturas RTSP de Camera.UI fallaron 237 veces en Recámara, 117 en Cochera, 108 en Visita y 42 en Oficina. En ocho pings por cámara hubo picos de 1123 ms en Cochera y 1001 ms en Recámara, frente a 10 ms en Gym. Sin pérdida en la muestra. No se aisló la causa física.
+- En pruebas secuenciales por fuente, Recámara y Oficina entregaron 30 paquetes con GOP y cero sin GOP. Comparar durante más de un GOP para descartar caché congelada. Visita falló por dimensiones ausentes en ambas rutas. Cochera y Wyze OG no completaron ninguna muestra de 30 paquetes. En Wyze OG hubo 34 cierres HDS sin fragmentos y 21 fallos H.264. Su ID previo era a8a4190d. Preservar ambos registros.
+- Ring presentó cuatro bloqueos por cámara cada 12 min, con 12,2–12,9 s de inactividad antes del reinicio. Persisten las interrupciones de origen. Nooie registró 30 mensajes de actividad 2. No forzar la subida.
+- Tras instalar la candidata, comparar durante 45 minutos los fallos por fuente, la primera entrega después de cada corte, los cierres vacíos y la reproducción de clips nuevos y previos. Comprobar direct-route-paused y h264-retry-route. Sin eventos reales no se puede atribuir silencio a una avería de detección.

@@ -46,8 +46,8 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   handleBufferActivity(request: BufferActivityCommandRequest): void {
     if (Number(request.activity) !== 2) return;
     this.diagnostic('cmaf-hub-skip', {
-      producerReady: Boolean(this.session && this.init && !this.failure),
-      fragmentAgeMs: this.lastFragmentAt && this.session ? Date.now() - this.lastFragmentAt : -1,
+      producerReady: Boolean(this.session && this.init && this.buffered.length && !this.failure),
+      fragmentAgeMs: this.buffered.length && this.session ? Date.now() - this.lastFragmentAt : -1,
       buffered: this.buffered.length,
     });
   }
@@ -105,10 +105,11 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       this.buffered.length = 0;
       this.init = init;
       this.lastFragmentAt = Date.now();
+      let awaitingMedia = true;
       this.clearWatchdog();
       this.watchdogTimer = setInterval(() => {
-        if (this.session !== session || !this.active || Date.now() - this.lastFragmentAt < FRAGMENT_WATCHDOG_TIMEOUT_MS) return;
-        const timeoutErr = new Error(`CMAF recording producer delivered no fragments for ${FRAGMENT_WATCHDOG_TIMEOUT_MS / 1000} seconds`);
+        if (this.session !== session || !this.active || Date.now() - this.lastFragmentAt < (awaitingMedia ? 20_000 : FRAGMENT_WATCHDOG_TIMEOUT_MS)) return;
+        const timeoutErr = new Error(awaitingMedia ? 'CMAF init received without media for 20 seconds' : `CMAF recording producer delivered no fragments for ${FRAGMENT_WATCHDOG_TIMEOUT_MS / 1000} seconds`);
         this.report('cmaf-fragment-timeout', timeoutErr);
         for (const consumer of this.consumers) { consumer.error = timeoutErr; consumer.wake?.(); }
         this.resetStuckSession('fragment-watchdog', session);
@@ -177,6 +178,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
             }
             lastEndMs = end;
             const now = Date.now();
+            awaitingMedia = false;
             this.lastFragmentAt = now;
             this.recoveryAttempts = 0;
             const fragment: Fragment = { data, start, end, receivedAt: now, duration, decodeTime: samples.decodeTime, firstNalTypes };

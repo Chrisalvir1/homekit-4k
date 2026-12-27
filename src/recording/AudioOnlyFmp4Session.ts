@@ -96,7 +96,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
         : ['-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '64k']), '-ar', '48000', '-ac', '1',
         ...(silentAudioFallback ? [] : ['-af', this.audioFilter ?? 'highpass=f=150:poles=2,lowpass=f=3500:poles=2,afftdn=nf=-40,volume=2.0,aresample=48000:first_pts=0:async=1'])] : ['-an']),
       '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-flush_packets', '1',
-      ...(silentAudioFallback ? [] : ['-min_frag_duration', String(Math.min(2_000_000, options.fragDuration ?? 2_000_000))]),
+      ...(silentAudioFallback ? ['-shortest'] : ['-min_frag_duration', String(Math.min(2_000_000, options.fragDuration ?? 2_000_000))]),
       '-f', 'mp4', 'pipe:1'];
     this.stderr = ''; this.pending = Buffer.alloc(0); this.init = []; this.moof = undefined; this.firstFragmentLogged = false;
     const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
@@ -110,12 +110,12 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       child.kill('SIGTERM');
     };
     const canDirectFallback = Boolean(effectiveInputOverride) && !this.directInputFallbackUsed;
-    const triggerDirectFallback = () => {
+    const triggerDirectFallback = (reason = 'input-closed') => {
       if (this.stopping || this.initResolved || this.child !== child || !canDirectFallback) return false;
       if (this.fallbackTimer) { clearTimeout(this.fallbackTimer); this.fallbackTimer = undefined; }
       this.directInputFallbackUsed = true;
       this.diagnostic?.('direct-rtsp-fallback', {
-        reason: 'input-closed', route: 'go2rtc', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
+        reason, route: 'go2rtc', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
       retireChild();
       void this.spawnFfmpeg(binary, options, silentAudioFallback, requestedAudioCodec)
         .catch(err => this.fail(err instanceof Error ? err : new Error(String(err))));
@@ -138,7 +138,9 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       // Fallback silencioso: 8s en Opus/CMAF (para entrar dentro del deadline de 25s del upload)
       // y 15s en HDS/AAC para dejar margen amplio antes del Init segment timeout de 45s.
       const fallbackMs = this.audioCodec === 'opus' ? 8_000 : 15_000;
-      this.fallbackTimer = setTimeout(() => { triggerFallback('audio-timeout'); }, fallbackMs);
+      this.fallbackTimer = setTimeout(() => {
+        if (!triggerDirectFallback('direct-timeout')) triggerFallback('audio-timeout');
+      }, fallbackMs);
       this.fallbackTimer.unref();
     }
     child.stderr?.on('data', (data: Buffer) => { if (this.child === child) this.stderr = (this.stderr + data.toString()).slice(-4096); });

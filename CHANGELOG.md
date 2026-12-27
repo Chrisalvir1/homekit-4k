@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.5-beta.3] — Candidata local de recuperación de grabaciones
+
+- Si falla la apertura RTSP directa, CMAF usa Camera.UI y evita repetir la ruta directa durante dos minutos por accesorio. El audio silencioso termina al finalizar el vídeo.
+- CMAF espera 20 s por el primer fragmento tras la cabecera y conserva 35 s entre fragmentos posteriores. El diagnóstico de descarte exige medios en el búfer para indicar disponibilidad.
+- Tras un bloqueo inicial de H.264 gestionado por Camera.UI, el siguiente intento alterna el uso del GOP almacenado. Se excluyen Ring y las rutas directas.
+
 ## [0.8.5-beta.2] — Recuperación de grabación y audio de retorno
 
 - Talk conserva el códec, payload y frecuencia al reabrir el canal tras inactividad. H.264 distingue paquetes recibidos de paquetes procesados y registra el primer error de envío.
