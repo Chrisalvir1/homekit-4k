@@ -814,10 +814,10 @@ export class CameraUiTalkbackSession {
       this.aacTranscoder = undefined;
       const rtsp = this.rtspClient;
       this.rtspClient = undefined;
-      this.pendingLazyVimtag ??= { payloadType: 111, sampleRate: 24, codec: 'OPUS' };
+      const release = this.releaseSpeaker;
+      this.releaseSpeaker = undefined;
       void Promise.allSettled([transcoder?.close(), rtsp.stop()]).finally(() => {
-        this.releaseSpeaker?.();
-        this.releaseSpeaker = undefined;
+        release?.();
       });
     }, 15_000);
     this.lazyIdleTimer.unref?.();
@@ -837,7 +837,7 @@ export class CameraUiTalkbackSession {
               this.lazyQueue.length = 0;
               return false;
             }
-            this.pendingLazyVimtag = undefined;
+            // Retain the negotiated codec, payload and clock for the next idle reopen.
             const queued = this.lazyQueue.splice(0);
             for (const item of queued) this.sendAudio(item);
             return true;

@@ -12,7 +12,7 @@ import { resolveH264VideoPlan } from './VideoProcessing.ts';
 
 type Stats = { timestamp: number; at: number; packets: number; octets: number };
 type Track = { socket: Socket; port: number; ssrc: number; crypto: SrtpContext; stats?: Stats; timeline: H264RtpContinuity; received: number };
-type Session = { address: string; videoPort: number; audioPort: number; audioPt: number; video: Track; audio: Track;
+type Session = { talkRtp?: number; talkErrors?: number; address: string; videoPort: number; audioPort: number; audioPt: number; video: Track; audio: Track;
   media?: H264LiveSession; talkback?: CameraUiTalkbackSession; audioSrtp?: { key: Buffer; salt: Buffer }; rtcp?: ReturnType<typeof setInterval>; cancelled: boolean;
   generation: number };
 export type H264LiveFactory = (input: string, profile: H264LiveProfile, video: (packet: Buffer) => void,
@@ -229,14 +229,16 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
             const pt = ptByte & 127;
             const isRtp = (data[0]! >> 6) === 2 && (pt === current.audioPt || pt > 90 || pt === 0);
             if (isRtp) {
+              current.talkRtp = (current.talkRtp ?? 0) + 1;
               try {
                 if (current.talkback) {
                   current.talkback.sendAudio(data);
                 } else if (!this.selected.talkbackRtspUrl) {
                   current.media?.sendAudioPacket?.(data);
                 }
-              } catch {
-                // Ignore talkback send errors
+              } catch (error) {
+                current.talkErrors = (current.talkErrors ?? 0) + 1;
+                if (current.talkErrors === 1) this.report('h264-talkback-forward-failed', safeError(error), request.sessionID);
               }
             }
           }
@@ -412,7 +414,7 @@ export class H264CameraStreamDelegate implements CameraStreamingDelegate {
     const session = this.sessions.get(id); if (!session) return;
     this.sessions.delete(id); session.cancelled = true; if (session.rtcp) clearInterval(session.rtcp);
     this.report(`h264-session-stopped: videoPackets=${session.video.stats?.packets ?? 0} audioPackets=${session.audio.stats?.packets ?? 0} videoFeedback=${session.video.received} audioFeedback=${session.audio.received}`, undefined, id);
-    if (session.talkback) this.report(`h264-talkback-summary: ${session.talkback.diagnosticSummary()}`, undefined, id);
+    if (session.talkback || session.talkRtp) this.report(`h264-talkback-summary: received=${session.talkRtp ?? 0} errors=${session.talkErrors ?? 0} ${session.talkback?.diagnosticSummary() ?? 'route=media'}`, undefined, id);
     try {
       await Promise.allSettled([
         session.media?.close(),

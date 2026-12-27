@@ -25,7 +25,11 @@ export function h264RecordingArgs(input: string, audio: boolean, bitrate: number
 }
 /** Allow an established Ring feed time to recover from a P2P interruption.
  * Keep the general 30-second limit for startup and incomplete fragments. */
-export function recordingStallLimitMs(ring: boolean, established: boolean, fragmentMs: number): number {
+export function recordingStallLimitMs(ring: boolean, established: boolean, fragmentMs: number, uptimeMs = 0): number {
+  // Only shorten complete stdout silence around observed Ring source renewals.
+  if (ring && established && uptimeMs >= 680_000 && uptimeMs <= 740_000) {
+    return Math.min(30_000, Math.max(12_000, 3 * fragmentMs));
+  }
   return ring && established ? Math.min(30_000, Math.max(25_000, 4 * fragmentMs)) : 30_000;
 }
 
@@ -77,9 +81,9 @@ export class H264RecordingSession implements RecordingFmp4Session {
         const now = Date.now();
         const gapMs = now - this.lastOutput;
         const idleMs = now - lastByteAt;
-        const limit = recordingStallLimitMs(this.ring, this.hasMedia, fragmentUs / 1000);
+        const limit = recordingStallLimitMs(this.ring, this.hasMedia, fragmentUs / 1000, now - startedAt);
         if (gapMs <= 30_000 && idleMs <= limit) return;
-        this.report('h264-producer-stall', { gapMs, idleMs, uptimeMs: now - startedAt, ring: this.ring, established: this.hasMedia });
+        this.report('h264-producer-stall', { gapMs, idleMs, limitMs: limit, uptimeMs: now - startedAt, ring: this.ring, established: this.hasMedia });
         this.fail(new Error(`H264 HKSV produced no media for ${Math.floor(gapMs / 1000)} seconds`));
       }, 1000);
       this.watchdog.unref();

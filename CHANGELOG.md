@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.5-beta.2] — Recuperación de grabación y audio de retorno
+
+- Talk conserva el códec, payload y frecuencia al reabrir el canal tras inactividad. H.264 distingue paquetes recibidos de paquetes procesados y registra el primer error de envío.
+- Ring acorta la espera ante silencio completo durante la ventana de renovación observada. La reconexión del proveedor sigue pendiente de validación.
+- Grabación HEVC con tiempo límite de lectura RTSP. CMAF separa los fragmentos de productores sucesivos y permite consumir los pendientes al llegar al fin del flujo.
+- El diagnóstico de actividad 2 registra la disponibilidad del productor sin forzar grabaciones ni alterar la decisión de la central.
+
 ## [0.8.5-beta.1] — Expiración por sensor ONVIF, enfriamiento de 5 s desde flanco OFF y restauración CMAF en HAP
 
 - **Expiración individual de 60 s y re-registro limpio por sensor del host (`CameraAccessoryManager.ts`):** los heartbeats repetidos `detected=true` de un sensor ONVIF/host activo ya no reinician su temporizador de 60 s ni limpian su estado expirado, aislando sensores múltiples en la misma cámara y reactivándose solo ante `false → true` real. Si un proveedor retira o reemplaza una instancia de sensor conservando el mismo `id`, se cancelan las suscripciones anteriores y se vincula la nueva instancia reutilizando el servicio HAP existente sin duplicar IIDs.

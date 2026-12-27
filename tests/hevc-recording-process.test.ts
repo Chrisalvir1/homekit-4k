@@ -96,6 +96,7 @@ test('managed HEVC requests a GOP only on silent retry and preserves probing pac
   const session = new AudioOnlyFmp4Session(source, 'hevc', true, binary);
   try {
     await writeFile(binary, `#!/usr/bin/env node
+if (process.argv[process.argv.indexOf('-timeout') + 1] !== '15000000') process.exit(3);
 if (!process.argv.includes('lavfi')) process.exit(1);
 if (process.argv.includes('+nobuffer+discardcorrupt')) process.exit(2);
 process.stdout.write(Buffer.from('000000086d6f6f76', 'hex'));

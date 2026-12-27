@@ -79,11 +79,11 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     });
     const args = ['-hide_banner', '-loglevel', 'error',
       ...(input.startsWith('rtsp:')
-        ? ['-fflags', retryVideo ? '+discardcorrupt' : '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp']
+        ? ['-fflags', retryVideo ? '+discardcorrupt' : '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-timeout', '15000000']
         : []),
       ...(effectiveInputOverride && !effectiveInputOverride.startsWith('rtsp:') ? ['-re'] : []), '-i', input,
       ...(audioUrl
-        ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-i', audioUrl]
+        ? ['-fflags', '+nobuffer+discardcorrupt', '-flags', 'low_delay', '-probesize', '262144', '-analyzeduration', '500000', '-rtsp_transport', 'tcp', '-timeout', '15000000', '-i', audioUrl]
         : []),
       ...(silentAudioFallback && this.audioEnabled ? ['-re', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono'] : []),
       '-map', '0:v:0',

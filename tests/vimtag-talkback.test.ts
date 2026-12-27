@@ -420,3 +420,29 @@ test('VimtagRtdpTalkbackClient completes p2pex + ctrl + istream handshake and st
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test('lazy Talk reopens with the negotiated AAC-ELD payload and clock after idle', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const session = new CameraUiTalkbackSession({} as never, () => undefined, undefined, undefined, undefined,
+    { lazyVimtagTalkback: true, vimtagTalkUrlProvider: async () => ({ publisherUrl: 'test' }) });
+  const calls: unknown[][] = [];
+  const state = session as unknown as {
+    openVimtagTalkback: (provider: unknown, ...params: unknown[]) => Promise<boolean>;
+    rtspClient: { stop(): Promise<void>; sendRtpPacket(): boolean };
+    lazyStarting?: Promise<boolean>;
+  };
+  state.openVimtagTalkback = async (_, ...params) => {
+    calls.push(params);
+    state.rtspClient = { async stop() {}, sendRtpPacket: () => true };
+    return true;
+  };
+  try {
+    await session.start(109, 16, 'AAC_ELD');
+    session.sendAudio(Buffer.alloc(16));
+    await state.lazyStarting;
+    context.mock.timers.tick(15001);
+    session.sendAudio(Buffer.alloc(16));
+    await state.lazyStarting;
+    assert.deepEqual(calls, [[109, 16, 'AAC_ELD'], [109, 16, 'AAC_ELD']]);
+  } finally { await session.close(); }
+});

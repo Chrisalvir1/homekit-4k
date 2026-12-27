@@ -283,11 +283,12 @@ test('H264 talkback decrypts AAC-ELD SRTP, transcodes to libopus for Camera.UI b
     start: async () => undefined,
     close: async () => undefined,
   });
+  const reports: string[] = [];
   const delegate = new H264CameraStreamDelegate(
     {} as CameraUiAdapter,
     'tapo-cam',
     { source, inspection, talkbackAvailable: true },
-    () => undefined,
+    stage => reports.push(stage),
     { binary: '/unused', opus: true, aacLc: true, aacEld: true, h264VideoEncoder: 'libx264' },
     factory,
   );
@@ -340,6 +341,7 @@ test('H264 talkback decrypts AAC-ELD SRTP, transcodes to libopus for Camera.UI b
     assert.deepEqual(sentAudioPackets[0], clearAudioRtp);
 
     await delegate.stopSession('h264-tb');
+    assert.ok(reports.some(stage => stage.includes('h264-talkback-summary: received=1 errors=0')));
     assert.equal(talkbackStopped, true, 'stopping H264 stream must close CameraUiTalkbackSession');
   } finally {
     await delegate.stopSession('h264-tb').catch(() => undefined);

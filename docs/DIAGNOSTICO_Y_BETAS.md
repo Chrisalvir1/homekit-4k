@@ -204,3 +204,17 @@ Se implementaron y verificaron localmente las correcciones de `0.8.5-beta.1`, in
 Usar la actualización en el mismo plugin y conservar el estado HAP, las identidades, la caché AID/IID y la configuración local. Preparar un respaldo local protegido antes de una instalación autorizada. Ese respaldo preserva el acceso al accesorio. Los clips HKSV residen en iCloud y se validan desde Casa.
 
 Antes de actualizar, anotar hora y cámara de un clip reproducible HEVC y otro H.264. Reproducir esos mismos clips tras actualizar y tras un rollback de prueba con la misma identidad. Validar además un clip nuevo por códec. Si desaparece un clip que sigue dentro del intervalo de retención, detener la promoción y auditar la identidad y el emparejamiento que presenta cada versión.
+
+## v0.8.5-beta.2 — Auditoría de beta.1 del 27/12/2026 (Costa Rica)
+
+Producción en solo lectura. Desde las 12:01:16 hasta las 12:44:29 las 14 cámaras conectadas entregaron fragmentos HDS. Wyze OG y Ring Bodega siguen fuera del recuento. El historial en Casa requiere verificación independiente.
+
+- Lavandería. Go2RTC volvió a conectar la pista P2P a las 12:03:49, 12:15:49, 12:27:50, 12:39:50 y 12:51:51. Falló el enlace por pérdida de pista en tres ciclos. A las 12:40:13 FFmpeg llevaba 25,5 s sin salida y 719 s de vida. Cocina mostró bloqueos a las 12:11:33, 12:23:34 y 12:35:32 con cadencia similar. No se ha demostrado el motivo de la renovación en el proveedor. La mitigación solo acorta la espera de salida completamente silenciosa en Ring establecida entre 680 y 740 s de proceso. Para fragmentos de 4 s espera 12 s. No interrumpir un flujo sano para anticipar el corte.
+- Cochera. Lecturas RTSP terminadas y desconexión del búfer a las 12:02:32, reconexión observada a las 12:03:35. Cinco subidas en la ventana inicial, con nuevos timeouts después. Limitar la espera TCP a 15 s por entrada RTSP y separar las generaciones del productor CMAF. Medir desde el último fragmento válido hasta el primero tras el corte, además de la primera subida.
+- Nooie y Recámara. Actividad 2 en 136 y 33 mensajes respectivamente, sin subida. Correlacionar cmaf-hub-skip con productor listo, edad del fragmento y tamaño del búfer. La decisión de la central se respeta. Un recuento de mensajes de actividad no equivale a un número de clips descartados.
+- Tapo C120. Último segment-end a las 12:12:27, después solo actualizaciones agregadas en la ventana. Repetir con presencia observada y correlacionar el siguiente segment-start con HAP y HDS.
+- Talk. Sala volvió a transmitir a las 12:46:50 y 12:51:02 por RTP y WebRTC. Repetir dos pulsaciones separadas por 20 s sin cerrar vídeo. Comparar received, input, clear y salida según transporte, sin conservar audio. Confirmar audibilidad en destino. Una vista pasiva sin RTP de retorno no constituye error.
+
+### Validación en Casa tras instalar
+
+Comprobar dos clips anteriores, uno por códec, y las identidades HAP sin desvincular accesorios. Observar al menos tres renovaciones por Ring durante 40 minutos con actividad conocida. Comparar aperturas, errores, duración de cortes y fragmentos posteriores. Verificar presencia real con hora anotada en Nooie, Recámara, C120 y Cochera. Registrar por separado decisiones de la central, subidas CMAF y reproducción en Casa.

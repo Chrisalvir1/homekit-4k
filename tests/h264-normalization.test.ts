@@ -246,6 +246,10 @@ test('normalized Ring recording decodes full-frame across a midstream resolution
 });
 
 test('Ring watchdog preserves startup and long GOP margins and leaves other cameras unchanged', () => {
+  assert.equal(recordingStallLimitMs(true, true, 4000, 707000), 12000);
+  assert.equal(recordingStallLimitMs(true, true, 4000, 750000), 25000);
+  assert.equal(recordingStallLimitMs(false, true, 4000, 707000), 30000);
+  assert.equal(recordingStallLimitMs(true, false, 4000, 707000), 30000);
   assert.equal(recordingStallLimitMs(false, true, 4000), 30000);
   assert.equal(recordingStallLimitMs(true, false, 4000), 30000);
   assert.equal(recordingStallLimitMs(true, true, 4000), 25000);

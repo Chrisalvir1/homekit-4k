@@ -488,3 +488,50 @@ test('SecureVideoController.deserialize synchronizes CMAF recording state once p
   assert.deepEqual(snapshotIids(), initialIids, 'HAP service and characteristic IIDs must remain unchanged');
   source.acc.removeController(source.ctrl);
 });
+
+test('CMAF drains queued samples on EOF but never splices a replacement into an old clip', async () => {
+  let finish!: () => void;
+  const eof = new Promise<void>(resolve => { finish = resolve; });
+  let runs = 0;
+  const delegate = new HevcOpusCmafDelegate({} as CameraDeviceSource, () => undefined, () => ({
+    initSegment: Promise.resolve(makeSyntheticHevcInit()),
+    async startStream() { runs++; },
+    async *streamBoxes() {
+      yield makeSyntheticHevcFragment(19, 0n, 0);
+      await eof;
+    },
+    async stop() {},
+  }));
+  delegate.updateRecordingActive(true, false);
+  const open = (sessionId: bigint) => delegate.streamClip({
+    cmafSessionId: sessionId, command: { sessionId, command: 1 }, signal: new AbortController().signal,
+  });
+  try {
+    const old = open(1n);
+    assert.equal((await old.next()).value?.type, 'init');
+    finish();
+    await new Promise(resolve => setImmediate(resolve));
+    const fresh = open(2n);
+    assert.equal((await fresh.next()).value?.type, 'init');
+    assert.equal(runs, 2);
+    assert.equal((await old.next()).value?.type, 'media');
+    await assert.rejects(old.next(), /producer ended/);
+    await fresh.return(undefined);
+  } finally { finish(); await delegate.close(); }
+});
+
+test('CMAF reports hub skip with producer status without requesting a clip or waking the camera', async () => {
+  const stages: string[] = [];
+  let starts = 0;
+  const delegate = new HevcOpusCmafDelegate({} as CameraDeviceSource, () => undefined,
+    () => { starts++; throw new Error('unexpected producer'); }, undefined,
+    (stage, details) => {
+      stages.push(stage);
+      assert.equal(details.producerReady, false);
+      assert.equal(details.fragmentAgeMs, -1);
+    });
+  delegate.handleBufferActivity({ activity: 2, start: 0n, duration: 1000n });
+  assert.deepEqual(stages, ['cmaf-hub-skip']);
+  assert.equal(starts, 0);
+  await delegate.close();
+});
