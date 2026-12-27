@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.5-beta.1] — Expiración por sensor ONVIF, enfriamiento de 5 s desde flanco OFF y restauración CMAF en HAP
+
+- **Expiración individual de 60 s y re-registro limpio por sensor del host (`CameraAccessoryManager.ts`):** los heartbeats repetidos `detected=true` de un sensor ONVIF/host activo ya no reinician su temporizador de 60 s ni limpian su estado expirado, aislando sensores múltiples en la misma cámara y reactivándose solo ante `false → true` real. Si un proveedor retira o reemplaza una instancia de sensor conservando el mismo `id`, se cancelan las suscripciones anteriores y se vincula la nueva instancia reutilizando el servicio HAP existente sin duplicar IIDs.
+- **Rearmado visual mínimo de 5 s desde el flanco OFF observable de HomeKit (`CameraAccessoryManager.ts`, `DetectionMotion.ts`):** elimina la reactivación prematura a 1,5 s y evalúa `moving` como triestado (`true`, `false` explícito, ausente) para evitar falsos rearmes `true → ausente → true` en segmentos continuos; conserva observaciones frescas recibidas durante la ventana de enfriamiento, admite `occurrences` desordenadas y filtra tanto `update` como `segment-update` posteriores a `segment-end` exigiendo evidencia visual nueva sin borrar `staleMotionEvents` (manteniendo entrada inmediata en `start` y `segment-start`).
+- **Sincronización única de CMAF al restaurar estado HAP (`SecureVideoController.ts`, `RecordingManagement.ts`):** `SecureVideoController.deserialize()` sincroniza `updatePublishingPoint`, `updateClientCertificate` y `updateRecordingActive(recordingActive, recordingAudioActive)` exactamente una vez tras restaurar características y credenciales, evitando productores FFmpeg duplicados en el arranque y escrituras espurias de `stateChangeDelegate`.
+- **Resolución de peers en CI (`pnpm-workspace.yaml`):** alinea `packageExtensions` con `@camera.ui/cli@0.2.9` para que `pnpm peers check` valide limpio junto a `typescript@6.0.3`.
+- Las actualizaciones respetan los 5 s desde el flanco OFF también cuando el segmento termina antes de agotar su temporizador. Al retirar una luz o sirena se desvinculan sus comandos y se reserva el servicio HAP para reutilizarlo al reconectar.
+
 ## [0.8.4] — Estabilidad HKSV, reactivación de segmentos estáticos, PTZ y actualización de dependencias
 
 Consolidación estable de `v0.8.4-beta.1` a `v0.8.4-beta.26`, validada en producción real con 16 accesorios emparejados (HEVC HKSV3+CMAF y H.264 clásico):

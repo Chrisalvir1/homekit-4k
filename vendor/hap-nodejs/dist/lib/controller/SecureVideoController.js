@@ -64,6 +64,7 @@ export class SecureVideoController extends EventEmitter {
     speakerService;
     options;
     stateChangeDelegate;
+    deserializing = false;
     motionServiceExternallySupplied = false;
     dataStreamManagement;
     snapshotTransport;
@@ -321,6 +322,9 @@ export class SecureVideoController extends EventEmitter {
         }
         for (const characteristic of [Characteristic.Active, Characteristic.RecordingAudioActive]) {
             this.onExternalChange(recording.getCharacteristic(characteristic), () => {
+                if (this.deserializing) {
+                    return;
+                }
                 this.options.ingest?.diagnostic?.("RecordingActive", {
                     active: this.recordingActive,
                     audioActive: this.recordingAudioActive,
@@ -556,42 +560,62 @@ export class SecureVideoController extends EventEmitter {
         };
     }
     deserialize(serialized) {
-        const operatingMode = this.globalOperatingModeService;
-        operatingMode?.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);
-        // HAP 2.2.3 normalized the BOOL characteristic to true/false. HAP 2.3.0
-        // preserves numeric enum input, so normalize explicitly to keep v0.6.31
-        // observable state and persisted configuration behavior unchanged.
-        operatingMode?.updateCharacteristic(Characteristic.CameraOperatingModeIndicator, !!serialized.operatingModeIndicator);
-        operatingMode?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.globalStreamingEnabled);
-        this.webrtcStreamManagementService?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.webrtcStreamingEnabled);
-        this.multiTierStreamManagementService?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.rtpStreamingEnabled);
-        this.motionService?.updateCharacteristic(Characteristic.MotionEnabled, serialized.motionEnabled);
-        this.motionZonesService?.updateCharacteristic(Characteristic.Active, serialized.motionZonesActive);
-        if (serialized.recordingManagement) {
-            try {
-                this.recordingManagement?.deserialize(serialized.recordingManagement);
+        this.deserializing = true;
+        try {
+            const operatingMode = this.globalOperatingModeService;
+            if (serialized.homeKitCameraActive !== undefined) {
+                operatingMode?.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);
             }
-            catch (error) {
-                debug("ignoring malformed recordingManagement state during deserialize: %s", error instanceof Error ? error.message : error);
+            // HAP 2.2.3 normalized the BOOL characteristic to true/false. HAP 2.3.0
+            // preserves numeric enum input, so normalize explicitly to keep v0.6.31
+            // observable state and persisted configuration behavior unchanged.
+            if (serialized.operatingModeIndicator !== undefined) {
+                operatingMode?.updateCharacteristic(Characteristic.CameraOperatingModeIndicator, !!serialized.operatingModeIndicator);
             }
+            if (serialized.globalStreamingEnabled !== undefined) {
+                operatingMode?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.globalStreamingEnabled);
+            }
+            if (serialized.webrtcStreamingEnabled !== undefined) {
+                this.webrtcStreamManagementService?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.webrtcStreamingEnabled);
+            }
+            if (serialized.rtpStreamingEnabled !== undefined) {
+                this.multiTierStreamManagementService?.updateCharacteristic(Characteristic.StreamingEnabled, serialized.rtpStreamingEnabled);
+            }
+            if (serialized.motionEnabled !== undefined) {
+                this.motionService?.updateCharacteristic(Characteristic.MotionEnabled, serialized.motionEnabled);
+            }
+            if (serialized.motionZonesActive !== undefined) {
+                this.motionZonesService?.updateCharacteristic(Characteristic.Active, serialized.motionZonesActive);
+            }
+            if (serialized.recordingManagement) {
+                try {
+                    this.recordingManagement?.deserialize(serialized.recordingManagement);
+                }
+                catch (error) {
+                    debug("ignoring malformed recordingManagement state during deserialize: %s", error instanceof Error ? error.message : error);
+                }
+            }
+            this.zones = serialized.zones ? decodeCameraZones(Buffer.from(serialized.zones, "base64")) : undefined;
+            this.publishingPoint = serialized.publishingPoint
+                ? decodeCameraRecordingPublishingPoint(Buffer.from(serialized.publishingPoint, "base64"))
+                : undefined;
+            this.privateKey = serialized.privateKey ? crypto.createPrivateKey(serialized.privateKey) : undefined;
+            this.clientCertificate = serialized.clientCertificate ? Buffer.from(serialized.clientCertificate, "base64") : undefined;
+            this.ca = serialized.ca ? Buffer.from(serialized.ca, "base64") : undefined;
+            this.keys.clear();
+            for (const { keyNumber, key } of serialized.keys ?? []) {
+                this.keys.set(BigInt(keyNumber), Buffer.from(key, "base64"));
+            }
+            this.currentKeyNumber = serialized.currentKeyNumber !== undefined ? BigInt(serialized.currentKeyNumber) : undefined;
+            this.eventSequenceNumber = BigInt(serialized.eventSequenceNumber ?? "0");
+            this.cmafSessionNumber = BigInt(serialized.cmafSessionNumber ?? "0");
+            this.bufferManagementService?.updateCharacteristic(Characteristic.BufferEventSequenceNumber, Number(this.eventSequenceNumber & 0xffffffffn));
+            this.setClientCertificateNeedsUpdate(!this.clientCertificate);
+            this.updateStatusActive();
         }
-        this.zones = serialized.zones ? decodeCameraZones(Buffer.from(serialized.zones, "base64")) : undefined;
-        this.publishingPoint = serialized.publishingPoint
-            ? decodeCameraRecordingPublishingPoint(Buffer.from(serialized.publishingPoint, "base64"))
-            : undefined;
-        this.privateKey = serialized.privateKey ? crypto.createPrivateKey(serialized.privateKey) : undefined;
-        this.clientCertificate = serialized.clientCertificate ? Buffer.from(serialized.clientCertificate, "base64") : undefined;
-        this.ca = serialized.ca ? Buffer.from(serialized.ca, "base64") : undefined;
-        this.keys.clear();
-        for (const { keyNumber, key } of serialized.keys ?? []) {
-            this.keys.set(BigInt(keyNumber), Buffer.from(key, "base64"));
+        finally {
+            this.deserializing = false;
         }
-        this.currentKeyNumber = serialized.currentKeyNumber !== undefined ? BigInt(serialized.currentKeyNumber) : undefined;
-        this.eventSequenceNumber = BigInt(serialized.eventSequenceNumber ?? "0");
-        this.cmafSessionNumber = BigInt(serialized.cmafSessionNumber ?? "0");
-        this.bufferManagementService?.updateCharacteristic(Characteristic.BufferEventSequenceNumber, Number(this.eventSequenceNumber & 0xffffffffn));
-        this.setClientCertificateNeedsUpdate(!this.clientCertificate);
-        this.updateStatusActive();
         this.options.ingest?.diagnostic?.("cmaf-credentials-state", {
             recordingActive: this.recordingActive,
             recordingAudioActive: this.recordingAudioActive,
@@ -602,9 +626,25 @@ export class SecureVideoController extends EventEmitter {
             cmafSessionNumber: String(this.cmafSessionNumber),
             seq: Number(this.eventSequenceNumber & 0xffffffffn),
         });
+        if (this.options.ingest) {
+            this.options.ingest.delegate.updatePublishingPoint?.(this.publishingPoint);
+            this.options.ingest.delegate.updateClientCertificate?.(Boolean(this.clientCertificate));
+            this.options.ingest.diagnostic?.("RecordingActive", {
+                active: this.recordingActive,
+                audioActive: this.recordingAudioActive,
+            });
+            this.options.ingest.delegate.updateRecordingActive?.(this.recordingActive, this.recordingAudioActive);
+        }
     }
     setupStateChangeDelegate(delegate) {
-        this.stateChangeDelegate = delegate;
+        const guarded = delegate
+            ? () => {
+                if (!this.deserializing) {
+                    delegate();
+                }
+            }
+            : undefined;
+        this.stateChangeDelegate = guarded;
         this.recordingManagement?.setupStateChangeDelegate(delegate);
     }
     buildServiceMap(existing) {

@@ -376,3 +376,115 @@ test('CMAF retries failed initialization with backoff and cancels pending retrie
   await flush();
   assert.equal(runs, 3);
 });
+
+test('SecureVideoController.deserialize synchronizes CMAF recording state once per restore without duplicate producers or spurious saves', () => {
+  const calls: Array<{ active: boolean; audio: boolean }> = [];
+  const pubPoints: Array<boolean> = [];
+  const certs: Array<boolean> = [];
+  let stateSaves = 0;
+
+  const makeController = () => {
+    const ctrl = new hap.SecureVideoController({
+      sensor: { uuid: hap.uuid.generate('v085-cmaf-deserialize-sync'), width: 2560, height: 1440, type: 1, intent: 1 },
+      video: { codec: 2, payloadType: 99, tiers: [{ identifier: 1, quality: 2, targetAverageBitrate: 1500, peakBitrate: 2000, width: 2560, height: 1440, frameRate: 20 }] },
+      webrtc: {
+        delegate: {
+          handleSolicitOffer: async () => ({ sdpOffer: '' }),
+          handleProvideAnswer: async () => undefined,
+          handleReoffer: async () => ({ sdpAnswer: '' }),
+          handleUpdateSession: async () => undefined,
+          handleEndSession: async () => undefined,
+        },
+      },
+      rtp: {
+        delegate: {
+          prepareStream: async () => ({ videoPort: 0, audioPort: 0, videoSSRC: 1, audioSSRC: 2, video: { cryptoSuite: 0, masterKey: Buffer.alloc(16), masterSalt: Buffer.alloc(14) }, audio: { cryptoSuite: 0, masterKey: Buffer.alloc(16), masterSalt: Buffer.alloc(14) } }),
+          startStream: async () => undefined,
+          stopStream: async () => undefined,
+        },
+      },
+      recording: {
+        options: {
+          prebufferLength: 8000,
+          mediaContainerConfiguration: { type: 0, fragmentLength: 4000 },
+          video: { type: 0, parameters: { profiles: [1], levels: [0, 1, 2] }, resolutions: [[1920, 1080, 20]] },
+          audio: { codecs: [{ type: 0, audioChannels: 1, samplerate: [5] }] },
+        },
+        delegate: {
+          updateRecordingActive: () => undefined,
+          updateRecordingConfiguration: () => undefined,
+          async *handleRecordingStreamRequest() { /* unused */ },
+          closeRecordingStream: () => undefined,
+        },
+      },
+      ingest: {
+        delegate: {
+          async *streamClip() { /* unused */ },
+          updateRecordingActive: (active, audio) => { calls.push({ active, audio }); },
+          updatePublishingPoint: point => { pubPoints.push(Boolean(point)); },
+          updateClientCertificate: installed => { certs.push(installed); },
+        },
+      },
+    });
+    const acc = new hap.Accessory('CMAF Restore Test', hap.uuid.generate('v085-cmaf-restore-acc'));
+    acc.configureController(ctrl);
+    ctrl.setupStateChangeDelegate(() => { stateSaves++; });
+    return { ctrl, acc };
+  };
+
+  // Build baseline serialized states across all 4 (active, audioActive) combinations.
+  const source = makeController();
+  const recService = source.ctrl.recordingManagementService!;
+  const snapshotIids = () => source.acc.services.map(s => `${s.UUID}:${s.iid}:${s.characteristics.map(c => c.iid).join(',')}`);
+  const initialIids = snapshotIids();
+
+  for (const [active, audio] of [[true, true], [true, false], [false, true], [false, false]] as const) {
+    recService.getCharacteristic(hap.Characteristic.Active).setValue(active);
+    recService.getCharacteristic(hap.Characteristic.RecordingAudioActive).setValue(audio);
+    const saved = source.ctrl.serialize()!;
+
+    calls.length = 0; pubPoints.length = 0; certs.length = 0; stateSaves = 0;
+    const restored = makeController();
+    calls.length = 0; stateSaves = 0;
+    restored.ctrl.deserialize(saved);
+
+    assert.deepEqual(calls, [{ active, audio }],
+      `deserialize(${String(active)}, ${String(audio)}) must invoke updateRecordingActive exactly once without intermediate duplicate spawns`);
+    assert.equal(stateSaves, 0, 'deserialize must not trigger artificial stateChangeDelegate writes');
+    assert.deepEqual(restored.ctrl.serialize(), saved, 'restored serialized state must match original');
+
+    // Repeated deserialize remains idempotent and still emits a single sync call.
+    calls.length = 0;
+    restored.ctrl.deserialize(saved);
+    assert.deepEqual(calls, [{ active, audio }]);
+    assert.equal(stateSaves, 0);
+    restored.acc.removeController(restored.ctrl);
+  }
+
+  // Partial or missing recordingManagement must NOT infer recording consent.
+  calls.length = 0; stateSaves = 0;
+  const partial = makeController();
+  calls.length = 0; stateSaves = 0;
+  partial.ctrl.deserialize({
+    homeKitCameraActive: 1,
+    operatingModeIndicator: 1,
+    globalStreamingEnabled: true,
+    webrtcStreamingEnabled: true,
+    rtpStreamingEnabled: true,
+    motionEnabled: true,
+    motionZonesActive: 0,
+    keys: [],
+    eventSequenceNumber: '5',
+  });
+  assert.deepEqual(calls, [{ active: false, audio: false }], 'Missing recordingManagement must keep CMAF disabled by default');
+  assert.equal(stateSaves, 0);
+
+  // Subsequent external change from HomeKit still updates delegate and persists state.
+  partial.ctrl.recordingManagementService!.getCharacteristic(hap.Characteristic.Active).updateValue(true);
+  assert.deepEqual(calls.at(-1), { active: true, audio: false });
+  assert.ok(stateSaves >= 1, 'external HomeKit write must notify stateChangeDelegate');
+  partial.acc.removeController(partial.ctrl);
+
+  assert.deepEqual(snapshotIids(), initialIids, 'HAP service and characteristic IIDs must remain unchanged');
+  source.acc.removeController(source.ctrl);
+});

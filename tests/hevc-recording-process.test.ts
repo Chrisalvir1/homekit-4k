@@ -12,7 +12,10 @@ import { AudioRecordingInspector } from '../src/audio/AudioRecordingInspector.ts
 import { temporary } from './helpers.ts';
 import { splitInitSegment, splitMediaSegment } from '@homebridge/hap-nodejs/dist/lib/camera/CMAFTracks.js';
 import { buildMultivariantPlaylist } from '@homebridge/hap-nodejs/dist/lib/camera/CMAFIngest.js';
+import { IdentifierCache } from '@homebridge/hap-nodejs/dist/lib/model/IdentifierCache.js';
+import * as hap from '@homebridge/hap-nodejs';
 import { HevcOpusCmafDelegate } from '../src/recording/HevcOpusCmafDelegate.ts';
+import { makeSecureVideoController } from '../src/accessories/HapCameraAccessory.ts';
 
 test('Camera.UI probe codecs map only to RTSP audio routes the SDK supports', () => {
   assert.equal(resolveCameraUiRtspAudioCodec('AAC'), 'auto');
@@ -105,4 +108,97 @@ setInterval(() => {}, 1000);
       { video: true, audio: false, backchannel: false, gop: true },
     ]);
   } finally { await session.stop(); await temp.close(); }
+});
+
+test('HAP SecureVideoController.deserialize restores HEVC CMAF recording with real FFmpeg without toggling Home settings or spawning duplicate processes', {
+  skip: !process.env.HK4K_FFMPEG || !process.env.HK4K_RECORDING_FIXTURE, timeout: 30_000,
+}, async () => {
+  const source = {} as CameraDeviceSource;
+  const errors: string[] = [];
+  let spawnedSessions = 0;
+  const delegate = new HevcOpusCmafDelegate(
+    source,
+    (stage, error) => errors.push(`${stage}:${error.message}`),
+    audio => {
+      spawnedSessions++;
+      return new AudioOnlyFmp4Session(source, 'hevc', audio, process.env.HK4K_FFMPEG, process.env.HK4K_RECORDING_FIXTURE, 'opus');
+    },
+  );
+  const sensorUuid = hap.uuid.generate('v085-ffmpeg-restore-sensor');
+  const buildGraph = (cmaf?: HevcOpusCmafDelegate) => {
+    const controller = makeSecureVideoController(hap, {
+      sensorUuid,
+      width: 1280,
+      height: 720,
+      twoWayAudio: false,
+      tiers: [{ identifier: 1, quality: 2, targetAverageBitrate: 1500, peakBitrate: 2000, width: 1280, height: 720, frameRate: 20 }],
+      webrtc: {
+        async handleSolicitOffer() { return { sdpOffer: '' }; },
+        async handleProvideAnswer() {},
+        async handleReoffer() { return { sdpAnswer: '' }; },
+        async handleUpdateSession() {},
+        async handleEndSession() {},
+      },
+      rtp: {
+        async prepareStream() { throw new Error('unused'); },
+        async startStream() {},
+        async stopStream() {},
+      },
+      recordingDelegate: {
+        updateRecordingActive() {},
+        updateRecordingConfiguration() {},
+        async *handleRecordingStreamRequest() {},
+        closeRecordingStream() {},
+      },
+      recordingResolutions: [[1280, 720, 20]],
+      snapshot: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      ...(cmaf ? { ingest: { delegate: cmaf, encrypt: false } } : {}),
+    });
+    const accessory = new hap.Accessory('HEVC Restore Camera', hap.uuid.generate('v085-ffmpeg-restore-acc'));
+    accessory.configureController(controller);
+    return { controller, accessory };
+  };
+
+  // Initial pairing configures Active=true, RecordingAudioActive=true and serializes state.
+  const idCache = new IdentifierCache('AA:BB:CC:DD:EE:05');
+  const noopCmaf = new HevcOpusCmafDelegate(source, () => undefined, () => ({
+    initSegment: new Promise<Buffer>(() => {}),
+    async startStream() {},
+    async *streamBoxes() {},
+    async stop() {},
+  }));
+  const first = buildGraph(noopCmaf);
+  (first.accessory as unknown as { _assignIDs: (cache: unknown) => void })._assignIDs(idCache);
+  first.controller.recordingManagementService!.getCharacteristic(hap.Characteristic.Active).setValue(true);
+  first.controller.recordingManagementService!.getCharacteristic(hap.Characteristic.RecordingAudioActive).setValue(true);
+  const persisted = first.controller.serialize()!;
+  const beforeIids = first.accessory.services.map(s => `${s.UUID}:${s.iid}:${s.characteristics.map(c => c.iid).join(',')}`);
+  await noopCmaf.close();
+  first.accessory.removeController(first.controller);
+
+  // Restarted runtime restores persisted state WITHOUT any Home app toggle.
+  const restarted = buildGraph(delegate);
+  (restarted.accessory as unknown as { _assignIDs: (cache: unknown) => void })._assignIDs(idCache);
+  const abort = new AbortController();
+  try {
+    restarted.controller.deserialize(persisted);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(spawnedSessions, 1, 'deserialize must spawn exactly one FFmpeg producer (no video-only then audio+video double spawn)');
+    const afterIids = restarted.accessory.services.map(s => `${s.UUID}:${s.iid}:${s.characteristics.map(c => c.iid).join(',')}`);
+    assert.deepEqual(afterIids, beforeIids, 'HAP service and characteristic IIDs must remain completely unchanged');
+
+    const clip = delegate.streamClip({ cmafSessionId: 1n, command: { sessionId: 1n, command: 1 }, signal: abort.signal });
+    const init = await clip.next();
+    assert.equal(init.value?.type, 'init');
+    const media = await clip.next();
+    assert.equal(media.value?.type, 'media');
+    assert.ok((media.value?.duration ?? 0) > 0);
+    assert.equal(spawnedSessions, 1, 'streamClip must reuse the restored producer without spawning another FFmpeg process');
+    abort.abort();
+    await clip.return(undefined);
+  } finally {
+    await delegate.close();
+    restarted.accessory.removeController(restarted.controller);
+  }
+  assert.deepEqual(errors, []);
 });

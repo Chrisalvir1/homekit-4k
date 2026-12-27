@@ -176,3 +176,31 @@ Existe una única Tapo C402 activa (5b61c0dc). La referencia 5199854c queda fuer
 - Cochera recuperó el flujo principal tras un reinicio físico y confirmó una subida de clip a las 09:17:48.
 - Ring Lavandería reprodujo un corte del flujo. Ring Cocina y Nooie entregaron fragmentos en sesiones posteriores. Queda pendiente observar el ajuste de 25 segundos durante otro corte de Ring.
 - Ring Bodega permanece fuera de la auditoría mientras esté desconectada. Para H.264, comprobar también los clips en Casa además de verificar fragmentos HDS.
+
+## Auditoría en producción sobre v0.8.4 (58ec46f) · 27 de diciembre de 2026
+
+Lectura SSH en `192.168.110.62` (sin tocar configuración). Todas las cámaras HEVC tienen `recordingActive=true`, `recordingAudioActive=true`, certificados, llaves y ambos procesos FFmpeg (`aac` HDS y `libopus` CMAF) activos. En la ventana observada (`09:56–10:28` CR), `OFICINA`, `RECAMARA`, `JARDIN`, `COCHERA` y `NOOIE` recibieron `hds-stream-start` y actividad/subidas CMAF, pero se confirmaron **3 causas raíz en `HOMEKIT 4K@0.8.4`** pendientes de corrección (candidatas a `0.8.5-beta.1`):
+
+1. **`bindMotion()` resetea `hostMotionStaleTimer` en cada `detected: true` repetido (`src/accessories/CameraAccessoryManager.ts:2024-2033`):** en `EZVIZ PATIO TRASERO` (`4661fae4`), `ONVIF Motion` emitió `1,591` eventos `detected: true`. Cada heartbeat borraba el temporizador de 60 s y ponía `hostMotionStale = false`, dejando `MotionDetected` pegado en `true` e impidiendo nuevos flancos `false → true`. Debe limpiarse solo cuando `change.value !== true` (o al transicionar desde `false`).
+2. **Rearmado demasiado rápido (`cooldownMs = 1_500`) sobre `segment-update` continuo (`src/accessories/CameraAccessoryManager.ts:1714-1736`):** en `SALA` (`af880e8a`), un único evento (`eventId=9f8f7569`, `seg=17`) acumuló `9,442` `segment-update` durante 11.5 horas. Cada 45 s se liberaba `MotionDetected` a `false` y solo 1.5–2 s después volvía a `true` por `movingOrStart ? 1_500`, incumpliendo el margen mínimo de 5 s y dejando a `SALA` con `0` `hds-stream-start` y `0` `buffer-activity` pese a `eventSequenceNumber` avanzando (`76225 → 76227`) y WebRTC en vivo funcional.
+3. **`SecureVideoController.deserialize()` no sincroniza `updateRecordingActive` hacia `cmafDelegate` (`vendor/hap-nodejs-overlay/src/lib/controller/SecureVideoController.ts:1003-1051`):** al reiniciar `Camera.UI`, `deserialize()` restaura `recordingActive` y `recordingAudioActive` pero solo notifica a `ingest.delegate.updateRecordingActive()` ante escrituras externas (`onExternalChange`, línea 750). Al finalizar `deserialize()` debe llamarse `this.options.ingest?.delegate.updateRecordingActive?.(this.recordingActive, this.recordingAudioActive)`.
+
+### `0.8.5-beta.1` (rama `codex/v0.8.5-beta.1`)
+
+Se implementaron y verificaron localmente las correcciones de `0.8.5-beta.1`, incorporando además los cuatro ajustes de la revisión cruzada con Codex antes de etiquetar:
+
+- **Sensores del host (`CameraAccessoryManager.ts`):** expiración independiente de 60 s por `sensor.id` sin reinicio por heartbeats `true` repetidos, aislamiento entre múltiples sensores y re-vinculación limpia (`boundSensors`) cuando un proveedor retira o reemplaza una instancia conservando el mismo `id` sin duplicar servicios ni IIDs HAP.
+- **Rearme visual, `segment-end` y `moving` triestado (`DetectionMotion.ts`, `CameraAccessoryManager.ts`):** margen mínimo de `5_000 ms` medido desde el flanco OFF observable de HomeKit para todo rearme por actualización (`30_000 ms` para cambios débiles solo de firma; `0 ms` en `start`/`segment-start`). `observeMovingState()` distingue `true`, `false` explícito y metadato ausente (`undefined`) para no confundir `true → ausente → true` con una transición nueva. Tras `segment-end`, el filtro aplica tanto a `update` como a `segment-update` exigiendo evidencia visual posterior al cierre (`segmentIndex` mayor, `segment.firstSeen > ended.time` o disparador visual posterior) y conserva `staleMotionEvents` para que un `segment-update` tardío no se salte los 5 s.
+- **Restauración HAP/CMAF (`SecureVideoController.ts`, `RecordingManagement.ts`):** guardia `deserializing` que evita doble arranque FFmpeg `(true, false) → (true, true)` y guardados espurios durante `deserialize()`, sincronizando una sola vez al final `updatePublishingPoint`, `updateClientCertificate` y `updateRecordingActive`.
+- **CI `pnpm peers check` (`pnpm-workspace.yaml`):** actualizado `packageExtensions` a `@camera.ui/cli@0.2.9` (`typescript: 5.9.3`), manteniendo intactos todos los demás pins de `v0.8.4`.
+- **Puntos abiertos para validar en campo al instalar `0.8.5-beta.1`:**
+  - **`SALA` (`af880e8a`):** caso decisivo (tuvo pausa real de 3m42s sin solicitud HDS observada y solo conexión de `.25`); provocar movimiento anotado tras instalar la beta y verificar la cadena completa flanco HAP → solicitud del hub → primer fragmento → clip reproducible en Casa.
+  - **`EZVIZ PATIO` (`4661fae4`) y `Tapo C402` (`5b61c0dc`):** confirmar clips visibles en Casa con movimientos anotados.
+  - **Origen de Tapo C120:** `ec110a11` presentó movimiento continuo en OpenCV sin pausa ≥ 3 s ni `segment-start`. Repetir con movimiento anotado.
+  - **Cámaras desconectadas según el propietario:** Wyze OG (`a8a4190d`) y Ring Bodega (`b78626ee`). Excluir ambas de las métricas de funcionamiento mientras estén apagadas. Conservar sus identidades y ajustes. Los 404 de Wyze OG y los timeouts de Ring Bodega durante la desconexión no cuentan como fallos de grabación de cámaras activas.
+
+### Protección del historial al actualizar o volver a v0.8.4
+
+Usar la actualización en el mismo plugin y conservar el estado HAP, las identidades, la caché AID/IID y la configuración local. Preparar un respaldo local protegido antes de una instalación autorizada. Ese respaldo preserva el acceso al accesorio. Los clips HKSV residen en iCloud y se validan desde Casa.
+
+Antes de actualizar, anotar hora y cámara de un clip reproducible HEVC y otro H.264. Reproducir esos mismos clips tras actualizar y tras un rollback de prueba con la misma identidad. Validar además un clip nuevo por códec. Si desaparece un clip que sigue dentro del intervalo de retención, detener la promoción y auditar la identidad y el emparejamiento que presenta cada versión.

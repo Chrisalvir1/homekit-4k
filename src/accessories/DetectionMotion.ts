@@ -7,7 +7,7 @@ export interface DetectionMotionEvent {
   det?: Array<{ label?: string }>;
   detections?: Array<{ label?: string }>;
   segmentIndex?: number;
-  segments?: Array<{ firstSeen?: number; detections?: Array<{ label?: string; moving?: boolean; maxCount?: number }>; attributes?: Array<{ type?: string; label?: string }> }>;
+  segments?: Array<{ firstSeen?: number; lastSeen?: number; detections?: Array<{ label?: string; moving?: boolean; maxCount?: number }>; attributes?: Array<{ type?: string; label?: string }> }>;
   labels?: string[];
   label?: string;
 }
@@ -79,6 +79,44 @@ export function applyDetectionMotion(active: Set<string>, type: string, event: D
   return true;
 }
 
+export function isVisualTriggerType(type: string | undefined): boolean {
+  return typeof type === 'string' && visualTriggers.has(type.toLowerCase());
+}
+
+export function latestTriggerOccurrenceStart(occurrences: [number, number][] | undefined): number | undefined {
+  let latest: number | undefined;
+  for (const pair of occurrences ?? []) {
+    const start = pair?.[0];
+    if (typeof start === 'number' && Number.isFinite(start)) {
+      latest = latest === undefined ? start : Math.max(latest, start);
+    }
+  }
+  return latest;
+}
+
+export function maxVisualEventTimestamp(event: DetectionMotionEvent): number | undefined {
+  let latest: number | undefined;
+  const consider = (value: number | undefined) => {
+    if (value !== undefined && Number.isFinite(value)) {
+      latest = latest === undefined ? value : Math.max(latest, value);
+    }
+  };
+  for (const segment of event.segments ?? []) {
+    consider(segment.lastSeen);
+    consider(segment.firstSeen);
+  }
+  for (const trigger of event.triggers ?? []) {
+    if (!isVisualTriggerType(trigger.type)) continue;
+    consider(trigger.lastSeen);
+    consider(trigger.firstSeen);
+    for (const pair of trigger.occurrences ?? []) {
+      consider(pair?.[0]);
+      consider(pair?.[1]);
+    }
+  }
+  return latest;
+}
+
 /** The SDK can keep one aggregate ID across many separate bursts of motion. */
 export function freshVisualCue(event: DetectionMotionEvent, after: number, previousSeen: number): {
   reason?: 'segment' | 'occurrence' | 'resumed-trigger'; lastSeen: number;
@@ -86,11 +124,13 @@ export function freshVisualCue(event: DetectionMotionEvent, after: number, previ
   let lastSeen = previousSeen;
   let reason: 'segment' | 'occurrence' | 'resumed-trigger' | undefined;
   for (const trigger of event.triggers ?? []) {
-    if (!visualTriggers.has(trigger.type.toLowerCase())) continue;
+    if (!isVisualTriggerType(trigger.type)) continue;
     const last = trigger.lastSeen;
     if (last !== undefined && Number.isFinite(last)) lastSeen = Math.max(lastSeen, last);
-    // A continuously advancing end time is not another occurrence.
-    const start = trigger.occurrences?.at(-1)?.[0] ?? trigger.firstSeen;
+    // A continuously advancing end time is not another occurrence; take the max
+    // occurrence start so out-of-order arrays do not hide a newer burst.
+    const latestOccurrence = latestTriggerOccurrenceStart(trigger.occurrences);
+    const start = trigger.occurrences?.length ? latestOccurrence : trigger.firstSeen;
     if (start !== undefined && Number.isFinite(start) && start > after) reason = 'occurrence';
     else if (!trigger.occurrences?.length && last !== undefined && Number.isFinite(last) &&
       last > after && last - previousSeen >= 3_000) reason ??= 'resumed-trigger';
@@ -100,9 +140,26 @@ export function freshVisualCue(event: DetectionMotionEvent, after: number, previ
   return { reason, lastSeen };
 }
 
+/**
+ * Tristate movement observation across segment detections:
+ * - `true`: at least one detection explicitly reports `moving: true`
+ * - `false`: at least one detection explicitly reports `moving: false` (and none `true`)
+ * - `undefined`: no detection carries an explicit boolean `moving` field
+ */
+export function observeMovingState(event: DetectionMotionEvent): boolean | undefined {
+  let sawExplicitFalse = false;
+  for (const segment of event.segments ?? []) {
+    for (const detection of segment.detections ?? []) {
+      if (detection.moving === true) return true;
+      if (detection.moving === false) sawExplicitFalse = true;
+    }
+  }
+  return sawExplicitFalse ? false : undefined;
+}
+
 /** True when any segment detection explicitly reports active movement (`moving: true`). */
 export function hasMovingDetection(event: DetectionMotionEvent): boolean {
-  return Boolean(event.segments?.some(segment => segment.detections?.some(detection => detection.moving === true)));
+  return observeMovingState(event) === true;
 }
 
 /** Compact signature of segment index, per-label counts, and attribute count so newly classified objects wake stale events. */

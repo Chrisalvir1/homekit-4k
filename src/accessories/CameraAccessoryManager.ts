@@ -44,8 +44,36 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
-import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, freshVisualCue, hasMovingDetection } from './DetectionMotion.ts';
+import {
+  applyDetectionMotion,
+  detectionCategories,
+  detectionSegmentSignature,
+  freshVisualCue,
+  isVisualTriggerType,
+  latestTriggerOccurrenceStart,
+  maxVisualEventTimestamp,
+  observeMovingState,
+} from './DetectionMotion.ts';
 import { resolveHomeKitBindInterfaces } from './HapNetworkBinding.ts';
+
+interface HostMotionSensorState {
+  active: boolean;
+  stale: boolean;
+  observed: boolean;
+  lastGetter?: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+interface StaleMotionEventState {
+  staleAt: number;
+  signature: string;
+  lastSeen: number;
+  wasMoving: boolean;
+  pendingCueReason?: 'segment' | 'occurrence' | 'resumed-trigger';
+  pendingMovingTransition?: boolean;
+  pendingSignatureChanged?: boolean;
+  reported?: boolean;
+}
 
 interface LiveAccessory {
   native?: NativePtzService;
@@ -67,18 +95,20 @@ interface LiveAccessory {
   cameraSubscription?: Disposable;
   sensorSubscriptions: Disposable[];
   activeMotionEvents: Set<string>;
-  endedSegmentAt: Map<string, { time: number; reported: boolean }>;
-  staleMotionEvents: Map<string, { staleAt: number; signature: string; lastSeen: number; reported?: boolean }>;
+  endedSegmentAt: Map<string, { time: number; hasTimestamp: boolean; segmentIndex?: number; reported: boolean }>;
+  staleMotionEvents: Map<string, StaleMotionEventState>;
   motionEventSignatures: Map<string, string>;
+  motionEventMoving: Map<string, boolean>;
+  motionEventLastSdkTime: Map<string, number>;
   motionEventTimers: Map<string, ReturnType<typeof setTimeout>>;
-  hostMotionStale?: boolean;
-  hostMotionStaleTimer?: ReturnType<typeof setTimeout>;
+  hostMotionSensors: Map<string, HostMotionSensorState>;
   motionActive?: boolean;
   motionStartedAt?: number;
+  motionInactiveAt?: number;
   motionReleaseTimer?: ReturnType<typeof setTimeout>;
   motionRefreshTimer?: ReturnType<typeof setTimeout>;
   motionRearmTimer?: ReturnType<typeof setTimeout>;
-  boundSensorIds: Set<string>;
+  boundSensors: Map<string, { sensor: SensorLike; subscriptions: Array<{ dispose(): void }> }>;
   paired: boolean;
   error?: string;
   cachedQr?: string;
@@ -470,12 +500,8 @@ export class CameraAccessoryManager {
     for (const [cameraId, live] of [...this.live.entries()]) {
       try {
         const runtime = this.runtime();
-        for (const sensor of this.host.sensorsForCamera(cameraId)) {
-          if (live.boundSensorIds.has(sensor.id)) continue;
-          live.boundSensorIds.add(sensor.id);
-          if (sensor.type === 'motion') this.bindMotion(live, sensor, runtime, cameraId);
-          this.bindCameraEntities(live, [sensor], runtime);
-        }
+        this.reconcileCameraSensors(live, runtime, cameraId);
+        this.updateMotionState(live, runtime, cameraId);
         await this.syncNative(cameraId, live);
       } catch (error) { this.diagnostics.error(error, { cameraId, component: 'hap', stage: 'sensor-reconcile' }); }
       this.refreshStatus(cameraId);
@@ -1589,7 +1615,6 @@ export class CameraAccessoryManager {
     const firmwareRevision = `${buildInfo.packageVersion} HAP Node ${hapNodeVersion}`;
     info.setCharacteristic(runtime.Characteristic.FirmwareRevision, firmwareRevision);
     const cameraSensors = this.host.sensorsForCamera(cameraId);
-    const motionSensors = cameraSensors.filter(sensor => sensor.type === 'motion');
     if (controller) accessory.configureController(controller);
     const loadedInfo = runtime.AccessoryInfo.load(username);
     const pincode = loadedInfo?.pincode && PIN_FORMAT.test(loadedInfo.pincode) ? loadedInfo.pincode : newHomeKitPin();
@@ -1599,8 +1624,9 @@ export class CameraAccessoryManager {
       ...(cmafDelegate ? { cmafDelegate } : {}), sourceId,
       videoMode, inspection, vimtagSpeaker, ringSpeaker, nooieSpeaker,
       sensorSubscriptions: [], activeMotionEvents: new Set(), endedSegmentAt: new Map(),
-      staleMotionEvents: new Map(), motionEventSignatures: new Map(), motionEventTimers: new Map(),
-      boundSensorIds: new Set(cameraSensors.map(sensor => sensor.id)), paired: currentlyPaired,
+      staleMotionEvents: new Map(), motionEventSignatures: new Map(), motionEventMoving: new Map(),
+      motionEventLastSdkTime: new Map(), motionEventTimers: new Map(), hostMotionSensors: new Map(),
+      boundSensors: new Map(), paired: currentlyPaired,
       ...(pendingMediaConfirmation ? { pendingMediaConfirmation: true } : {}) };
     const audioSetting = controller?.recordingManagement?.recordingManagementService.getCharacteristic(runtime.Characteristic.RecordingAudioActive);
     if (audioSetting && recordingDelegate) {
@@ -1663,88 +1689,174 @@ export class CameraAccessoryManager {
       this.refreshStatus(cameraId);
       void this.pairingQr(cameraId).catch(() => undefined);
     });
-    for (const sensor of motionSensors) this.bindMotion(live, sensor, runtime, cameraId);
-    this.bindCameraEntities(live, cameraSensors, runtime);
+    this.reconcileCameraSensors(live, runtime, cameraId, cameraSensors);
     live.sensorSubscriptions.push(camera.onDetectionEvent.subscribe(({ type, event }) => {
       if (!live.controller?.motionService) return;
       const eventId = event.id || 'unidentified-camera-event';
-      // Aggregate updates can replay the same trigger long after its segment ended.
-      // Compare SDK timestamps, not the wall clock or the event's dwell expiry.
+      const observedSdkTime = maxVisualEventTimestamp(event);
+      // Aggregate updates (both `update` and late `segment-update`) can replay
+      // the closed segment or trigger long after `segment-end`. Compare SDK timestamps.
       if (type === 'end' || event.state === 'ended') {
-        if (event.id) live.endedSegmentAt.delete(eventId);
-        else live.endedSegmentAt.clear();
-      } else if (type === 'segment-end' && event.id) {
-        const last = event.segments?.[0]?.lastSeen;
-        if (last !== undefined && Number.isFinite(last)) {
-          live.endedSegmentAt.set(eventId, { time: last, reported: false });
-          if (live.endedSegmentAt.size > 256) live.endedSegmentAt.delete(live.endedSegmentAt.keys().next().value!);
+        if (event.id) {
+          live.endedSegmentAt.delete(eventId);
+          live.motionEventLastSdkTime.delete(eventId);
+        } else {
+          live.endedSegmentAt.clear();
+          live.motionEventLastSdkTime.clear();
         }
-      } else if (type === 'update' && live.endedSegmentAt.has(eventId)) {
+      } else if (type === 'segment-end' && event.id) {
+        const last = observedSdkTime ?? live.motionEventLastSdkTime.get(eventId);
+        live.endedSegmentAt.set(eventId, {
+          time: last ?? Number.POSITIVE_INFINITY,
+          hasTimestamp: last !== undefined,
+          ...(event.segmentIndex !== undefined ? { segmentIndex: event.segmentIndex } : {}),
+          reported: false,
+        });
+        if (live.endedSegmentAt.size > 256) live.endedSegmentAt.delete(live.endedSegmentAt.keys().next().value!);
+      } else if ((type === 'update' || type === 'segment-update') && live.endedSegmentAt.has(eventId)) {
         const ended = live.endedSegmentAt.get(eventId)!;
-        const triggers = event.triggers?.filter(trigger => trigger.type !== 'audio') ?? [];
-        // A category list alone is aggregate history. Preserve explicit new visual cues.
-        if (!event.segments?.length &&
-          triggers.every(trigger => Number.isFinite(trigger.lastSeen) && (trigger.occurrences?.at(-1)?.[0] ?? trigger.lastSeen) <= ended.time)) {
+        const triggers = event.triggers?.filter(trigger => isVisualTriggerType(trigger.type)) ?? [];
+        const hasFreshTrigger = triggers.some(trigger => {
+          const latestOcc = latestTriggerOccurrenceStart(trigger.occurrences);
+          const cueTime = trigger.occurrences?.length ? latestOcc : (trigger.lastSeen ?? trigger.firstSeen);
+          if (cueTime === undefined || !Number.isFinite(cueTime)) return false;
+          return ended.hasTimestamp ? cueTime > ended.time : true;
+        });
+        const hasHigherSegmentIndex = ended.segmentIndex !== undefined &&
+          event.segmentIndex !== undefined && event.segmentIndex > ended.segmentIndex;
+        const hasFreshSegment = Boolean(event.segments?.some(segment =>
+          Boolean(segment.detections?.length || segment.attributes?.length) && (
+            hasHigherSegmentIndex || (
+              segment.firstSeen !== undefined &&
+              Number.isFinite(segment.firstSeen) &&
+              (ended.hasTimestamp ? segment.firstSeen > ended.time : true)
+            )
+          )));
+        if (!hasFreshTrigger && !hasFreshSegment) {
           if (!ended.reported) {
             ended.reported = true;
             this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
               stage: 'motion-aggregate-ignored', message: 'Ignored aggregate update after segment end',
-              details: { triggerCount: triggers.length } });
+              details: { eventType: type, triggerCount: triggers.length, segmentCount: event.segments?.length ?? 0 } });
           }
+          return;
+        }
+        // A segment can end normally before its 45s expiry. In that case it
+        // has a close marker but no stale event to enforce the HAP OFF margin.
+        if (!live.staleMotionEvents.has(eventId) &&
+          (live.motionActive === true || live.motionInactiveAt === undefined || Date.now() - live.motionInactiveAt < 5_000)) {
           return;
         }
       } else if (type === 'start' || type === 'segment-start') {
         live.endedSegmentAt.delete(eventId);
       }
+      if (observedSdkTime !== undefined && type !== 'end' && type !== 'segment-end' && event.state !== 'ended') {
+        const prevSdk = live.motionEventLastSdkTime.get(eventId);
+        live.motionEventLastSdkTime.set(eventId, prevSdk === undefined ? observedSdkTime : Math.max(prevSdk, observedSdkTime));
+        if (live.motionEventLastSdkTime.size > 256) live.motionEventLastSdkTime.delete(live.motionEventLastSdkTime.keys().next().value!);
+      }
       const sig = event.segments?.length ? detectionSegmentSignature(event) : undefined;
       if (sig) live.motionEventSignatures.set(eventId, sig);
-      if (type === 'end' || type === 'segment-end' || event.state === 'ended') {
+      const movingState = observeMovingState(event);
+      if (type === 'end' || event.state === 'ended') {
         if (event.id) {
           const t = live.motionEventTimers.get(eventId);
           if (t) { clearTimeout(t); live.motionEventTimers.delete(eventId); }
           live.staleMotionEvents.delete(eventId);
           live.motionEventSignatures.delete(eventId);
+          live.motionEventMoving.delete(eventId);
         } else {
           for (const t of live.motionEventTimers.values()) clearTimeout(t);
           live.motionEventTimers.clear();
           live.staleMotionEvents.clear();
           live.motionEventSignatures.clear();
+          live.motionEventMoving.clear();
+        }
+      } else if (type === 'segment-end') {
+        // Release active motion for the ended segment, but preserve any existing
+        // `staleMotionEvents` cooldown so a late `segment-update` on the same eventId
+        // cannot bypass the 5s HomeKit OFF margin.
+        if (event.id) {
+          const t = live.motionEventTimers.get(eventId);
+          if (t) { clearTimeout(t); live.motionEventTimers.delete(eventId); }
+          const existingStale = live.staleMotionEvents.get(eventId);
+          if (existingStale) {
+            if (observedSdkTime !== undefined) existingStale.lastSeen = Math.max(existingStale.lastSeen, observedSdkTime);
+            existingStale.pendingCueReason = undefined;
+            existingStale.pendingMovingTransition = undefined;
+            existingStale.pendingSignatureChanged = undefined;
+          }
+          live.motionEventSignatures.delete(eventId);
+          live.motionEventMoving.delete(eventId);
+        } else {
+          for (const t of live.motionEventTimers.values()) clearTimeout(t);
+          live.motionEventTimers.clear();
+          live.motionEventSignatures.clear();
+          live.motionEventMoving.clear();
         }
       } else {
         const stale = live.staleMotionEvents.get(eventId);
         if (stale !== undefined) {
-          const signatureChanged = Boolean(sig && sig !== stale.signature);
-          const movingOrStart = type === 'start' || type === 'segment-start' || hasMovingDetection(event);
-          const cue = freshVisualCue(event, stale.staleAt, stale.lastSeen);
-          stale.lastSeen = cue.lastSeen;
-          // Genuine starts pass immediately; update-only fresh cues wait 5s so Apple TV can release HDS slots.
           const immediate = type === 'segment-start' || type === 'start';
-          const cooldownMs = immediate ? 0 : cue.reason ? 5_000 : movingOrStart ? 1_500 : 30_000;
-          if ((!immediate && !cue.reason && !movingOrStart && !signatureChanged) || Date.now() - stale.staleAt < cooldownMs) {
-            if (!stale.reported) {
-              stale.reported = true;
-              this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
-                stage: 'motion-stale-held', message: 'Waiting for new visual activity on a released event',
-                details: { eventType: type, signatureChanged, movingOrStart, triggerCount: event.triggers?.length ?? 0 } });
+          if (immediate) {
+            this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
+              stage: 'motion-stale-rearmed', message: 'New visual activity on a released event',
+              details: { eventType: type, reason: type } });
+            live.staleMotionEvents.delete(eventId);
+          } else {
+            if (sig && sig !== stale.signature) stale.pendingSignatureChanged = true;
+            if (movingState === false) {
+              stale.wasMoving = false;
+            } else if (movingState === true && !stale.wasMoving) {
+              stale.pendingMovingTransition = true;
             }
-            return;
+            const cue = freshVisualCue(event, stale.staleAt, stale.lastSeen);
+            if (cue.reason) stale.pendingCueReason ??= cue.reason;
+            stale.lastSeen = Math.max(stale.lastSeen, cue.lastSeen);
+            const has5sEvidence = Boolean(stale.pendingCueReason || stale.pendingMovingTransition);
+            const has30sEvidence = Boolean(stale.pendingSignatureChanged);
+            // Update-only rearms must wait at least 5s from the observable HomeKit OFF edge
+            // so Apple TV can close the prior HDS session and recognize a clean false -> true edge.
+            const cooldownMs = has5sEvidence ? 5_000 : 30_000;
+            const offAnchor = Math.max(stale.staleAt, live.motionInactiveAt ?? stale.staleAt);
+            const offElapsedOk = live.motionActive !== true && Date.now() - offAnchor >= cooldownMs;
+            if ((!has5sEvidence && !has30sEvidence) || !offElapsedOk) {
+              if (!stale.reported) {
+                stale.reported = true;
+                this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
+                  stage: 'motion-stale-held', message: 'Waiting for new visual activity on a released event',
+                  details: { eventType: type, signatureChanged: Boolean(stale.pendingSignatureChanged),
+                    movingTransition: Boolean(stale.pendingMovingTransition), triggerCount: event.triggers?.length ?? 0 } });
+              }
+              return;
+            }
+            const reason = stale.pendingCueReason ?? (stale.pendingMovingTransition ? 'moving' : 'signature');
+            this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
+              stage: 'motion-stale-rearmed', message: 'New visual activity on a released event',
+              details: { eventType: type, reason } });
+            live.staleMotionEvents.delete(eventId);
           }
-          this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', cameraId,
-            stage: 'motion-stale-rearmed', message: 'New visual activity on a released event',
-            details: { eventType: type, reason: cue.reason ?? (immediate ? type : movingOrStart ? 'moving' : 'signature') } });
-          live.staleMotionEvents.delete(eventId);
+        }
+        if ((type === 'update' || type === 'segment-update') && live.endedSegmentAt.has(eventId)) {
+          live.endedSegmentAt.delete(eventId);
         }
       }
       if (!applyDetectionMotion(live.activeMotionEvents, type, event)) return;
+      if (live.activeMotionEvents.has(eventId) && movingState !== undefined) {
+        live.motionEventMoving.set(eventId, movingState);
+      }
       if (live.activeMotionEvents.has(eventId) && !live.motionEventTimers.has(eventId)) {
         const timer = setTimeout(() => {
           live.motionEventTimers.delete(eventId);
           if (this.closed || this.live.get(cameraId) !== live) return;
           live.activeMotionEvents.delete(eventId);
           const staleAt = Date.now();
+          const prevSdk = live.motionEventLastSdkTime.get(eventId);
           live.staleMotionEvents.set(eventId, {
-            staleAt, lastSeen: staleAt,
+            staleAt,
+            lastSeen: prevSdk !== undefined ? Math.max(staleAt, prevSdk) : staleAt,
             signature: live.motionEventSignatures.get(eventId) ?? '',
+            wasMoving: live.motionEventMoving.get(eventId) ?? false,
           });
           this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-event-stale-release', cameraId,
             message: 'Released continuous detection event after 45s so HomeKit can detect new motion edges',
@@ -1959,25 +2071,68 @@ export class CameraAccessoryManager {
     return { audioSourceId, audioInputCodec, tiers };
   }
 
-  private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string): void {
-    if (!live.controller?.motionService) return;
-    const hostSensorsRaw = this.host.sensorsForCamera(cameraId)
-      .some(sensor => sensor.type === 'motion' && serviceValue(sensor, 'detected') === true);
-    if (!hostSensorsRaw) {
-      live.hostMotionStale = false;
-      if (live.hostMotionStaleTimer) { clearTimeout(live.hostMotionStaleTimer); live.hostMotionStaleTimer = undefined; }
-    } else if (!live.hostMotionStale && !live.hostMotionStaleTimer) {
-      live.hostMotionStaleTimer = setTimeout(() => {
-        live.hostMotionStaleTimer = undefined;
-        if (this.closed || this.live.get(cameraId) !== live) return;
-        live.hostMotionStale = true;
-        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'host-motion-stale-release', cameraId,
-          message: 'Released stuck host motion sensor after 60s so HomeKit can detect new motion edges' });
-        this.updateMotionState(live, hap, cameraId);
-      }, 60_000);
-      live.hostMotionStaleTimer.unref?.();
+  private applyHostSensorSignal(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string,
+    entry: HostMotionSensorState, sensorId: string, detected: boolean): void {
+    entry.observed = detected;
+    if (!detected) {
+      entry.active = false;
+      entry.stale = false;
+      if (entry.timer) { clearTimeout(entry.timer); entry.timer = undefined; }
+      return;
     }
-    const hostSensorsDetected = hostSensorsRaw && !live.hostMotionStale;
+    // Repeated positive heartbeats from an already-active sensor must neither
+    // extend its 60s expiration window nor clear its stale state after expiry.
+    if (entry.active) return;
+    entry.active = true;
+    entry.stale = false;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      if (this.closed || this.live.get(cameraId) !== live || !entry.active) return;
+      entry.stale = true;
+      this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'host-motion-stale-release', cameraId,
+        message: 'Released stuck host motion sensor after 60s so HomeKit can detect new motion edges',
+        details: { sensorId } });
+      this.updateMotionState(live, hap, cameraId);
+    }, 60_000);
+    entry.timer.unref?.();
+  }
+
+  private reconcileHostMotionSensors(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string,
+    eventOverride?: { sensorId: string; detected: boolean }): boolean {
+    const motionSensors = this.host.sensorsForCamera(cameraId).filter(sensor => sensor.type === 'motion');
+    const activeIds = new Set(motionSensors.map(sensor => sensor.id));
+    for (const [sensorId, entry] of live.hostMotionSensors) {
+      if (!activeIds.has(sensorId)) {
+        if (entry.timer) clearTimeout(entry.timer);
+        live.hostMotionSensors.delete(sensorId);
+      }
+    }
+    let anyActive = false;
+    for (const sensor of motionSensors) {
+      const getterVal = serviceValue(sensor, 'detected');
+      let entry = live.hostMotionSensors.get(sensor.id);
+      if (!entry) {
+        entry = { active: false, stale: false, observed: getterVal === true, lastGetter: getterVal };
+        live.hostMotionSensors.set(sensor.id, entry);
+        this.applyHostSensorSignal(live, hap, cameraId, entry, sensor.id,
+          eventOverride?.sensorId === sensor.id ? eventOverride.detected : entry.observed);
+      } else if (eventOverride?.sensorId === sensor.id) {
+        entry.lastGetter = getterVal;
+        this.applyHostSensorSignal(live, hap, cameraId, entry, sensor.id, eventOverride.detected);
+      } else if (getterVal !== entry.lastGetter) {
+        entry.lastGetter = getterVal;
+        this.applyHostSensorSignal(live, hap, cameraId, entry, sensor.id, getterVal === true);
+      }
+      if (entry.active && !entry.stale) anyActive = true;
+    }
+    return anyActive;
+  }
+
+  private updateMotionState(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string,
+    eventOverride?: { sensorId: string; detected: boolean }): void {
+    if (typeof live.controller?.motionService?.updateCharacteristic !== 'function') return;
+    const hostSensorsDetected = this.reconcileHostMotionSensors(live, hap, cameraId, eventOverride);
     const isMotion = hostSensorsDetected || live.activeMotionEvents.size > 0;
     if (isMotion && live.motionReleaseTimer) {
       clearTimeout(live.motionReleaseTimer);
@@ -2013,6 +2168,7 @@ export class CameraAccessoryManager {
       live.motionStartedAt = Date.now();
       live.recordingDelegate?.resumeMotionRecording();
     } else {
+      live.motionInactiveAt = Date.now();
       live.recordingDelegate?.finishMotionRecording(4_000);
     }
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
@@ -2021,22 +2177,55 @@ export class CameraAccessoryManager {
       details: { active: isMotion, hostSensorActive: hostSensorsDetected, activeEvents: live.activeMotionEvents.size } });
   }
 
-  private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule, cameraId: string): void {
+  private reconcileCameraSensors(live: LiveAccessory, hap: HapRuntimeModule, cameraId: string,
+    initialSensors?: SensorLike[]): void {
+    const currentSensors = initialSensors ?? this.host.sensorsForCamera(cameraId);
+    const currentById = new Map(currentSensors.map(sensor => [sensor.id, sensor]));
+    for (const [sensorId, binding] of [...live.boundSensors.entries()]) {
+      if (currentById.get(sensorId) === binding.sensor) continue;
+      for (const sub of binding.subscriptions) {
+        try { sub.dispose(); }
+        catch (error) { this.diagnostics.error(error, { cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); }
+      }
+      live.boundSensors.delete(sensorId);
+      const hostEntry = live.hostMotionSensors.get(sensorId);
+      if (hostEntry) {
+        if (hostEntry.timer) clearTimeout(hostEntry.timer);
+        live.hostMotionSensors.delete(sensorId);
+      }
+    }
+    for (const sensor of currentSensors) {
+      if (live.boundSensors.has(sensor.id)) continue;
+      const subscriptions: Array<{ dispose(): void }> = [];
+      if (sensor.type === 'motion') this.bindMotion(live, sensor, hap, cameraId, subscriptions);
+      this.bindCameraEntities(live, [sensor], hap, subscriptions);
+      live.boundSensors.set(sensor.id, { sensor, subscriptions });
+    }
+  }
+
+  private bindMotion(live: LiveAccessory, sensor: SensorLike, hap: HapRuntimeModule, cameraId: string,
+    subscriptions: Array<{ dispose(): void }> = live.sensorSubscriptions): void {
     this.updateMotionState(live, hap, cameraId);
-    live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
+    subscriptions.push(sensor.onPropertyChanged.subscribe(change => {
       if (change.property === 'detected') {
-        live.hostMotionStale = false;
-        if (live.hostMotionStaleTimer) { clearTimeout(live.hostMotionStaleTimer); live.hostMotionStaleTimer = undefined; }
-        this.updateMotionState(live, hap, cameraId);
+        if (this.closed || this.live.get(cameraId) !== live) return;
+        if (live.boundSensors.get(sensor.id)?.sensor !== sensor) return;
+        const detected = typeof change.value === 'boolean' ? change.value : serviceValue(sensor, 'detected') === true;
+        this.updateMotionState(live, hap, cameraId, { sensorId: sensor.id, detected });
       }
     }));
   }
 
-  private bindCameraEntities(live: LiveAccessory, sensors: SensorLike[], hap: HapRuntimeModule): void {
+  private bindCameraEntities(live: LiveAccessory, sensors: SensorLike[], hap: HapRuntimeModule,
+    subscriptions: Array<{ dispose(): void }> = live.sensorSubscriptions): void {
+    const findOrAddService = (create: () => Accessory['services'][number], subtype: string): Accessory['services'][number] => {
+      const existing = live.accessory.services.find(s => (s as { subtype?: string }).subtype === subtype);
+      return existing ?? live.accessory.addService(create());
+    };
     for (const sensor of sensors) {
       const subtype = `hk4k-${createHash('sha256').update(sensor.id).digest('hex').slice(0, 12)}`;
       if (sensor.type === 'doorbell') {
-        const service = live.accessory.addService(new hap.Service.Doorbell(sensor.displayName, subtype));
+        const service = findOrAddService(() => new hap.Service.Doorbell(sensor.displayName, subtype), subtype);
         const event = service.getCharacteristic(hap.Characteristic.ProgrammableSwitchEvent);
         let last = false;
         const update = (value: unknown) => {
@@ -2045,12 +2234,14 @@ export class CameraAccessoryManager {
           last = ringing;
         };
         update(sensor.getValue('ring'));
-        live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
+        subscriptions.push(sensor.onPropertyChanged.subscribe(change => {
           if (change.property === 'ring') update(change.value);
         }));
       } else if (sensor.type === 'light') {
-        const service = live.accessory.addService(new hap.Service.Lightbulb(sensor.displayName, subtype));
-        if (sensor.capabilities.includes('brightness')) service.addCharacteristic(hap.Characteristic.Brightness);
+        const service = findOrAddService(() => new hap.Service.Lightbulb(sensor.displayName, subtype), subtype);
+        if (sensor.capabilities.includes('brightness') && !(service as unknown as { testCharacteristic?: (c: unknown) => boolean }).testCharacteristic?.(hap.Characteristic.Brightness)) {
+          service.addCharacteristic(hap.Characteristic.Brightness);
+        }
         const on = service.getCharacteristic(hap.Characteristic.On);
         const brightness = sensor.capabilities.includes('brightness')
           ? service.getCharacteristic(hap.Characteristic.Brightness) : undefined;
@@ -2075,14 +2266,18 @@ export class CameraAccessoryManager {
           if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Camera.UI light expects a numeric brightness value');
           await sensor.updateValue('brightness', Math.max(0, Math.min(100, value)));
         });
-        live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
+        subscriptions.push({ dispose: () => {
+          on.removeOnSet();
+          brightness?.removeOnSet();
+        } });
+        subscriptions.push(sensor.onPropertyChanged.subscribe(change => {
           if (change.property === 'on' && typeof change.value === 'boolean') on.updateValue(change.value);
           if (change.property === 'brightness' && brightness && typeof change.value === 'number' && Number.isFinite(change.value)) {
             brightness.updateValue(Math.max(0, Math.min(100, change.value)));
           }
         }));
       } else if (sensor.type === 'siren') {
-        const service = live.accessory.addService(new hap.Service.Switch(sensor.displayName, subtype));
+        const service = findOrAddService(() => new hap.Service.Switch(sensor.displayName, subtype), subtype);
         const on = service.getCharacteristic(hap.Characteristic.On);
         const apply = (value: unknown) => { if (typeof value === 'boolean') on.updateValue(value); };
         apply(sensor.getValue('active'));
@@ -2090,11 +2285,12 @@ export class CameraAccessoryManager {
           if (typeof value !== 'boolean') throw new Error('Camera.UI siren expects a boolean active value');
           await sensor.updateValue('active', value);
         });
-        live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => {
+        subscriptions.push({ dispose: () => { on.removeOnSet(); } });
+        subscriptions.push(sensor.onPropertyChanged.subscribe(change => {
           if (change.property === 'active') apply(change.value);
         }));
       } else if (sensor.type === 'battery') {
-        const service = live.accessory.addService(new hap.Service.Battery(sensor.displayName, subtype));
+        const service = findOrAddService(() => new hap.Service.Battery(sensor.displayName, subtype), subtype);
         const level = service.getCharacteristic(hap.Characteristic.BatteryLevel);
         const charging = service.getCharacteristic(hap.Characteristic.ChargingState);
         const low = service.getCharacteristic(hap.Characteristic.StatusLowBattery);
@@ -2107,7 +2303,7 @@ export class CameraAccessoryManager {
           } else if (property === 'low' && typeof value === 'boolean') low.updateValue(value ? 1 : 0);
         };
         for (const property of ['level', 'charging', 'low']) apply(property, sensor.getValue(property));
-        live.sensorSubscriptions.push(sensor.onPropertyChanged.subscribe(change => apply(change.property, change.value)));
+        subscriptions.push(sensor.onPropertyChanged.subscribe(change => apply(change.property, change.value)));
       }
     }
   }
@@ -2254,13 +2450,24 @@ export class CameraAccessoryManager {
     if (live.motionReleaseTimer) { clearTimeout(live.motionReleaseTimer); live.motionReleaseTimer = undefined; }
     if (live.motionRefreshTimer) { clearTimeout(live.motionRefreshTimer); live.motionRefreshTimer = undefined; }
     if (live.motionRearmTimer) { clearTimeout(live.motionRearmTimer); live.motionRearmTimer = undefined; }
-    if (live.hostMotionStaleTimer) { clearTimeout(live.hostMotionStaleTimer); live.hostMotionStaleTimer = undefined; }
+    for (const entry of live.hostMotionSensors.values()) {
+      if (entry.timer) clearTimeout(entry.timer);
+    }
+    live.hostMotionSensors.clear();
     for (const timer of live.motionEventTimers.values()) clearTimeout(timer);
     live.motionEventTimers.clear();
     live.staleMotionEvents.clear();
     live.motionEventSignatures.clear();
+    live.motionEventMoving.clear();
+    live.motionEventLastSdkTime.clear();
     live.endedSegmentAt.clear();
     if (live.vimtagRetryTimer) { clearTimeout(live.vimtagRetryTimer); live.vimtagRetryTimer = undefined; }
+    for (const binding of live.boundSensors.values()) {
+      for (const sub of binding.subscriptions) {
+        try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); }
+      }
+    }
+    live.boundSensors.clear();
     for (const sub of live.sensorSubscriptions.splice(0)) { try { sub.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'sensor-unsubscribe' }); } }
     try { live.cameraSubscription?.dispose(); } catch (error) { this.diagnostics.error(error, { cameraId: live.cameraId, component: 'camera-ui', stage: 'camera-unsubscribe' }); }
     const attempt = async (stage: string, close: () => void | Promise<void>) => {

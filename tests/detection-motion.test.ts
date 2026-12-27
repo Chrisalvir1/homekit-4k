@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, freshVisualCue } from '../src/accessories/DetectionMotion.ts';
+import { applyDetectionMotion, detectionCategories, detectionSegmentSignature, freshVisualCue, observeMovingState } from '../src/accessories/DetectionMotion.ts';
 
 test('diagnostics distinguish SDK vehicle/animal observations without retaining detector identities', () => {
   assert.deepEqual(detectionCategories({ types: ['motion'], segments: [{ detections: [
@@ -65,6 +65,8 @@ test('a fresh object trigger can rearm a stale aggregate without replaying old o
   for (const type of ['person', 'Vehicle', 'dog', 'animal']) {
     assert.equal(freshVisualCue({ triggers: [{ type, occurrences: [[101, 105]] }] }, 100, 100).reason, 'occurrence');
     assert.equal(freshVisualCue({ triggers: [{ type, occurrences: [[90, 105]] }] }, 100, 100).reason, undefined);
+    // Out-of-order (newest-first) occurrences array must still detect the fresh burst > 100.
+    assert.equal(freshVisualCue({ triggers: [{ type, occurrences: [[102, 106], [80, 95]] }] }, 100, 100).reason, 'occurrence');
   }
 });
 
@@ -92,4 +94,14 @@ test('detectionSegmentSignature stays stable on repeated static updates and chan
   };
   assert.equal(detectionSegmentSignature(baseEvent), detectionSegmentSignature(sameEvent));
   assert.notEqual(detectionSegmentSignature(baseEvent), detectionSegmentSignature(newObjectAttr));
+});
+
+test('observeMovingState distinguishes explicit true, explicit false, and absent moving metadata', () => {
+  assert.equal(observeMovingState({}), undefined);
+  assert.equal(observeMovingState({ types: ['person'], triggers: [{ type: 'motion', lastSeen: 100 }] }), undefined);
+  assert.equal(observeMovingState({ segments: [{ detections: [{ label: 'person' }] }] }), undefined);
+  assert.equal(observeMovingState({ segments: [{ detections: [{ label: 'person', moving: false }] }] }), false);
+  assert.equal(observeMovingState({
+    segments: [{ detections: [{ label: 'vehicle', moving: false }, { label: 'person', moving: true }] }],
+  }), true);
 });

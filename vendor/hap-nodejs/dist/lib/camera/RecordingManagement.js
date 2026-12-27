@@ -169,6 +169,7 @@ export class RecordingManagement {
      * Defines if recording is enabled for this recording management.
      */
     recordingActive = false;
+    deserializing = false;
     constructor(options, delegate, eventTriggerOptions, services) {
         this.options = options;
         this.delegate = delegate;
@@ -222,12 +223,18 @@ export class RecordingManagement {
             hksvDebug('Active onSet: recordingActive -> %s', this.recordingActive);
             this.delegate.updateRecordingActive(this.recordingActive);
         })
-            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.())
+            .on(CharacteristicEventTypes.CHANGE, () => {
+            if (!this.deserializing)
+                this.stateChangeDelegate?.();
+        })
             .setProps({
             adminOnlyAccess: [Access.WRITE],
         });
         this.recordingManagementService.getCharacteristic(Characteristic.RecordingAudioActive)
-            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.());
+            .on(CharacteristicEventTypes.CHANGE, () => {
+            if (!this.deserializing)
+                this.stateChangeDelegate?.();
+        });
         this.operatingModeService.getCharacteristic(Characteristic.HomeKitCameraActive)
             .on(CharacteristicEventTypes.CHANGE, (change) => {
             for (const service of this.sensorServices) {
@@ -236,18 +243,25 @@ export class RecordingManagement {
             if (!change.newValue && this.recordingStream) {
                 this.recordingStream.close(HDSProtocolSpecificErrorReason.NOT_ALLOWED);
             }
-            this.stateChangeDelegate?.();
+            if (!this.deserializing)
+                this.stateChangeDelegate?.();
         })
             .setProps({
             adminOnlyAccess: [Access.WRITE],
         });
         this.operatingModeService.getCharacteristic(Characteristic.EventSnapshotsActive)
-            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.())
+            .on(CharacteristicEventTypes.CHANGE, () => {
+            if (!this.deserializing)
+                this.stateChangeDelegate?.();
+        })
             .setProps({
             adminOnlyAccess: [Access.WRITE],
         });
         this.operatingModeService.getCharacteristic(Characteristic.PeriodicSnapshotsActive)
-            .on(CharacteristicEventTypes.CHANGE, () => this.stateChangeDelegate?.())
+            .on(CharacteristicEventTypes.CHANGE, () => {
+            if (!this.deserializing)
+                this.stateChangeDelegate?.();
+        })
             .setProps({
             adminOnlyAccess: [Access.WRITE],
         });
@@ -502,14 +516,20 @@ export class RecordingManagement {
                 changedState = true;
             }
         }
-        this.recordingActive = serialized.recordingActive;
-        this.recordingManagementService.updateCharacteristic(Characteristic.Active, serialized.recordingActive);
-        this.recordingManagementService.updateCharacteristic(Characteristic.RecordingAudioActive, serialized.recordingAudioActive);
-        this.operatingModeService.updateCharacteristic(Characteristic.EventSnapshotsActive, serialized.eventSnapshotsActive);
-        this.operatingModeService.updateCharacteristic(Characteristic.PeriodicSnapshotsActive, serialized.periodicSnapshotsActive);
-        this.operatingModeService.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);
-        for (const service of this.sensorServices) {
-            service.setCharacteristic(Characteristic.StatusActive, serialized.homeKitCameraActive);
+        this.deserializing = true;
+        try {
+            this.recordingActive = serialized.recordingActive;
+            this.recordingManagementService.updateCharacteristic(Characteristic.Active, serialized.recordingActive);
+            this.recordingManagementService.updateCharacteristic(Characteristic.RecordingAudioActive, serialized.recordingAudioActive);
+            this.operatingModeService.updateCharacteristic(Characteristic.EventSnapshotsActive, serialized.eventSnapshotsActive);
+            this.operatingModeService.updateCharacteristic(Characteristic.PeriodicSnapshotsActive, serialized.periodicSnapshotsActive);
+            this.operatingModeService.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);
+            for (const service of this.sensorServices) {
+                service.setCharacteristic(Characteristic.StatusActive, serialized.homeKitCameraActive);
+            }
+        }
+        finally {
+            this.deserializing = false;
         }
         try {
             if (this.selectedConfiguration) {
