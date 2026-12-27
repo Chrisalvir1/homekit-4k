@@ -45,7 +45,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
   private wake?: () => void;
   private stderr = '';
   constructor(private readonly source: CameraDeviceSource, private readonly codec: 'h264' | 'hevc',
-    private readonly audioEnabled = true, private readonly binaryPath?: string, private readonly inputOverride?: string,
+    private readonly audioEnabled = true, private readonly binaryPath?: string, private readonly inputOverride?: string | (() => Promise<string | undefined>),
     private readonly audioCodec: 'aac' | 'opus' = 'aac',
     private readonly diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void,
     private readonly inputAudioCodec: CameraUiRtspAudioCodec = 'auto',
@@ -61,7 +61,9 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
   private async spawnFfmpeg(binary: string, options: Fmp4SessionOptions, silentAudioFallback: boolean,
     requestedAudioCodec: CameraUiRtspAudioCodec = this.inputAudioCodec): Promise<void> {
     if (this.stopping) return;
-    const effectiveInputOverride = this.directInputFallbackUsed ? undefined : this.inputOverride;
+    const override = this.directInputFallbackUsed ? undefined : this.inputOverride;
+    const effectiveInputOverride = typeof override === 'function' ? await override() : override;
+    if (this.stopping) return;
     const sameSource = Boolean(effectiveInputOverride) || !this.audioSource || this.audioSource === this.source || this.audioSource._id === this.source._id;
     // Keep the first keyframe during probing on a managed video-only retry.
     const retryVideo = silentAudioFallback && !effectiveInputOverride && this.codec === 'hevc';
@@ -72,7 +74,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       ? this.audioSource!.generateRTSPUrl({ video: false, audio: true, backchannel: false })
       : undefined;
     this.diagnostic?.('rtsp-input', {
-      input: new SecretRedactor().text(input),
+      input: typeof override === 'function' ? 'onvif-managed' : new SecretRedactor().text(input),
       audioInput: audioUrl ? new SecretRedactor().text(audioUrl) : 'same',
       inputAudioCodec: this.audioEnabled && !silentAudioFallback ? requestedAudioCodec : 'none',
       silentAudioFallback,
@@ -115,7 +117,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       if (this.fallbackTimer) { clearTimeout(this.fallbackTimer); this.fallbackTimer = undefined; }
       this.directInputFallbackUsed = true;
       this.diagnostic?.('direct-rtsp-fallback', {
-        reason, route: 'go2rtc', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
+        reason, route: 'go2rtc', stderr: this.safeStderr().slice(-1200) });
       retireChild();
       void this.spawnFfmpeg(binary, options, silentAudioFallback, requestedAudioCodec)
         .catch(err => this.fail(err instanceof Error ? err : new Error(String(err))));
@@ -128,7 +130,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
       if (this.silentFallbackUsed) return false;
       this.silentFallbackUsed = true;
       this.diagnostic?.('audio-input-fallback', {
-        reason, route: 'silent', stderr: new SecretRedactor().text(this.stderr).slice(-1200) });
+        reason, route: 'silent', stderr: this.safeStderr().slice(-1200) });
       retireChild();
       void this.spawnFfmpeg(binary, options, true, requestedAudioCodec)
         .catch(err => this.fail(err instanceof Error ? err : new Error(String(err))));
@@ -154,7 +156,7 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
         if (this.child === child) {
           if (triggerDirectFallback()) { resolve(); return; }
           if (canFallback && triggerFallback('input-closed')) { resolve(); return; }
-          if (!this.stopping) this.fail(new Error(`Recording FFmpeg ended (code=${String(code)}): ${new SecretRedactor().text(this.stderr)}`));
+          if (!this.stopping) this.fail(new Error(`Recording FFmpeg ended (code=${String(code)}): ${this.safeStderr()}`));
           this.wake?.();
         }
         resolve();
@@ -162,6 +164,9 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     });
     this.exit = childExit;
     await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
+  }
+  private safeStderr(): string {
+    return typeof this.inputOverride === 'function' ? '[private source]' : new SecretRedactor().text(this.stderr);
   }
   private consume(data: Buffer): void {
     if (this.stopping || this.error) return;

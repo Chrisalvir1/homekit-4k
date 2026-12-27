@@ -287,3 +287,25 @@ else {
     assert.equal(stages.filter(s => s === 'h264-producer-stall').length, 1);
   } finally { context.mock.timers.reset(); await session.stop(); await rm(dir, { recursive: true, force: true }); }
 });
+
+test('an early H264 source exit retries the alternate GOP route exactly once', {
+  skip: process.platform === 'win32', timeout: 10000,
+}, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'h264-early-close-'));
+  const stub = join(dir, 'ffmpeg');
+  const state = { normalize: false, retryWithoutGop: true };
+  const routes: boolean[] = [];
+  const source = { generateRTSPUrl: () => 'rtsp://localhost/test' } as unknown as CameraDeviceSource;
+  const session = new H264RecordingSession(source, false, configuration, stub, undefined,
+    (stage, details) => { if (stage === 'h264-retry-route') routes.push(Boolean(details.gop)); }, undefined, state);
+  try {
+    await writeFile(stub, `#!/usr/bin/env node
+if (process.argv.includes('-encoders')) console.log('libopus aac');
+else process.exit(1);
+`, { mode: 0o700 });
+    await session.startStream({ fragDuration: 4_000_000 });
+    await assert.rejects(session.initSegment, /FFmpeg exited/);
+    assert.deepEqual(routes, [true]);
+    assert.equal(state.retryWithoutGop, false);
+  } finally { await session.stop(); await rm(dir, { recursive: true, force: true }); }
+});

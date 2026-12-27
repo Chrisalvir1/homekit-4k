@@ -529,3 +529,40 @@ test('HEVC init without media switches to the managed route on a late request', 
     await stream.return(undefined);
   } finally { await recorder.close(); }
 });
+
+test('a replaced H264 producer reopens against the current source without waiting on a blocked probe', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  let opens = 0;
+  let probes = 0;
+  const source = {
+    probeStream: async () => { probes++; },
+    createFmp4Session() {
+      const session = fakeSource().source.createFmp4Session({ video: true });
+      if (++opens === 1) {
+        session.streamBoxes = async function* () {
+          yield Buffer.from('first');
+          const error = new Error('producer changed');
+          error.name = 'ProducerChangedError';
+          throw error;
+        };
+      }
+      return session;
+    },
+  } as unknown as CameraDeviceSource;
+  const recorder = new CameraUiHdsRecordingDelegate(source);
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    context.mock.timers.tick(249);
+    assert.equal(opens, 1);
+    context.mock.timers.tick(1);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(opens, 2);
+    assert.equal(probes, 0);
+    const stream = recorder.handleRecordingStreamRequest(42);
+    assert.equal((await stream.next()).value?.data.toString(), '....avc1....mp4a....');
+    assert.equal((await stream.next()).value?.data.toString(), 'moof+mdat-1');
+    await stream.return(undefined);
+  } finally { await recorder.close(); context.mock.timers.reset(); }
+});

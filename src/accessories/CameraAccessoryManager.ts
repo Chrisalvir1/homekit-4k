@@ -1,3 +1,4 @@
+import { configuredOnvif, freshRtsp } from '../recording/SourceRecovery.ts';
 import { NativePtzService, calibration, selectPtz, supported, cameraControl } from '../hap/NativePtzService.ts';
 import { AppleHomePtzSwitches } from '../hap/AppleHomePtzSwitches.ts';
 import { normalizeSpeakerAudio, SpeakerAlertAudioStore } from '../vimtag/SpeakerAlertAudioStore.ts';
@@ -179,7 +180,7 @@ function isPrivateLanUrl(urlStr: string): boolean {
   } catch { return false; }
 }
 
-async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string): Promise<string | undefined> {
+async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string, onProfile?: (url: URL) => void): Promise<string | undefined> {
   if (!go2rtcStreamName) return undefined;
   try {
     const candidates = [
@@ -195,6 +196,8 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
     }
     let creds = '';
     if (yaml) {
+      const profile = configuredOnvif(yaml, go2rtcStreamName);
+      if (profile && onProfile) onProfile(profile);
       const streamsSection = yaml.split(/(?:^|\n)streams:\s*\n/)[1] || '';
       const entryMatch = streamsSection.match(new RegExp(`(?:^|\\n)\\s{2}${go2rtcStreamName}:\\s*\\n([\\s\\S]*?)(?:(?:\\n\\s{2}[a-zA-Z0-9_-]+:)|$)`));
       if (entryMatch?.[1]) {
@@ -1286,7 +1289,8 @@ export class CameraAccessoryManager {
         cameraId, sourceId: high.sourceId, message: `Snapshot will use go2rtc stream "${go2rtcStreamName ?? 'UNRESOLVED'}"` });
       // Resolve direct camera RTSP URL with authentic credentials so both recording
       // and live streaming have real unmuted audio without relying on go2rtc's silent ONVIF forward audio.
-      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath);
+      let profile: URL | undefined;
+      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath, url => { profile = url; });
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-direct-rtsp', stage: 'resolve',
         cameraId, sourceId: high.sourceId,
         message: `Direct camera RTSP: ${directCameraRtspUrl ? 'RESOLVED' : 'UNAVAILABLE'}` });
@@ -1341,15 +1345,20 @@ export class CameraAccessoryManager {
       });
       const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
       const audioSource = this.host.cameraSource(cameraId, audioSourceId);
-      // When CMAF is active, keep HDS on go2rtc (inputOverride: undefined) so
-      // HDS + CMAF do not open two direct RTSP sessions against cameras with
-      // strict concurrent RTSP limits (e.g. Vimtag returning FFmpeg exit 183).
+      const onvif = profile;
+      const renew = onvif && isVimtag(camera) && !gardenAudio ? async () => {
+        const uri = await freshRtsp(onvif);
+        cmafDiagnostic('onvif-stream-uri', { resolved: Boolean(uri) });
+        return uri;
+      } : undefined;
+      // Start HDS on the shared source. Only bypass it after a failed session.
       recordingDelegate = new CameraUiHdsRecordingDelegate(high.source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-hds-recording', stage, cameraId, sourceId: high.sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }), 8_000, 8, {
           videoCodec: 'hevc',
           inputAudioCodec: secureProfile.audioInputCodec,
           audioSource,
+          recoveryInput: renew,
           inputOverride: (gardenAudio || cmafEnabled) ? undefined : directCameraRtspUrl,
           audioFilter,
           sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
@@ -1367,7 +1376,7 @@ export class CameraAccessoryManager {
           }),
           audio => new AudioOnlyFmp4Session(
             this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
-            'hevc', audio, undefined, gardenAudio || Date.now() < directRetryAt ? undefined : directCameraRtspUrl, 'opus',
+            'hevc', audio, undefined, gardenAudio || Date.now() < directRetryAt ? undefined : renew ?? directCameraRtspUrl, 'opus',
             (stage, details) => {
               if (stage === 'direct-rtsp-fallback') {
                 directRetryAt = Date.now() + 120_000;

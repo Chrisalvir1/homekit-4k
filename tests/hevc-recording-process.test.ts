@@ -204,3 +204,31 @@ test('HAP SecureVideoController.deserialize restores HEVC CMAF recording with re
   }
   assert.deepEqual(errors, []);
 });
+
+test('renewed ONVIF input falls back to managed video without exposing its path or credentials', {
+  skip: process.platform === 'win32', timeout: 5000,
+}, async () => {
+  const temp = await temporary();
+  const binary = join(temp.root, 'fake-ffmpeg');
+  const stages: string[] = [];
+  let calls = 0;
+  const source = { generateRTSPUrl: () => 'rtsp://localhost/managed' } as unknown as CameraDeviceSource;
+  const session = new AudioOnlyFmp4Session(source, 'hevc', false, binary, async () => {
+    calls++;
+    return 'rtsp://user:secret@192.168.1.20/private-ticket';
+  }, 'opus', (stage, details) => stages.push(stage + JSON.stringify(details)));
+  try {
+    await writeFile(binary, `#!/usr/bin/env node
+const input = process.argv[process.argv.indexOf('-i') + 1];
+if (input.includes('private-ticket')) { console.error(input); process.exit(1); }
+if (input !== 'rtsp://localhost/managed') process.exit(2);
+process.stdout.write(Buffer.from('000000086d6f6f76', 'hex'));
+setInterval(() => {}, 1000);
+`, { mode: 0o700 });
+    await session.startStream({ fragDuration: 2_000_000 });
+    await session.initSegment;
+    assert.equal(calls, 1);
+    assert.ok(stages.some(stage => stage.startsWith('direct-rtsp-fallback')));
+    assert.doesNotMatch(stages.join(' '), /secret|private-ticket/);
+  } finally { await session.stop(); await temp.close(); }
+});

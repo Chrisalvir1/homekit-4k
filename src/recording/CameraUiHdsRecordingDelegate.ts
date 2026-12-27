@@ -27,6 +27,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private recoveryAttempts = 0;
   private recoveryProbe?: Promise<unknown>;
   private refreshSource = false;
+  private skipRecoveryProbe = false;
   private useManagedRecordingInput = false;
   private fragmentWatchdog?: ReturnType<typeof setInterval>;
   private lastFragmentAt = 0;
@@ -36,7 +37,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
 
   constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
     private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
-    private readonly options: { sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; normalizeTiming?: boolean; silentAudioRetryMs?: number; sessionFactory?: (audioEnabled: boolean, inputOverride?: string, diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void) => RecordingFmp4Session } = {},
+    private readonly options: { recoveryInput?: () => Promise<string | undefined>; sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; normalizeTiming?: boolean; silentAudioRetryMs?: number; sessionFactory?: (audioEnabled: boolean, inputOverride?: string, diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void) => RecordingFmp4Session } = {},
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
     if (!Number.isSafeInteger(maxPrebufferMs) || maxPrebufferMs < 0 || maxPrebufferMs > 30_000 ||
       !Number.isSafeInteger(maxQueue) || maxQueue < 1 || maxQueue > 32) throw new RangeError('Invalid HDS recording buffer limits');
@@ -127,7 +128,8 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
           const hevc = this.options.videoCodec === 'hevc';
           this.diagnostic(hevc ? 'hevc-stalled-on-request' : 'h264-stalled-on-request', { gapMs: Date.now() - this.lastFragmentAt });
           await this.stopSession();
-          if (hevc && this.options.inputOverride) this.switchRecordingInput();
+          if (hevc && this.options.recoveryInput) this.refreshSource = true;
+          else if (hevc && this.options.inputOverride) this.switchRecordingInput();
           await this.startSession();
         });
       }
@@ -227,7 +229,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     const codec = this.options.videoCodec ?? 'h264';
     const source = this.options.sourceProvider?.() ?? this.source;
     const canSwitchInput = codec === 'hevc' && !!this.options.inputOverride;
-    if (this.refreshSource && source.probeStream && !canSwitchInput) {
+    if (this.refreshSource && source.probeStream && !canSwitchInput && !this.skipRecoveryProbe) {
       // Refresh the host route when possible. The recording producer can
       // still recover when the separate probe fails or remains in flight.
       this.recoveryProbe ??= Promise.resolve().then(() => source.probeStream(
@@ -240,6 +242,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       }
       if (this.stopped || !this.active || !this.configuration) return;
     }
+    this.skipRecoveryProbe = false;
     const inputOverride = this.useManagedRecordingInput ? undefined : this.options.inputOverride;
     const sessionDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => {
       this.diagnostic(stage, details);
@@ -258,7 +261,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       }
     };
     const session = this.options.sessionFactory?.(this.audioEnabled, inputOverride, sessionDiagnostic) ?? (codec === 'hevc'
-      ? new AudioOnlyFmp4Session(source, codec, this.audioEnabled, undefined, inputOverride, 'aac', sessionDiagnostic, this.options.inputAudioCodec ?? 'auto', this.options.audioSourceProvider?.() ?? this.options.audioSource, this.options.audioFilter)
+      ? new AudioOnlyFmp4Session(source, codec, this.audioEnabled, undefined, this.refreshSource && this.options.recoveryInput ? this.options.recoveryInput : inputOverride, 'aac', sessionDiagnostic, this.options.inputAudioCodec ?? 'auto', this.options.audioSourceProvider?.() ?? this.options.audioSource, this.options.audioFilter)
       : source.createFmp4Session({ video: true, audio: this.audioEnabled, backchannel: false, gop: true }));
     this.session = session;
     const collector = new AbortController(); this.collectorAbort = collector;
@@ -297,6 +300,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       this.collectorAbort = undefined;
       await session.stop().catch(stopError => this.report('failed-start-cleanup', asError(stopError)));
       if (collector.signal.aborted) return;
+      if (asError(error).name === 'ProducerChangedError') this.skipRecoveryProbe = true;
       if (canSwitchInput && inputOverride) {
         this.switchRecordingInput();
         return await this.startSession();
@@ -350,7 +354,9 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private scheduleRecovery(): void {
     this.refreshSource = true;
     if (this.recoveryTimer || this.stopped || !this.active || !this.configuration) return;
-    const delayMs = Math.min(60_000, 1_000 * 2 ** Math.min(this.recoveryAttempts++, 6));
+    const delayMs = this.skipRecoveryProbe && this.recoveryAttempts === 0
+      ? 250 : Math.min(60_000, 1_000 * 2 ** Math.min(this.recoveryAttempts, 6));
+    this.recoveryAttempts++;
     this.diagnostic('session-retry-scheduled', { delayMs });
     this.recoveryTimer = setTimeout(() => {
       this.recoveryTimer = undefined;
@@ -383,7 +389,9 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       }
     } catch (error) {
       if (!abort.signal.aborted) {
-        const failure = asError(error); this.report('fragment-stream', failure);
+        const failure = asError(error);
+        this.skipRecoveryProbe = failure.name === 'ProducerChangedError';
+        this.report('fragment-stream', failure);
         for (const consumer of this.consumers) { consumer.error = failure; consumer.wake?.(null); consumer.wake = undefined; }
       }
     } finally {

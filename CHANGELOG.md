@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.5-beta.4] — Candidata local
+
+- H.264 alterna la solicitud de fotogramas clave si FFmpeg termina antes de producir el primer fragmento en fuentes administradas distintas de Ring.
+
+- Renovación de la dirección RTSP del perfil ONVIF de Vimtag al iniciar CMAF y recuperar HDS.
+- Detección de cambios de productor H.264 con salida detenida, incluidos los relevos periódicos de Ring. Validación física pendiente.
+
 ## [0.8.5-beta.3] — Candidata local de recuperación de grabaciones
 
 - Si falla la apertura RTSP directa, CMAF usa Camera.UI y evita repetir la ruta directa durante dos minutos por accesorio. El audio silencioso termina al finalizar el vídeo.

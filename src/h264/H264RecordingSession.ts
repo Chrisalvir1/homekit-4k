@@ -1,3 +1,4 @@
+import { producerId, ProducerMonitor } from '../recording/SourceRecovery.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { CameraDeviceSource, Fmp4SessionOptions } from '@camera.ui/sdk';
 import type { CameraRecordingConfiguration } from '@homebridge/hap-nodejs';
@@ -77,18 +78,27 @@ export class H264RecordingSession implements RecordingFmp4Session {
       const startedAt = Date.now();
       this.lastOutput = startedAt;
       let lastByteAt = startedAt;
+      const streamName = !this.inputOverride && input.startsWith('rtsp://') ? new URL(input).pathname.slice(1) : undefined;
+      const monitor = streamName ? new ProducerMonitor(() => producerId(streamName)) : undefined;
       this.watchdog = setInterval(() => {
         const now = Date.now();
         const gapMs = now - this.lastOutput;
         const idleMs = now - lastByteAt;
+        if (monitor && (this.ring || idleMs >= 3000 || !this.hasMedia)) {
+          const interval = this.ring ? 2000 : 5000;
+          void monitor.poll(now, lastByteAt, interval).then(changed => {
+            if (!changed || this.stopping || this.error || lastByteAt > now - 4500) return;
+            if (!this.hasMedia && now - startedAt < 10000) return;
+            this.report('h264-producer-changed', { idleMs, ring: this.ring });
+            const error = new Error('Camera.UI replaced an inactive H264 producer');
+            error.name = 'ProducerChangedError';
+            this.fail(error, true);
+          });
+        }
         const limit = recordingStallLimitMs(this.ring, this.hasMedia, fragmentUs / 1000, now - startedAt);
         if (gapMs <= 30_000 && idleMs <= limit) return;
-        if (!this.hasMedia && !this.inputOverride && !this.ring && this.resolutionRecovery) {
-          this.resolutionRecovery.retryWithoutGop = !this.resolutionRecovery.retryWithoutGop;
-          this.report('h264-retry-route', { gop: !this.resolutionRecovery.retryWithoutGop });
-        }
         this.report('h264-producer-stall', { gapMs, idleMs, limitMs: limit, uptimeMs: now - startedAt, ring: this.ring, established: this.hasMedia });
-        this.fail(new Error(`H264 HKSV produced no media for ${Math.floor(gapMs / 1000)} seconds`));
+        this.fail(new Error(`H264 HKSV produced no media for ${Math.floor(gapMs / 1000)} seconds`), true);
       }, 1000);
       this.watchdog.unref();
       let stderr = '';
@@ -96,7 +106,7 @@ export class H264RecordingSession implements RecordingFmp4Session {
       child.stdout.on('data', (chunk: Buffer) => { lastByteAt = Date.now(); try { this.consume(chunk); } catch (error) { this.fail(safeError(error)); } });
       this.exited = new Promise<void>(resolve => {
         child.once('error', error => { this.fail(safeError(error)); resolve(); });
-        child.once('close', code => { if (!this.stopping) this.fail(safeError(new Error(`H264 HKSV FFmpeg exited ${String(code)}: ${stderr}`))); resolve(); });
+        child.once('close', code => { if (!this.stopping) this.fail(safeError(new Error(`H264 HKSV FFmpeg exited ${String(code)}: ${stderr}`)), true); resolve(); });
       });
       await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
       this.report('h264-recording-started', { video: plan?.mode ?? 'passthrough', outputWidth: this.videoPlan?.outputWidth ?? 0,
@@ -162,9 +172,15 @@ export class H264RecordingSession implements RecordingFmp4Session {
       }
     } finally { signal?.removeEventListener('abort', abort); }
   }
-  private fail(error: Error): void {
+  private fail(error: Error, retryRoute = false): void {
     if (this.error || this.stopping) return;
     if (this.watchdog) clearInterval(this.watchdog);
+    // RTSP may close before the startup watchdog runs. Alternate the keyframe
+    // request on that path too, once per failed producer, never on disposal.
+    if (retryRoute && !this.hasMedia && !this.inputOverride && !this.ring && this.resolutionRecovery) {
+      this.resolutionRecovery.retryWithoutGop = !this.resolutionRecovery.retryWithoutGop;
+      this.report('h264-retry-route', { gop: !this.resolutionRecovery.retryWithoutGop });
+    }
     this.error = error; this.rejectInit(error); this.wake?.();
     this.report('h264-recording-failed', { message: error.message });
     void stopChild(this.child, this.exited);
