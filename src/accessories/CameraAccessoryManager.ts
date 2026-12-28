@@ -1374,7 +1374,7 @@ export class CameraAccessoryManager {
             severity: 'ERROR', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId,
             message: error.message, errorCode: 'HKSV3_CMAF_FAILED',
           }),
-          audio => new AudioOnlyFmp4Session(
+          (audio, preferGop) => new AudioOnlyFmp4Session(
             this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
             'hevc', audio, undefined, gardenAudio || Date.now() < directRetryAt ? undefined : renew ?? directCameraRtspUrl, 'opus',
             (stage, details) => {
@@ -1387,6 +1387,7 @@ export class CameraAccessoryManager {
             secureProfile!.audioInputCodec,
             this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
             audioFilter,
+            preferGop,
           ),
           (active, audioActive) => cmafDiagnostic('recording-state', { active, audioActive }),
           cmafDiagnostic,

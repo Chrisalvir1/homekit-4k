@@ -49,7 +49,8 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     private readonly audioCodec: 'aac' | 'opus' = 'aac',
     private readonly diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void,
     private readonly inputAudioCodec: CameraUiRtspAudioCodec = 'auto',
-    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string) {
+    private readonly audioSource?: CameraDeviceSource, private readonly audioFilter?: string,
+    private readonly preferGop = false) {
     this.initSegment = new Promise((resolve, reject) => { this.resolveInit = resolve; this.rejectInit = reject; });
     void this.initSegment.catch(() => undefined);
   }
@@ -65,8 +66,9 @@ export class AudioOnlyFmp4Session implements RecordingFmp4Session {
     const effectiveInputOverride = typeof override === 'function' ? await override() : override;
     if (this.stopping) return;
     const sameSource = Boolean(effectiveInputOverride) || !this.audioSource || this.audioSource === this.source || this.audioSource._id === this.source._id;
-    // Keep the first keyframe during probing on a managed video-only retry.
-    const retryVideo = silentAudioFallback && !effectiveInputOverride && this.codec === 'hevc';
+    // Keep the first keyframe during probing on managed video-only retries,
+    // Go2RTC fallbacks after direct-route failures, or retries after init-without-media.
+    const retryVideo = (silentAudioFallback || this.directInputFallbackUsed || this.preferGop) && !effectiveInputOverride && this.codec === 'hevc';
     const input = effectiveInputOverride ?? this.source.generateRTSPUrl({
       video: true, audio: sameSource && this.audioEnabled && !silentAudioFallback
         ? requestedAudioCodec === 'auto' ? true : requestedAudioCodec : false, backchannel: false, gop: retryVideo });

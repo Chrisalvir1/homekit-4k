@@ -535,3 +535,57 @@ test('CMAF reports hub skip with producer status without requesting a clip or wa
   assert.equal(starts, 0);
   await delegate.close();
 });
+
+test('CMAF requests preferGop and caps backoff at 15s after init-without-media timeouts', async context => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const init = makeSyntheticHevcInit();
+  const preferGopArgs: boolean[] = [];
+  const retryDelays: number[] = [];
+
+  const delegate = new HevcOpusCmafDelegate(
+    {} as CameraDeviceSource,
+    () => undefined,
+    (_audio, preferGop = false) => {
+      preferGopArgs.push(preferGop);
+      const run = preferGopArgs.length;
+      return {
+        initSegment: Promise.resolve(init),
+        async startStream() { /* synthetic */ },
+        async *streamBoxes(signal?: AbortSignal) {
+          if (run <= 5) {
+            await new Promise<void>(resolve => { signal?.addEventListener('abort', () => resolve(), { once: true }); });
+            return;
+          }
+          yield makeSyntheticHevcFragment(19, 0n, 0x00000000);
+        },
+        async stop() { /* synthetic */ },
+      };
+    },
+    () => undefined,
+    (stage, details) => {
+      if (stage === 'cmaf-retry-scheduled') retryDelays.push(Number(details.delayMs));
+    },
+  );
+
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  delegate.updateRecordingActive(true, false);
+  await flush();
+  assert.deepEqual(preferGopArgs, [false]);
+
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    context.mock.timers.tick(20_000);
+    await flush();
+    const expectedDelay = Math.min(15_000, 2_000 * 2 ** (attempt - 1));
+    assert.equal(retryDelays.at(-1), expectedDelay);
+    context.mock.timers.tick(expectedDelay);
+    await flush();
+  }
+  assert.deepEqual(preferGopArgs, [false, true, true, true, true, true]);
+  assert.deepEqual(retryDelays.slice(0, 5), [2_000, 4_000, 8_000, 15_000, 15_000]);
+  // After run #6 delivers a real media fragment and hits EOF, backoff and preferGop reset.
+  assert.equal(retryDelays[5], 2_000);
+  context.mock.timers.tick(2_000);
+  await flush();
+  assert.equal(preferGopArgs[6], false);
+  await delegate.close();
+});

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.5] — Recuperación rápida CMAF tras `init` sin media
+
+- **`gop=1` en fallback Go2RTC y reintentos CMAF tras `init` sin fragmentos (`AudioOnlyFmp4Session.ts`, `HevcOpusCmafDelegate.ts`, `CameraAccessoryManager.ts`):** solicita keyframe inicial y conserva paquetes de sondeo (`+discardcorrupt`) al caer de una ruta directa a Go2RTC o al reintentar tras `CMAF init received without media for 20 seconds`, evitando esperar un GOP completo con `-movflags +frag_keyframe`.
+- **Backoff acotado a `15 s` cuando la cámara sí entregó `media-init` (`HevcOpusCmafDelegate.ts`):** las cámaras vivas que perdieron el primer keyframe/fragmento ya no escalan a `60 s` de espera (`cmaf-hub-skip {producerReady: False}`), manteniendo el tope de `60 s` solo para cámaras caídas sin `init`.
+
 ## [0.8.5-beta.4] — Candidata local
 
 - H.264 alterna la solicitud de fotogramas clave si FFmpeg termina antes de producir el primer fragmento en fuentes administradas distintas de Ring.

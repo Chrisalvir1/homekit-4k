@@ -28,8 +28,9 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   private watchdogTimer?: ReturnType<typeof setInterval>;
   private recoveryTimer?: ReturnType<typeof setTimeout>;
   private recoveryAttempts = 0;
+  private lastResetWasInitOnly = false;
   constructor(source: CameraDeviceSource, private readonly report: (stage: string, error: Error) => void,
-    private readonly factory = (audio: boolean): RecordingFmp4Session => new AudioOnlyFmp4Session(source, 'hevc', audio, undefined, undefined, 'opus'),
+    private readonly factory = (audio: boolean, preferGop = false): RecordingFmp4Session => new AudioOnlyFmp4Session(source, 'hevc', audio, undefined, undefined, 'opus', undefined, 'auto', undefined, undefined, preferGop),
     private readonly reportState: (active: boolean, audioActive: boolean) => void = () => undefined,
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {}
 
@@ -93,7 +94,8 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
     return this.starting;
   }
   private async start(): Promise<void> {
-    const session = this.factory(this.audio); const abort = new AbortController();
+    const preferGop = this.lastResetWasInitOnly;
+    const session = this.factory(this.audio, preferGop); const abort = new AbortController();
     this.session = session; this.abort = abort; this.failure = undefined;
     try {
       await deadline(session.startStream({ boxMode: true, fragDuration: 2_000_000, supportedVideoCodecs: ['hevc'], supportedAudioCodecs: ['opus'] }), abort.signal);
@@ -112,7 +114,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
         const timeoutErr = new Error(awaitingMedia ? 'CMAF init received without media for 20 seconds' : `CMAF recording producer delivered no fragments for ${FRAGMENT_WATCHDOG_TIMEOUT_MS / 1000} seconds`);
         this.report('cmaf-fragment-timeout', timeoutErr);
         for (const consumer of this.consumers) { consumer.error = timeoutErr; consumer.wake?.(); }
-        this.resetStuckSession('fragment-watchdog', session);
+        this.resetStuckSession('fragment-watchdog', session, awaitingMedia);
       }, 5_000);
       this.watchdogTimer.unref?.();
       this.diagnostic('media-init', {
@@ -179,6 +181,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
             lastEndMs = end;
             const now = Date.now();
             awaitingMedia = false;
+            this.lastResetWasInitOnly = false;
             this.lastFragmentAt = now;
             this.recoveryAttempts = 0;
             const fragment: Fragment = { data, start, end, receivedAt: now, duration, decodeTime: samples.decodeTime, firstNalTypes };
@@ -302,8 +305,9 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   private clearRecoveryTimer(): void {
     if (this.recoveryTimer) { clearTimeout(this.recoveryTimer); this.recoveryTimer = undefined; }
   }
-  private resetStuckSession(reason: string, targetSession = this.session): void {
+  private resetStuckSession(reason: string, targetSession = this.session, initOnly = false): void {
     if (!targetSession || this.session !== targetSession) return;
+    this.lastResetWasInitOnly = initOnly;
     this.clearWatchdog();
     this.abort?.abort();
     this.session = undefined;
@@ -313,14 +317,17 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
       consumer.error ??= new Error('CMAF producer reset');
       consumer.wake?.();
     }
-    this.diagnostic('cmaf-session-reset', { reason });
+    this.diagnostic('cmaf-session-reset', { reason, initOnly });
     void targetSession.stop().catch(() => undefined);
     if (this.active) this.scheduleRecovery();
   }
   private scheduleRecovery(): void {
     if (this.recoveryTimer || !this.active || this.session || this.starting) return;
-    const delayMs = Math.min(60_000, 2_000 * 2 ** Math.min(this.recoveryAttempts++, 5));
-    this.diagnostic('cmaf-retry-scheduled', { delayMs });
+    // When the camera answered with media-init (alive) but missed its first keyframe/fragment,
+    // cap backoff at 15s so prebuffer recovers quickly instead of going blind for a full minute.
+    const maxDelayMs = this.lastResetWasInitOnly ? 15_000 : 60_000;
+    const delayMs = Math.min(maxDelayMs, 2_000 * 2 ** Math.min(this.recoveryAttempts++, 5));
+    this.diagnostic('cmaf-retry-scheduled', { delayMs, initOnly: this.lastResetWasInitOnly });
     this.recoveryTimer = setTimeout(() => {
       this.recoveryTimer = undefined;
       if (!this.active || this.session || this.starting) return;
@@ -331,7 +338,7 @@ export class HevcOpusCmafDelegate implements CMAFRecordingDelegate {
   async close(): Promise<void> { this.active = false; ++this.revision; this.clearRecoveryTimer(); await this.lifecycle; await this.stop(); }
   private async stop(): Promise<void> {
     this.clearRecoveryTimer(); this.clearWatchdog();
-    this.abort?.abort(); const session = this.session; this.session = undefined; this.init = undefined; this.failure = undefined; this.buffered.length = 0;
+    this.abort?.abort(); const session = this.session; this.session = undefined; this.init = undefined; this.failure = undefined; this.lastResetWasInitOnly = false; this.buffered.length = 0;
     for (const consumer of this.consumers) { consumer.error = new Error('CMAF recording stopped'); consumer.wake?.(); }
     if (session) await session.stop();
   }

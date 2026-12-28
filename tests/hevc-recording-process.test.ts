@@ -232,3 +232,39 @@ setInterval(() => {}, 1000);
     assert.doesNotMatch(stages.join(' '), /secret|private-ticket/);
   } finally { await session.stop(); await temp.close(); }
 });
+
+test('HEVC Go2RTC fallback and preferGop retry request gop=true and keep initial keyframe packets', {
+  skip: process.platform === 'win32', timeout: 5000,
+}, async () => {
+  const temp = await temporary();
+  const binary = join(temp.root, 'fake-ffmpeg');
+  const routes: unknown[] = [];
+  const source = { generateRTSPUrl(options: unknown) {
+    routes.push(options);
+    return 'rtsp://localhost/managed';
+  } } as unknown as CameraDeviceSource;
+  await writeFile(binary, `#!/usr/bin/env node
+const input = process.argv[process.argv.indexOf('-i') + 1];
+if (input.includes('direct')) process.exit(1);
+if (process.argv.includes('+nobuffer+discardcorrupt')) process.exit(2);
+process.stdout.write(Buffer.from('000000086d6f6f76', 'hex'));
+setInterval(() => {}, 1000);
+`, { mode: 0o700 });
+
+  const fallback = new AudioOnlyFmp4Session(source, 'hevc', true, binary, 'rtsp://192.168.1.20/direct', 'opus');
+  const retryGop = new AudioOnlyFmp4Session(source, 'hevc', true, binary, undefined, 'opus', undefined, 'auto', undefined, undefined, true);
+  try {
+    await fallback.startStream({ fragDuration: 2_000_000 });
+    await fallback.initSegment;
+    assert.deepEqual(routes, [{ video: true, audio: true, backchannel: false, gop: true }]);
+
+    routes.length = 0;
+    await retryGop.startStream({ fragDuration: 2_000_000 });
+    await retryGop.initSegment;
+    assert.deepEqual(routes, [{ video: true, audio: true, backchannel: false, gop: true }]);
+  } finally {
+    await fallback.stop();
+    await retryGop.stop();
+    await temp.close();
+  }
+});
