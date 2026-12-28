@@ -1340,14 +1340,28 @@ export class CameraAccessoryManager {
           : 'default-enabled';
       const cmafUnencrypted = ((await this.flags?.enabled('recording.cmafUnencrypted', cameraId).catch(() => false)) ?? false) ||
         process.env.HOMEKIT4K_CMAF_ENCRYPT === '0';
-      const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => this.diagnostics.logger.log({
-        severity: 'INFO', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId, message: stage, details,
-      });
+      let directRetryAt = 0;
+      const pauseDirectRoute = (reason: string) => {
+        if (!directCameraRtspUrl && !profile) return;
+        directRetryAt = Date.now() + 120_000;
+        this.diagnostics.logger.log({
+          severity: 'INFO', component: 'hksv3-cmaf', stage: 'direct-route-paused', cameraId, sourceId: high.sourceId,
+          message: 'direct-route-paused', details: { reason, retryMs: 120_000 },
+        });
+      };
+      const cmafDiagnostic = (stage: string, details: Record<string, string | number | boolean>) => {
+        if (stage === 'cmaf-session-reset') pauseDirectRoute(String(details.reason ?? stage));
+        this.diagnostics.logger.log({
+          severity: 'INFO', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId, message: stage, details,
+        });
+      };
       const audioSourceId = gardenAudio ? high.sourceId : secureProfile.audioSourceId;
       const audioSource = this.host.cameraSource(cameraId, audioSourceId);
       const onvif = profile;
       const renew = onvif && isVimtag(camera) && !gardenAudio ? async () => {
+        if (Date.now() < directRetryAt) return undefined;
         const uri = await freshRtsp(onvif);
+        if (!uri) pauseDirectRoute('onvif-unresolved');
         cmafDiagnostic('onvif-stream-uri', { resolved: Boolean(uri) });
         return uri;
       } : undefined;
@@ -1364,24 +1378,26 @@ export class CameraAccessoryManager {
           sourceProvider: () => this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
           audioSourceProvider: () => this.host.cameraSource(cameraId, audioSourceId) ?? audioSource,
         },
-        (stage, details) => this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
-          cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details }));
+        (stage, details) => {
+          if (stage === 'direct-rtsp-fallback' || stage === 'hevc-stalled-on-request') pauseDirectRoute(stage);
+          this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-hds-recording', stage,
+            cameraId, sourceId: high.sourceId, message: `HDS ${stage}`, details });
+        });
       if (cmafEnabled) {
-        let directRetryAt = 0;
         cmafDelegate = new HevcOpusCmafDelegate(
           high.source,
-          (stage, error) => this.diagnostics.logger.log({
-            severity: 'ERROR', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId,
-            message: error.message, errorCode: 'HKSV3_CMAF_FAILED',
-          }),
+          (stage, error) => {
+            if (stage === 'cmaf-fragments') pauseDirectRoute(stage);
+            this.diagnostics.logger.log({
+              severity: 'ERROR', component: 'hksv3-cmaf', stage, cameraId, sourceId: high.sourceId,
+              message: error.message, errorCode: 'HKSV3_CMAF_FAILED',
+            });
+          },
           (audio, preferGop) => new AudioOnlyFmp4Session(
             this.host.cameraSource(cameraId, high.sourceId) ?? high.source,
             'hevc', audio, undefined, gardenAudio || Date.now() < directRetryAt ? undefined : renew ?? directCameraRtspUrl, 'opus',
             (stage, details) => {
-              if (stage === 'direct-rtsp-fallback') {
-                directRetryAt = Date.now() + 120_000;
-                cmafDiagnostic('direct-route-paused', { retryMs: 120_000 });
-              }
+              if (stage === 'direct-rtsp-fallback') pauseDirectRoute(stage);
               cmafDiagnostic(`ffmpeg-${stage}`, details);
             },
             secureProfile!.audioInputCodec,

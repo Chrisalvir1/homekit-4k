@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.6] — Backoff compartido ONVIF/RTSP directo entre HDS y CMAF
+
+- **Backoff de ruta directa compartido (`CameraAccessoryManager.ts`):** `directRetryAt` ahora se comparte entre **HDS** (`recoveryInput: renew`) y **CMAF** en la misma cámara Vimtag/ONVIF.
+- **Pausa de 120 s ante timeouts post-`init` (`CameraAccessoryManager.ts`):** además de `direct-rtsp-fallback`, la ruta ONVIF/RTSP directa también se pausa ante `onvif-unresolved`, `cmaf-session-reset`, `cmaf-fragments` y `hevc-stalled-on-request`, evitando que `HDS` y `CMAF` bombardeen los puertos `80` y `554` junto con `go2rtc` en cámaras con enlace Wi-Fi degradado.
+
 ## [0.8.5-beta.5] — Recuperación rápida CMAF tras `init` sin media
 
 - **`gop=1` en fallback Go2RTC y reintentos CMAF tras `init` sin fragmentos (`AudioOnlyFmp4Session.ts`, `HevcOpusCmafDelegate.ts`, `CameraAccessoryManager.ts`):** solicita keyframe inicial y conserva paquetes de sondeo (`+discardcorrupt`) al caer de una ruta directa a Go2RTC o al reintentar tras `CMAF init received without media for 20 seconds`, evitando esperar un GOP completo con `-movflags +frag_keyframe`.
