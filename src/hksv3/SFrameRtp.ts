@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { RtpHeader, RtpPacket } from 'werift';
 
 export type SFrameVideoCodec = 'H264' | 'HEVC';
-export interface SFrameAccessUnit { data: Buffer; timestamp: number }
+export interface SFrameAccessUnit { data: Buffer; timestamp: number; randomAccess: boolean }
 
 /** Converts RFC 6184 / RFC 7798 RTP NAL packets into length-prefixed access units,
  * the byte representation consumed by the HKSV3 SFrame video cryptor. */
@@ -20,7 +20,10 @@ export class VideoAccessUnitAssembler {
     if (!packet.header.marker) return undefined;
     const chunks: Buffer[] = [];
     for (const nal of this.nals) { const length = Buffer.alloc(4); length.writeUInt32BE(nal.length); chunks.push(length, nal); }
-    const result = chunks.length ? { data: Buffer.concat(chunks), timestamp: packet.header.timestamp } : undefined;
+    const result = chunks.length ? { data: Buffer.concat(chunks), timestamp: packet.header.timestamp, randomAccess: this.nals.some(nal => {
+      const type = this.codec === 'HEVC' ? (nal[0]! >> 1) & 63 : nal[0]! & 31;
+      return this.codec === 'HEVC' ? type >= 16 && type <= 21 : type === 5;
+    }) } : undefined;
     this.reset();
     return result;
   }

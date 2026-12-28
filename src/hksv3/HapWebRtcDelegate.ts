@@ -49,7 +49,7 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
       return { sessionIdentifier: request.sessionIdentifier, sdpOffer: offer.sdpOffer, candidates: offer.candidates,
         ...(offer.sframe ? { sframe: offer.sframe } : {}), status: 0 as const };
     } catch (error) {
-      if (created) await this.handleEndSession(request.sessionIdentifier);
+      if (created) await this.handleEndSession(request.sessionIdentifier, 'offer-error');
       const failure = asError(error);
       this.report('solicit-offer-failed', failure, request.sessionIdentifier);
       throw failure;
@@ -79,8 +79,8 @@ export class HapWebRtcDelegate implements WebRTCStreamingDelegate {
     this.get(request.sessionIdentifier).updateReceiveKeys(request.receiveKeysToAdd, request.receiveKIDsToRemove);
   }
 
-  async handleEndSession(sessionIdentifier: string): Promise<void> {
-    this.report('end-session', undefined, sessionIdentifier);
+  async handleEndSession(sessionIdentifier: string, origin = 'delegate-cleanup'): Promise<void> {
+    this.report('end-session', undefined, sessionIdentifier, { origin });
     const session = this.sessions.get(sessionIdentifier);
     if (!session) return;
     this.sessions.delete(sessionIdentifier);

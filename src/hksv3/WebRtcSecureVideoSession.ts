@@ -116,7 +116,11 @@ export class WebRtcSecureVideoSession {
   private firstMicrophoneInputReported = false;
   private firstMicrophoneDecryptedReported = false;
   private microphoneDropReported = false;
-  private readonly videoSendQueue: WeriftRtpPacket[] = [];
+  private readonly videoSendQueue: { packets: readonly WeriftRtpPacket[]; offset: number; at: number }[] = [];
+  private queuedVideoPackets = 0;
+  private awaitingVideoKeyframe = false;
+  private firstVideoFrameWritten = false;
+  private readonly createdAt = performance.now();
   private videoPaceTimer?: ReturnType<typeof setInterval>;
   private readonly subscribedRemoteAudioTracks = new WeakSet<MediaStreamTrack>();
   private readonly remoteCandidateTypes: string[] = [];
@@ -161,10 +165,14 @@ export class WebRtcSecureVideoSession {
     // Werift 0.29 validates DTLS against the nominated ICE pair and generation.
     // Raw onData replay cannot preserve that metadata.
 
-    const iceStateSub = this.pc.iceConnectionStateChange.subscribe(state => this.reportInfo('ice-state', { state }));
+    const iceStateSub = this.pc.iceConnectionStateChange.subscribe(state => this.reportInfo('ice-state', { state, elapsedMs: Math.round(performance.now() - this.createdAt),
+      pairs: this.pc.iceTransports.map(transport => {
+        const pair = transport.getSelectedCandidatePair();
+        return { role: transport.role, localType: pair?.local.type, remoteType: pair?.remote.type };
+      }) }));
     this.disposers.push(() => iceStateSub.unSubscribe());
-    for (const transport of this.pc.dtlsTransports) {
-      const dtlsStateSub = transport.onStateChange.subscribe(state => this.reportInfo('dtls-state', { state }));
+    for (const [index, transport] of this.pc.dtlsTransports.entries()) {
+      const dtlsStateSub = transport.onStateChange.subscribe(state => this.reportInfo('dtls-state', { state, transport: index, role: transport.role, elapsedMs: Math.round(performance.now() - this.createdAt) }));
       this.disposers.push(() => dtlsStateSub.unSubscribe());
     }
     const iceSub = this.pc.onIceCandidate.subscribe(candidate => {
@@ -225,6 +233,7 @@ export class WebRtcSecureVideoSession {
       localCandidateTypes: candidateTypes(this.candidates),
       candidateCount: this.candidates.length,
       sframe: this.sframeEnabled,
+      tier: this.options.tier,
       audioSection: summarizeAudioSdp(sdpOffer),
     });
     return { sdpOffer, candidates: [...this.candidates], sframe: this.sframe.exportKeyData() };
@@ -239,6 +248,7 @@ export class WebRtcSecureVideoSession {
     this.reportInfo('answer-applied', {
       remoteCandidateTypes: this.remoteCandidateTypes,
       candidateCount: candidates.length,
+      sdpCandidateCount: (sdpAnswer.match(/^a=candidate:/gm) ?? []).length,
       audioSection: summarizeAudioSdp(sdpAnswer),
     });
     for (const candidate of candidates) {
@@ -401,7 +411,7 @@ export class WebRtcSecureVideoSession {
         if (!accessUnit) return;
         const protectedFrame = this.videoCipher.encrypt(accessUnit.data);
         const packets = this.videoPacketizer.packetize(protectedFrame, accessUnit.timestamp);
-        this.enqueueVideoPackets(packets);
+        this.enqueueVideoPackets(packets, accessUnit.randomAccess);
       } catch (error) { this.report('video-sframe', toError(error)); void this.close(); }
     });
     const audioSub = stream.onAudioRtp.subscribe((packet: RtpPacket) => {
@@ -503,50 +513,56 @@ export class WebRtcSecureVideoSession {
     this.report(stage, undefined, details);
   }
 
-  private enqueueVideoPackets(packets: readonly WeriftRtpPacket[]): void {
-    const MAX_QUEUE = 2400;
-    const BURST_PER_TICK = 6;
-    const TICK_MS = 10;
-    // Pace large 2K HEVC GOP/keyframe bursts (~600 pkt/s peak, ~5.7 Mbps) so cellular
-    // and Home Hub relays don't drop the WebRTC session, while steady-state video stays immediate.
-    if (this.videoSendQueue.length === 0 && !this.videoPaceTimer) {
-      let idx = 0;
-      for (; idx < packets.length && idx < BURST_PER_TICK; idx++) {
-        this.videoTrack.writeRtp(packets[idx]!);
-        this.videoOutputPackets++;
-      }
-      if (idx >= packets.length) return;
-      for (; idx < packets.length; idx++) this.videoSendQueue.push(packets[idx]!);
-    } else {
-      for (const pkt of packets) this.videoSendQueue.push(pkt);
-      if (this.videoSendQueue.length > MAX_QUEUE) {
-        this.videoSendQueue.splice(0, this.videoSendQueue.length - MAX_QUEUE);
-      }
-    }
-    if (!this.videoPaceTimer) {
-      this.videoPaceTimer = setInterval(() => {
-        if (this.closed) {
-          if (this.videoPaceTimer) { clearInterval(this.videoPaceTimer); this.videoPaceTimer = undefined; }
-          this.videoSendQueue.length = 0;
-          return;
+  private enqueueVideoPackets(packets: readonly WeriftRtpPacket[], randomAccess: boolean): void {
+    const now = performance.now();
+    if (this.queuedVideoPackets + packets.length > 600) this.resyncVideoQueue();
+    if ((this.awaitingVideoKeyframe && !randomAccess) || this.queuedVideoPackets + packets.length > 600) return;
+    this.awaitingVideoKeyframe = false;
+    this.videoSendQueue.push({ packets, offset: 0, at: now });
+    this.queuedVideoPackets += packets.length;
+    if (this.videoPaceTimer) return;
+    this.videoPaceTimer = setInterval(() => this.drainVideoPackets(), 10);
+    this.videoPaceTimer.unref?.();
+    this.drainVideoPackets();
+  }
+
+  private resyncVideoQueue(): void {
+    const head = this.videoSendQueue[0];
+    // Preserve the remainder of an access unit already written to the track.
+    this.videoSendQueue.splice(head?.offset ? 1 : 0);
+    this.queuedVideoPackets = head?.offset ? head.packets.length - head.offset : 0;
+    if (!this.awaitingVideoKeyframe) this.reportInfo('video-queue-resync', { pendingPackets: this.queuedVideoPackets });
+    this.awaitingVideoKeyframe = true;
+  }
+
+  private drainVideoPackets(): void {
+    if (this.closed) return;
+    try {
+      for (let count = 0; count < 6; count++) {
+        const frame = this.videoSendQueue[0];
+        if (!frame) break;
+        if (frame.offset === 0 && performance.now() - frame.at > 750) {
+          this.resyncVideoQueue();
+          break;
         }
-        const batch = this.videoSendQueue.splice(0, BURST_PER_TICK);
-        for (const pkt of batch) {
-          try {
-            this.videoTrack.writeRtp(pkt);
-            this.videoOutputPackets++;
-          } catch (error) {
-            this.report('video-sframe', toError(error));
-            void this.close();
-            return;
+        this.videoTrack.writeRtp(frame.packets[frame.offset++]!);
+        this.queuedVideoPackets--;
+        this.videoOutputPackets++;
+        if (frame.offset === frame.packets.length) {
+          this.videoSendQueue.shift();
+          if (!this.firstVideoFrameWritten) {
+            this.firstVideoFrameWritten = true;
+            this.reportInfo('first-video-au-written', { packets: frame.packets.length, elapsedMs: Math.round(performance.now() - this.createdAt) });
           }
         }
-        if (this.videoSendQueue.length === 0 && this.videoPaceTimer) {
-          clearInterval(this.videoPaceTimer);
-          this.videoPaceTimer = undefined;
-        }
-      }, TICK_MS);
-      this.videoPaceTimer.unref?.();
+      }
+    } catch (error) {
+      this.report('video-sframe', toError(error));
+      void this.close();
+    }
+    if (!this.videoSendQueue.length && this.videoPaceTimer) {
+      clearInterval(this.videoPaceTimer);
+      this.videoPaceTimer = undefined;
     }
   }
 

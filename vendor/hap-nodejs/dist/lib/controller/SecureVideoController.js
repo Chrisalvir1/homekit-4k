@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import createDebug from "debug";
 import { EventEmitter } from "events";
-import { BufferEventCommandType, CAMERA_CAPABILITIES_VERSION, CameraBufferEventType, CameraSensorIntent, CameraSensorType, decodeBufferActivityCommand, decodeBufferEventCommand, decodeBufferUploadCommand, decodeCameraClientCertificate, decodeCameraClientCSRRequest, decodeCameraKey, decodeCameraRecordingPublishingPoint, decodeCameraZones, decodeRTPSetupEndpoints, decodeRTPStreamingControl, decodeWebRTCProvideAnswer, decodeWebRTCReoffer, decodeWebRTCSolicitOffer, decodeWebRTCStreamingControl, decodeWebRTCUpdateSession, encodeBufferEventCommandResponse, encodeBufferUploadCommandResponse, encodeCameraCapabilities, encodeCameraClientCertificate, encodeCameraClientCertificateStatus, encodeCameraClientCSRResponse, encodeCameraKeyID, encodeCameraRecordingPublishingPoint, encodeCameraZones, encodeContributingSensors, encodeRTPSetupEndpointsResponse, encodeSensorUUID, encodeSessionStatus, encodeSupportedAudioStreamTiers, encodeSupportedVideoStreamTiers, encodeWebRTCReofferResponse, encodeWebRTCSolicitOfferResponse, RTPStreamingCommand, RTPStreamingStatus, StreamTierAudioCodec, WebRTCSolicitOfferStatus, WebRTCStreamingStatus, } from "../camera/SecureVideoTypes.js";
+import { BufferEventCommandType, CAMERA_CAPABILITIES_VERSION, CameraBufferEventType, CameraSensorIntent, CameraSensorType, decodeBufferActivityCommand, decodeBufferEventCommand, decodeBufferUploadCommand, decodeCameraClientCertificate, decodeCameraClientCSRRequest, decodeCameraKey, decodeCameraRecordingPublishingPoint, decodeCameraZones, decodeRTPSetupEndpoints, decodeRTPStreamingControl, decodeWebRTCProvideAnswer, decodeWebRTCReoffer, decodeWebRTCSolicitOffer, decodeWebRTCStreamingControl, decodeWebRTCUpdateSession, encodeBufferEventCommandResponse, encodeBufferUploadCommandResponse, encodeCameraCapabilities, encodeCameraClientCertificate, encodeCameraClientCertificateStatus, encodeCameraClientCSRResponse, encodeCameraKeyID, encodeCameraRecordingPublishingPoint, encodeCameraZones, encodeContributingSensors, encodeRTPSetupEndpointsResponse, encodeSensorUUID, encodeSessionStatus, encodeSupportedAudioStreamTiers, encodeSupportedVideoStreamTiers, encodeWebRTCReofferResponse, encodeWebRTCSolicitOfferResponse, RTPStreamingCommand, RTPStreamingStatus, StreamTierAudioCodec, WebRTCSolicitOfferStatus, WebRTCStreamingCommand, WebRTCStreamingStatus, } from "../camera/SecureVideoTypes.js";
 import { deriveContentKey } from "../camera/CMAFEncryption.js";
 import { CMAFIngest, formatUserAgent } from "../camera/CMAFIngest.js";
 import { createClientCSR, generateClientKey } from "../camera/SecureVideoCredentials.js";
@@ -162,12 +162,12 @@ export class SecureVideoController extends EventEmitter {
         this.clientCertificateManagementService?.updateCharacteristic(Characteristic.CameraClientCertificateStatus, encodeCameraClientCertificateStatus(needsUpdate).toString("base64"));
     }
     /** Ends the WebRTC streaming session with the given identifier and notifies the delegate. */
-    async endWebRTCSession(sessionIdentifier) {
+    async endWebRTCSession(sessionIdentifier, origin = "controller-cleanup") {
         if (!this.webrtcSessions.delete(sessionIdentifier)) {
             return;
         }
         this.updateWebRTCSessionCount();
-        await this.options.webrtc.delegate.handleEndSession(sessionIdentifier);
+        await this.options.webrtc.delegate.handleEndSession(sessionIdentifier, origin);
     }
     constructServices() {
         return this.buildServiceMap({}).serviceMap;
@@ -996,7 +996,7 @@ export class SecureVideoController extends EventEmitter {
         }
         catch (error) {
             debug("provide answer failed: %s", error);
-            await this.endWebRTCSession(request.sessionIdentifier).catch(() => undefined);
+            await this.endWebRTCSession(request.sessionIdentifier, "answer-error").catch(() => undefined);
             return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.ERROR);
         }
     }
@@ -1039,7 +1039,11 @@ export class SecureVideoController extends EventEmitter {
             return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.UNKNOWN_SESSION_IDENTIFIER);
         }
         try {
-            await this.endWebRTCSession(request.sessionIdentifier);
+            if (request.command !== WebRTCStreamingCommand.END) {
+                debug("unknown WebRTC control command: %d", request.command);
+                return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.ERROR);
+            }
+            await this.endWebRTCSession(request.sessionIdentifier, "control-end");
             return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.SUCCESS);
         }
         catch (error) {

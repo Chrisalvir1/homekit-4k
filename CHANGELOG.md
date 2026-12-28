@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.5-beta.13] — Perfil WebRTC 20 fps para todas las Vimtag, cola AU íntegra y diagnóstico DTLS/ICE
+
+- **Oferta WebRTC a `20 fps` en todas las Vimtag (`CameraAccessoryManager.ts`):** anuncia los `20 fps` nativos reales (medidos con `ffprobe`) para todas las cámaras Vimtag (y permite probar otra cámara vía `HOMEKIT4K_WEBRTC_20FPS_CAMERA_ID`), sin transcodificación ni cambios de resolución 2K.
+- **Cola RTP íntegra por cuadros completos (AU) (`WebRtcSecureVideoSession.ts`, `SFrameRtp.ts`):** limita la cola a `600` paquetes y `750 ms` de espera; al saturarse termina la AU en curso y espera un nuevo keyframe limpio (`randomAccess`) en vez de descartar paquetes sueltos.
+- **Diagnóstico exacto de cierre/ICE/DTLS (`SecureVideoController.ts`, `HapWebRtcDelegate.ts`, `WebRtcSecureVideoSession.ts`):** valida explícitamente `END = 1` antes de cerrar por control HAP, registra el origen lógico del cierre, distingue candidatos SDP vs TLV, registra índice/rol DTLS, par ICE seleccionado y tiempo hasta escribir la primera AU completa.
+
 ## [0.8.5-beta.12] — Pacing RTP WebRTC (datos móviles) y nombres claros de entidades Vimtag
 
 - **Pacing de video RTP en WebRTC (`WebRtcSecureVideoSession.ts`):** suaviza ráfagas de keyframes/GOP 2K (`6 pkt / 10 ms`, ≈ `600 pkt/s` / `~5.7 Mbps` pico, cola máxima `2400`) en vez de disparar cientos de paquetes en un solo tick, evitando cortes del Home Hub/relay en datos móviles mientras el video en estado estacionario sale sin retraso adicional y mantiene calidad 2K sin transcodificar.

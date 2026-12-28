@@ -59,6 +59,7 @@ import {
   WebRTCProvideAnswerRequest,
   WebRTCReofferRequest,
   WebRTCSolicitOfferStatus,
+  WebRTCStreamingCommand,
   WebRTCStreamingStatus,
   WebRTCUpdateSessionRequest,
 } from "../camera/SecureVideoTypes";
@@ -163,7 +164,7 @@ export interface WebRTCStreamingDelegate {
   handleProvideAnswer(request: WebRTCProvideAnswerRequest): Promise<void>;
   handleReoffer(request: WebRTCReofferRequest): Promise<WebRTCReofferAnswer>;
   handleUpdateSession(request: WebRTCUpdateSessionRequest): Promise<void>;
-  handleEndSession(sessionIdentifier: string): Promise<void>;
+  handleEndSession(sessionIdentifier: string, origin?: string): Promise<void>;
 }
 
 /**
@@ -583,12 +584,12 @@ export class SecureVideoController extends EventEmitter
   }
 
   /** Ends the WebRTC streaming session with the given identifier and notifies the delegate. */
-  public async endWebRTCSession(sessionIdentifier: string): Promise<void> {
+  public async endWebRTCSession(sessionIdentifier: string, origin = "controller-cleanup"): Promise<void> {
     if (!this.webrtcSessions.delete(sessionIdentifier)) {
       return;
     }
     this.updateWebRTCSessionCount();
-    await this.options.webrtc.delegate.handleEndSession(sessionIdentifier);
+    await this.options.webrtc.delegate.handleEndSession(sessionIdentifier, origin);
   }
 
   public constructServices(): SecureVideoControllerServiceMap {
@@ -1472,7 +1473,7 @@ export class SecureVideoController extends EventEmitter
       return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.SUCCESS);
     } catch (error) {
       debug("provide answer failed: %s", error);
-      await this.endWebRTCSession(request.sessionIdentifier).catch(() => undefined);
+      await this.endWebRTCSession(request.sessionIdentifier, "answer-error").catch(() => undefined);
       return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.ERROR);
     }
   }
@@ -1519,7 +1520,11 @@ export class SecureVideoController extends EventEmitter
     }
 
     try {
-      await this.endWebRTCSession(request.sessionIdentifier);
+      if (request.command !== WebRTCStreamingCommand.END) {
+        debug("unknown WebRTC control command: %d", request.command);
+        return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.ERROR);
+      }
+      await this.endWebRTCSession(request.sessionIdentifier, "control-end");
       return encodeSessionStatus(request.sessionIdentifier, WebRTCStreamingStatus.SUCCESS);
     } catch (error) {
       debug("end session failed: %s", error);

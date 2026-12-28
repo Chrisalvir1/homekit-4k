@@ -5,7 +5,7 @@ import { normalizeSpeakerAudio, SpeakerAlertAudioStore } from '../vimtag/Speaker
 import { RingMediaSpeaker } from '../audio/RingMediaSpeaker.ts';
 import { isNooieCamera, NooieSpeaker, resolveNooieControlEndpoint } from '../nooie/NooieSpeaker.ts';
 import { VimtagSpeaker } from '../vimtag/VimtagSpeaker.ts';
-import { isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
+import { BUILTIN_VIMTAG_ID_MAP, isVimtag, vimtagAlias, type VimtagLights } from '../vimtag/VimtagLights.ts';
 import { dedicatedTalkbackUrl, discoverDedicatedTalkback } from '../audio/DedicatedTalkback.ts';
 import { createHash, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -1432,10 +1432,11 @@ export class CameraAccessoryManager {
       const secureTiers = secureProfile.tiers.map(tier => ({ identifier: tier.identifier, quality: tier.quality,
         targetAverageBitrate: tier.averageBitrateKbps, peakBitrate: tier.maxBitrateKbps,
         width: tier.width, height: tier.height, frameRate: tier.fps }));
+      const isVimtagCam = isVimtag(camera) || Object.hasOwn(BUILTIN_VIMTAG_ID_MAP, cameraId);
       const defaultTier = secureTiers[0] ? {
         width: secureTiers[0].width,
         height: secureTiers[0].height,
-        frameRate: secureTiers[0].frameRate,
+        frameRate: (isVimtagCam || process.env.HOMEKIT4K_WEBRTC_20FPS_CAMERA_ID === cameraId) ? 20 : secureTiers[0].frameRate,
         peakBitrate: secureTiers[0].peakBitrate,
       } : undefined;
       // WebRTC HEVC video remains compressed passthrough.  We deliberately ask
