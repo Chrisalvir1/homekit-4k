@@ -2493,6 +2493,23 @@ export class CameraAccessoryManager {
     }
   }
 
+  private applyShortServiceName(service: unknown, hap: HapRuntimeModule, label: string): void {
+    const s = service as {
+      setCharacteristic(c: unknown, v: string): void;
+      testCharacteristic?: (c: unknown) => boolean;
+      addOptionalCharacteristic?: (c: unknown) => void;
+      updateCharacteristic?: (c: unknown, v: string) => void;
+    };
+    s.setCharacteristic(hap.Characteristic.Name, label);
+    const configuredName = (hap.Characteristic as unknown as { ConfiguredName?: unknown }).ConfiguredName;
+    if (configuredName && typeof s.testCharacteristic === 'function' && typeof s.addOptionalCharacteristic === 'function' && typeof s.updateCharacteristic === 'function') {
+      if (!s.testCharacteristic(configuredName)) {
+        s.addOptionalCharacteristic(configuredName);
+      }
+      s.updateCharacteristic(configuredName, label);
+    }
+  }
+
   private async resolveVimtagFeatures(camera: NonNullable<ReturnType<CameraAccessoryManager['host']['cameraDevice']>>) {
     if (!this.vimtagLights) return undefined;
     const alias = vimtagAlias(camera.name);
@@ -2520,11 +2537,7 @@ export class CameraAccessoryManager {
         const privacyLabel = 'Modo privacidad';
         const privacyService = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-privacy-mode') ??
           live.accessory.addService(new hap.Service.Switch(privacyLabel, 'hk4k-vimtag-privacy-mode'));
-        privacyService.setCharacteristic(hap.Characteristic.Name, privacyLabel);
-        if (!privacyService.testCharacteristic(hap.Characteristic.ConfiguredName)) {
-          privacyService.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
-        }
-        privacyService.updateCharacteristic(hap.Characteristic.ConfiguredName, privacyLabel);
+        this.applyShortServiceName(privacyService, hap, privacyLabel);
         const privacyOn = privacyService.getCharacteristic(hap.Characteristic.On);
         privacyOn.updateValue(light.privacyEnabled);
         live.vimtagPrivacyControl = {
@@ -2560,11 +2573,7 @@ export class CameraAccessoryManager {
         const sirenLabel = 'Sirena';
         const sirenService = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-siren') ??
           live.accessory.addService(new hap.Service.Switch(sirenLabel, 'hk4k-vimtag-siren'));
-        sirenService.setCharacteristic(hap.Characteristic.Name, sirenLabel);
-        if (!sirenService.testCharacteristic(hap.Characteristic.ConfiguredName)) {
-          sirenService.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
-        }
-        sirenService.updateCharacteristic(hap.Characteristic.ConfiguredName, sirenLabel);
+        this.applyShortServiceName(sirenService, hap, sirenLabel);
         const sirenOn = sirenService.getCharacteristic(hap.Characteristic.On);
         sirenOn.updateValue(false);
         live.vimtagSirenControl = {
@@ -2589,11 +2598,7 @@ export class CameraAccessoryManager {
       const lightLabel = 'Luz blanca';
       const service = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-white-light') ??
         live.accessory.addService(new hap.Service.Lightbulb(lightLabel, 'hk4k-vimtag-white-light'));
-      service.setCharacteristic(hap.Characteristic.Name, lightLabel);
-      if (!service.testCharacteristic(hap.Characteristic.ConfiguredName)) {
-        service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
-      }
-      service.updateCharacteristic(hap.Characteristic.ConfiguredName, lightLabel);
+      this.applyShortServiceName(service, hap, lightLabel);
       const on = service.getCharacteristic(hap.Characteristic.On);
       on.updateValue(light.enabled);
       live.vimtagLightControl = {
