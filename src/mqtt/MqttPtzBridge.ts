@@ -320,8 +320,9 @@ export class MqttPtzBridge {
       const stateTopic = `${settings.baseTopic}/entities/${id}/state`;
       const commandTopic = `${settings.baseTopic}/entities/${id}/set`;
       const availabilityTopic = `${settings.baseTopic}/entities/${id}/availability`;
+      const cameraLabel = safeName(camera?.name ?? item.cameraId);
       const payload = {
-        name: 'Luz blanca Vimtag',
+        name: safeName(`Luz blanca ${cameraLabel}`),
         unique_id: `homekit4k_${id}`,
         object_id: `homekit4k_${id}`,
         icon: 'mdi:flashlight',
@@ -345,8 +346,9 @@ export class MqttPtzBridge {
       const stateTopic = `${settings.baseTopic}/entities/${id}/state`;
       const commandTopic = `${settings.baseTopic}/entities/${id}/set`;
       const availabilityTopic = `${settings.baseTopic}/entities/${id}/availability`;
+      const cameraLabel = safeName(camera?.name ?? item.cameraId);
       const payload = {
-        name: 'Modo privacidad Vimtag',
+        name: safeName(`Modo privacidad ${cameraLabel}`),
         unique_id: `homekit4k_${id}`,
         object_id: `homekit4k_${id}`,
         icon: 'mdi:eye-off',
@@ -371,8 +373,9 @@ export class MqttPtzBridge {
       const stateTopic = `${settings.baseTopic}/entities/${id}/state`;
       const commandTopic = `${settings.baseTopic}/entities/${id}/set`;
       const availabilityTopic = `${settings.baseTopic}/entities/${id}/availability`;
+      const cameraLabel = safeName(camera?.name ?? item.cameraId);
       const payload = {
-        name: 'Sirena Vimtag',
+        name: safeName(`Sirena ${cameraLabel}`),
         unique_id: `homekit4k_${id}`,
         object_id: `homekit4k_${id}`,
         icon: 'mdi:alarm-light',

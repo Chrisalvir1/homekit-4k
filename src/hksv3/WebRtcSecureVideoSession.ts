@@ -116,6 +116,8 @@ export class WebRtcSecureVideoSession {
   private firstMicrophoneInputReported = false;
   private firstMicrophoneDecryptedReported = false;
   private microphoneDropReported = false;
+  private readonly videoSendQueue: WeriftRtpPacket[] = [];
+  private videoPaceTimer?: ReturnType<typeof setInterval>;
   private readonly subscribedRemoteAudioTracks = new WeakSet<MediaStreamTrack>();
   private readonly remoteCandidateTypes: string[] = [];
 
@@ -366,6 +368,8 @@ export class WebRtcSecureVideoSession {
     for (const cipher of this.receiveAudioCiphers.values()) cipher.close();
     this.receiveAudioCiphers.clear();
     this.microphoneDepacketizer.reset();
+    if (this.videoPaceTimer) { clearInterval(this.videoPaceTimer); this.videoPaceTimer = undefined; }
+    this.videoSendQueue.length = 0;
     this.videoTrack.stop(); this.audioTrack.stop();
     this.sframe.close();
     await this.pc.close().catch(error => this.report('webrtc-cleanup', toError(error)));
@@ -396,7 +400,8 @@ export class WebRtcSecureVideoSession {
         const accessUnit = assembler.push(packet);
         if (!accessUnit) return;
         const protectedFrame = this.videoCipher.encrypt(accessUnit.data);
-        for (const output of this.videoPacketizer.packetize(protectedFrame, accessUnit.timestamp)) { this.videoTrack.writeRtp(output); this.videoOutputPackets++; }
+        const packets = this.videoPacketizer.packetize(protectedFrame, accessUnit.timestamp);
+        this.enqueueVideoPackets(packets);
       } catch (error) { this.report('video-sframe', toError(error)); void this.close(); }
     });
     const audioSub = stream.onAudioRtp.subscribe((packet: RtpPacket) => {
@@ -496,6 +501,53 @@ export class WebRtcSecureVideoSession {
 
   private reportInfo(stage: string, details: Record<string, unknown>): void {
     this.report(stage, undefined, details);
+  }
+
+  private enqueueVideoPackets(packets: readonly WeriftRtpPacket[]): void {
+    const MAX_QUEUE = 2400;
+    const BURST_PER_TICK = 6;
+    const TICK_MS = 10;
+    // Pace large 2K HEVC GOP/keyframe bursts (~600 pkt/s peak, ~5.7 Mbps) so cellular
+    // and Home Hub relays don't drop the WebRTC session, while steady-state video stays immediate.
+    if (this.videoSendQueue.length === 0 && !this.videoPaceTimer) {
+      let idx = 0;
+      for (; idx < packets.length && idx < BURST_PER_TICK; idx++) {
+        this.videoTrack.writeRtp(packets[idx]!);
+        this.videoOutputPackets++;
+      }
+      if (idx >= packets.length) return;
+      for (; idx < packets.length; idx++) this.videoSendQueue.push(packets[idx]!);
+    } else {
+      for (const pkt of packets) this.videoSendQueue.push(pkt);
+      if (this.videoSendQueue.length > MAX_QUEUE) {
+        this.videoSendQueue.splice(0, this.videoSendQueue.length - MAX_QUEUE);
+      }
+    }
+    if (!this.videoPaceTimer) {
+      this.videoPaceTimer = setInterval(() => {
+        if (this.closed) {
+          if (this.videoPaceTimer) { clearInterval(this.videoPaceTimer); this.videoPaceTimer = undefined; }
+          this.videoSendQueue.length = 0;
+          return;
+        }
+        const batch = this.videoSendQueue.splice(0, BURST_PER_TICK);
+        for (const pkt of batch) {
+          try {
+            this.videoTrack.writeRtp(pkt);
+            this.videoOutputPackets++;
+          } catch (error) {
+            this.report('video-sframe', toError(error));
+            void this.close();
+            return;
+          }
+        }
+        if (this.videoSendQueue.length === 0 && this.videoPaceTimer) {
+          clearInterval(this.videoPaceTimer);
+          this.videoPaceTimer = undefined;
+        }
+      }, TICK_MS);
+      this.videoPaceTimer.unref?.();
+    }
   }
 
   private ensureBackchannelReceiving(): void {

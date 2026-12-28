@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.5-beta.12] — Pacing RTP WebRTC (datos móviles) y nombres claros de entidades Vimtag
+
+- **Pacing de video RTP en WebRTC (`WebRtcSecureVideoSession.ts`):** suaviza ráfagas de keyframes/GOP 2K (`6 pkt / 10 ms`, ≈ `600 pkt/s` / `~5.7 Mbps` pico, cola máxima `2400`) en vez de disparar cientos de paquetes en un solo tick, evitando cortes del Home Hub/relay en datos móviles mientras el video en estado estacionario sale sin retraso adicional y mantiene calidad 2K sin transcodificar.
+- **Nombres claros en HomeKit y MQTT/Home Assistant (`CameraAccessoryManager.ts`, `MqttPtzBridge.ts`):** `Luz blanca <cámara>`, `Modo privacidad <cámara>` y `Sirena <cámara>` (conservando los mismos `subtype`, `unique_id` e IIDs para no perder configuraciones ni automatizaciones).
+- **CI `version-consistency`:** `README.md` sincronizado con `package.json` y `CHANGELOG.md`.
+
 ## [0.8.5-beta.11] — Sirena Vimtag continua sin lag + Modo privacidad y Sirena en HomeKit y MQTT
 
 - **Sirena Vimtag verificada (`VimtagClient.ts`, `VimtagLights.ts`, `CameraAccessoryManager.ts`, `MqttPtzBridge.ts`):** implementada sobre el RPC real `ccm_audio_ctrl` (`cmd: 'play' | 'stop'`, verificado en vivo en `OFICINA` y detectado con `s.audio_alarm_manually = 1`).

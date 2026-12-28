@@ -235,7 +235,7 @@ test('MQTT bridge exports Vimtag white lights for Home Assistant, applies comman
       name: string; schema: string; command_topic: string; state_topic: string; availability_topic: string;
       brightness: boolean; supported_color_modes: string[];
     };
-    assert.equal(config.name, 'Luz blanca Vimtag');
+    assert.equal(config.name, 'Luz blanca VIMTAG COCHERA');
     assert.equal(config.schema, 'json');
     assert.equal(config.brightness, false);
     assert.deepEqual(config.supported_color_modes, ['onoff']);
@@ -326,7 +326,7 @@ test('MQTT bridge exports Vimtag privacy mode switch and camera sirens even when
     const privacyConfig = client.published.find(item => item.topic.startsWith('homeassistant/switch/') && item.topic.endsWith('/config') && item.payload);
     assert.ok(privacyConfig, 'Vimtag privacy mode must be published as a Home Assistant switch');
     const parsed = JSON.parse(privacyConfig.payload) as { name: string; icon: string; command_topic: string; state_topic: string };
-    assert.equal(parsed.name, 'Modo privacidad Vimtag');
+    assert.equal(parsed.name, 'Modo privacidad VIMTAG OFICINA');
     assert.equal(parsed.icon, 'mdi:eye-off');
     client.emit('message', parsed.command_topic, Buffer.from('ON'), { retain: false });
     await new Promise(resolve => setTimeout(resolve, 20));
@@ -372,7 +372,7 @@ test('MQTT bridge exports Vimtag siren and handles instant ON/OFF commands', asy
     const sirenConfig = client.published.find(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config') && item.payload);
     assert.ok(sirenConfig, 'Vimtag siren must be published as a Home Assistant siren');
     const parsed = JSON.parse(sirenConfig.payload) as { name: string; icon: string; command_topic: string; state_topic: string; payload_on: string; payload_off: string };
-    assert.equal(parsed.name, 'Sirena Vimtag');
+    assert.equal(parsed.name, 'Sirena VIMTAG COCHERA');
     assert.equal(parsed.icon, 'mdi:alarm-light');
     assert.equal(parsed.payload_on, 'ON');
     assert.equal(parsed.payload_off, 'OFF');
