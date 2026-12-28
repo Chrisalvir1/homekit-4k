@@ -336,3 +336,58 @@ test('MQTT bridge exports Vimtag privacy mode switch and camera sirens even when
     await bridge.close();
   } finally { await t.close(); }
 });
+
+test('MQTT bridge exports Vimtag siren and handles instant ON/OFF commands', async () => {
+  const t = await temporary();
+  try {
+    const client = new FakeMqttClient();
+    const sirenCommands: boolean[] = [];
+    const sirenStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
+    const accessoryManager = {
+      snapshot: async () => [],
+      onPtzPatrolStateChanged: () => () => undefined,
+      vimtagSirenCameras: () => [{ cameraId: 'vimtag-1', enabled: false }],
+      onVimtagSirenChanged: () => () => undefined,
+      onVimtagSirenStateChanged: (listener: (cameraId: string, enabled: boolean) => void) => {
+        sirenStateListeners.add(listener);
+        return () => { sirenStateListeners.delete(listener); };
+      },
+      setVimtagSiren: async (cameraId: string, enabled: boolean) => {
+        sirenCommands.push(enabled);
+        for (const listener of sirenStateListeners) listener(cameraId, enabled);
+      },
+    } as unknown as CameraAccessoryManager;
+    const cameraUi = {
+      allSensors: () => [],
+      cameraDevice: () => ({ id: 'vimtag-1', name: 'VIMTAG COCHERA' }),
+    } as unknown as CameraUiAdapter;
+    const injectedConnect = ((_options: unknown) => {
+      queueMicrotask(() => { client.setConnected(true); client.emit('connect'); });
+      return client;
+    }) as unknown as typeof mqttConnect;
+    const bridge = new MqttPtzBridge(cameraUi, accessoryManager, new Diagnostics(), t.root, injectedConnect);
+    await bridge.configure({ host: '127.0.0.1', speakerAlertsOnly: true });
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    const sirenConfig = client.published.find(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config') && item.payload);
+    assert.ok(sirenConfig, 'Vimtag siren must be published as a Home Assistant siren');
+    const parsed = JSON.parse(sirenConfig.payload) as { name: string; icon: string; command_topic: string; state_topic: string; payload_on: string; payload_off: string };
+    assert.equal(parsed.name, 'Sirena Vimtag');
+    assert.equal(parsed.icon, 'mdi:alarm-light');
+    assert.equal(parsed.payload_on, 'ON');
+    assert.equal(parsed.payload_off, 'OFF');
+    assert.equal((await bridge.snapshot()).entities, 1);
+
+    client.emit('message', parsed.command_topic, Buffer.from('ON'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(sirenCommands, [true]);
+    assert.equal(client.published.filter(item => item.topic === parsed.state_topic).at(-1)?.payload, 'ON');
+
+    client.emit('message', parsed.command_topic, Buffer.from('{"state":"OFF"}'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(sirenCommands, [true, false]);
+    assert.equal(client.published.filter(item => item.topic === parsed.state_topic).at(-1)?.payload, 'OFF');
+
+    await bridge.close();
+  } finally { await t.close(); }
+});

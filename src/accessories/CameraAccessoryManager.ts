@@ -124,6 +124,13 @@ interface LiveAccessory {
     enabled: boolean;
     read: () => Promise<boolean>;
     write: (value: boolean) => Promise<void>;
+    updateHomeKit?: (value: boolean) => void;
+  };
+  vimtagSirenControl?: {
+    enabled: boolean;
+    write: (value: boolean) => Promise<void>;
+    updateHomeKit?: (value: boolean) => void;
+    keepAliveTimer?: ReturnType<typeof setInterval>;
   };
   vimtagSpeaker?: VimtagSpeaker;
   vimtagRetryTimer?: ReturnType<typeof setTimeout>;
@@ -384,6 +391,8 @@ export class CameraAccessoryManager {
   private readonly vimtagLightStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   private readonly vimtagPrivacyListeners = new Set<() => void>();
   private readonly vimtagPrivacyStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
+  private readonly vimtagSirenListeners = new Set<() => void>();
+  private readonly vimtagSirenStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   private readonly ptzStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
@@ -1124,7 +1133,60 @@ export class CameraAccessoryManager {
     if (!live || !control) throw new Error('Vimtag privacy mode is unavailable');
     await control.write(enabled);
     control.enabled = enabled;
+    control.updateHomeKit?.(enabled);
     for (const listener of this.vimtagPrivacyStateListeners) listener(cameraId, enabled);
+  }
+
+  vimtagSirenCameras(): Array<{ cameraId: string; enabled: boolean }> {
+    return [...this.live.values()]
+      .filter(live => live.vimtagSirenControl && this.statuses.get(live.cameraId)?.published)
+      .map(live => ({ cameraId: live.cameraId, enabled: live.vimtagSirenControl!.enabled }));
+  }
+
+  onVimtagSirenChanged(listener: () => void): () => void {
+    this.vimtagSirenListeners.add(listener);
+    return () => { this.vimtagSirenListeners.delete(listener); };
+  }
+
+  onVimtagSirenStateChanged(listener: (cameraId: string, enabled: boolean) => void): () => void {
+    this.vimtagSirenStateListeners.add(listener);
+    return () => { this.vimtagSirenStateListeners.delete(listener); };
+  }
+
+  async setVimtagSiren(cameraId: string, enabled: boolean): Promise<void> {
+    const live = this.live.get(cameraId);
+    const control = live?.vimtagSirenControl;
+    if (!live || !control) throw new Error('Vimtag siren is unavailable');
+    if (control.keepAliveTimer) { clearInterval(control.keepAliveTimer); control.keepAliveTimer = undefined; }
+    const previous = control.enabled;
+    // Update HomeKit and MQTT optimistically so ON/OFF feels instantaneous.
+    control.enabled = enabled;
+    control.updateHomeKit?.(enabled);
+    for (const listener of this.vimtagSirenStateListeners) listener(cameraId, enabled);
+    try {
+      if (enabled && live.vimtagSpeaker) await live.vimtagSpeaker.stopMedia().catch(() => undefined);
+      await control.write(enabled);
+    } catch (error) {
+      control.enabled = previous;
+      control.updateHomeKit?.(previous);
+      for (const listener of this.vimtagSirenStateListeners) listener(cameraId, previous);
+      throw error;
+    }
+    if (enabled && this.live.get(cameraId) === live && control.enabled) {
+      // Vimtag firmware stops its built-in alarm tone after ~60 s; re-trigger every 55 s
+      // so the siren keeps sounding until manually turned off from HomeKit or Home Assistant.
+      control.keepAliveTimer = setInterval(() => {
+        if (this.closed || this.live.get(cameraId) !== live || !control.enabled) {
+          if (control.keepAliveTimer) { clearInterval(control.keepAliveTimer); control.keepAliveTimer = undefined; }
+          return;
+        }
+        void control.write(true).catch(error => {
+          this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'siren-keepalive-failed',
+            cameraId, message: `Vimtag siren keep-alive failed: ${error instanceof Error ? error.message : String(error)}` });
+        });
+      }, 55_000);
+      control.keepAliveTimer.unref?.();
+    }
   }
 
   speakerMediaCameras(): string[] {
@@ -1136,6 +1198,8 @@ export class CameraAccessoryManager {
 
   async playSpeakerMedia(cameraId: string, bytes: Buffer, onPlaying: () => void): Promise<boolean> {
     const live = this.live.get(cameraId);
+    // Vimtag shares ao0 between ccm_audio_ctrl (siren) and ccm_talk (TTS); stop the siren first.
+    if (live?.vimtagSirenControl?.enabled) await this.setVimtagSiren(cameraId, false).catch(() => undefined);
     return await (live?.vimtagSpeaker ?? live?.ringSpeaker ?? live?.nooieSpeaker)?.playMedia(() => normalizeSpeakerAudio(bytes, 120), onPlaying) ?? false;
   }
 
@@ -1145,7 +1209,9 @@ export class CameraAccessoryManager {
   }
 
   async playSpeakerAlert(cameraId: string): Promise<void> {
-    if (await this.live.get(cameraId)?.vimtagSpeaker?.playAlert()) {
+    const live = this.live.get(cameraId);
+    if (live?.vimtagSirenControl?.enabled) await this.setVimtagSiren(cameraId, false).catch(() => undefined);
+    if (await live?.vimtagSpeaker?.playAlert()) {
       this.diagnostics.logger.log({ severity: 'INFO', component: 'mqtt', stage: 'speaker-alert-sent',
         cameraId, message: 'Finished sending the Vimtag speaker alert' });
     }
@@ -1153,7 +1219,13 @@ export class CameraAccessoryManager {
 
   async close(): Promise<void> {
     this.closed = true;
-    for (const live of this.live.values()) live.native?.cancel();
+    for (const live of this.live.values()) {
+      live.native?.cancel();
+      if (live.vimtagSirenControl?.keepAliveTimer) {
+        clearInterval(live.vimtagSirenControl.keepAliveTimer);
+        live.vimtagSirenControl.keepAliveTimer = undefined;
+      }
+    }
     await Promise.allSettled([...this.jogs.values()].map(job => job.stop()));
     for (const timer of this.publicationRetryTimers.values()) clearTimeout(timer);
     this.publicationRetryTimers.clear(); this.publicationAttempts.clear();
@@ -2418,18 +2490,61 @@ export class CameraAccessoryManager {
         }
       }
       if (light.privacyEnabled !== undefined && light.readPrivacy && light.writePrivacy && !live.vimtagPrivacyControl) {
+        const privacyService = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-privacy-mode') ??
+          live.accessory.addService(new hap.Service.Switch('Modo privacidad Vimtag', 'hk4k-vimtag-privacy-mode'));
+        const privacyOn = privacyService.getCharacteristic(hap.Characteristic.On);
+        privacyOn.updateValue(light.privacyEnabled);
         live.vimtagPrivacyControl = {
           enabled: light.privacyEnabled,
           read: light.readPrivacy,
           write: light.writePrivacy,
+          updateHomeKit: value => privacyOn.updateValue(value),
         };
+        const readPrivacy = light.readPrivacy;
+        privacyOn.onGet(async () => {
+          try {
+            const value = await readPrivacy();
+            if (live.vimtagPrivacyControl && live.vimtagPrivacyControl.enabled !== value) {
+              live.vimtagPrivacyControl.enabled = value;
+              for (const listener of this.vimtagPrivacyStateListeners) listener(live.cameraId, value);
+            }
+            return value;
+          } catch (error) {
+            this.diagnostics.logger.log({ severity: 'WARN', component: 'vimtag', stage: 'privacy-read-failed',
+              cameraId: live.cameraId, message: `Vimtag privacy read failed: ${error instanceof Error ? error.message : String(error)}` });
+            throw new Error('Vimtag privacy read failed');
+          }
+        });
+        privacyOn.onSet(async value => {
+          if (typeof value !== 'boolean' || this.live.get(live.cameraId) !== live) throw new Error('Vimtag privacy unavailable');
+          await this.setVimtagPrivacy(live.cameraId, value);
+        });
         if (this.statuses.get(live.cameraId)?.published) {
           for (const listener of this.vimtagPrivacyListeners) listener();
         }
       }
+      if (light.sirenSupported && light.writeSiren && !live.vimtagSirenControl) {
+        const sirenService = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-siren') ??
+          live.accessory.addService(new hap.Service.Switch('Sirena Vimtag', 'hk4k-vimtag-siren'));
+        const sirenOn = sirenService.getCharacteristic(hap.Characteristic.On);
+        sirenOn.updateValue(false);
+        live.vimtagSirenControl = {
+          enabled: false,
+          write: light.writeSiren,
+          updateHomeKit: value => sirenOn.updateValue(value),
+        };
+        sirenOn.onGet(() => Boolean(live.vimtagSirenControl?.enabled));
+        sirenOn.onSet(async value => {
+          if (typeof value !== 'boolean' || this.live.get(live.cameraId) !== live) throw new Error('Vimtag siren unavailable');
+          await this.setVimtagSiren(live.cameraId, value);
+        });
+        if (this.statuses.get(live.cameraId)?.published) {
+          for (const listener of this.vimtagSirenListeners) listener();
+        }
+      }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'cloud-capabilities',
         cameraId: live.cameraId, message: 'Vimtag cloud capabilities read',
-        details: { whiteLight: light.enabled !== undefined, privacyMode: light.privacyEnabled !== undefined, speakerConfigured: light.speakerConfigured, match: light.match } });
+        details: { whiteLight: light.enabled !== undefined, privacyMode: light.privacyEnabled !== undefined, siren: Boolean(light.sirenSupported), speakerConfigured: light.speakerConfigured, match: light.match } });
       if (light.enabled === undefined || !light.read || !light.write) return;
       const { read, write } = light;
       const service = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-white-light') ??

@@ -49,9 +49,12 @@ export class MqttPtzBridge {
   private vimtagLightStateListener?: () => void;
   private vimtagPrivacyListener?: () => void;
   private vimtagPrivacyStateListener?: () => void;
+  private vimtagSirenListener?: () => void;
+  private vimtagSirenStateListener?: () => void;
   private speakerButtons = new Map<string, string>();
   private vimtagLights = new Map<string, { cameraId: string; enabled: boolean }>();
   private vimtagPrivacy = new Map<string, { cameraId: string; enabled: boolean }>();
+  private vimtagSirens = new Map<string, { cameraId: string; enabled: boolean }>();
   private mediaPlayers = new Map<string, string>();
   private readonly mediaStates = new Map<string, 'buffering' | 'playing'>();
   private generation = 0;
@@ -84,6 +87,12 @@ export class MqttPtzBridge {
     });
     this.vimtagPrivacyStateListener = accessories.onVimtagPrivacyStateChanged?.((cameraId, enabled) => {
       void this.publishVimtagPrivacyState(cameraId, enabled).catch(() => this.markFailure('MQTT Vimtag privacy state publish failed'));
+    });
+    this.vimtagSirenListener = accessories.onVimtagSirenChanged?.(() => {
+      void this.refresh();
+    });
+    this.vimtagSirenStateListener = accessories.onVimtagSirenStateChanged?.((cameraId, enabled) => {
+      void this.publishVimtagSirenState(cameraId, enabled).catch(() => this.markFailure('MQTT Vimtag siren state publish failed'));
     });
     this.listener = accessories.onPtzPatrolStateChanged(cameraId => {
       void this.publishCameraState(cameraId).catch(() => this.markFailure('MQTT PTZ state publish failed'));
@@ -153,7 +162,7 @@ export class MqttPtzBridge {
       ? [...this.currentEntities.values()].filter(entity => entity.domain === 'light' || entity.domain === 'siren').length
       : this.currentEntities.size;
     return { configured: Boolean(settings.host), connected: this.connected, discoveryPrefix: settings.discoveryPrefix,
-      baseTopic: settings.baseTopic, entities: exportedEntities + this.vimtagLights.size + this.vimtagPrivacy.size + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
+      baseTopic: settings.baseTopic, entities: exportedEntities + this.vimtagLights.size + this.vimtagPrivacy.size + this.vimtagSirens.size + this.speakerButtons.size, ptzSwitches: this.ptzSwitches,
       ...(this.lastError ? { error: this.lastError } : {}) };
   }
 
@@ -166,6 +175,9 @@ export class MqttPtzBridge {
     this.vimtagPrivacyListener?.(); this.vimtagPrivacyListener = undefined;
     this.vimtagPrivacyStateListener?.(); this.vimtagPrivacyStateListener = undefined;
     this.vimtagPrivacy.clear();
+    this.vimtagSirenListener?.(); this.vimtagSirenListener = undefined;
+    this.vimtagSirenStateListener?.(); this.vimtagSirenStateListener = undefined;
+    this.vimtagSirens.clear();
     for (const value of this.sensorSubscriptions.values()) for (const subscription of value.subscriptions) subscription.dispose();
     this.sensorSubscriptions.clear(); this.currentEntities.clear();
     const pendingDiscovery = this.discoveryReconciliation?.promise;
@@ -233,14 +245,18 @@ export class MqttPtzBridge {
       [createHash('sha256').update(`vimtag-white-light:${item.cameraId}`).digest('hex').slice(0, 16), { ...item }]));
     const vimtagPrivacy = new Map((this.accessories.vimtagPrivacyCameras?.() ?? []).map(item =>
       [createHash('sha256').update(`vimtag-privacy:${item.cameraId}`).digest('hex').slice(0, 16), { ...item }]));
+    const vimtagSirens = new Map((this.accessories.vimtagSirenCameras?.() ?? []).map(item =>
+      [createHash('sha256').update(`vimtag-siren:${item.cameraId}`).digest('hex').slice(0, 16), { ...item }]));
     const previousSpeakerButtons = this.speakerButtons;
     this.speakerButtons = buttons;
     this.vimtagLights = vimtagLights;
     this.vimtagPrivacy = vimtagPrivacy;
+    this.vimtagSirens = vimtagSirens;
     const currentIds = new Set([...liveCameras.map(item => patrolDiscoveryId(item.cameraId)),
       ...entities.map(([, entity]) => entityDiscoveryKey(entity)), ...[...buttons.keys()].map(id => `entity--button--${id}`),
       ...[...vimtagLights.keys()].map(id => `entity--light--${id}`),
-      ...[...vimtagPrivacy.keys()].map(id => `entity--switch--${id}`)]);
+      ...[...vimtagPrivacy.keys()].map(id => `entity--switch--${id}`),
+      ...[...vimtagSirens.keys()].map(id => `entity--siren--${id}`)]);
     for (const previousId of settings.discoveryIds) {
       if (currentIds.has(previousId)) continue;
       if (previousId.startsWith('entity--')) {
@@ -347,6 +363,34 @@ export class MqttPtzBridge {
           name: safeName(camera?.name ?? item.cameraId), manufacturer: 'Chrisalvir', model: 'Camera.UI camera entity' },
       };
       await this.publish(client, `${settings.discoveryPrefix}/switch/${id}/config`, JSON.stringify(payload), true);
+      await this.publish(client, availabilityTopic, 'online', true);
+      await this.publish(client, stateTopic, item.enabled ? 'ON' : 'OFF', true);
+    }
+    for (const [id, item] of vimtagSirens) {
+      const camera = this.host.cameraDevice(item.cameraId);
+      const stateTopic = `${settings.baseTopic}/entities/${id}/state`;
+      const commandTopic = `${settings.baseTopic}/entities/${id}/set`;
+      const availabilityTopic = `${settings.baseTopic}/entities/${id}/availability`;
+      const payload = {
+        name: 'Sirena Vimtag',
+        unique_id: `homekit4k_${id}`,
+        object_id: `homekit4k_${id}`,
+        icon: 'mdi:alarm-light',
+        command_topic: commandTopic,
+        state_topic: stateTopic,
+        availability_topic: availabilityTopic,
+        payload_available: 'online',
+        payload_not_available: 'offline',
+        payload_on: 'ON',
+        payload_off: 'OFF',
+        state_on: 'ON',
+        state_off: 'OFF',
+        support_duration: false,
+        support_volume_set: false,
+        device: { identifiers: [`homekit4k_camera_${topicId(item.cameraId)}`],
+          name: safeName(camera?.name ?? item.cameraId), manufacturer: 'Chrisalvir', model: 'Camera.UI camera entity' },
+      };
+      await this.publish(client, `${settings.discoveryPrefix}/siren/${id}/config`, JSON.stringify(payload), true);
       await this.publish(client, availabilityTopic, 'online', true);
       await this.publish(client, stateTopic, item.enabled ? 'ON' : 'OFF', true);
     }
@@ -472,6 +516,22 @@ export class MqttPtzBridge {
       await this.publishVimtagPrivacyState(vimtagPrivacy.cameraId, enabled, settings);
       return;
     }
+    const vimtagSiren = this.vimtagSirens.get(id);
+    if (vimtagSiren) {
+      let desired: boolean | undefined;
+      if (payload === 'ON') desired = true;
+      else if (payload === 'OFF') desired = false;
+      else {
+        try {
+          const decoded = JSON.parse(payload) as Record<string, unknown>;
+          if (decoded?.state === 'ON') desired = true;
+          else if (decoded?.state === 'OFF') desired = false;
+        } catch { /* ignore invalid json */ }
+      }
+      if (desired === undefined) return;
+      await this.accessories.setVimtagSiren?.(vimtagSiren.cameraId, desired);
+      return;
+    }
     const entity = this.currentEntities.get(id);
     if (!entity || !entity.sensor.connected) return;
     if (settings.speakerAlertsOnly && entity.domain !== 'light' && entity.domain !== 'siren') return;
@@ -486,6 +546,17 @@ export class MqttPtzBridge {
     if (!client || !this.connected) return;
     const active = settings ?? await this.settings.get();
     for (const [id, item] of this.vimtagPrivacy) {
+      if (item.cameraId !== cameraId) continue;
+      item.enabled = enabled;
+      await this.publish(client, `${active.baseTopic}/entities/${id}/state`, enabled ? 'ON' : 'OFF', true);
+    }
+  }
+
+  private async publishVimtagSirenState(cameraId: string, enabled: boolean, settings?: MqttSettings): Promise<void> {
+    const client = this.client;
+    if (!client || !this.connected) return;
+    const active = settings ?? await this.settings.get();
+    for (const [id, item] of this.vimtagSirens) {
       if (item.cameraId !== cameraId) continue;
       item.enabled = enabled;
       await this.publish(client, `${active.baseTopic}/entities/${id}/state`, enabled ? 'ON' : 'OFF', true);

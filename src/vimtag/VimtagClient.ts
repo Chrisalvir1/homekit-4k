@@ -40,6 +40,7 @@ export class VimtagMipcClient {
   private session?: SessionState;
   private readonly whiteLightSupported = new Map<string, boolean>();
   private readonly sleepSupported = new Map<string, boolean>();
+  private readonly sirenSupported = new Map<string, boolean>();
 
   constructor(private readonly username: string, private readonly password: string) {}
 
@@ -250,6 +251,35 @@ export class VimtagMipcClient {
     if (verify !== enabled) {
       throw new Error(`Vimtag respondió al cambio de privacidad, pero la lectura sigue en ${String(verify)}.`);
     }
+  }
+
+  public async isSirenSupported(serialNumber: string): Promise<boolean> {
+    let supported = this.sirenSupported.get(serialNumber);
+    if (supported === undefined) {
+      try {
+        const info = dataOf(await this.sessionRpc('ccm_dev_info_get', {
+          sess: { nid: this.nextNid(), sn: serialNumber },
+        }));
+        const props = Array.isArray(info.p) ? info.p : [];
+        const support = props.find((item: any) => item?.n === 's.audio_alarm_manually')?.v;
+        supported = /^(1|true|yes)$/i.test(String(support ?? ''));
+      } catch {
+        supported = false;
+      }
+      this.sirenSupported.set(serialNumber, supported);
+    }
+    return supported;
+  }
+
+  public async setSiren(serialNumber: string, enabled: boolean): Promise<void> {
+    // Send a single direct ccm_audio_ctrl call without a follow-up GET so
+    // turning the siren on or off stays immediate.
+    const response = dataOf(await this.sessionRpc('ccm_audio_ctrl', {
+      sess: { nid: this.nextNid(), sn: serialNumber },
+      cmd: enabled ? 'play' : 'stop',
+    }));
+    const error = rpcError(response);
+    if (error) throw new Error(`Vimtag rechazó ${enabled ? 'activar' : 'detener'} la sirena (${error}).`);
   }
   private async discoverServer(): Promise<URL> {
     let lastError: unknown;

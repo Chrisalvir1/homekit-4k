@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.5-beta.11] — Sirena Vimtag continua sin lag + Modo privacidad y Sirena en HomeKit y MQTT
+
+- **Sirena Vimtag verificada (`VimtagClient.ts`, `VimtagLights.ts`, `CameraAccessoryManager.ts`, `MqttPtzBridge.ts`):** implementada sobre el RPC real `ccm_audio_ctrl` (`cmd: 'play' | 'stop'`, verificado en vivo en `OFICINA` y detectado con `s.audio_alarm_manually = 1`).
+- **Sin auto-apagado y sin lag:** una sola llamada directa sin GET de verificación posterior, estado optimista instantáneo con reversión en error y `keep-alive` (`play`) cada **55 s** para que siga sonando hasta apagarla manualmente desde HomeKit o Home Assistant.
+- **HomeKit + MQTT/HA bidireccional (todas las Vimtag actuales y futuras):** expone tanto **`Modo privacidad Vimtag`** (`hk4k-vimtag-privacy-mode`) como **`Sirena Vimtag`** (`hk4k-vimtag-siren`) como servicios `Switch` estables en HomeKit y como `switch` / `siren` en MQTT/Home Assistant para automatizaciones, sin alterar identidades ni IIDs existentes.
+- **Coordinación con TTS/avisos (`ao0`):** si llega un TTS o aviso de movimiento mientras la sirena está activa, detiene la sirena primero (y viceversa).
+
 ## [0.8.5-beta.10] — MQTT sin PTZ, sirenas siempre activas y Modo privacidad Vimtag
 
 - **Eliminado PTZ de MQTT (`MqttPtzBridge.ts`):** `ptzSwitches: 0`, sin publicar `ptz-patrol--*`, sin suscribirse a `+/patrol/set` y limpiando cualquier discovery previo retenido.

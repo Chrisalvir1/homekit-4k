@@ -42,6 +42,7 @@ export function matchVimtagCamera(camera: CameraDevice, devices: ReadonlyArray<P
 export interface VimtagCameraFeatures {
   enabled?: boolean;
   privacyEnabled?: boolean;
+  sirenSupported?: boolean;
   speakerConfigured?: boolean;
   match: 'override' | 'serial' | 'alias';
   requestTalkUrl?: () => Promise<{ protocol: string; endpoint: string; publisherUrl: string }>;
@@ -49,6 +50,7 @@ export interface VimtagCameraFeatures {
   write?: (value: boolean) => Promise<void>;
   readPrivacy?: () => Promise<boolean>;
   writePrivacy?: (value: boolean) => Promise<void>;
+  writeSiren?: (value: boolean) => Promise<void>;
 }
 
 export class VimtagLights {
@@ -96,9 +98,10 @@ export class VimtagLights {
       return undefined;
     }
     const { client, id, match } = active;
-    const [enabled, privacyEnabled, speakerConfigured] = await Promise.all([
+    const [enabled, privacyEnabled, sirenSupported, speakerConfigured] = await Promise.all([
       client.getWhiteLight(id),
       client.getSleepMode(id).catch(() => undefined),
+      client.isSirenSupported(id).catch(() => false),
       client.hasSpeakerConfiguration(id).catch(() => undefined),
     ]);
     const withSession = async <T>(run: (active: VimtagMipcClient, serial: string) => Promise<T>) => {
@@ -146,7 +149,20 @@ export class VimtagLights {
       };
     }
 
-    if (enabled === undefined) return { speakerConfigured, match, ...privacyFields, ...(requestTalkUrl ? { requestTalkUrl } : {}) };
+    let sirenFields: Pick<VimtagCameraFeatures, 'sirenSupported' | 'writeSiren'> = {};
+    if (sirenSupported) {
+      let sirenWrites: Promise<unknown> = Promise.resolve();
+      sirenFields = {
+        sirenSupported: true,
+        writeSiren: async (value: boolean) => {
+          const result = sirenWrites.then(() => withSession((active, serial) => active.setSiren(serial, value)));
+          sirenWrites = result.catch(() => undefined);
+          await result;
+        },
+      };
+    }
+
+    if (enabled === undefined) return { speakerConfigured, match, ...privacyFields, ...sirenFields, ...(requestTalkUrl ? { requestTalkUrl } : {}) };
 
     let cachedValue = enabled;
     let cacheTime = Date.now();
@@ -154,7 +170,7 @@ export class VimtagLights {
 
     let writes: Promise<unknown> = Promise.resolve();
     return {
-      enabled, speakerConfigured, match, ...privacyFields, ...(requestTalkUrl ? { requestTalkUrl } : {}),
+      enabled, speakerConfigured, match, ...privacyFields, ...sirenFields, ...(requestTalkUrl ? { requestTalkUrl } : {}),
       read: async () => {
         await writes;
         if (Date.now() - cacheTime < CACHE_TTL_MS) return cachedValue;
