@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.9] — Actualización de parches `@camera.ui/sdk` y `mqtt`
+
+- **`@camera.ui/sdk`:** `1.5.6 → 1.5.8` (parche).
+- **`mqtt`:** `5.18.0 → 5.18.1` (parche). Sin cambios en `typescript`, `typescript-eslint` ni `@camera.ui/cli`.
+
 ## [0.8.5-beta.8] — Limpieza automática de registros HAP huérfanos y aviso `Status Active`
 
 - **Limpieza segura al arrancar (`src/hap/HapCleanup.ts`, `IdentityStore.ts`, `CameraAccessoryManager.ts`):** elimina automáticamente `AccessoryInfo.<MAC>.json`, `IdentifierCache.<MAC>.json` y `ControllerStorage.<MAC>.json` que pertenezcan únicamente a cámaras ya eliminadas de Camera.UI y sin emparejamientos (`pairedClients` vacío), o cachés huérfanos sin `AccessoryInfo`. Nunca toca cámaras emparejadas, cámaras activas/asignadas ni archivos corruptos (*fail closed*), y se omite si el snapshot de arranque está vacío.

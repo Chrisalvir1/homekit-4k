@@ -16,8 +16,8 @@ importers:
   .:
     dependencies:
       '@camera.ui/sdk':
-        specifier: 1.5.6
-        version: 1.5.6
+        specifier: 1.5.8
+        version: 1.5.8
       '@homebridge/hap-nodejs':
         specifier: file:vendor/hap-nodejs
         version: file:vendor/hap-nodejs
@@ -37,8 +37,8 @@ importers:
         specifier: 2.2.3
         version: 2.2.3
       mqtt:
-        specifier: 5.18.0
-        version: 5.18.0
+        specifier: 5.18.1
+        version: 5.18.1
       qrcode:
         specifier: 1.5.4
         version: 1.5.4
@@ -81,8 +81,8 @@ packages:
     resolution: {integrity: sha512-Pzk6PAn94W1fvcfR2pLIgEBBKI5Y17dDWHVX3VaOiuwbjppDzElu1Exp/eqiPNb+NUP5lqnBx3AjjvHss3TxNQ==}
     hasBin: true
 
-  '@camera.ui/sdk@1.5.6':
-    resolution: {integrity: sha512-7qk6Sh10SPvIsXZzubm3t+UaVJ8JGCBkXz0lb1R8CuIDzHFKu1WscA+WS+7T6NeMCS27gVlo2nyOM6j2h07C5g==}
+  '@camera.ui/sdk@1.5.8':
+    resolution: {integrity: sha512-rq0PYjVVQP9+6nn24M8nPpjGJTmn9nwfiCp5s3dq9muqSVs8F4u4Fq1oF2BNrRmWGo3xiDZuU8EdROTM/2TBRA==}
 
   '@clack/core@1.6.0':
     resolution: {integrity: sha512-4GZynIB2IIe431odxesswvWTCP6orvqd6e2b07b3VFWBQRqUqIHc/EPIZwFoKS692QBp+ooPuXKaJV8g4kXuYA==}
@@ -781,8 +781,8 @@ packages:
   mqtt-packet@9.0.2:
     resolution: {integrity: sha512-MvIY0B8/qjq7bKxdN1eD+nrljoeaai+qjLJgfRn3TiMuz0pamsIWY2bFODPZMSNmabsLANXsLl4EMoWvlaTZWA==}
 
-  mqtt@5.18.0:
-    resolution: {integrity: sha512-Q5Xmjmc2JxsWXGZj0xJH1n/YgR5HMO0gfysrMrUQfJIQaZ4oJG3jtoa37h1jG4SbT5HZrVakOHrHTk2i2Q6ctQ==}
+  mqtt@5.18.1:
+    resolution: {integrity: sha512-TO1PjNpBXTyOIorixGlY327yBpCnT73Fz68FuIS8dxPMypoJ7gqXz4shJG05dNrToSnAJFQtPi5SNxeuvtMJbg==}
     engines: {node: '>=16.0.0'}
     hasBin: true
 
@@ -1107,7 +1107,7 @@ snapshots:
 
   '@camera.ui/cli@0.2.9':
     dependencies:
-      '@camera.ui/sdk': 1.5.6
+      '@camera.ui/sdk': 1.5.8
       '@clack/prompts': 1.9.0
       adm-zip: 0.6.1
       commander: 15.1.0
@@ -1124,7 +1124,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@camera.ui/sdk@1.5.6': {}
+  '@camera.ui/sdk@1.5.8': {}
 
   '@clack/core@1.6.0':
     dependencies:
@@ -1817,7 +1817,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  mqtt@5.18.0:
+  mqtt@5.18.1:
     dependencies:
       '@types/readable-stream': 4.0.25
       '@types/ws': 8.18.2
