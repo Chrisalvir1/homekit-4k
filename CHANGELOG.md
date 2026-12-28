@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.15] — Nombres cortos `ConfiguredName` en HomeKit y snapshots frescos H.264/HEVC
+
+- **Corrección de compatibilidad HAP (`CameraAccessoryManager.ts`):** `applyShortServiceName()` comprueba de forma segura los métodos opcionales de `ConfiguredName` (`testCharacteristic`, `addOptionalCharacteristic`, `updateCharacteristic`) antes de invocarlos.
+- Incluye todos los cambios preparados en `0.8.5-beta.14` (nombres cortos en HomeKit, snapshots frescos `source.snapshot(true)` primero en Camera.UI, timeout Go2RTC `6 s` + TTL `5 min` en H.264 y logging diagnóstico `hksv3-snapshot` en HEVC).
+
 ## [0.8.5-beta.14] — Nombres cortos `ConfiguredName` en HomeKit y snapshots frescos H.264/HEVC
 
 - **Nombres cortos en HomeKit (`CameraAccessoryManager.ts`):** los servicios hijos de cada Vimtag (`hk4k-vimtag-privacy-mode`, `hk4k-vimtag-siren`, `hk4k-vimtag-white-light`) ahora configuran `hap.Characteristic.ConfiguredName` y `Name` con etiquetas cortas (`Modo privacidad`, `Sirena`, `Luz blanca`), manteniendo intactos los `subtype` e IIDs. MQTT/Home Assistant conserva los nombres con la cámara.
