@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.8] — Limpieza automática de registros HAP huérfanos y aviso `Status Active`
+
+- **Limpieza segura al arrancar (`src/hap/HapCleanup.ts`, `IdentityStore.ts`, `CameraAccessoryManager.ts`):** elimina automáticamente `AccessoryInfo.<MAC>.json`, `IdentifierCache.<MAC>.json` y `ControllerStorage.<MAC>.json` que pertenezcan únicamente a cámaras ya eliminadas de Camera.UI y sin emparejamientos (`pairedClients` vacío), o cachés huérfanos sin `AccessoryInfo`. Nunca toca cámaras emparejadas, cámaras activas/asignadas ni archivos corruptos (*fail closed*), y se omite si el snapshot de arranque está vacío.
+- **Aviso menor `Status Active` resuelto (`SecureVideoController.ts`):** registra `addOptionalCharacteristic(Characteristic.StatusActive)` en `CameraWebRTCStreamManagement` antes de actualizar el estado, eliminando el `HAP-NodeJS WARNING` al iniciar en `HAP 2.4.0`.
+
 ## [0.8.5-beta.7] — Migración a `@homebridge/hap-nodejs@2.4.0`
 
 - **Base HAP actualizada a `@homebridge/hap-nodejs@2.4.0` (`2.4.0-homekit4k.1`):** adopta el nuevo runtime ESM con `@homebridge/bonjour@4.0.0`, `@homebridge/ciao@1.4.2`, `werift@0.29.4`, almacenamiento asíncrono con `fsync`/rename atómico/`0o600` y definiciones nativas de cámara/HKSV3 (`27/27` características y `8/8` servicios con UUIDs idénticos; `CameraCapabilitiesConfiguration` mapeado al nativo `CameraCapabilitiesData`).

@@ -827,7 +827,12 @@ export class SecureVideoController extends EventEmitter {
         const rtp = this.multiTierStreamManagementService;
         rtp?.updateCharacteristic(Characteristic.StatusActive, this.streamingAllowed(rtp));
         const webrtc = this.webrtcStreamManagementService;
-        webrtc?.updateCharacteristic(Characteristic.StatusActive, this.streamingAllowed(webrtc));
+        if (webrtc) {
+            if (!webrtc.testCharacteristic(Characteristic.StatusActive)) {
+                webrtc.addOptionalCharacteristic(Characteristic.StatusActive);
+            }
+            webrtc.updateCharacteristic(Characteristic.StatusActive, this.streamingAllowed(webrtc));
+        }
         if (this.streamManagement) {
             // StreamingStatus is intentionally private in HAP-NodeJS; retain the exact v0.6.31 values.
             this.streamManagement._updateStreamStatus(this.homeKitCameraActive ? 0 : 2);

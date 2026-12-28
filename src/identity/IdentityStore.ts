@@ -40,5 +40,10 @@ export class IdentityStore {
     });
     return state.identities[cameraId]!;
   }
+  async peek(cameraId: string): Promise<AccessoryIdentity | undefined> {
+    if (!cameraId) return undefined;
+    const state = await this.state.read();
+    return Object.hasOwn(state.identities, cameraId) ? state.identities[cameraId] : undefined;
+  }
   async migrate(): Promise<void> { await this.state.update(state => state); }
 }

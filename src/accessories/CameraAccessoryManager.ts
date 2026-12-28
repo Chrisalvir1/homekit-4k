@@ -45,6 +45,7 @@ import { buildInfo } from '../generated/build-info.ts';
 import type { VideoSourceInspection } from '../types/media.ts';
 import { modeForCameraMedia } from '../media/CameraMediaProfile.ts';
 import { initializeRecordingAudioDefault, shouldInitializeRecordingAudio } from './RecordingAudioDefaults.ts';
+import { cleanupOrphanHapFiles } from '../hap/HapCleanup.ts';
 import {
   applyDetectionMotion,
   detectionCategories,
@@ -414,6 +415,26 @@ export class CameraAccessoryManager {
       }
     };
     await Promise.all(Array.from({ length: Math.min(2, Math.max(1, cameras.length)) }, worker));
+    if (cameras.length > 0 && !this.closed) {
+      try {
+        const activeUsernames: string[] = [];
+        for (const camera of cameras) {
+          const identity = await this.identities.peek(camera.id);
+          if (identity) activeUsernames.push(accessoryUsername(identity.accessoryId));
+        }
+        const hapDir = join(this.storagePath, 'hap');
+        const cleaned = await cleanupOrphanHapFiles(hapDir, activeUsernames);
+        if (cleaned.removed.length > 0) {
+          this.diagnostics.logger.log({
+            severity: 'INFO', component: 'hap', stage: 'orphan-hap-cleanup',
+            message: `Removed ${cleaned.removed.length} unpaired orphan HAP file(s)`,
+            details: { removed: cleaned.removed.join(',') },
+          });
+        }
+      } catch (error) {
+        this.diagnostics.error(error, { component: 'hap', stage: 'orphan-hap-cleanup' });
+      }
+    }
   }
 
   async cameraAvailable(cameraId: string): Promise<void> {
