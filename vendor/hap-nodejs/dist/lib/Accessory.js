@@ -13,14 +13,21 @@ import { isSerializableController, } from './controller/Controller.js';
 import { HAPHTTPCode, HAPServer, HAPServerEventTypes, HAPStatus, TLVErrorCode, } from './HAPServer.js';
 import { AccessoryInfo, PermissionTypes } from './model/AccessoryInfo.js';
 import { ControllerStorage } from './model/ControllerStorage.js';
+import { HAPStorage } from './model/HAPStorage.js';
 import { IdentifierCache } from './model/IdentifierCache.js';
+import { RecordingProvisioning } from './model/RecordingProvisioning.js';
 import { Service, ServiceEventTypes } from './Service.js';
 import { checkName } from './util/checkName.js';
 import { clone } from './util/clone.js';
+import { counted } from './util/counted.js';
 import { errorMessage, errorStack } from './util/errors.js';
+import { HAPConnectionEvent } from './util/eventedhttp.js';
+import { guardedUpdate } from './util/guardedUpdate.js';
 import { HapStatusError } from './util/hapStatusError.js';
 import { once } from './util/once.js';
-import { extractHAPStatusFromError, formatOutgoingCharacteristicValue } from './util/request-util.js';
+import { callDelegate, callFactoryReset } from './util/promise-utils.js';
+import { RepeatedWarning } from './util/repeatedWarning.js';
+import { CHARACTERISTIC_TIMEOUT_AFTER_WARNING, CHARACTERISTIC_TIMEOUT_WARNING, extractHAPStatusFromError, formatOutgoingCharacteristicValue, } from './util/request-util.js';
 import * as uuid from './util/uuid.js';
 import { toShortForm } from './util/uuid.js';
 const debug = createDebug('HAP-NodeJS:Accessory');
@@ -31,6 +38,11 @@ function isCharacteristicOperationContext(context) {
 const hksvDebug = createDebug('HAP-NodeJS:HKSV');
 const MAX_ACCESSORIES = 149; // Maximum number of bridged accessories per bridge.
 const MAX_SERVICES = 100;
+// The wait, in milliseconds, from the last answer that stated a camera's kept Camera Capabilities service to a paired controller to that service's removal:
+// long enough for the reads the controllers make at one configuration change, and for a hub to act on the database it fetched.
+const CAPABILITY_WITHDRAWAL_WAIT = 10000;
+// The debug lines print this in place of a value written to or read from a sensitive characteristic, because users paste debug logs into public issues.
+const REDACTED_VALUE = '<redacted>';
 /**
  * Known category values. Category is a hint to iOS clients about what "type" of Accessory this represents, for UI only.
  *
@@ -103,7 +115,7 @@ export var MDNSAdvertiser;
      */
     MDNSAdvertiser["CIAO"] = "ciao";
     /**
-     * Use the `bonjour-hap` module as advertiser.
+     * Use the `@homebridge/bonjour` module as advertiser.
      */
     MDNSAdvertiser["BONJOUR"] = "bonjour-hap";
     /**
@@ -167,6 +179,29 @@ function loggableValue(characteristic, value) {
     }
     return value;
 }
+// The warning of a hub's write the library could not read, in the library's words and blaming no plugin. It quotes no part of the value, since a password
+// setting's value is a secret, and from the second warning on names how many such writes were refused since the last.
+function unreadableWriteWarning(accessory, characteristic, since) {
+    const count = since === undefined
+        ? ''
+        : ` HAP-NodeJS has refused ${counted(since, 'such write')} since the last warning.`;
+    return `HomeKit sent a value HAP-NodeJS could not read for the characteristic '${characteristic}' on the accessory '${accessory}', and the write was refused.${count}`;
+}
+// The limit of each characteristic's warning of the writes the library could not read, held weakly so a characteristic that is let go takes its limit with
+// it, and forgotten at a restart.
+const unreadableWrites = new WeakMap();
+// Counts a write the library could not read against its characteristic's limit, and prints the warning when it is due.
+function warnUnreadableWrite(accessory, characteristic) {
+    let warning = unreadableWrites.get(characteristic);
+    if (warning === undefined) {
+        warning = new RepeatedWarning();
+        unreadableWrites.set(characteristic, warning);
+    }
+    const due = warning.occur();
+    if (due !== undefined) {
+        console.warn(unreadableWriteWarning(accessory, characteristic.displayName, due.since));
+    }
+}
 /**
  * Accessory is a virtual HomeKit device. It can publish an associated HAP server for iOS devices to communicate
  * with - or it can run behind another "Bridge" Accessory server.
@@ -182,9 +217,9 @@ export class Accessory extends EventEmitter {
     displayName;
     UUID;
     // Timeout in milliseconds until a characteristic warning is issued
-    static TIMEOUT_WARNING = 3000;
+    static TIMEOUT_WARNING = CHARACTERISTIC_TIMEOUT_WARNING;
     // Timeout in milliseconds after `TIMEOUT_WARNING` until the operation on the characteristic is considered timed out.
-    static TIMEOUT_AFTER_WARNING = 6000;
+    static TIMEOUT_AFTER_WARNING = CHARACTERISTIC_TIMEOUT_AFTER_WARNING;
     // NOTICE: when adding/changing properties, remember to possibly adjust the serialize/deserialize functions
     aid = null; // assigned by us in assignIDs() or by a Bridge
     _isBridge = false; // true if we are a Bridge (creating a new instance of the Bridge subclass sets this to true)
@@ -203,9 +238,27 @@ export class Accessory extends EventEmitter {
      * @private
      */
     initialized = false;
+    /**
+     * Whether {@link publish} has added the identifying material to {@link displayName}. A publish sets {@link initialized} only at its end, so this is held
+     * apart from it: a publish that fails after the name was tagged and is called again leaves the name with one tag.
+     * @private
+     */
+    identifyingMaterialAdded = false;
     controllers = {};
     serializedControllers; // store uninitialized controller data after an Accessory.deserialize call
     activeCameraController;
+    /**
+     * How many calls into this accessory's controllers are running, each through {@link callControllers}, and whether one of them is a replacement, which
+     * {@link replaceController}, {@link configureController} and {@link removeController} each refuse inside.
+     */
+    controllerCalls = 0;
+    replacing = false;
+    /**
+     * The UUIDs of the bridged accessories removed while this accessory has no username. The first publish learns the username their recording provisioning
+     * entries are stored under and clears each entry to its marks. A removal after a destroy needs no clear, because the destroy removed that username's
+     * whole record.
+     */
+    unpublishedRemovals = new Set();
     /**
      * @private
      */
@@ -235,10 +288,16 @@ export class Accessory extends EventEmitter {
      */
     _setupURI;
     configurationChangeDebounceTimeout;
-    configurationRetryDelay = 0;
-    configurationWarningTime;
-    configurationAdvertisementPending = false;
-    configurationUpdateSuspended = false;
+    /**
+     * The published accessory's wait for the removal of the Camera Capabilities service each camera in {@link statedCameras} keeps, which every answer that
+     * states such a camera to a paired controller starts again.
+     */
+    capabilityWithdrawalTimeout;
+    /**
+     * Each camera keeping a Camera Capabilities service that an answer to a paired controller's read of the accessory database stated, by its controller
+     * context, with its accessory: the published accessory or one bridged to it. Held on the published accessory until the wait ends or it unpublishes.
+     */
+    statedCameras = new Map();
     /**
      * Counts the calls of {@link unpublish}, so a {@link publish} which waited for an advertiser check can see that it was cancelled meanwhile.
      */
@@ -354,12 +413,7 @@ export class Accessory extends EventEmitter {
             }
             this.primaryService = service;
         }
-        if (!this.bridged) {
-            this.enqueueConfigurationUpdate();
-        }
-        else {
-            this.emit(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, { service });
-        }
+        this.requestConfigurationPass(service);
         this.setupServiceEventHandlers(service);
         return service;
     }
@@ -380,12 +434,7 @@ export class Accessory extends EventEmitter {
                     }
                 }
             }
-            if (!this.bridged) {
-                this.enqueueConfigurationUpdate();
-            }
-            else {
-                this.emit(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, { service });
-            }
+            this.requestConfigurationPass(service);
             service.removeAllListeners();
         }
     }
@@ -461,6 +510,7 @@ export class Accessory extends EventEmitter {
         accessory.bridge = this;
         this.bridgedAccessories.push(accessory);
         this.controllerStorage.linkAccessory(accessory); // init controllers of bridged accessory
+        accessory.handAccessoryContext();
         if (!deferUpdate) {
             this.enqueueConfigurationUpdate();
         }
@@ -496,6 +546,17 @@ export class Accessory extends EventEmitter {
             this.bridgedAccessoryListeners.delete(accessory);
         }
         this.controllerStorage.unlinkAccessory(accessory);
+        accessory.handAccessoryContext();
+        // A camera that leaves its bridge has its recording provisioning cleared to its marks, as at an unpairing, because the service keeps its session folders
+        // and a plugin may add the same camera back. Homebridge removes the cached accessories a plugin no longer has before it publishes the bridge. A
+        // removal made before the username is known is carried out at the first publish.
+        const username = this._accessoryInfo?.username;
+        if (username === undefined) {
+            this.unpublishedRemovals.add(accessory.UUID);
+        }
+        else {
+            void RecordingProvisioning.clearProvisioning(username, accessory.UUID);
+        }
         if (!deferUpdate) {
             this.enqueueConfigurationUpdate();
         }
@@ -557,10 +618,19 @@ export class Accessory extends EventEmitter {
      * When called, it will be checked if there are any services and persistent data the Controller (for the given
      * {@link ControllerIdentifier}) can be restored from. Otherwise, the Controller will be created with new services.
      *
+     * A camera whose options change while it runs takes its new options through {@link replaceController}, rather than a removal and a configure. A call
+     * made while HAP-NodeJS is replacing a controller of this accessory, from a listener the replacement reaches, throws.
      *
      * @param controllerConstructor - The Controller instance or constructor to the Controller with no required arguments.
      */
     configureController(controllerConstructor) {
+        if (this.replacing) {
+            throw this.calledInside('configureController');
+        }
+        this.callControllers(() => this.configure(controllerConstructor));
+    }
+    // The configure a call of configureController and a replacement share, made through the count of calls into the controllers.
+    configure(controllerConstructor) {
         const controller = typeof controllerConstructor === 'function'
             ? new controllerConstructor() // any custom constructor arguments should be passed before using .bind(...)
             : controllerConstructor;
@@ -576,8 +646,13 @@ export class Accessory extends EventEmitter {
             const updatedServiceMap = controller.initWithServices(savedServiceMap); // init controller with existing services
             serviceMap = updatedServiceMap || savedServiceMap; // initWithServices could return an updated serviceMap, otherwise just use the existing one
             if (updatedServiceMap) { // controller returned a ServiceMap and thus signaled an updated set of services
+                // A camera's plugin can hand a saved service back as its own, which the camera then leaves out of its map, and which stays on the accessory. Every
+                // other service a restored map drops leaves the accessory.
+                const kept = controller instanceof CameraController
+                    ? controller.pluginSuppliedServices()
+                    : [];
                 // clonedServiceMap is altered by this method, should not be touched again after this call (for the future people)
-                this.handleUpdatedControllerServiceMap(clonedServiceMap, updatedServiceMap);
+                this.handleUpdatedControllerServiceMap(clonedServiceMap, updatedServiceMap, kept);
             }
             controller.configureServices(); // let the controller setup all its handlers
             // remove serialized data from our dictionary:
@@ -589,11 +664,11 @@ export class Accessory extends EventEmitter {
         else {
             serviceMap = controller.constructServices(); // let the controller create its services
             controller.configureServices(); // let the controller setup all its handlers
-            Object.values(serviceMap).forEach((service) => {
+            for (const service of Object.values(serviceMap)) {
                 if (service && !this.services.includes(service)) {
                     this.addService(service);
                 }
-            });
+            }
         }
         // --- init handlers and setup context ---
         const context = {
@@ -607,58 +682,225 @@ export class Accessory extends EventEmitter {
         if (controller instanceof CameraController) { // save CameraController for Snapshot handling
             this.activeCameraController = controller;
         }
+        this.handAccessoryContext();
     }
     /**
      * This method will remove a given Controller from this accessory.
-     * The controller object will be restored to its initial state.
+     * The controller object will be restored to its initial state, its saved state is removed and its services leave the accessory.
      * Event handlers which the plugin added to an adaptive lighting or remote controller stay on that object.
-     * The camera controller (and the doorbell controller) removes every event handler set up on it.
+     * The camera controller (and the doorbell controller) removes every event handler set up on it, and a camera ends every tier's stream within the call.
+     *
+     * A camera whose options change while it runs takes its new options through {@link replaceController} instead, which keeps its services and its saved
+     * state. A call made while HAP-NodeJS is replacing a controller of this accessory, from a listener the replacement reaches, throws.
      *
      * @param controller - The controller which should be removed from the accessory.
      */
     removeController(controller) {
+        if (this.replacing) {
+            throw this.calledInside('removeController');
+        }
+        this.callControllers(() => {
+            const id = controller.controllerId();
+            const storedController = this.controllers[id];
+            if (storedController) {
+                if (storedController.controller !== controller) {
+                    throw new Error(`[${this.displayName}] tried removing a controller with the id/type '${id}' though provided controller isn't the same instance that is registered!`);
+                }
+                this.detachController(storedController, 'removal');
+                for (const service of Object.values(storedController.serviceMap)) {
+                    if (service) {
+                        this.removeService(service);
+                    }
+                }
+            }
+            if (this.serializedControllers) {
+                delete this.serializedControllers[id];
+            }
+        });
+    }
+    /**
+     * Replaces a camera's controller configured on this accessory with another while the accessory runs, which is how a camera takes options that changed
+     * after it was constructed: build the replacement with the code that built the running camera, its new options given, and hand the accessory both.
+     * The replacement takes the running camera's place as a restart would give it, without the restart.
+     *
+     * ```ts
+     * const replacement = this.buildCamera()
+     *
+     * this.accessory.replaceController(this.camera, replacement)
+     * this.camera = replacement
+     * this.api.updatePlatformAccessories([this.accessory])
+     * ```
+     *
+     * Under Homebridge, as in the example, `this.accessory` is the platform accessory, which passes the call through where its version of Homebridge has the
+     * method.
+     *
+     * It serves a camera's controller alone, whatever the camera's form, a doorbell's among them, and a camera can become a doorbell and a doorbell a camera.
+     * What stays is what a restart keeps: the pairing, every service the replacement still has with its instance IDs, the user's settings, the motion zones
+     * and what a hub provisioned the camera with to upload its clips. What ends is what a restart ends: every open view, each open recording, every clip
+     * still uploading, every hub data stream connection, a snapshot in progress and every tier's stream, each told to the running camera's listeners within
+     * the call, and the running camera then removes every listener of its own. The replacement's listeners hear the restored values with the reason
+     * `restore`, and the replacement starts the streams HAP-NodeJS keeps running within the call, which is why a plugin attaches the replacement's
+     * listeners, and states its source away where the device cannot be reached, before the call. The configuration number moves as a restart would move
+     * it, at the accessory's next configuration pass, and a camera that returns to the legacy form moves it once more when its kept Camera Capabilities
+     * service leaves, once a paired controller has read the accessory's database.
+     *
+     * It throws, changing nothing, for a `controller` that is not the camera's controller configured on this accessory, a `replacement` that is the same
+     * object or no camera's controller, and a call made while HAP-NodeJS is calling a controller of this accessory: inside a configure, a removal or a
+     * replacement, a publish, an unpublish, a link or an unlink, a restore or a reset. Call it on a later turn there. It also throws, changing nothing, where
+     * the replacement would add a service of a type the running camera holds none of while the accessory holds one, a motion sensor of the plugin's own
+     * beside a replacement that builds its own among them: remove that service first or, where the replacement's options take one, hand it to the
+     * replacement. A service the accessory refuses past that check, above all at its limit of 100 services, throws once the running camera has left, which
+     * leaves the accessory with no camera.
+     *
+     * @param controller - The camera's controller configured on this accessory.
+     * @param replacement - The camera's controller to take its place, constructed with the camera's options as they now read.
+     */
+    replaceController(controller, replacement) {
+        if (this.controllerCalls > 0) {
+            throw this.calledInside('replaceController');
+        }
+        if (!(controller instanceof CameraController) || !(replacement instanceof CameraController) || (replacement === controller)) {
+            throw new TypeError(`[${this.displayName}] replaceController takes a camera's controller configured on the accessory and another camera's controller to `
+                + 'take its place.');
+        }
         const id = controller.controllerId();
-        const storedController = this.controllers[id];
-        if (storedController) {
-            if (storedController.controller !== controller) {
-                throw new Error(`[${this.displayName}] tried removing a controller with the id/type '${id}' though provided controller isn't the same instance that is registered!`);
-            }
-            if (isSerializableController(controller)) {
-                // this will reset the state change delegate before we call handleControllerRemoved()
-                this.controllerStorage.untrackController(controller);
-            }
-            if (controller.handleFactoryReset) {
-                controller.handleFactoryReset();
-            }
-            controller.handleControllerRemoved();
-            delete this.controllers[id];
-            if (this.activeCameraController === controller) {
-                this.activeCameraController = undefined;
-            }
-            Object.values(storedController.serviceMap).forEach((service) => {
-                if (service) {
-                    this.removeService(service);
+        const standing = this.controllers[id];
+        if (standing?.controller !== controller) {
+            throw new Error(`[${this.displayName}] replaceController was handed a camera's controller that is not the one configured on the accessory.`);
+        }
+        /* A type the replacement builds with an empty subtype is adopted where the running camera's map holds a service of it, and added otherwise, which
+         * the accessory refuses beside a service of that type, whatever its subtype. That refusal is made here, before the running camera leaves.
+         */
+        const held = Object.values(standing.serviceMap);
+        const added = replacement.serviceTypesWithoutSubtype().find(type => !held.some(service => service?.UUID === type.UUID)
+            && this.services.some(service => service.UUID === type.UUID));
+        if (added) {
+            throw new Error(`[${this.displayName}] replaceController cannot replace the camera: the replacement builds its own ${added.name} service, and the `
+                + 'accessory holds another the running camera does not. Remove that service from the accessory first or, where the replacement\'s options take one, '
+                + 'hand it to the replacement.');
+        }
+        this.replacing = true;
+        try {
+            this.callControllers(() => {
+                this.detachController(standing, 'replacement');
+                // The running camera's services wait where a cached accessory's stand before its controller is configured, and the replacement restores from them.
+                this.serializedControllers = { ...this.serializedControllers, [id]: standing.serviceMap };
+                // A replacement whose configure throws, as one past the accessory's limit of services does, has listened on the services it adopted by then, and its
+                // teardown takes every listener of its own off them before the error goes on.
+                try {
+                    this.configure(replacement);
+                }
+                catch (error) {
+                    replacement.handleControllerRemoved();
+                    throw error;
                 }
             });
         }
-        if (this.serializedControllers) {
-            delete this.serializedControllers[id];
+        finally {
+            this.replacing = false;
+        }
+        // A replacement that keeps every service still asks for the configuration pass a restart's publish makes, over the services the replacement holds.
+        for (const service of Object.values(this.controllers[id].serviceMap)) {
+            if (service) {
+                this.requestConfigurationPass(service);
+            }
         }
     }
+    /* The steps a removal and a replacement share, in the order a camera needs. The storage lets go of the controller, a removal purging its saved state and
+     * a replacement keeping it as it reads now. The controller alone is then handed a context reading not published, through the hand's guard, where a
+     * failure is logged and the call runs on, which ends a camera's views and recording within the call. A removal resets the controller after that
+     * hand, through the reset's own guard: a camera that reads out of service by then raises no tier at its reset. The controller's teardown follows, and
+     * it is unregistered and stops being the accessory's active camera.
+     */
+    detachController({ controller }, departure) {
+        if (isSerializableController(controller)) {
+            if (departure === 'removal') {
+                this.controllerStorage.untrackController(controller);
+            }
+            else {
+                this.controllerStorage.releaseController(controller);
+            }
+            callDelegate(() => controller.handleAccessoryContext?.(this.accessoryContext(false)), `[${this.displayName}] A controller failed to take its accessory's context`);
+        }
+        if (departure === 'removal') {
+            callFactoryReset(controller, this.displayName);
+        }
+        controller.handleControllerRemoved();
+        delete this.controllers[controller.controllerId()];
+        if (this.activeCameraController === controller) {
+            this.activeCameraController = undefined;
+        }
+    }
+    /**
+     * Runs a call into this accessory's controllers, counted while it runs: every configure, removal and replacement, every hand of the accessory's context,
+     * an unpairing's resets, and its controller storage's restores with the reset of one that fails go through here. {@link replaceController} refuses while
+     * the count stands above none, since a replacement made inside one leaves a camera running unregistered, a controller unrestored or the recording
+     * provisioning cleared.
+     * @param call - The call into the controllers.
+     * @private
+     */
+    callControllers(call) {
+        this.controllerCalls++;
+        try {
+            call();
+        }
+        finally {
+            this.controllerCalls--;
+        }
+    }
+    // The refusal of a call made inside the accessory's own controller work, naming the method called.
+    calledInside(method) {
+        return new Error(`[${this.displayName}] ${method} was called while HAP-NodeJS was calling a controller of the accessory. Call it on a later turn.`);
+    }
+    /* Hands each serializable controller of this accessory the accessory's context: its Accessory Information service, its UUID, the username it is
+     * published under and whether it is published, which it is while it holds a server, the username and the server read from its bridge for a bridged
+     * accessory. It runs at every controller configure, at every publish once the controller storage has restored what it holds and again at the publish's
+     * end, at the unpublish that drops the server, before its first wait, and at every link and unlink. A destroy hands it reading not published once its
+     * data is removed, and a controller being removed or replaced is handed it alone, reading not published, a removed one before its factory reset. A
+     * controller treats a context whose username, UUID and published state are unchanged as no change.
+     *
+     * Each controller's hand is guarded, because a controller can be a plugin's own: a throw or a rejection is logged once as that controller's failure, and
+     * the hand goes on to the accessory's other controllers, a bridge's to every bridged accessory after it, and its caller runs to its end. A controller
+     * whose handler failed is left as far as its handler got.
+     */
+    handAccessoryContext(published = (this.bridged ? this.bridge?._server : this._server) !== undefined) {
+        const context = this.accessoryContext(published);
+        this.callControllers(() => {
+            for (const { controller } of Object.values(this.controllers)) {
+                if (isSerializableController(controller)) {
+                    callDelegate(() => controller.handleAccessoryContext?.(context), `[${this.displayName}] A controller failed to take its accessory's context`);
+                }
+            }
+        });
+    }
+    // The context a controller of this accessory is handed, its username read from its bridge for a bridged accessory.
+    accessoryContext(published) {
+        const accessoryInformation = this.getService(Service.AccessoryInformation);
+        const username = (this.bridged ? this.bridge?._accessoryInfo : this._accessoryInfo)?.username;
+        return {
+            accessoryInformation,
+            accessoryUUID: this.UUID,
+            published,
+            username,
+        };
+    }
+    // Resets each controller and then purges its data, controller by controller. Each reset runs through its guard: a failure is logged, and the
+    // controller's purge, every later controller's reset and purge and every bridged accessory's run on.
     handleAccessoryUnpairedForControllers() {
-        for (const context of Object.values(this.controllers)) {
-            const controller = context.controller;
-            if (controller.handleFactoryReset) { // handleFactoryReset is optional for a controller
-                controller.handleFactoryReset();
+        this.callControllers(() => {
+            for (const context of Object.values(this.controllers)) {
+                const controller = context.controller;
+                callFactoryReset(controller, this.displayName);
+                if (isSerializableController(controller)) {
+                    this.controllerStorage.purgeControllerData(controller);
+                }
             }
-            if (isSerializableController(controller)) {
-                this.controllerStorage.purgeControllerData(controller);
-            }
-        }
+        });
     }
-    handleUpdatedControllerServiceMap(originalServiceMap, updatedServiceMap) {
+    handleUpdatedControllerServiceMap(originalServiceMap, updatedServiceMap, kept) {
         updatedServiceMap = clone(updatedServiceMap); // clone it so we can alter it
-        Object.keys(originalServiceMap).forEach((name) => {
+        // this loop removed any services contained in both ServiceMaps
+        for (const name of Object.keys(originalServiceMap)) {
             const service = originalServiceMap[name];
             const updatedService = updatedServiceMap[name];
             if (service && updatedService) { // we check all names contained in both ServiceMaps for changes
@@ -669,18 +911,18 @@ export class Accessory extends EventEmitter {
                     this.addService(updatedService);
                 }
             }
-        });
+        }
         // now originalServiceMap contains only deleted services and updateServiceMap only added services
-        Object.values(originalServiceMap).forEach((service) => {
-            if (service) {
+        for (const service of Object.values(originalServiceMap)) {
+            if (service && !kept.includes(service)) {
                 this.removeService(service);
             }
-        });
-        Object.values(updatedServiceMap).forEach((service) => {
+        }
+        for (const service of Object.values(updatedServiceMap)) {
             if (service) {
                 this.addService(service);
             }
-        });
+        }
     }
     setupURI() {
         if (this._setupURI) {
@@ -799,7 +1041,9 @@ export class Accessory extends EventEmitter {
             assert(Buffer.from(this.displayName, 'utf8').length <= 63, 'Accessory displayName cannot be longer than 63 bytes!');
         }
         // any accessories we are bridging are validated the same way; the list is empty for anything that is not a bridge
-        this.bridgedAccessories.forEach(accessory => accessory.validateAccessory());
+        for (const accessory of this.bridgedAccessories) {
+            accessory.validateAccessory();
+        }
     }
     /**
      * Assigns aid/iid to ourselves, any Accessories we are bridging, and all associated Services+Characteristics. Uses
@@ -841,8 +1085,8 @@ export class Accessory extends EventEmitter {
             if (this.shouldPurgeUnusedIDs) {
                 this._identifierCache.stopTrackingUsageAndExpireUnused();
             }
-            // Save in case we have new ones
-            this._identifierCache.save();
+            // Save in case we have new ones, in the background: no answer to a hub waits on the ids reaching the disk
+            void this._identifierCache.save();
         }
     }
     disableUnusedIDPurge() {
@@ -865,20 +1109,32 @@ export class Accessory extends EventEmitter {
         this.shouldPurgeUnusedIDs = oldValue;
     }
     /**
-     * Returns a JSON representation of this accessory suitable for delivering to HAP clients.
+     * Returns a JSON representation of this accessory suitable for delivering to HAP clients, each characteristic the connection may not read, as the
+     * published accessory decides for its bridged accessories too, answered with its default value. The published accessory reads the bridged accessories it
+     * serves as the build starts, and notes there, in the map its caller hands it, each camera the representation carries that keeps a Camera Capabilities
+     * service.
      */
-    async toHAP(connection, contactGetHandlers = true) {
+    async toHAP(connection, contactGetHandlers, readable, stated) {
         assert(this.aid, `aid cannot be undefined for accessory '${this.displayName}'`);
         assert(this.services.length, `accessory '${this.displayName}' does not have any services!`);
+        const served = this.bridged
+            ? []
+            : this.servedBridgedAccessories();
+        if (stated) {
+            for (const accessory of [this, ...served]) {
+                for (const context of Object.values(accessory.controllers)) {
+                    if (Accessory.keptCapabilityKeys(context).length > 0) {
+                        stated.set(context, accessory);
+                    }
+                }
+            }
+        }
         const accessory = {
             aid: this.aid,
-            services: await Promise.all(this.services.map(service => service.toHAP(connection, contactGetHandlers))),
+            services: await Promise.all(this.services.map(service => service.toHAP(connection, contactGetHandlers, readable))),
         };
         const accessories = [accessory];
-        if (!this.bridged) {
-            accessories.push(...await Promise.all(this.servedBridgedAccessories()
-                .map(accessory => accessory.toHAP(connection, contactGetHandlers).then(value => value[0]))));
-        }
+        accessories.push(...await Promise.all(served.map(accessory => accessory.toHAP(connection, contactGetHandlers, readable).then(value => value[0]))));
         return accessories;
     }
     /**
@@ -916,7 +1172,6 @@ export class Accessory extends EventEmitter {
      * @param allowInsecureRequest - Will allow unencrypted and unauthenticated access to the http server
      */
     async publish(info, allowInsecureRequest) {
-        this.configurationUpdateSuspended = false;
         if (this.bridged) {
             throw new Error(`Can't publish an accessory which is bridged by another accessory. Bridged by ${this.bridge?.displayName}`);
         }
@@ -932,19 +1187,24 @@ export class Accessory extends EventEmitter {
             service = this.addService(Service.ProtocolInformation); // add the protocol information service to the primary accessory
         }
         service.setCharacteristic(Characteristic.Version, CiaoAdvertiser.protocolVersionService);
+        // The username's recording provisioning record is read before anything is removed or saved, as its other records are read by their loads below: a
+        // store that cannot read it fails the publish with nothing written, and nothing after the publish, a camera's clear at its removal from a bridge or
+        // at an unpairing among it, is the record's first read.
+        HAPStorage.records().getItem(RecordingProvisioning.persistKey(info.username));
         hksvDebug('[%s] publish: UUID=%s lastKnownUsername=%s newUsername=%s', this.displayName, this.UUID, this.lastKnownUsername, info.username);
         if (this.lastKnownUsername && this.lastKnownUsername !== info.username) { // username changed since last publish
             hksvDebug('[%s] publish: wiping data for previous username %s', this.displayName, this.lastKnownUsername);
             Accessory.cleanupAccessoryData(this.lastKnownUsername); // delete old Accessory data
         }
-        if (!this.initialized && (info.addIdentifyingMaterial ?? true)) {
+        if (!this.initialized && !this.identifyingMaterialAdded && (info.addIdentifyingMaterial ?? true)) {
             // adding some identifying material to our displayName if it's our first publish() call
             this.displayName = `${this.displayName} ${crypto.createHash('sha512')
                 .update(info.username, 'utf8')
                 .digest('hex')
                 .slice(0, 4)
                 .toUpperCase()}`;
-            this.getService(Service.AccessoryInformation).updateCharacteristic(Characteristic.Name, this.displayName);
+            this.identifyingMaterialAdded = true;
+            guardedUpdate(this.getService(Service.AccessoryInformation).getCharacteristic(Characteristic.Name), this.displayName);
         }
         // attempt to load existing AccessoryInfo from disk
         this._accessoryInfo = AccessoryInfo.load(info.username);
@@ -964,12 +1224,13 @@ export class Accessory extends EventEmitter {
         }
         this._accessoryInfo.setupID = this._setupID;
         this._setupURI = undefined; // built from the pincode, the category and the setup id, which may all differ from the last publish
-        // make sure we have up-to-date values in AccessoryInfo, then save it in case they changed (or if we just created it)
+        // make sure we have up-to-date values in AccessoryInfo, then save it in case they changed (or if we just created it). The save is awaited below,
+        // inside the window an unpublish or a destroy is guarded against, which keeps a destroy during the wait from being written over
         this._accessoryInfo.displayName = this.displayName;
         this._accessoryInfo.model = this.getService(Service.AccessoryInformation).getCharacteristic(Characteristic.Model).value;
         this._accessoryInfo.category = info.category || Categories.OTHER;
         this._accessoryInfo.pincode = info.pincode;
-        this._accessoryInfo.save();
+        const identitySaved = this._accessoryInfo.save();
         // create our IdentifierCache, so we can provide clients with stable aid/iid's
         this._identifierCache = IdentifierCache.load(info.username);
         // if we don't have one, create a new one.
@@ -986,13 +1247,30 @@ export class Accessory extends EventEmitter {
             this.controllerStorage.purgeUnidentifiedAccessoryData = false;
         }
         if (!this.initialized) { // controller storage is only loaded from disk the first time we publish!
-            this.controllerStorage.load(info.username); // initializing controller data
+            // A publish that an unpublish stopped, or that failed after its load, leaves the storage loaded and the accessory still to run its first publish.
+            if (!this.controllerStorage.loaded) {
+                this.controllerStorage.load(info.username);
+            }
+            // Each bridged accessory removed before this first publish has its recording provisioning entry cleared to its marks here, the outcome its removal
+            // after the publish would have had.
+            for (const accessoryUUID of this.unpublishedRemovals) {
+                void RecordingProvisioning.clearProvisioning(info.username, accessoryUUID);
+            }
+            this.unpublishedRemovals.clear();
         }
+        // The accessory's controllers and every bridged accessory's learn the username they are published under, after the first publish's restore above.
+        this.handAccessoryContext();
+        for (const accessory of this.bridgedAccessories) {
+            accessory.handAccessoryContext();
+        }
+        // A camera built anew takes the Camera Capabilities service its accessory's last run served, which the ID assignment hands that run's instance IDs.
+        this.handOverKeptCapabilities(this._identifierCache);
         // assign aid/iid
         this._assignIDs(this._identifierCache);
         // get our accessory information in HAP format and determine if our configuration (that is, our
         // Accessories/Services/Characteristics) has changed since the last time we were published. make
-        // sure to omit actual values since these are not part of the "configuration".
+        // sure to omit actual values since these are not part of the "configuration", but for the types
+        // whose value states a camera's configuration, which a characteristic's representation keeps.
         const config = this.internalHAPRepresentation(false);
         // TODO queue this check until about 5 seconds after startup, allowing some last changes after the publish call
         //   without constantly incrementing the current config number
@@ -1003,6 +1281,8 @@ export class Accessory extends EventEmitter {
         // a variable of our own: the object belongs to the caller, who may publish with it again
         let advertiser = info.advertiser ?? MDNSAdvertiser.CIAO;
         const unpublishCount = this.unpublishCount;
+        // the accessory is served only once its identity is on disk, and a save that fails rejects the publish
+        await identitySaved;
         const unavailable = (advertiser === MDNSAdvertiser.AVAHI && !await AvahiAdvertiser.isAvailable())
             || (advertiser === MDNSAdvertiser.RESOLVED && !await ResolvedAdvertiser.isAvailable());
         // unpublish() or destroy() was called while we waited: starting the server now would undo it
@@ -1045,11 +1325,10 @@ export class Accessory extends EventEmitter {
             this.displayName = name;
             if (this._accessoryInfo) {
                 this._accessoryInfo.displayName = name;
-                this._accessoryInfo.save();
+                void this._accessoryInfo.save();
             }
             // bonjour service name MUST match the name in the accessory information service
-            this.getService(Service.AccessoryInformation)
-                .updateCharacteristic(Characteristic.Name, name);
+            guardedUpdate(this.getService(Service.AccessoryInformation).getCharacteristic(Characteristic.Name), name);
         });
         // create our HAP server which handles all communication between iOS devices and us
         this._server = new HAPServer(this._accessoryInfo);
@@ -1067,95 +1346,239 @@ export class Accessory extends EventEmitter {
         this._server.on(HAPServerEventTypes.REQUEST_RESOURCE, this.handleResource.bind(this));
         this._server.listen(info.port, parsed.serverAddress);
         this.initialized = true;
+        // The accessory's controllers and every bridged accessory's learn that it is published once it holds its server, in this call rather than at the
+        // server's listening event.
+        this.handAccessoryContext();
+        for (const accessory of this.bridgedAccessories) {
+            accessory.handAccessoryContext();
+        }
     }
     /**
      * Removes this Accessory from the local network
      * Accessory object will no longer be valid after invoking this method
      * Trying to invoke publish() on the object will result in undefined behavior
+     *
+     * A bridged accessory first leaves its bridge, as {@link removeBridgedAccessory} takes it off. Its controllers, and those of each accessory bridged to
+     * it, hear that it is not published, and a camera ends its own streams within the call.
+     *
+     * The promise settles once the unpublish has and each removal or clear the destroy made has reached the place the library keeps its records, or has
+     * failed, which the store warns of, and rejects with the unpublish's failure only then.
      */
     destroy() {
-        const promise = this.unpublish();
+        // a bridge that published holds a username, under which the removal below clears this accessory's recording provisioning entry
+        const clearsOnBridge = this.bridge?._accessoryInfo != null;
+        this.bridge?.removeBridgedAccessory(this);
+        const unpublished = this.unpublish();
+        const removesRecords = this._accessoryInfo != null;
         if (this._accessoryInfo) {
             Accessory.cleanupAccessoryData(this._accessoryInfo.username);
             this._accessoryInfo = undefined;
             this._identifierCache = undefined;
-            this.controllerStorage.cancelQueuedSave(); // it would write the file again which was just removed
+            // The storage the controllers still report to saves nothing more, its bridged accessories' storages through it among them: a save would write the
+            // removed file again.
+            this.controllerStorage.retire();
             this.controllerStorage = new ControllerStorage(this);
         }
+        // The controllers and every bridged accessory's learn, once the data is removed, that the accessory is not published and is published under no
+        // username: none writes its removed data again.
+        this.handAccessoryContext(false);
+        for (const accessory of this.bridgedAccessories) {
+            accessory.handAccessoryContext(false);
+        }
         this.removeAllListeners();
-        return promise;
+        // The store's idle is asked a microtask after this call's synchronous part, once the save at the end of the turn that the removal from the bridge
+        // marked is queued in the store, as one asked within the call would settle before that save was wanted. It is asked only where the destroy removed or
+        // cleared a record: an accessory that never published and is on no published bridge builds no store.
+        const idle = (clearsOnBridge || removesRecords)
+            ? Promise.resolve().then(() => HAPStorage.records().idle())
+            : undefined;
+        return Promise.allSettled([unpublished, idle]).then(([outcome]) => {
+            if (outcome.status === 'rejected') {
+                throw outcome.reason;
+            }
+        });
     }
+    /**
+     * Removes this accessory from the network, closing its HAP server and ending its advertisement. Its controllers, and those of each accessory bridged to
+     * it, hear that it is not published before the call's first wait, which means a camera ends its own streams within the call's synchronous part. A controller's
+     * failure there is logged and stops nothing of the unpublish.
+     *
+     * The promise settles once each record stored under the accessory's username is saved, in the library's files or in the store an application gave it,
+     * or its save has failed, which the store warns of, a record whose last save failed being tried once more first. A failed save never rejects it: the
+     * record is saved again at its next save, and the library's files also write it at the process's exit. An application that gave the library a store of
+     * its own through {@link HAPStorage.setStore} awaits it before the process exits, as nothing reaches that store at the exit. An advertisement that fails
+     * to end rejects it once the records have settled.
+     */
     async unpublish() {
         this.unpublishCount++; // cancels a publish() which is still checking its advertiser
-        this.cancelConfigurationUpdate();
-        this.controllerStorage.cancelPendingSave();
+        this.controllerStorage.cancelPendingSave?.();
+        // read before the first wait, as a destroy that called this clears it in its own synchronous part
+        const username = this._accessoryInfo?.username;
+        if (this.configurationChangeDebounceTimeout) {
+            // nothing is left to tell about a changed configuration, and destroy() takes away what the update needs
+            clearTimeout(this.configurationChangeDebounceTimeout);
+            this.configurationChangeDebounceTimeout = undefined;
+        }
+        if (this.capabilityWithdrawalTimeout) {
+            // A camera keeps its Camera Capabilities service until a read after the next publish states it again.
+            clearTimeout(this.capabilityWithdrawalTimeout);
+            this.capabilityWithdrawalTimeout = undefined;
+        }
+        this.statedCameras.clear();
         if (this._server) {
             this._server.destroy();
             this._server = undefined;
+            // The controllers and every bridged accessory's learn that the accessory is not published before the first wait, which means the call's synchronous part
+            // tells them.
+            this.handAccessoryContext();
+            for (const accessory of this.bridgedAccessories) {
+                accessory.handAccessoryContext();
+            }
         }
-        if (this._advertiser) {
-            await this._advertiser.destroy();
-            this._advertiser = undefined;
+        try {
+            if (this._advertiser) {
+                await this._advertiser.destroy();
+                this._advertiser = undefined;
+            }
+        }
+        finally {
+            if (username !== undefined) {
+                await Accessory.recordsSettled(username);
+            }
         }
     }
-    enqueueConfigurationUpdate(timeout = 1000) {
-        if (this.configurationUpdateSuspended || this.configurationChangeDebounceTimeout) {
-            return;
+    // Every record class the library stores under a username, in the order a removal of them all takes them.
+    static usernameRecords() {
+        return [
+            IdentifierCache,
+            AccessoryInfo,
+            ControllerStorage,
+            RecordingProvisioning,
+        ];
+    }
+    // Settles once every record stored under the username is saved as wanted or its write has failed, which asking tries again. It never rejects.
+    static async recordsSettled(username) {
+        const store = HAPStorage.records();
+        await Promise.all(Accessory.usernameRecords().map(record => store.settled(record.persistKey(username)).catch(() => undefined)));
+    }
+    // Asks for a configuration pass over a change to the service given: the accessory's own pass where it stands alone, and its bridge's, which the change
+    // event reaches, where it is bridged.
+    requestConfigurationPass(service) {
+        if (this.bridged) {
+            this.emit(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, { service });
+        }
+        else {
+            this.enqueueConfigurationUpdate();
+        }
+    }
+    enqueueConfigurationUpdate() {
+        if (this.configurationChangeDebounceTimeout) {
+            return; // already enqueued
         }
         this.configurationChangeDebounceTimeout = setTimeout(() => {
             this.configurationChangeDebounceTimeout = undefined;
-            if (!this._advertiser)
-                return;
-            // the advertiser is still set while unpublish() waits for its goodbye
-            if (this._advertiser) {
+            // the advertiser is still set while unpublish() waits for its goodbye, but destroy() has taken the rest away
+            if (this._advertiser && this._identifierCache) {
+                // get our accessory information in HAP format and determine if our configuration (that is, our
+                // Accessories/Services/Characteristics) has changed since the last time we were published. make
+                // sure to omit actual values since these are not part of the "configuration", but for the types
+                // whose value states a camera's configuration, which a characteristic's representation keeps.
                 try {
                     const config = this.internalHAPRepresentation();
                     this.dropStaleEventRegistrations();
                     if (this._accessoryInfo?.checkForCurrentConfigurationNumberIncrement(config)) {
-                        this.configurationAdvertisementPending = true;
-                    }
-                    if (this.configurationAdvertisementPending) {
                         this._advertiser.updateAdvertisement();
-                        this.configurationAdvertisementPending = false;
                     }
-                    if (this.configurationRetryDelay) {
-                        this.reportConfigurationPersistence('Configuration storage recovered; current configuration saved and advertised');
-                    }
-                    this.configurationRetryDelay = 0;
-                    this.configurationWarningTime = undefined;
                 }
                 catch (error) {
-                    const recoverable = ['ENOSPC', 'EDQUOT', 'EIO', 'EROFS', 'EACCES', 'EPERM', 'EMFILE', 'ENFILE', 'EBUSY'];
-                    if (!recoverable.includes(error?.code))
-                        throw error;
-                    this.configurationRetryDelay = Math.min(this.configurationRetryDelay ? this.configurationRetryDelay * 2 : 5000, 60000);
-                    const now = Date.now();
-                    if (this.configurationWarningTime === undefined || now - this.configurationWarningTime >= 300000) {
-                        this.reportConfigurationPersistence(`Configuration storage unavailable (${error.code}); changes are pending, retrying in ${this.configurationRetryDelay / 1000}s`);
-                        this.configurationWarningTime = now;
+                    // e.g. a service without characteristics or with an invalid UUID was added after publish.
+                    // Nothing can catch what is thrown out of a timer, so it would end the process.
+                    console.error(`[${this.displayName}] The changed accessory configuration is invalid and was not announced: ${errorMessage(error)}`);
+                    if (errorStack(error)) {
+                        debug(`Detailed error: ${errorStack(error)}`);
                     }
-                    this.enqueueConfigurationUpdate(this.configurationRetryDelay);
                 }
             }
-        }, timeout);
+        }, 1000);
         this.configurationChangeDebounceTimeout.unref();
+        // 1s is fine, HomeKit is built so that no iid or aid conflicts occur with configuration updates.
+        // Thus, the only thing happening when the txt update arrives late is already removed accessories/services
+        // not responding or new accessories/services not yet shown
     }
-    reportConfigurationPersistence(message) {
-        try {
-            console.warn(`[HomeKit Configuration ${this.UUID}] ${message}`);
+    /* Gives each camera without the capabilities block, on this accessory or one bridged to it, the Camera Capabilities service its accessory's last run
+     * served, where the accessory holds none, as at a start that builds the accessory anew. The camera builds the service listing no video sensors into its
+     * controller context's own map, which the removal reads, and the accessory adds it before the publish assigns IDs, after which it is a kept service as a
+     * restore keeps one. The identifier cache tells what the last run served only where this accessory purges unused IDs, which expires at each pass the keys
+     * of every service the pass does not serve, and a publisher that keeps unused IDs reads nothing. An accessory that holds a Camera Capabilities service or
+     * stands at its limit of services is passed over, and every camera shares one controller ID, which leaves each accessory one add at most: no refusal of
+     * addService is left to throw out of the publish. The add is a guarded call, because it tells a bridged accessory's change listeners, and a throw from a
+     * plugin's listener would otherwise fail the publish of the accessory's bridge. A service whose add such a throw cut short is on its accessory and in the
+     * camera's map all the same, which is why the publish serves it and the removal takes it as it takes any other.
+     */
+    handOverKeptCapabilities(identifierCache) {
+        if (!this.shouldPurgeUnusedIDs) {
+            return;
         }
-        catch {
-            // configuration recovery must not depend on the host logging sink
+        for (const accessory of [this, ...this.bridgedAccessories]) {
+            const owed = identifierCache.holdsService(accessory.UUID, Service.CameraCapabilities.UUID)
+                && !accessory.services.some(service => service.UUID === Service.CameraCapabilities.UUID)
+                && (accessory.services.length < MAX_SERVICES);
+            if (!owed) {
+                continue;
+            }
+            for (const { controller, serviceMap } of Object.values(accessory.controllers)) {
+                const service = (controller instanceof CameraController)
+                    ? controller.buildKeptCapabilities(serviceMap)
+                    : undefined;
+                if (service) {
+                    callDelegate(() => accessory.addService(service), `[${accessory.displayName}] The handover of the kept Camera Capabilities service failed`);
+                }
+            }
         }
     }
-    cancelConfigurationUpdate() {
-        this.configurationUpdateSuspended = true;
-        if (this.configurationChangeDebounceTimeout)
-            clearTimeout(this.configurationChangeDebounceTimeout);
-        this.configurationChangeDebounceTimeout = undefined;
-        this.configurationRetryDelay = 0;
-        this.configurationWarningTime = undefined;
-        this.configurationAdvertisementPending = false;
+    // The keys a controller's context keeps from its camera's run with the capabilities block, which only a camera's context can hold.
+    static keptCapabilityKeys({ controller, serviceMap }) {
+        return (controller instanceof CameraController)
+            ? controller.keptCapabilityKeys(serviceMap)
+            : [];
+    }
+    /* Holds each camera an answer stated to a paired controller, and starts the wait for the removal of their kept Camera Capabilities services, or starts the
+     * running wait again: the services leave once the controllers have stopped reading. The timer is unref'd as the configuration pass's is, and an unpublish
+     * clears it.
+     */
+    awaitCapabilityWithdrawal(stated) {
+        for (const [context, accessory] of stated) {
+            this.statedCameras.set(context, accessory);
+        }
+        if (this.capabilityWithdrawalTimeout) {
+            this.capabilityWithdrawalTimeout.refresh();
+            return;
+        }
+        this.capabilityWithdrawalTimeout = setTimeout(() => this.withdrawKeptCapabilities(), CAPABILITY_WITHDRAWAL_WAIT);
+        this.capabilityWithdrawalTimeout.unref();
+    }
+    /* Removes the kept Camera Capabilities service of each camera an answer stated that still keeps one, its context still the one configured on its
+     * accessory and that accessory still this one or bridged to it. A camera that began to keep one after the last answer is in no answer yet, and keeps it
+     * until a read states it. The key leaves the context's map before the service leaves the accessory, because a listener the removal reaches can replace
+     * the camera, which restores from that map. The removal asks for the configuration pass that raises the configuration number, and goes through no call
+     * into the controllers, since none is running when a timer fires. Each removal is a guarded call, because a throw out of a timer reaches nothing that can
+     * catch it and ends the process.
+     */
+    withdrawKeptCapabilities() {
+        this.capabilityWithdrawalTimeout = undefined;
+        for (const [context, accessory] of this.statedCameras) {
+            if (((accessory !== this) && (accessory.bridge !== this)) || (accessory.controllers[context.controller.controllerId()] !== context)) {
+                continue;
+            }
+            callDelegate(() => {
+                for (const key of Accessory.keptCapabilityKeys(context)) {
+                    const service = context.serviceMap[key];
+                    delete context.serviceMap[key];
+                    accessory.removeService(service);
+                }
+            }, `[${accessory.displayName}] The removal of the kept Camera Capabilities service failed`);
+        }
+        this.statedCameras.clear();
     }
     /**
      * Ends the subscriptions of connected clients to characteristics which were removed, with their service or on their own.
@@ -1191,62 +1614,140 @@ export class Accessory extends EventEmitter {
     }
     handleInitialPairSetupFinished(username, publicKey, callback) {
         debug('[%s] Paired with client %s', this.displayName, username);
-        if (this._accessoryInfo) {
-            this._accessoryInfo.addPairedClient(username, publicKey, PermissionTypes.ADMIN);
-            this._accessoryInfo.save();
+        const accessoryInfo = this._accessoryInfo;
+        if (!accessoryInfo) {
+            callback(new Error('The accessory holds no pairing record to save the pairing in.'));
+            return;
         }
-        // update our advertisement, so it can pick up on the paired status of AccessoryInfo
-        if (this._advertiser) {
-            this._advertiser.updateAdvertisement();
-        }
-        callback();
-        this.emit(AccessoryEventTypes.PAIRED);
+        accessoryInfo.addPairedClient(username, publicKey, PermissionTypes.ADMIN);
+        this.answerPairingChange(accessoryInfo, `the pairing of ${username}`, () => {
+            delete accessoryInfo.pairedClients[username];
+        }, (saved, current) => {
+            if (!saved) {
+                callback(new Error('The pairing record could not be saved.'));
+                return;
+            }
+            // The hub is answered first, as a removal's is, and the advertisement then picks up on the paired status of AccessoryInfo.
+            callback();
+            if (current) {
+                this.advertisePairingChange();
+                this.emit(AccessoryEventTypes.PAIRED);
+            }
+        });
     }
     handleAddPairing(connection, username, publicKey, permission, callback) {
-        if (!this._accessoryInfo) {
+        const accessoryInfo = this._accessoryInfo;
+        if (!accessoryInfo) {
             callback(TLVErrorCode.UNAVAILABLE);
             return;
         }
-        if (!connection.username || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
+        if (!connection.username || !accessoryInfo.hasAdminPermissions(connection.username)) {
             callback(TLVErrorCode.AUTHENTICATION);
             return;
         }
-        const existingKey = this._accessoryInfo.getClientPublicKey(username);
-        if (existingKey) {
-            if (!existingKey.equals(publicKey)) {
+        // the undo takes back this change alone: another change made meanwhile keeps its own
+        let undo;
+        const existing = accessoryInfo.pairedClients[username];
+        if (existing) {
+            if (!existing.publicKey.equals(publicKey)) {
                 callback(TLVErrorCode.UNKNOWN);
                 return;
             }
-            this._accessoryInfo.updatePermission(username, permission);
+            const previous = existing.permission;
+            accessoryInfo.updatePermission(username, permission);
+            undo = () => accessoryInfo.updatePermission(username, previous);
         }
         else {
-            this._accessoryInfo.addPairedClient(username, publicKey, permission);
+            accessoryInfo.addPairedClient(username, publicKey, permission);
+            undo = () => {
+                delete accessoryInfo.pairedClients[username];
+            };
         }
-        this._accessoryInfo.save();
         // there should be no need to update advertisement
-        callback(0);
+        this.answerPairingChange(accessoryInfo, `the pairing of ${username}`, undo, (saved) => {
+            callback(saved
+                ? 0
+                : TLVErrorCode.UNKNOWN);
+        });
     }
     handleRemovePairing(connection, username, callback) {
-        if (!this._accessoryInfo) {
+        const accessoryInfo = this._accessoryInfo;
+        if (!accessoryInfo) {
             callback(TLVErrorCode.UNAVAILABLE);
             return;
         }
-        if (!connection.username || !this._accessoryInfo.hasAdminPermissions(connection.username)) {
+        if (!connection.username || !accessoryInfo.hasAdminPermissions(connection.username)) {
             callback(TLVErrorCode.AUTHENTICATION);
             return;
         }
-        this._accessoryInfo.removePairedClient(connection, username);
-        this._accessoryInfo.save();
-        callback(0); // first of all ensure the pairing is removed before we advertise availability again
-        if (!this._accessoryInfo.paired()) {
-            if (this._advertiser) {
-                this._advertiser.updateAdvertisement();
+        // the removal of the last admin takes every pairing with it, and its undo puts back each one it took that no other change put back meanwhile. The
+        // connections it closed stay closed
+        const paired = Object.entries(accessoryInfo.pairedClients);
+        accessoryInfo.removePairedClient(connection, username);
+        const taken = paired.filter(([name]) => !accessoryInfo.isPaired(name));
+        // Whether this removal is the one that unpaired the accessory is read here, at the removal, because every removal in flight reads the accessory unpaired
+        // after its own wait, and only the one that took the last pairing runs the unpaired branch. An admin's connection means the accessory was paired before it.
+        const unpaired = !accessoryInfo.paired();
+        this.answerPairingChange(accessoryInfo, `the removal of the pairing of ${username}`, () => {
+            for (const [name, pairing] of taken) {
+                accessoryInfo.pairedClients[name] ??= pairing;
             }
+        }, (saved, current) => {
+            // first of all ensure the pairing is removed before we advertise availability again
+            callback(saved
+                ? 0
+                : TLVErrorCode.UNKNOWN);
+            if (!saved || !current || !unpaired || accessoryInfo.paired()) {
+                return;
+            }
+            this.advertisePairingChange();
             this.emit(AccessoryEventTypes.UNPAIRED);
+            // What the hubs provisioned on every camera stored under this username is cleared before any controller resets: each reset reads the cleared
+            // record, and every number the cameras used is kept.
+            void RecordingProvisioning.clearProvisioning(accessoryInfo.username);
             this.handleAccessoryUnpairedForControllers();
             for (const accessory of this.bridgedAccessories) {
                 accessory.handleAccessoryUnpairedForControllers();
             }
+        });
+    }
+    /* Answers a pairing change once the save of the pairing record it changed in memory settles, which the hub hears only then. A save that fails takes
+     * the change back with its undo and saves that without waiting, which makes the undone record what the store writes; the store warns of the failure
+     * itself. An accessory destroyed or published again during the wait holds another record by then, or none, and runs no undo on one it does not hold.
+     * The answer is told whether the save landed and whether the accessory still holds the record. A throw from it, from a listener of the event it tells
+     * or from a controller's reset among them, is warned of, naming the accessory, the change and the failure.
+     */
+    answerPairingChange(accessoryInfo, change, undo, answer) {
+        const answered = async () => {
+            let saved = true;
+            try {
+                await accessoryInfo.save();
+            }
+            catch {
+                saved = false;
+            }
+            const current = this._accessoryInfo === accessoryInfo;
+            if (!saved) {
+                debug('[%s] Refused %s, as the pairing record could not be saved', this.displayName, change);
+                if (current) {
+                    undo();
+                    void accessoryInfo.save();
+                }
+            }
+            answer(saved, current);
+        };
+        void answered().catch((error) => {
+            console.warn(`[${this.displayName}] Answering ${change} threw an error: ${errorStack(error) ?? errorMessage(error)}`);
+        });
+    }
+    // Updates the advertisement for a pairing answer, which then reads the pairing record's paired status. A throw from the advertiser, which ciao raises once
+    // an unpublish has begun its destroy, is logged at debug and stops nothing of the answer.
+    advertisePairingChange() {
+        try {
+            this._advertiser?.updateAdvertisement();
+        }
+        catch (error) {
+            debug('[%s] The advertisement could not be updated for a pairing change: %s', this.displayName, errorMessage(error));
         }
     }
     handleListPairings(connection, callback) {
@@ -1265,7 +1766,14 @@ export class Accessory extends EventEmitter {
         const now = Date.now();
         const contactGetHandlers = now - this.lastAccessoriesRequest > 5_000; // we query the latest value if last /accessories was more than 5s ago
         this.lastAccessoriesRequest = now;
-        this.toHAP(connection, contactGetHandlers).then((value) => {
+        // Each camera the answer carries that keeps a Camera Capabilities service, noted as the build starts.
+        const stated = new Map();
+        this.toHAP(connection, contactGetHandlers, characteristic => this.mayRead(connection, characteristic), stated).then((value) => {
+            // The answer states those cameras to a paired controller alone: insecure mode lets a client that never paired read, and a connection that closed while
+            // the answer was built, at an unpublish among them, is answered nothing.
+            if ((stated.size > 0) && connection.isAuthenticated()) {
+                this.awaitCapabilityWithdrawal(stated);
+            }
             callback(undefined, {
                 accessories: value,
             });
@@ -1327,7 +1835,7 @@ export class Accessory extends EventEmitter {
         };
         let timeout = setTimeout(() => {
             warnMissing(true);
-            // after a total of 10s we no longer wait for a request to appear and just return status code timeout
+            // after a total of TIMEOUT_WARNING plus TIMEOUT_AFTER_WARNING we no longer wait for a request to appear and just return status code timeout
             timeout = setTimeout(() => {
                 timeout = undefined;
                 warnMissing(false);
@@ -1367,6 +1875,18 @@ export class Accessory extends EventEmitter {
             });
         }
     }
+    /* Whether a connection may read a characteristic, the decision a read of `/characteristics` and a fetch of the attribute database each take: a read of
+     * `/characteristics` the decision refuses is answered with insufficient privileges, and the attribute database answers such a characteristic with its
+     * default value without calling its read handler, as R15 section 6.6.2 has it answer an empty TLV to a controller that is not an admin. A characteristic
+     * whose reads need an admin is read on the connection of an admin pairing alone, which the published accessory's pairing record tells.
+     */
+    mayRead(connection, characteristic) {
+        if (!characteristic.props.adminOnlyAccess?.includes(Access.READ)) {
+            return true;
+        }
+        const username = connection.username;
+        return (username !== undefined) && (this._accessoryInfo?.hasAdminPermissions(username) === true);
+    }
     async handleCharacteristicRead(connection, id, request) {
         const characteristic = this.findServedCharacteristic(id.aid, id.iid);
         if (!characteristic) {
@@ -1377,20 +1897,15 @@ export class Accessory extends EventEmitter {
             debug('[%s] Tried reading from characteristic which does not allow reading (aid of %s and iid of %s)', this.displayName, id.aid, id.iid);
             return { status: HAPStatus.WRITE_ONLY_CHARACTERISTIC };
         }
-        if (characteristic.props.adminOnlyAccess && characteristic.props.adminOnlyAccess.includes(Access.READ)) {
-            const accessoryInfo = this._accessoryInfo;
-            const username = connection.username;
-            if (!accessoryInfo || !username) {
-                debug('[%s] Could not verify admin permissions for Characteristic which requires admin permissions for reading (aid of %s and iid of %s)', this.displayName, id.aid, id.iid);
-                return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
-            }
-            if (!accessoryInfo.hasAdminPermissions(username)) {
-                return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
-            }
+        if (!this.mayRead(connection, characteristic)) {
+            debug('[%s] Refused a read of a Characteristic which requires admin permissions for reading on a connection without them (aid of %s and iid of %s)', this.displayName, id.aid, id.iid);
+            return { status: HAPStatus.INSUFFICIENT_PRIVILEGES };
         }
         return characteristic.handleGetRequest(connection).then((value) => {
             value = formatOutgoingCharacteristicValue(value, characteristic.props);
-            debug('[%s] Got Characteristic "%s" value: "%s"', this.displayName, characteristic.displayName, loggableValue(characteristic, value));
+            debug('[%s] Got Characteristic "%s" value: "%s"', this.displayName, characteristic.displayName, characteristic.props.sensitive
+                ? REDACTED_VALUE
+                : loggableValue(characteristic, value));
             const data = {
                 value: value ?? null,
             };
@@ -1517,13 +2032,19 @@ export class Accessory extends EventEmitter {
                 return { status: HAPStatus.INVALID_VALUE_IN_REQUEST };
             }
             const accessory = this.getAccessoryByAID(data.aid);
-            return characteristic.handleSetRequest(data.value, connection).then(async (value) => {
+            const loggedValue = characteristic.props.sensitive
+                ? REDACTED_VALUE
+                : loggableValue(characteristic, data.value);
+            // A value a handler of the library could not read is told of here, where the accessory the write names and its characteristic are known, and in no
+            // handler.
+            const unreadable = () => warnUnreadableWrite((accessory ?? this).displayName, characteristic);
+            return characteristic.handleSetRequest(data.value, connection, undefined, unreadable).then(async (value) => {
                 if (data.value && accessory?.isIdentifyCharacteristic(characteristic)) {
                     await accessory.handlePairedIdentify(characteristic);
                 }
                 return value;
             }).then((value) => {
-                debug('[%s] Setting Characteristic "%s" to value %s', this.displayName, characteristic.displayName, loggableValue(characteristic, data.value));
+                debug('[%s] Setting Characteristic "%s" to value %s', this.displayName, characteristic.displayName, loggedValue);
                 return {
                     // if write response is requested and a value is provided (0, false and '' are values too), return that
                     value: data.r && value != null
@@ -1532,13 +2053,13 @@ export class Accessory extends EventEmitter {
                     status: HAPStatus.SUCCESS,
                 };
             }, (status) => {
-                debug('[%s] Error setting Characteristic "%s" to value %s: ', this.displayName, characteristic.displayName, loggableValue(characteristic, data.value), HAPStatus[status]);
+                debug('[%s] Error setting Characteristic "%s" to value %s: ', this.displayName, characteristic.displayName, loggedValue, HAPStatus[status]);
                 return { status };
             });
         }
         return { status: HAPStatus.SUCCESS };
     }
-    handleResource(data, callback) {
+    handleResource(data, callback, connection) {
         if (data['resource-type'] === ResourceRequestType.IMAGE) {
             const aid = data.aid; // aid is optionally supplied by HomeKit (for example when camera is bridged, multiple cams, etc)
             let accessory;
@@ -1555,14 +2076,28 @@ export class Accessory extends EventEmitter {
                 controller = this.activeCameraController;
             }
             if (!controller) {
-                debug('[%s] received snapshot request though no camera controller was associated!');
+                debug('[%s] received snapshot request though no camera controller was associated!', this.displayName);
                 callback({ httpCode: HAPHTTPCode.NOT_FOUND, status: HAPStatus.RESOURCE_DOES_NOT_EXIST });
                 return;
             }
-            controller.handleSnapshotRequest(data['image-height'], data['image-width'], accessory?.displayName, data.reason)
+            /* The accessory makes the snapshot's signal because the protocol layer is where a request's asker is known to be gone, and the controller runs the
+             * call: the request's connection closing aborts it, through one close listener and one more max-listener slot, each taken back as the snapshot
+             * settles, whichever way. A connection that stays open holds nothing of a settled snapshot. A legacy camera's handler is handed no signal.
+             */
+            const asker = new AbortController();
+            const listener = () => asker.abort();
+            const release = () => {
+                connection.removeListener(HAPConnectionEvent.CLOSED, listener);
+                connection.setMaxListeners(connection.getMaxListeners() - 1);
+            };
+            connection.setMaxListeners(connection.getMaxListeners() + 1);
+            connection.on(HAPConnectionEvent.CLOSED, listener);
+            controller.handleSnapshotRequest(data['image-height'], data['image-width'], accessory?.displayName, data.reason, asker.signal)
                 .then((buffer) => {
+                release();
                 callback(undefined, buffer);
             }, (status) => {
+                release();
                 callback({ httpCode: HAPHTTPCode.MULTI_STATUS, status });
             });
             return;
@@ -1597,12 +2132,7 @@ export class Accessory extends EventEmitter {
             }
             this.primaryService = service;
         }
-        if (this.bridged) {
-            this.emit(AccessoryEventTypes.SERVICE_CONFIGURATION_CHANGE, { service });
-        }
-        else {
-            this.enqueueConfigurationUpdate();
-        }
+        this.requestConfigurationPass(service);
     }
     handleCharacteristicChangeEvent(accessory, service, change) {
         if (this.bridged) { // forward this to our main accessory
@@ -1705,36 +2235,36 @@ export class Accessory extends EventEmitter {
         };
         const linkedServices = {};
         let hasLinkedServices = false;
-        accessory.services.forEach((service) => {
+        for (const service of accessory.services) {
             json.services.push(Service.serialize(service));
             const linkedServicesPresentation = [];
-            service.linkedServices.forEach((linkedService) => {
+            for (const linkedService of service.linkedServices) {
                 linkedServicesPresentation.push(linkedService.getServiceId());
-            });
+            }
             if (linkedServicesPresentation.length > 0) {
                 linkedServices[service.getServiceId()] = linkedServicesPresentation;
                 hasLinkedServices = true;
             }
-        });
+        }
         if (hasLinkedServices) {
             json.linkedServices = linkedServices;
         }
         const controllers = [];
         // save controllers
-        Object.values(accessory.controllers).forEach((context) => {
+        for (const context of Object.values(accessory.controllers)) {
             controllers.push({
                 type: context.controller.controllerId(),
                 services: Accessory.serializeServiceMap(context.serviceMap),
             });
-        });
+        }
         // also save controller which didn't get initialized (could lead to service duplication if we throw that data away)
         if (accessory.serializedControllers) {
-            Object.entries(accessory.serializedControllers).forEach(([id, serviceMap]) => {
+            for (const [id, serviceMap] of Object.entries(accessory.serializedControllers)) {
                 controllers.push({
                     type: id,
                     services: Accessory.serializeServiceMap(serviceMap),
                 });
-            });
+            }
         }
         if (controllers.length > 0) {
             json.controllers = controllers;
@@ -1747,58 +2277,59 @@ export class Accessory extends EventEmitter {
         accessory.category = json.category;
         const services = [];
         const servicesMap = {};
-        json.services.forEach((serialized) => {
+        for (const serialized of json.services) {
             const service = Service.deserialize(serialized);
             services.push(service);
             servicesMap[service.getServiceId()] = service;
-        });
+        }
         if (json.linkedServices) {
             for (const [serviceId, linkedServicesKeys] of Object.entries(json.linkedServices)) {
                 const primaryService = servicesMap[serviceId];
                 if (!primaryService) {
                     continue;
                 }
-                linkedServicesKeys.forEach((linkedServiceKey) => {
+                for (const linkedServiceKey of linkedServicesKeys) {
                     const linkedService = servicesMap[linkedServiceKey];
                     if (linkedService) {
                         primaryService.addLinkedService(linkedService);
                     }
-                });
+                }
             }
         }
         if (json.controllers) { // just save it for later if it exists {@see configureController}
             const serializedControllers = {};
             accessory.serializedControllers = serializedControllers;
-            json.controllers.forEach((serializedController) => {
+            for (const serializedController of json.controllers) {
                 serializedControllers[serializedController.type] = Accessory.deserializeServiceMap(serializedController.services, servicesMap);
-            });
+            }
         }
         accessory._sideloadServices(services);
         return accessory;
     }
     static cleanupAccessoryData(username) {
-        IdentifierCache.remove(username);
-        AccessoryInfo.remove(username);
-        ControllerStorage.remove(username);
+        // a destroy that calls this waits for the removals to reach the disk
+        for (const record of Accessory.usernameRecords()) {
+            void record.remove(username);
+        }
     }
     static serializeServiceMap(serviceMap) {
         const serialized = {};
-        Object.entries(serviceMap).forEach(([name, service]) => {
+        for (const [name, service] of Object.entries(serviceMap)) {
             if (!service) {
-                return;
+                continue;
             }
             serialized[name] = service.getServiceId();
-        });
+        }
         return serialized;
     }
     static deserializeServiceMap(serializedServiceMap, servicesMap) {
         const controllerServiceMap = {};
-        Object.entries(serializedServiceMap).forEach(([name, serviceId]) => {
+        for (const [name, serviceId] of Object.entries(serializedServiceMap)) {
             const service = servicesMap[serviceId];
             if (service) {
                 controllerServiceMap[name] = service;
             }
-        });
+        }
         return controllerServiceMap;
     }
     static parseBindOption(info) {

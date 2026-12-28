@@ -104,11 +104,11 @@ function makeDummySecureVideoController(sensorUuid: string, withIngest: boolean)
   } as unknown as ConstructorParameters<typeof SecureVideoController>[0]);
 }
 
-function attachAndPersistIsolated(
+async function attachAndPersistIsolated(
   accessory: InstanceType<typeof Accessory>,
   username: string,
   pincode: string,
-): Record<string, number> {
+): Promise<Record<string, number>> {
   const info = AccessoryInfo.load(username) ?? AccessoryInfo.create(username);
   info.displayName = accessory.displayName;
   info.category = Categories.CAMERA;
@@ -123,8 +123,8 @@ function attachAndPersistIsolated(
   accessory._assignIDs(cache);
   const config = (accessory as unknown as { internalHAPRepresentation(contactGetHandlers?: boolean): Parameters<typeof info.checkForCurrentConfigurationNumberIncrement>[0] }).internalHAPRepresentation(false);
   info.checkForCurrentConfigurationNumberIncrement(config, true);
-  info.save();
-  cache.save();
+  await (info.save() as unknown as Promise<void> | undefined);
+  await (cache.save() as unknown as Promise<void> | undefined);
 
   const iids: Record<string, number> = {};
   for (const s of accessory.services) {
@@ -162,7 +162,7 @@ test('P0 persistence audit: upgrade v0.8.1 -> v0.8.3-beta.1 -> rollback preserve
           new NativePtzService(accessory, hap, sensor, calibration('{"feedback":true,"sensorId":"lab","tilt":[-40,40]}'),
             () => true, () => true, async () => {}, () => {});
         }
-        attachAndPersistIsolated(accessory, username, '111-22-333');
+        await attachAndPersistIsolated(accessory, username, '111-22-333');
         const { pairedClients, signPk, configVersion } = readPersistedInfo(dir, username);
         const existing = { pairedClients, signPk, aid: accessory.aid,
           ids: accessory.services.filter(s => s.UUID !== cameraControl).map(s =>
@@ -186,7 +186,7 @@ test('P0 persistence audit: upgrade v0.8.1 -> v0.8.3-beta.1 -> rollback preserve
     const h264Uuid = hap.uuid.generate('h264-cam-1');
     const h264V081 = new Accessory('H264 Cam', h264Uuid);
     h264V081.configureController(makeDummyH264Controller());
-    const h264IidsBefore = attachAndPersistIsolated(h264V081, h264User, '111-22-333');
+    const h264IidsBefore = await attachAndPersistIsolated(h264V081, h264User, '111-22-333');
     const h264InfoBefore = readPersistedInfo(dir, h264User);
 
     // 2. Simulate existing v0.8.1 HEVC accessory persistence (with legacy streamManagement0 + HKSV state)
@@ -195,7 +195,7 @@ test('P0 persistence audit: upgrade v0.8.1 -> v0.8.3-beta.1 -> rollback preserve
     const hevcV081 = new Accessory('JARDIN-VIMTAG', hevcUuid);
     const hevcCtrlV081 = makeDummySecureVideoController(hevcUuid, false);
     hevcV081.configureController(hevcCtrlV081);
-    const hevcIidsBefore = attachAndPersistIsolated(hevcV081, hevcUser, '444-55-666');
+    const hevcIidsBefore = await attachAndPersistIsolated(hevcV081, hevcUser, '444-55-666');
     hevcCtrlV081.recordingManagement!.recordingManagementService.setCharacteristic(Characteristic.Active, 1);
     await new Promise(resolve => setTimeout(resolve, 150));
 
@@ -204,14 +204,14 @@ test('P0 persistence audit: upgrade v0.8.1 -> v0.8.3-beta.1 -> rollback preserve
     // 3. Upgrade to v0.8.3-beta.1 (H.264 unchanged; HEVC enables CMAF ingest)
     const h264V083 = new Accessory('H264 Cam', h264Uuid);
     h264V083.configureController(makeDummyH264Controller());
-    const h264IidsAfter = attachAndPersistIsolated(h264V083, h264User, '111-22-333');
+    const h264IidsAfter = await attachAndPersistIsolated(h264V083, h264User, '111-22-333');
     assert.deepEqual(h264IidsAfter, h264IidsBefore, 'H.264 IIDs must be 100% identical after upgrade');
     assert.equal(readPersistedInfo(dir, h264User).configVersion, h264InfoBefore.configVersion, 'H.264 configVersion must not bump');
 
     const hevcV083 = new Accessory('JARDIN-VIMTAG', hevcUuid);
     const hevcCtrlV083 = makeDummySecureVideoController(hevcUuid, true);
     hevcV083.configureController(hevcCtrlV083);
-    const hevcIidsAfter = attachAndPersistIsolated(hevcV083, hevcUser, '444-55-666');
+    const hevcIidsAfter = await attachAndPersistIsolated(hevcV083, hevcUser, '444-55-666');
 
     const hevcInfoAfter = readPersistedInfo(dir, hevcUser);
     assert.equal(hevcInfoAfter.signPk, hevcInfoBefore.signPk, 'HEVC Ed25519 identity must be preserved');
@@ -266,7 +266,7 @@ test('P0 persistence audit: upgrade v0.8.1 -> v0.8.3-beta.1 -> rollback preserve
     const hevcRollback = new Accessory('JARDIN-VIMTAG', hevcUuid);
     const hevcCtrlRollback = makeDummySecureVideoController(hevcUuid, false);
     hevcRollback.configureController(hevcCtrlRollback);
-    const hevcIidsRollback = attachAndPersistIsolated(hevcRollback, hevcUser, '444-55-666');
+    const hevcIidsRollback = await attachAndPersistIsolated(hevcRollback, hevcUser, '444-55-666');
 
     const hevcInfoRollback = readPersistedInfo(dir, hevcUser);
     assert.equal(hevcInfoRollback.signPk, hevcInfoBefore.signPk);

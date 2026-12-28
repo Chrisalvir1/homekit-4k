@@ -49,6 +49,23 @@ export declare function decodeList(data: Buffer, entryStartId: number): Record<n
  */
 export declare function readUInt64LE(buffer: Buffer, offset?: number): number;
 /**
+ * Reads an unsigned 64-bit little-endian integer as a bigint, exact across the whole uint64 range.
+ * New code reads 64-bit values through this rather than {@link readUInt64LE}, whose number result loses precision above 2^53.
+ * @param buffer - The buffer to read from.
+ * @param offset - The byte offset the integer starts at.
+ * @returns The integer.
+ * @group TLV8
+ */
+export declare function readBigUInt64LE(buffer: Buffer, offset?: number): bigint;
+/**
+ * Writes an unsigned 64-bit little-endian integer from a bigint, exact across the whole uint64 range.
+ * A value outside the uint64 range throws the RangeError of the underlying `Buffer` write.
+ * @param value - The integer to write.
+ * @returns A new eight-byte buffer.
+ * @group TLV8
+ */
+export declare function writeBigUInt64LE(value: bigint): Buffer;
+/**
  * `writeUint32LE`
  * @group TLV8
  */
@@ -89,3 +106,17 @@ export declare function readVariableUIntLE(buffer: Buffer): number;
  * @group TLV8
  */
 export declare function writeVariableUIntLE(number: number): Buffer;
+/**
+ * Reads a variable size unsigned integer as a bigint, the counterpart of {@link writeVariableBigUIntLE}.
+ * @param buffer - The buffer to read from. Its length is the integer's width, one of those {@link writeVariableBigUIntLE} writes.
+ * @returns The integer.
+ * @group TLV8
+ */
+export declare function readVariableBigUIntLE(buffer: Buffer): bigint;
+/**
+ * Writes a bigint as a variable size unsigned integer in the fewest bytes that hold it: 1, 2, 4 or 8.
+ * @param value - The integer to write. A negative value fails an assertion, and a value past the uint64 range throws a RangeError.
+ * @returns A new buffer of the chosen size.
+ * @group TLV8
+ */
+export declare function writeVariableBigUIntLE(value: bigint): Buffer;

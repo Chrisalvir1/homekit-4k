@@ -1,0 +1,9 @@
+import { HapStatusError } from './hapStatusError.js';
+/**
+ * The library's own refusal of a value a hub wrote that one of its handlers could not read, where a plugin refuses a write by throwing
+ * {@link HapStatusError}. The hub reads it as an invalid value, as it reads a plugin's refusal of that status, and the accessory's write loop warns of it
+ * in the library's words.
+ */
+export declare class UnreadableWriteError extends HapStatusError {
+    constructor();
+}

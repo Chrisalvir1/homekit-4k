@@ -218,7 +218,7 @@ export declare interface HAPServer {
     on(event: 'accessories', listener: (connection: HAPConnection, callback: AccessoriesCallback) => void): this;
     on(event: 'get-characteristics', listener: (connection: HAPConnection, request: CharacteristicsReadRequest, callback: ReadCharacteristicsCallback) => void): this;
     on(event: 'set-characteristics', listener: (connection: HAPConnection, request: CharacteristicsWriteRequest, callback: WriteCharacteristicsCallback) => void): this;
-    on(event: 'request-resource', listener: (resource: ResourceRequest, callback: ResourceRequestCallback) => void): this;
+    on(event: 'request-resource', listener: (resource: ResourceRequest, callback: ResourceRequestCallback, connection: HAPConnection) => void): this;
     on(event: 'connection-closed', listener: (connection: HAPConnection) => void): this;
     emit(event: 'listening', port: number, address: string): boolean;
     emit(event: 'identify', callback: IdentifyCallback): boolean;
@@ -229,7 +229,7 @@ export declare interface HAPServer {
     emit(event: 'accessories', connection: HAPConnection, callback: AccessoriesCallback): boolean;
     emit(event: 'get-characteristics', connection: HAPConnection, request: CharacteristicsReadRequest, callback: ReadCharacteristicsCallback): boolean;
     emit(event: 'set-characteristics', connection: HAPConnection, request: CharacteristicsWriteRequest, callback: WriteCharacteristicsCallback): boolean;
-    emit(event: 'request-resource', resource: ResourceRequest, callback: ResourceRequestCallback): boolean;
+    emit(event: 'request-resource', resource: ResourceRequest, callback: ResourceRequestCallback, connection: HAPConnection): boolean;
     emit(event: 'connection-closed', connection: HAPConnection): boolean;
 }
 /**

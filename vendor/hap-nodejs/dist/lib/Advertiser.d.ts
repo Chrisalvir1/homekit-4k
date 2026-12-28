@@ -104,7 +104,7 @@ export declare class CiaoAdvertiser extends EventEmitter implements Advertiser {
     static sf(...flags: StatusFlag[]): number;
 }
 /**
- * Advertiser based on the legacy "bonjour-hap" library.
+ * Advertiser based on the legacy "@homebridge/bonjour" library.
  *
  * @group Advertiser
  */
@@ -189,15 +189,14 @@ export declare class ResolvedAdvertiser extends EventEmitter implements Advertis
     private port?;
     private bus?;
     private path?;
-    private queue;
-    constructor(accessoryInfo: AccessoryInfo);
-    private createTxt;
-    initPort(port: number): void;
     /**
      * systemd-resolved can't change a record, so an update is "unregister, then register again".
      * Every operation waits for the one before it, otherwise two updates at once would both register the service.
      */
-    private enqueue;
+    private readonly queue;
+    constructor(accessoryInfo: AccessoryInfo);
+    private createTxt;
+    initPort(port: number): void;
     startAdvertising(): Promise<void>;
     private registerService;
     updateAdvertisement(silent?: boolean): Promise<void>;

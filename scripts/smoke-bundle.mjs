@@ -102,24 +102,32 @@ try {
   testIdentity.save();
   const restoredIdentity = runtime.AccessoryInfo.load(testIdentity.username);
   const disk = require('node:fs'); const write = disk.writeFileSync;
-  let persistenceWrites = 0;
-  try {
-    disk.writeFileSync = (file, ...args) => {
-      if (typeof file === 'string' && file.startsWith(join(storagePath, 'hap') + '/')) {
-        persistenceWrites++;
-        throw Object.assign(new Error('Simulated full disk in bundle fixture'), { code: 'ENOSPC' });
-      }
-      return write(file, ...args);
-    };
-    assert.doesNotThrow(() => restoredIdentity.save());
-    assert.equal(persistenceWrites, 0);
-    restoredIdentity.addPairedClient('bundle-test-controller', Buffer.alloc(32, 7), 1);
-    assert.throws(() => restoredIdentity.save(), { code: 'ENOSPC' });
-    assert.equal(persistenceWrites, 1);
-    const saved = runtime.HAPStorage.storage().getItem(runtime.AccessoryInfo.persistKey(testIdentity.username));
-    assert.equal(saved.pairedClients['bundle-test-controller'], undefined);
-  } finally { disk.writeFileSync = write; }
   const hapVersion = plugin.hap.version; const cryptoProvider = plugin.hap.cryptoProvider;
+  if (/^2\.4\./u.test(String(hapVersion ?? ''))) {
+    await restoredIdentity.save();
+    restoredIdentity.addPairedClient('bundle-test-controller', Buffer.alloc(32, 7), 1);
+    await restoredIdentity.save();
+    const saved = runtime.HAPStorage.storage().getItem(runtime.AccessoryInfo.persistKey(testIdentity.username));
+    assert.ok(saved.pairedClients['bundle-test-controller']);
+  } else {
+    let persistenceWrites = 0;
+    try {
+      disk.writeFileSync = (file, ...args) => {
+        if (typeof file === 'string' && file.startsWith(join(storagePath, 'hap') + '/')) {
+          persistenceWrites++;
+          throw Object.assign(new Error('Simulated full disk in bundle fixture'), { code: 'ENOSPC' });
+        }
+        return write(file, ...args);
+      };
+      assert.doesNotThrow(() => restoredIdentity.save());
+      assert.equal(persistenceWrites, 0);
+      restoredIdentity.addPairedClient('bundle-test-controller', Buffer.alloc(32, 7), 1);
+      assert.throws(() => restoredIdentity.save(), { code: 'ENOSPC' });
+      assert.equal(persistenceWrites, 1);
+      const saved = runtime.HAPStorage.storage().getItem(runtime.AccessoryInfo.persistKey(testIdentity.username));
+      assert.equal(saved.pairedClients['bundle-test-controller'], undefined);
+    } finally { disk.writeFileSync = write; }
+  }
   assert.ok(!plugin.storageSchema.some(field => field.key.startsWith('admin.')),
     'operator-only Admin and diagnostics controls must remain outside the public Camera.UI plugin settings');
   await plugin.stop();

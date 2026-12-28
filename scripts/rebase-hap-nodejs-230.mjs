@@ -5,8 +5,8 @@ const baseDir = resolve(process.argv[2] ?? '');
 if (!process.argv[2]) throw new Error('Usage: node scripts/rebase-hap-nodejs-230.mjs <extracted @homebridge/hap-nodejs@2.3.0 directory>');
 
 const baseManifest = JSON.parse(await readFile(join(baseDir, 'package.json'), 'utf8'));
-if (baseManifest.name !== '@homebridge/hap-nodejs' || !/^2\.3\.\d+$/u.test(baseManifest.version) || baseManifest.type !== 'module') {
-  throw new Error(`Expected official @homebridge/hap-nodejs 2.3.x ESM package, got ${baseManifest.name}@${baseManifest.version} type=${baseManifest.type}`);
+if (baseManifest.name !== '@homebridge/hap-nodejs' || !/^2\.[34]\.\d+$/u.test(baseManifest.version) || baseManifest.type !== 'module') {
+  throw new Error(`Expected official @homebridge/hap-nodejs 2.3.x/2.4.x ESM package, got ${baseManifest.name}@${baseManifest.version} type=${baseManifest.type}`);
 }
 
 const root = resolve('vendor/hap-nodejs');

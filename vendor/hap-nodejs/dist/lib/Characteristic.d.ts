@@ -1,6 +1,6 @@
-import type { BufferActivityCommand, BufferEventCommand, BufferEventSequenceNumber, BufferUploadCommand, CameraCapabilitiesConfiguration, CameraClientCertificate, CameraClientCertificateStatus, CameraClientCSR, CameraKey, CameraKeyID, CameraRecordingPublishingPoint, CameraZones, ContributingSensors, MotionEnabled, RTPStreamingControl, SensorUUID, StreamingEnabled, SupportedAudioStreamTiers, SupportedVideoStreamTiers, WebRTCNumberOfActiveSessions, WebRTCProvideAnswer, WebRTCReoffer, WebRTCSolicitOffer, WebRTCStreamingControl, WebRTCSupportedAudioStreamTiers, WebRTCSupportedVideoStreamTiers, WebRTCUpdateSession } from "./definitions/SecureVideoCharacteristicDefinitions.js";
+import type { CameraCapabilitiesConfiguration } from "./definitions/CharacteristicDefinitions.js";
 import type { CharacteristicJsonObject, CharacteristicValue, Nullable, PartialAllowingNull, VoidCallback } from '../types.js';
-import type { AccessCodeControlPoint, AccessCodeSupportedConfiguration, AccessControlLevel, AccessoryFlags, AccessoryIdentifier, Active, ActiveIdentifier, ActivityInterval, AdministratorOnlyAccess, AirParticulateDensity, AirParticulateSize, AirPlayEnable, AirQuality, AppMatchingIdentifier, AssetUpdateReadiness, AudioFeedback, BatteryLevel, Brightness, ButtonEvent, CameraOperatingModeIndicator, CarbonDioxideDetected, CarbonDioxideLevel, CarbonDioxidePeakLevel, CarbonMonoxideDetected, CarbonMonoxideLevel, CarbonMonoxidePeakLevel, CCAEnergyDetectThreshold, CCASignalDetectThreshold, CharacteristicValueActiveTransitionCount, CharacteristicValueTransitionControl, ChargingState, ClosedCaptions, ColorTemperature, ConfigurationState, ConfiguredName, ConnectionHealthMonitor, ContactSensorState, CoolingThresholdTemperature, CryptoHash, CurrentAirPurifierState, CurrentAmbientLightLevel, CurrentDoorState, CurrentFanState, CurrentHeaterCoolerState, CurrentHeatingCoolingState, CurrentHorizontalTiltAngle, CurrentHumidifierDehumidifierState, CurrentMediaState, CurrentPosition, CurrentRelativeHumidity, CurrentSlatState, CurrentTemperature, CurrentTiltAngle, CurrentTransport, CurrentVerticalTiltAngle, CurrentVisibilityState, DataStreamHAPTransport, DataStreamHAPTransportInterrupt, DiagonalFieldOfView, DigitalZoom, DisplayOrder, ErrorStatus, EventRetransmissionMaximum, EventSnapshotsActive, EventTransmissionCounters, FilterChangeIndication, FilterLifeLevel, FirmwareRevision, FirmwareUpdateEnabled, FirmwareUpdateProtocolList, FirmwareUpdateReadiness, FirmwareUpdateStatus, HardwareFinish, HardwareRevision, HeartBeat, HeatingThresholdTemperature, HoldPosition, HomeKitCameraActive, Hue, Identifier, Identify, ImageMirroring, ImageRotation, InputDeviceType, InputSourceType, InUse, IsConfigured, LeakDetected, ListPairings, LockControlPoint, LockCurrentState, LockLastKnownAction, LockManagementAutoSecurityTimeout, LockPhysicalControls, LockTargetState, Logs, MACRetransmissionMaximum, MACTransmissionCounters, ManagedNetworkEnable, ManuallyDisabled, Manufacturer, MatterFirmwareRevisionNumber, MatterFirmwareUpdateStatus, MaximumTransmitPower, MediaAccessControlLevel, MetricsBufferFullState, Model, MotionDetected, MultifunctionButton, Mute, Name, NetworkAccessViolationControl, NetworkClientProfileControl, NetworkClientStatusControl, NFCAccessControlPoint, NFCAccessSupportedConfiguration, NightVision, NitrogenDioxideDensity, ObstructionDetected, OccupancyDetected, On, OperatingStateResponse, OpticalZoom, OutletInUse, OzoneDensity, PairingFeatures, PairSetup, PairVerify, PasswordSetting, PeriodicSnapshotsActive, PictureMode, Ping, PM2_5Density, PM10Density, PositionState, PowerModeSelection, PreferredWiFiList, ProductData, ProgrammableSwitchEvent, ProgrammableSwitchOutputState, ProgramMode, ProximityControlEnabled, ReceivedSignalStrengthIndication, ReceiverSensitivity, RecordingAudioActive, RelativeHumidityDehumidifierThreshold, RelativeHumidityHumidifierThreshold, RelayControlPoint, RelayEnabled, RelayState, RemainingDuration, RemoteKey, ResetFilterIndication, RotationDirection, RotationSpeed, RouterStatus, Saturation, SecuritySystemAlarmType, SecuritySystemCurrentState, SecuritySystemTargetState, SelectedAudioStreamConfiguration, SelectedCameraRecordingConfiguration, SelectedDiagnosticsModes, SelectedRTPStreamConfiguration, SelectedSessionKeepaliveConfigurationList, SelectedSleepConfiguration, SerialNumber, ServiceLabelIndex, ServiceLabelNamespace, SessionTransportEndpointList, SetDuration, SetupDataStreamTransport, SetupEndpoints, SetupTransferTransport, SignalToNoiseRatio, SiriEnable, SiriEndpointSessionStatus, SiriEngineVersion, SiriInputType, SiriLightOnUse, SiriListening, SiriTouchToUse, SlatType, SleepDiscoveryMode, SleepInterval, SmokeDetected, SoftwareRevision, StagedFirmwareVersion, StatusActive, StatusFault, StatusJammed, StatusLowBattery, StatusTampered, StreamingStatus, SulphurDioxideDensity, SupportedAssetTypes, SupportedAudioRecordingConfiguration, SupportedAudioStreamConfiguration, SupportedCameraRecordingConfiguration, SupportedCharacteristicValueTransitionConfiguration, SupportedDataStreamTransportConfiguration, SupportedDiagnosticsModes, SupportedDiagnosticsSnapshot, SupportedFirmwareUpdateConfiguration, SupportedMetrics, SupportedRouterConfiguration, SupportedRTPConfiguration, SupportedSessionKeepaliveConfigurationList, SupportedSleepConfiguration, SupportedTransferTransportConfiguration, SupportedVideoRecordingConfiguration, SupportedVideoStreamConfiguration, SwingMode, TapType, TargetAirPurifierState, TargetControlList, TargetControlSupportedConfiguration, TargetDoorState, TargetFanState, TargetHeaterCoolerState, TargetHeatingCoolingState, TargetHorizontalTiltAngle, TargetHumidifierDehumidifierState, TargetMediaState, TargetPosition, TargetRelativeHumidity, TargetTemperature, TargetTiltAngle, TargetVerticalTiltAngle, TargetVisibilityState, TemperatureDisplayUnits, ThirdPartyCameraActive, ThirdPartyCameraInUse, ThirdPartyEcosystemEnabled, ThreadControlPoint, ThreadNodeCapabilities, ThreadOpenThreadVersion, ThreadStatus, Token, TransmitPower, TunnelConnectionTimeout, TunneledAccessoryAdvertising, TunneledAccessoryConnected, TunneledAccessoryStateNumber, ValveType, Version, VideoAnalysisActive, VOCDensity, Volume, VolumeControlType, VolumeSelector, WakeConfiguration, WANConfigurationList, WANStatusList, WaterLevel, WiFiCapabilities, WiFiConfigurationControl, WiFiSatelliteStatus } from './definitions/index.js';
+import type { AccessCodeControlPoint, AccessCodeSupportedConfiguration, AccessControlLevel, AccessoryFlags, AccessoryIdentifier, Active, ActiveIdentifier, ActivityInterval, AdministratorOnlyAccess, AirParticulateDensity, AirParticulateSize, AirPlayEnable, AirQuality, AppMatchingIdentifier, AssetUpdateReadiness, AudioFeedback, AVCStreamingControl, AVCStreamNegotiation, AVCViewerRegistration, BatteryLevel, Brightness, BufferActivityCommand, BufferEventCommand, BufferEventSequenceNumber, BufferUploadCommand, ButtonEvent, CameraCapabilitiesData, CameraClientCertificate, CameraClientCertificateStatus, CameraClientCSR, CameraICECandidates, CameraKey, CameraKeyID, CameraOperatingModeIndicator, CameraRecordingPublishingPoint, CameraZones, CarbonDioxideDetected, CarbonDioxideLevel, CarbonDioxidePeakLevel, CarbonMonoxideDetected, CarbonMonoxideLevel, CarbonMonoxidePeakLevel, CCAEnergyDetectThreshold, CCASignalDetectThreshold, CharacteristicValueActiveTransitionCount, CharacteristicValueTransitionControl, ChargingState, ClosedCaptions, ColorTemperature, ConfigurationState, ConfiguredName, ConnectionHealthMonitor, ContactSensorState, ContributingSensors, CoolingThresholdTemperature, CryptoHash, CurrentAirPurifierState, CurrentAmbientLightLevel, CurrentDoorState, CurrentFanState, CurrentHeaterCoolerState, CurrentHeatingCoolingState, CurrentHorizontalTiltAngle, CurrentHumidifierDehumidifierState, CurrentMediaState, CurrentPosition, CurrentRelativeHumidity, CurrentSlatState, CurrentTemperature, CurrentTiltAngle, CurrentTransport, CurrentVerticalTiltAngle, CurrentVisibilityState, DataStreamHAPTransport, DataStreamHAPTransportInterrupt, Dewarp, DiagonalFieldOfView, DigitalZoom, DisplayOrder, ErrorStatus, EventRetransmissionMaximum, EventSnapshotsActive, EventTransmissionCounters, FilterChangeIndication, FilterLifeLevel, FirmwareRevision, FirmwareUpdateEnabled, FirmwareUpdateProtocolList, FirmwareUpdateReadiness, FirmwareUpdateStatus, HardwareFinish, HardwareRevision, HeartBeat, HeatingThresholdTemperature, HoldPosition, HomeKitCameraActive, Hue, Identifier, Identify, ImageMirroring, ImageRotation, InputDeviceType, InputSourceType, InUse, IsConfigured, LeakDetected, ListPairings, LockControlPoint, LockCurrentState, LockLastKnownAction, LockManagementAutoSecurityTimeout, LockPhysicalControls, LockTargetState, Logs, MACRetransmissionMaximum, MACTransmissionCounters, ManagedNetworkEnable, ManuallyDisabled, Manufacturer, MatterFirmwareRevisionNumber, MatterFirmwareUpdateStatus, MaximumTransmitPower, MediaAccessControlLevel, MetricsBufferFullState, Model, MotionDetected, MotionEnabled, MultifunctionButton, Mute, Name, NetworkAccessViolationControl, NetworkClientProfileControl, NetworkClientStatusControl, NFCAccessControlPoint, NFCAccessSupportedConfiguration, NightVision, NitrogenDioxideDensity, ObstructionDetected, OccupancyDetected, On, OperatingStateResponse, OpticalZoom, OutletInUse, OzoneDensity, PairingFeatures, PairSetup, PairVerify, PasswordSetting, PeriodicSnapshotsActive, PictureMode, Ping, PM2_5Density, PM10Density, PositionState, PowerModeSelection, PreferredWiFiList, ProductData, ProgrammableSwitchEvent, ProgrammableSwitchOutputState, ProgramMode, ProximityControlEnabled, ReceivedSignalStrengthIndication, ReceiverSensitivity, RecordingAudioActive, RelativeHumidityDehumidifierThreshold, RelativeHumidityHumidifierThreshold, RelayControlPoint, RelayEnabled, RelayState, RemainingDuration, RemoteKey, ResetFilterIndication, RotationDirection, RotationSpeed, RouterStatus, RTPStreamingControl, Saturation, SecuritySystemAlarmType, SecuritySystemCurrentState, SecuritySystemTargetState, SelectedAudioStreamConfiguration, SelectedCameraRecordingConfiguration, SelectedDiagnosticsModes, SelectedRTPStreamConfiguration, SelectedSessionKeepaliveConfigurationList, SelectedSleepConfiguration, SensorUUID, SerialNumber, ServiceLabelIndex, ServiceLabelNamespace, SessionTransportEndpointList, SetDuration, SetupDataStreamTransport, SetupEndpoints, SetupTransferTransport, SignalToNoiseRatio, SiriEnable, SiriEndpointSessionStatus, SiriEngineVersion, SiriInputType, SiriLightOnUse, SiriListening, SiriTouchToUse, SlatType, SleepDiscoveryMode, SleepInterval, SmokeDetected, SoftwareRevision, StagedFirmwareVersion, StatusActive, StatusFault, StatusJammed, StatusLowBattery, StatusTampered, StreamingEnabled, StreamingStatus, SulphurDioxideDensity, SupportedAssetTypes, SupportedAudioRecordingConfiguration, SupportedAudioStreamConfiguration, SupportedAudioStreamTiers, SupportedCameraRecordingConfiguration, SupportedCharacteristicValueTransitionConfiguration, SupportedDataStreamTransportConfiguration, SupportedDiagnosticsModes, SupportedDiagnosticsSnapshot, SupportedFirmwareUpdateConfiguration, SupportedMetrics, SupportedRouterConfiguration, SupportedRTPConfiguration, SupportedSessionKeepaliveConfigurationList, SupportedSleepConfiguration, SupportedTransferTransportConfiguration, SupportedVideoRecordingConfiguration, SupportedVideoStreamConfiguration, SupportedVideoStreamTiers, SwingMode, TapType, TargetAirPurifierState, TargetControlList, TargetControlSupportedConfiguration, TargetDoorState, TargetFanState, TargetHeaterCoolerState, TargetHeatingCoolingState, TargetHorizontalTiltAngle, TargetHumidifierDehumidifierState, TargetMediaState, TargetPosition, TargetRelativeHumidity, TargetTemperature, TargetTiltAngle, TargetVerticalTiltAngle, TargetVisibilityState, TemperatureDisplayUnits, ThirdPartyCameraActive, ThirdPartyCameraInUse, ThirdPartyEcosystemEnabled, ThreadControlPoint, ThreadNodeCapabilities, ThreadOpenThreadVersion, ThreadStatus, Token, TransmitPower, TunnelConnectionTimeout, TunneledAccessoryAdvertising, TunneledAccessoryConnected, TunneledAccessoryStateNumber, ValveType, Version, VideoAnalysisActive, VOCDensity, Volume, VolumeControlType, VolumeSelector, WakeConfiguration, WANConfigurationList, WANStatusList, WaterLevel, WebRTCNumberOfActiveSessions, WebRTCProvideAnswer, WebRTCReoffer, WebRTCSolicitOffer, WebRTCStreamingControl, WebRTCSupportedAudioStreamTiers, WebRTCSupportedVideoStreamTiers, WebRTCUpdateSession, WiFiCapabilities, WiFiConfigurationControl, WiFiSatelliteStatus } from './definitions/index.js';
 import type { IdentifierCache } from './model/IdentifierCache.js';
 import type { HAPConnection } from './util/eventedhttp.js';
 import { EventEmitter } from 'node:events';
@@ -137,6 +137,22 @@ export interface CharacteristicProps {
      */
     validValueRanges?: [min: number, max: number];
     adminOnlyAccess?: Access[];
+    /**
+     * Marks a control point whose values are transient: a value a HAP request carries never lingers in {@link Characteristic.value}, and it cannot
+     * reach another controller. The value the set handler returns for a write, Write Response or not, is held for the connection that wrote it and
+     * answers that connection's plain reads ahead of any read handler, until the connection's next write of the characteristic, a write that is refused
+     * or answers nothing, the connection's close, or the release the owning class calls when a session or the service ends. Every other read returns
+     * what the read handler supplies, or the format's default value when there is none, and never a status a write left. A write response reaches only
+     * the write that produced it. A write leaves the value unchanged and emits no change event. A serialized characteristic neither carries a value
+     * nor takes one back from the cache.
+     */
+    transient?: boolean;
+    /**
+     * Marks a characteristic whose values carry secret material, such as a key: the accessory's debug lines print `<redacted>` in place of a value
+     * written to it or read from it. The flag governs logging alone: a control point that must also keep the value out of
+     * {@link Characteristic.value} and the cache sets {@link CharacteristicProps.transient} beside it.
+     */
+    sensitive?: boolean;
 }
 /**
  * Describes the abstract access to a {@link Characteristic}.
@@ -229,6 +245,9 @@ export declare enum CharacteristicEventTypes {
     /**
      * Emitted after a new value is set for the characteristic.
      * The new value can be set via a request by a HomeKit controller or via an API call.
+     *
+     * A listener that throws stops the listeners after it. Its throw from an update HAP-NodeJS makes itself is reported as the characteristic's warning
+     * and reaches no caller, and its throw from a plugin's own update reaches that update's caller.
      */
     CHANGE = "change",
     /**
@@ -288,7 +307,7 @@ export declare interface Characteristic {
     /**
      * @private
      */
-    on(event: 'characteristic-warning', listener: (type: CharacteristicWarningType, message: string, stack?: string) => void): this;
+    on(event: 'characteristic-warning', listener: (type: CharacteristicWarningType, message: string, stack?: string, declaration?: boolean) => void): this;
     /**
      * @private
      */
@@ -316,7 +335,7 @@ export declare interface Characteristic {
     /**
      * @private
      */
-    emit(event: 'characteristic-warning', type: CharacteristicWarningType, message: string, stack?: string): boolean;
+    emit(event: 'characteristic-warning', type: CharacteristicWarningType, message: string, stack?: string, declaration?: boolean): boolean;
     /**
      * @private
      */
@@ -335,33 +354,7 @@ export declare interface Characteristic {
  * @group Characteristic
  */
 export declare class Characteristic extends EventEmitter {
-    static BufferActivityCommand: typeof BufferActivityCommand;
-    static BufferEventCommand: typeof BufferEventCommand;
-    static BufferEventSequenceNumber: typeof BufferEventSequenceNumber;
-    static BufferUploadCommand: typeof BufferUploadCommand;
     static CameraCapabilitiesConfiguration: typeof CameraCapabilitiesConfiguration;
-    static CameraClientCertificate: typeof CameraClientCertificate;
-    static CameraClientCertificateStatus: typeof CameraClientCertificateStatus;
-    static CameraClientCSR: typeof CameraClientCSR;
-    static CameraKey: typeof CameraKey;
-    static CameraKeyID: typeof CameraKeyID;
-    static CameraRecordingPublishingPoint: typeof CameraRecordingPublishingPoint;
-    static CameraZones: typeof CameraZones;
-    static ContributingSensors: typeof ContributingSensors;
-    static MotionEnabled: typeof MotionEnabled;
-    static RTPStreamingControl: typeof RTPStreamingControl;
-    static SensorUUID: typeof SensorUUID;
-    static StreamingEnabled: typeof StreamingEnabled;
-    static SupportedAudioStreamTiers: typeof SupportedAudioStreamTiers;
-    static SupportedVideoStreamTiers: typeof SupportedVideoStreamTiers;
-    static WebRTCNumberOfActiveSessions: typeof WebRTCNumberOfActiveSessions;
-    static WebRTCProvideAnswer: typeof WebRTCProvideAnswer;
-    static WebRTCReoffer: typeof WebRTCReoffer;
-    static WebRTCSolicitOffer: typeof WebRTCSolicitOffer;
-    static WebRTCStreamingControl: typeof WebRTCStreamingControl;
-    static WebRTCSupportedAudioStreamTiers: typeof WebRTCSupportedAudioStreamTiers;
-    static WebRTCSupportedVideoStreamTiers: typeof WebRTCSupportedVideoStreamTiers;
-    static WebRTCUpdateSession: typeof WebRTCUpdateSession;
     /**
      * @group Characteristic Definitions
      */
@@ -429,6 +422,18 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static AVCStreamingControl: typeof AVCStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
+    static AVCStreamNegotiation: typeof AVCStreamNegotiation;
+    /**
+     * @group Characteristic Definitions
+     */
+    static AVCViewerRegistration: typeof AVCViewerRegistration;
+    /**
+     * @group Characteristic Definitions
+     */
     static BatteryLevel: typeof BatteryLevel;
     /**
      * @group Characteristic Definitions
@@ -437,11 +442,63 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static BufferActivityCommand: typeof BufferActivityCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventCommand: typeof BufferEventCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventSequenceNumber: typeof BufferEventSequenceNumber;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferUploadCommand: typeof BufferUploadCommand;
+    /**
+     * @group Characteristic Definitions
+     */
     static ButtonEvent: typeof ButtonEvent;
     /**
      * @group Characteristic Definitions
      */
+    static CameraCapabilitiesData: typeof CameraCapabilitiesData;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificate: typeof CameraClientCertificate;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificateStatus: typeof CameraClientCertificateStatus;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCSR: typeof CameraClientCSR;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraICECandidates: typeof CameraICECandidates;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKey: typeof CameraKey;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKeyID: typeof CameraKeyID;
+    /**
+     * @group Characteristic Definitions
+     */
     static CameraOperatingModeIndicator: typeof CameraOperatingModeIndicator;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraRecordingPublishingPoint: typeof CameraRecordingPublishingPoint;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraZones: typeof CameraZones;
     /**
      * @group Characteristic Definitions
      */
@@ -510,6 +567,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static ContactSensorState: typeof ContactSensorState;
+    /**
+     * @group Characteristic Definitions
+     */
+    static ContributingSensors: typeof ContributingSensors;
     /**
      * @group Characteristic Definitions
      */
@@ -594,6 +655,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static DataStreamHAPTransportInterrupt: typeof DataStreamHAPTransportInterrupt;
+    /**
+     * @group Characteristic Definitions
+     */
+    static Dewarp: typeof Dewarp;
     /**
      * @group Characteristic Definitions
      */
@@ -797,6 +862,10 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static MotionEnabled: typeof MotionEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static MultifunctionButton: typeof MultifunctionButton;
     /**
      * @group Characteristic Definitions
@@ -992,6 +1061,10 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static RTPStreamingControl: typeof RTPStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
     static Saturation: typeof Saturation;
     /**
      * @group Characteristic Definitions
@@ -1029,6 +1102,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SelectedSleepConfiguration: typeof SelectedSleepConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SensorUUID: typeof SensorUUID;
     /**
      * @group Characteristic Definitions
      */
@@ -1140,6 +1217,10 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static StreamingEnabled: typeof StreamingEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static StreamingStatus: typeof StreamingStatus;
     /**
      * @group Characteristic Definitions
@@ -1157,6 +1238,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedAudioStreamConfiguration: typeof SupportedAudioStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedAudioStreamTiers: typeof SupportedAudioStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1213,6 +1298,10 @@ export declare class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedVideoStreamConfiguration: typeof SupportedVideoStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedVideoStreamTiers: typeof SupportedVideoStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1394,6 +1483,38 @@ export declare class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static WebRTCNumberOfActiveSessions: typeof WebRTCNumberOfActiveSessions;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCProvideAnswer: typeof WebRTCProvideAnswer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCReoffer: typeof WebRTCReoffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSolicitOffer: typeof WebRTCSolicitOffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCStreamingControl: typeof WebRTCStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedAudioStreamTiers: typeof WebRTCSupportedAudioStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedVideoStreamTiers: typeof WebRTCSupportedVideoStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCUpdateSession: typeof WebRTCUpdateSession;
+    /**
+     * @group Characteristic Definitions
+     */
     static WiFiCapabilities: typeof WiFiCapabilities;
     /**
      * @group Characteristic Definitions
@@ -1421,6 +1542,7 @@ export declare class Characteristic extends EventEmitter {
      */
     private setHandler?;
     private subscriptions;
+    private transientAnswers?;
     /**
      * @private
      */
@@ -1637,12 +1759,25 @@ export declare class Characteristic extends EventEmitter {
      * @param value - The updated value
      * @param connection - The connection from which the request originated from
      * @param context - Passed on to the handler and to the listeners of the change event.
+     * @param unreadable - The accessory's report of a write a handler of the library refused as a value it could not read, called before the write is
+     * rejected with the status that refusal carries, and never for a refusal of a plugin's own.
      * @returns Promise resolve to void in normal operation. When characteristic supports write-response, HAP
      * requests a write-response and the set handler returns a write-response value, the respective
      * write response value is resolved.
      * @private
      */
-    handleSetRequest(value: CharacteristicValue, connection?: HAPConnection, context?: CharacteristicContext): Promise<CharacteristicValue | void>;
+    handleSetRequest(value: CharacteristicValue, connection?: HAPConnection, context?: CharacteristicContext, unreadable?: () => void): Promise<CharacteristicValue | void>;
+    /**
+     * Releases the answers a transient characteristic holds for its writers: one connection's, its close listener and its extra max-listener slot with it,
+     * or every connection's when none is given. A connection that holds no answer is left as it was, its listeners and its max listeners untouched. The
+     * owning classes call this at each boundary that ends or bounds an answer, a session's end or the service's reset among them, and the connection's close
+     * and its refused or answerless writes reach it as well.
+     * @param connection - The connection whose answer goes, or `undefined` for every connection's.
+     * @private
+     */
+    releaseTransientAnswers(connection?: HAPConnection): void;
+    private answerTransientWrite;
+    private answerWithoutWriteResponse;
     /**
      * Called once a HomeKit controller subscribes to events of this characteristic.
      * @private
@@ -1679,11 +1814,12 @@ export declare class Characteristic extends EventEmitter {
      * @param message - what went wrong.
      * @param type - the severity the subscribers see.
      * @param stack - where it was raised.
-     * @param reportWhenUnheard - print to the console if nothing is subscribed. **Only for a message that describes how a characteristic was DECLARED.**
-     * A characteristic that is not part of a service yet has nothing subscribed to its warnings, and a declaration is made in the constructor, which is
-     * exactly where a plugin gets it wrong - so those warnings would otherwise vanish. Every other warning quotes the offending characteristic VALUE
-     * (see {@link validateUserInput}), and on something like {@link Characteristic.PasswordSetting} that value is the secret itself, so those keep the
-     * long-standing behaviour of going nowhere until an accessory is listening.
+     * @param reportWhenUnheard - print to the console if nothing is subscribed, and hand the listeners the warning as a declaration's, which a service on no
+     * accessory prints where nothing subscribes to it. **Only for a message that describes how a characteristic was DECLARED.** A characteristic that is
+     * not part of a service yet has nothing subscribed to its warnings, and a declaration is made in the constructor, which is exactly where a plugin gets
+     * it wrong - so those warnings would otherwise vanish. Every other warning quotes the offending characteristic VALUE (see {@link validateUserInput}),
+     * and on something like {@link Characteristic.PasswordSetting} that value is the secret itself, so those keep the long-standing behavior of going
+     * nowhere until an accessory is listening.
      */
     private characteristicWarning;
     /**
@@ -1697,12 +1833,14 @@ export declare class Characteristic extends EventEmitter {
      */
     replaceBy(characteristic: Characteristic): void;
     /**
-     * Returns a JSON representation of this characteristic suitable for delivering to HAP clients.
+     * Returns a JSON representation of this characteristic suitable for delivering to HAP clients. A characteristic the connection may not read, as the
+     * accessory decides, answers its default value without its read handler being called.
      * @private
      */
-    toHAP(connection: HAPConnection, contactGetHandlers?: boolean): Promise<CharacteristicJsonObject>;
+    toHAP(connection: HAPConnection, contactGetHandlers?: boolean, readable?: boolean): Promise<CharacteristicJsonObject>;
     /**
-     * Returns a JSON representation of this characteristic without the value.
+     * Returns the JSON representation of this characteristic the configuration number is hashed from: its value is `null`, but for a type whose value
+     * states a camera's configuration, `CONFIGURATION_VALUE_TYPES`, whose value it holds. A change to that value raises the number.
      * @private
      */
     internalHAPRepresentation(): CharacteristicJsonObject;

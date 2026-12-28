@@ -3,6 +3,16 @@ import type { CharacteristicProps } from '../Characteristic.js';
 import { Formats } from '../Characteristic.js';
 import { HAPStatus } from '../HAPServer.js';
 /**
+ * The time a characteristic's handler may take before it is reported as slow, in milliseconds.
+ * @private
+ */
+export declare const CHARACTERISTIC_TIMEOUT_WARNING = 3000;
+/**
+ * The time after {@link CHARACTERISTIC_TIMEOUT_WARNING} at which a request whose handler is still running is answered as timed out, in milliseconds.
+ * @private
+ */
+export declare const CHARACTERISTIC_TIMEOUT_AFTER_WARNING = 6000;
+/**
  * Prepares the characteristic value to be sent to the HomeKit controller.
  * This includes changing booleans to 0 or 1 (for lower bandwidth) and converting
  * numbers to the desired minStep.

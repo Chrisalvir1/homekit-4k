@@ -155,6 +155,7 @@ export declare enum DataStreamServerEvent {
 export declare interface DataStreamServer {
     on(event: 'connection-opened', listener: (connection: DataStreamConnection) => void): this;
     on(event: 'connection-closed', listener: (connection: DataStreamConnection) => void): this;
+    on(event: DataStreamServerEvent, listener: (connection: DataStreamConnection) => void): this;
     emit(event: 'connection-opened', connection: DataStreamConnection): boolean;
     emit(event: 'connection-closed', connection: DataStreamConnection): boolean;
 }
@@ -170,12 +171,12 @@ export declare class DataStreamServer extends EventEmitter {
     private tcpServer?;
     private tcpPort?;
     /**
-     * The prepared sessions which wait for the TCP server to start listening.
+     * The prepared sessions which wait for a TCP server to start listening: the one that binds, or the one that starts once the closing one closed.
      */
     private readonly pendingBinds;
     preparedSessions: PreparedDataStreamSession[];
+    private readonly preparedSessionStacks;
     private readonly connections;
-    private removeListenersOnceClosed;
     private readonly internalEventEmitter;
     constructor();
     /**
@@ -216,7 +217,9 @@ export declare class DataStreamServer extends EventEmitter {
     removeRequestHandler(protocol: string | Protocols, request: string | Topics, handler: GlobalRequestHandler): this;
     prepareSession(connection: HAPConnection, controllerKeySalt: Buffer, callback: PrepareSessionCallback): void;
     private timeoutPreparedSession;
+    private dropPreparedSession;
     private checkTCPServerEstablished;
+    private startTCPServer;
     private listening;
     /**
      * Without a listener, an `error` event of the TCP server (it can't listen, or it can't accept a connection,
@@ -228,12 +231,16 @@ export declare class DataStreamServer extends EventEmitter {
      */
     private failPendingBinds;
     private onConnection;
+    private closeUnidentifiedConnections;
     private handleSessionIdentification;
     private handleMessageGlobally;
     private connectionClosed;
+    private emitGuarded;
+    private releaseListenersOnceDestroyed;
     private checkCloseable;
     /**
-     * This method will fully stop the DataStreamServer
+     * This method will fully stop the DataStreamServer.
+     * A destroyed server stays destroyed: it never starts a TCP server again, and every later `prepareSession` is answered with an error.
      */
     destroy(): void;
     private closed;
@@ -307,12 +314,13 @@ export declare class DataStreamConnection extends EventEmitter {
     private incompleteFrame;
     private incompleteFrameLength;
     private incompleteFrameNeeded;
-    private readonly hapConnectionClosedListener;
-    private protocolHandlers;
+    private readonly stack;
+    private readonly protocolHandlers;
     private responseHandlers;
     private responseTimers;
+    private readonly unansweredRequests;
+    private dispatching?;
     private helloTimer?;
-    private socketEndTimer?;
     constructor(socket: Socket);
     private handleHello;
     /**
@@ -333,16 +341,31 @@ export declare class DataStreamConnection extends EventEmitter {
     /**
      * Sends a new event message to the connected client.
      *
+     * Answers whether the socket took the frame with room to spare. A full socket still queues the frame and answers `false`, and a sender with much to
+     * send waits for {@link drained} before its next frame. A connection that is not ready writes nothing and answers `true`, since there is nothing to
+     * wait for.
+     *
      * @param protocol - name of the protocol
      * @param event - name of the event (also referred to as topic. See {@link Topics} for some known ones)
      * @param message - message dictionary which gets sent along the event
+     * @returns `false` where the socket's buffer is full, and `true` otherwise
      */
-    sendEvent(protocol: string | Protocols, event: string | Topics, message?: HDSMessage): void;
+    sendEvent(protocol: string | Protocols, event: string | Topics, message?: HDSMessage): boolean;
+    /**
+     * Waits for the socket to take more after a send that answered `false`. The wait settles at the socket's drain, at its close or at the signal's abort,
+     * whichever comes first, and at once where the signal is aborted already or the socket has closed, and it never rejects. A full socket emits no drain
+     * once it is ending, which is why its close settles the wait: the end timer of {@link close} destroys a socket whose remote never closes it.
+     *
+     * @param signal - the sender's signal, whose abort ends the wait
+     * @returns a promise that settles once the wait ends, leaving no listener on the socket or the signal
+     */
+    drained(signal: AbortSignal): Promise<void>;
     /**
      * Sends a new request message to the connected client.
      *
      * Throws an {@link HDSConnectionError} when the connection is closing or closed, is not identified yet, or the message is
-     * too large. The callback is not called for such a request.
+     * too large, and the encoder's plain error for a message holding `undefined` inside a list. The callback is not called for
+     * such a request.
      *
      * @param protocol - name of the protocol
      * @param request - name of the request (also referred to as topic. See {@link Topics} for some known ones)
@@ -371,6 +394,16 @@ export declare class DataStreamConnection extends EventEmitter {
      */
     respondToUnhandledRequest(message: DataStreamMessage): void;
     /**
+     * Answers a request whose handler failed before any response answered it, by a throw or by the rejection of a promise it returned, with the
+     * protocol-specific status of an unexpected failure, which keeps the controller from waiting for a response that never comes. A request a response
+     * answered is answered nothing more. A failure during the request's synchronous dispatch is answered once that dispatch returns, and one after it at once.
+     *
+     * @private
+     */
+    respondToFailedRequest(message: DataStreamMessage): void;
+    private respondWithStatus;
+    private dispatchMessage;
+    /**
      * @private
      */
     decryptHDSFrame(frame: HDSFrame, keyOverwrite?: Buffer): boolean;
@@ -378,7 +411,14 @@ export declare class DataStreamConnection extends EventEmitter {
     private sendHDSFrame;
     close(): void;
     isConsideredClosed(): boolean;
+    /**
+     * Whether the connection still waits for the first frame that identifies its prepared session.
+     *
+     * @private
+     */
+    isUnidentified(): boolean;
     private onHAPSessionClosed;
     private onSocketError;
     private onSocketClose;
+    private emitGuarded;
 }

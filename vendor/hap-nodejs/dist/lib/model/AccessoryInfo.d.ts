@@ -19,7 +19,7 @@ export interface PairingInformation {
 }
 /**
  * AccessoryInfo is a model class containing a subset of Accessory data relevant to the internal HAP server,
- * such as encryption keys and username. It is persisted to disk.
+ * such as encryption keys and username. It is persisted in the library's files, or in the store an application gave the library.
  * @group Model
  */
 export declare class AccessoryInfo {
@@ -32,12 +32,16 @@ export declare class AccessoryInfo {
     signSk: Buffer;
     signPk: Buffer;
     pairedClients: Record<HAPUsername, PairingInformation>;
-    pairedAdminClients: number;
     private configVersion;
     private configHash;
     setupID: string;
     private lastFirmwareVersion;
     private constructor();
+    /**
+     * The count of admin pairings, read from the pairings at each call: every change to the pairings, an undo that puts them back included, changes the
+     * count with it.
+     */
+    get pairedAdminClients(): number;
     /**
      * Add a paired client to memory.
      * @param {HAPUsername} username
@@ -64,11 +68,11 @@ export declare class AccessoryInfo {
     paired: () => boolean;
     /**
      * Checks based on the current accessory configuration if the current configuration number needs to be incremented.
-     * Additionally, if desired, it checks if the firmware version was incremented (aka the HAP-NodeJS version did grow).
+     * Additionally, if desired, it checks whether the HAP-NodeJS version differs from the one stored, which raises the number as well.
      *
      * @param configuration - The current accessory configuration.
-     * @param checkFirmwareIncrement
-     * @returns True if the current configuration number was incremented and thus a new TXT must be advertised.
+     * @param checkFirmwareIncrement - Whether a HAP-NodeJS version that differs from the stored one raises the number, as a publish asks.
+     * @returns True if the configuration number rose, and thus a new TXT record must be advertised.
      */
     checkForCurrentConfigurationNumberIncrement(configuration: AccessoryJsonObject[], checkFirmwareIncrement?: boolean): boolean;
     getConfigVersion(): number;
@@ -82,10 +86,21 @@ export declare class AccessoryInfo {
      */
     private static canonicalizeConfiguration;
     private ensureConfigVersionBounds;
-    save(): void;
+    /**
+     * Saves the record in the background: the store holds it from this call on, and its write is made off the calling thread.
+     *
+     * @returns The store's promise for this save, which settles once this state or a later one of the record is saved, and rejects where that write
+     * failed. It is marked handled: a caller that does not wait on it never ends the process, and the store warns of a failed write itself.
+     */
+    save(): Promise<void>;
     static persistKey(username: MacAddress): string;
     static create(username: MacAddress): AccessoryInfo;
     static load(username: MacAddress): AccessoryInfo | null;
-    static remove(username: MacAddress): void;
+    /**
+     * Removes the record in the background.
+     *
+     * @returns The store's promise for the removal, settled once the record is removed, marked handled as every save's is.
+     */
+    static remove(username: MacAddress): Promise<void>;
     static assertValidUsername(username: MacAddress): void;
 }

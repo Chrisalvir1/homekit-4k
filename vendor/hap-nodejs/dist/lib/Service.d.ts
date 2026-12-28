@@ -1,8 +1,7 @@
-import type { CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraWebRTCStreamManagement } from "./definitions/SecureVideoServiceDefinitions.js";
 import type { CharacteristicValue, Nullable, ServiceJsonObject, WithUUID } from '../types.js';
 import type { CharacteristicWarning } from './Accessory.js';
 import type { CharacteristicChange, SerializedCharacteristic } from './Characteristic.js';
-import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraOperatingMode, CameraRecordingManagement, CameraRTPStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, ManufacturerFirmwareUpdate, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, ProximityControl, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from './definitions/index.js';
+import type { AccessCode, AccessControl, AccessoryInformation, AccessoryMetrics, AccessoryRuntimeInformation, AirPurifier, AirQualitySensor, AssetUpdate, Assistant, AudioStreamManagement, Battery, CameraAVCStreamManagement, CameraBufferManagement, CameraCapabilities, CameraClientCertificateManagement, CameraGlobalOperatingMode, CameraKeyManagement, CameraMotionZones, CameraMultiTierRTPStreamManagement, CameraOperatingMode, CameraPrivacyZones, CameraRecordingManagement, CameraRTPStreamManagement, CameraSensorOperatingMode, CameraWebRTCStreamManagement, CarbonDioxideSensor, CarbonMonoxideSensor, CloudRelay, ContactSensor, DataStreamTransportManagement, Diagnostics, Door, Doorbell, Fan, Fanv2, Faucet, FilterMaintenance, FirmwareUpdate, GarageDoorOpener, HeaterCooler, HumidifierDehumidifier, HumiditySensor, InputSource, IrrigationSystem, LeakSensor, Lightbulb, LightSensor, LockManagement, LockMechanism, ManufacturerFirmwareUpdate, Microphone, MotionSensor, NFCAccess, OccupancySensor, Outlet, Pairing, PowerManagement, ProtocolInformation, ProximityControl, SecuritySystem, ServiceLabel, Siri, SiriEndpoint, Slats, SmartSpeaker, SmokeSensor, Speaker, StatefulProgrammableSwitch, StatelessProgrammableSwitch, Switch, TapManagement, TargetControl, TargetControlManagement, Television, TelevisionSpeaker, TemperatureSensor, Thermostat, ThreadTransport, TransferTransportManagement, Tunnel, Valve, WiFiRouter, WiFiSatellite, WiFiTransport, Window, WindowCovering } from './definitions/index.js';
 import type { IdentifierCache } from './model/IdentifierCache.js';
 import type { HAPConnection } from './util/eventedhttp.js';
 import type { HapStatusError } from './util/hapStatusError.js';
@@ -72,14 +71,6 @@ export declare interface Service {
  * @group Service
  */
 export declare class Service extends EventEmitter {
-    static CameraBufferManagement: typeof CameraBufferManagement;
-    static CameraCapabilities: typeof CameraCapabilities;
-    static CameraClientCertificateManagement: typeof CameraClientCertificateManagement;
-    static CameraGlobalOperatingMode: typeof CameraGlobalOperatingMode;
-    static CameraKeyManagement: typeof CameraKeyManagement;
-    static CameraMotionZones: typeof CameraMotionZones;
-    static CameraMultiTierRTPStreamManagement: typeof CameraMultiTierRTPStreamManagement;
-    static CameraWebRTCStreamManagement: typeof CameraWebRTCStreamManagement;
     /**
      * @group Service Definitions
      */
@@ -127,7 +118,43 @@ export declare class Service extends EventEmitter {
     /**
      * @group Service Definitions
      */
+    static CameraAVCStreamManagement: typeof CameraAVCStreamManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraBufferManagement: typeof CameraBufferManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraCapabilities: typeof CameraCapabilities;
+    /**
+     * @group Service Definitions
+     */
+    static CameraClientCertificateManagement: typeof CameraClientCertificateManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraGlobalOperatingMode: typeof CameraGlobalOperatingMode;
+    /**
+     * @group Service Definitions
+     */
+    static CameraKeyManagement: typeof CameraKeyManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraMotionZones: typeof CameraMotionZones;
+    /**
+     * @group Service Definitions
+     */
+    static CameraMultiTierRTPStreamManagement: typeof CameraMultiTierRTPStreamManagement;
+    /**
+     * @group Service Definitions
+     */
     static CameraOperatingMode: typeof CameraOperatingMode;
+    /**
+     * @group Service Definitions
+     */
+    static CameraPrivacyZones: typeof CameraPrivacyZones;
     /**
      * @group Service Definitions
      */
@@ -136,6 +163,14 @@ export declare class Service extends EventEmitter {
      * @group Service Definitions
      */
     static CameraRTPStreamManagement: typeof CameraRTPStreamManagement;
+    /**
+     * @group Service Definitions
+     */
+    static CameraSensorOperatingMode: typeof CameraSensorOperatingMode;
+    /**
+     * @group Service Definitions
+     */
+    static CameraWebRTCStreamManagement: typeof CameraWebRTCStreamManagement;
     /**
      * @group Service Definitions
      */
@@ -402,6 +437,7 @@ export declare class Service extends EventEmitter {
      * @private
      */
     linkedServices: Service[];
+    private readonly unlinks;
     constructor(displayName: string | undefined, UUID: string, subtype?: string);
     /**
      * Returns an id which uniquely identifies a service on the associated accessory.
@@ -550,10 +586,11 @@ export declare class Service extends EventEmitter {
      */
     _assignIDs(identifierCache: IdentifierCache, accessoryName: string, baseIID?: number): void;
     /**
-     * Returns a JSON representation of this service suitable for delivering to HAP clients.
+     * Returns a JSON representation of this service suitable for delivering to HAP clients, each characteristic the connection may not read, as the
+     * accessory decides, answered with its default value.
      * @private
      */
-    toHAP(connection: HAPConnection, contactGetHandlers?: boolean): Promise<ServiceJsonObject>;
+    toHAP(connection: HAPConnection, contactGetHandlers?: boolean, readable?: (characteristic: Characteristic) => boolean): Promise<ServiceJsonObject>;
     /**
      * Returns a JSON representation of this service without characteristic values.
      * @private
@@ -564,6 +601,10 @@ export declare class Service extends EventEmitter {
      */
     private setupCharacteristicEventHandlers;
     /**
+     * Hands a warning about one of the service's characteristics to the service's listeners. A service on no accessory has none, and a warning of how the
+     * plugin declared the characteristic, the characteristic's own, which this service heard, or this service's of one it does not list, would go nowhere:
+     * that warning is printed as the characteristic prints one nothing hears. A warning that quotes a value stays unprinted, since the value can be a
+     * secret.
      * @private
      */
     private emitCharacteristicWarningEvent;

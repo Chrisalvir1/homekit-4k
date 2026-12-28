@@ -1,5 +1,6 @@
 import util from 'node:util';
 import { HAPStorage } from './HAPStorage.js';
+import { isPlainObject } from './plainObject.js';
 /**
  * IdentifierCache is a model class that manages a system of associating HAP "Accessory IDs" and "Instance IDs"
  * with other values that don't usually change. HomeKit Clients use Accessory/Instance IDs as a primary key of
@@ -63,14 +64,30 @@ export class IdentifierCache {
         return this.getCache(key) || this.setCache(key, this.getNextAID());
     }
     getIID(accessoryUUID, serviceUUID, serviceSubtype, characteristicUUID) {
-        const key = `${accessoryUUID}|${serviceUUID}${serviceSubtype
+        const key = IdentifierCache.iidKey(accessoryUUID, serviceUUID, serviceSubtype, characteristicUUID);
+        // ensure that our "next IID" field for this accessory is not expired
+        this.getCache(`${accessoryUUID}|nextIID`);
+        return this.getCache(key) || this.setCache(key, this.getNextIID(accessoryUUID));
+    }
+    /**
+     * Whether the cache holds an instance ID for an accessory's service of a type that has no subtype, read without marking the key used. A publisher that
+     * purges unused IDs expires, at every pass, the keys of each service the pass does not serve, which is why the answer between the cache's load and the
+     * publish's first pass tells whether the accessory's last run served such a service. A publisher that keeps unused IDs expires none, and the answer then
+     * tells only that some run served one.
+     * @param accessoryUUID - The accessory's UUID.
+     * @param serviceUUID - The UUID of the service's type.
+     * @returns Whether the cache holds the service's instance ID.
+     */
+    holdsService(accessoryUUID, serviceUUID) {
+        return this._cache[IdentifierCache.iidKey(accessoryUUID, serviceUUID)] !== undefined;
+    }
+    // The key an instance ID is cached under: the accessory's UUID and the service's, then the service's subtype and the characteristic's UUID where given.
+    static iidKey(accessoryUUID, serviceUUID, serviceSubtype, characteristicUUID) {
+        return `${accessoryUUID}|${serviceUUID}${serviceSubtype
             ? `|${serviceSubtype}`
             : ''}${characteristicUUID
             ? `|${characteristicUUID}`
             : ''}`;
-        // ensure that our "next IID" field for this accessory is not expired
-        this.getCache(`${accessoryUUID}|nextIID`);
-        return this.getCache(key) || this.setCache(key, this.getNextIID(accessoryUUID));
     }
     getNextAID() {
         const key = '|nextAID';
@@ -84,16 +101,25 @@ export class IdentifierCache {
         this.setCache(key, nextIID + 1); // increment
         return nextIID;
     }
+    /**
+     * Saves the cache in the background where it changed since its last save.
+     *
+     * @returns The store's promise for the save, which settles once the disk holds the cache, and rejects where that write failed. An unchanged cache
+     * answers the record's pending settlement, which tries a failed write of it again. It is marked handled, as every promise of the store is.
+     */
     save() {
+        const key = IdentifierCache.persistKey(this.username);
         if (!this.dirty) {
-            return; // called on every pass over the accessories, which rarely changes an id
+            // called on every pass over the accessories, which rarely changes an id. The store's comparison with the disk is the one skip, which leaves the
+            // answer to the record's last save
+            return HAPStorage.records().settled(key);
         }
         const saved = {
             cache: this._cache,
         };
-        const key = IdentifierCache.persistKey(this.username);
-        HAPStorage.storage().setItemSync(key, saved);
+        const promise = HAPStorage.records().setItem(key, saved);
         this.dirty = false;
+        return promise;
     }
     /**
      * Persisting to File System
@@ -104,7 +130,12 @@ export class IdentifierCache {
     }
     static load(username) {
         const key = IdentifierCache.persistKey(username);
-        const saved = HAPStorage.storage().getItem(key);
+        const saved = HAPStorage.records().getItem(key);
+        // a value that parses and holds no cache object is set aside, as a file that does not parse is, and the ids start anew
+        if (saved && !(isPlainObject(saved) && isPlainObject(saved.cache))) {
+            HAPStorage.records().markUnreadable(key);
+            return null;
+        }
         if (saved) {
             const info = new IdentifierCache(username);
             info._cache = saved.cache;
@@ -115,9 +146,14 @@ export class IdentifierCache {
             return null;
         }
     }
+    /**
+     * Removes the cache in the background.
+     *
+     * @returns The store's promise for the removal, settled once the disk holds no file for the cache, marked handled as every save's is.
+     */
     static remove(username) {
         const key = this.persistKey(username);
-        HAPStorage.storage().removeItemSync(key);
+        return HAPStorage.records().removeItem(key);
     }
 }
 //# sourceMappingURL=IdentifierCache.js.map

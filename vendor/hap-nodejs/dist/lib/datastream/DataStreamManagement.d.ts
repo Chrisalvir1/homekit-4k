@@ -1,6 +1,5 @@
 import type { DataStreamTransportManagement } from '../definitions/index.js';
-import type { DataStreamConnection, GlobalEventHandler, GlobalRequestHandler, Protocols, Topics } from './DataStreamServer.js';
-import { DataStreamServerEvent } from './DataStreamServer.js';
+import type { DataStreamConnection, DataStreamServerEvent, GlobalEventHandler, GlobalRequestHandler, Protocols, Topics } from './DataStreamServer.js';
 /**
  * @group HomeKit Data Streams (HDS)
  */
@@ -16,7 +15,7 @@ export declare class DataStreamManagement {
     private readonly dataStreamServer;
     private readonly dataStreamTransportManagementService;
     private readonly supportedDataStreamTransportConfiguration;
-    private lastSetupDataStreamTransportResponse;
+    private readonly stack;
     constructor(service?: DataStreamTransportManagement);
     destroy(): void;
     /**

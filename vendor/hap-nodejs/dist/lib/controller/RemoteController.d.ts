@@ -343,6 +343,8 @@ export declare class RemoteController<O = unknown> extends EventEmitter implemen
     private updatedTargetConfiguration;
     private buildTargetControlSupportedConfigurationTLV;
     private handleTargetControlWhoAmI;
+    private usesConnection;
+    private releaseConnection;
     private handleSiriAudioStart;
     private handleSiriAudioStop;
     private handleDataSendAckEvent;

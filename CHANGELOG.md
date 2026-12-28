@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.7] — Migración a `@homebridge/hap-nodejs@2.4.0`
+
+- **Base HAP actualizada a `@homebridge/hap-nodejs@2.4.0` (`2.4.0-homekit4k.1`):** adopta el nuevo runtime ESM con `@homebridge/bonjour@4.0.0`, `@homebridge/ciao@1.4.2`, `werift@0.29.4`, almacenamiento asíncrono con `fsync`/rename atómico/`0o600` y definiciones nativas de cámara/HKSV3 (`27/27` características y `8/8` servicios con UUIDs idénticos; `CameraCapabilitiesConfiguration` mapeado al nativo `CameraCapabilitiesData`).
+- **Compatibilidad total con `2.3.1` y rollback (`RecordingManagement.js`, `SecureVideoController.ts`, `build-vendored-hap.mjs`):** conserva `recordingActive`, `recordingAudioActive` y los flags de `operatingMode` en `RecordingManagement.serialize()` / `SecureVideoController.deserialize()` (sin sobrescribir `homeKitCameraActive` ni disparar guardados espurios), mantiene `hapCrypto` nativo/portable, `ControllerStorage.cancelPendingSave()`, la cancelación en `Accessory.unpublish()` y la omisión de reescrituras idénticas en `HAPFileStorage.setItemSync`.
+
 ## [0.8.5-beta.6] — Backoff compartido ONVIF/RTSP directo entre HDS y CMAF
 
 - **Backoff de ruta directa compartido (`CameraAccessoryManager.ts`):** `directRetryAt` ahora se comparte entre **HDS** (`recoveryInput: renew`) y **CMAF** en la misma cámara Vimtag/ONVIF.

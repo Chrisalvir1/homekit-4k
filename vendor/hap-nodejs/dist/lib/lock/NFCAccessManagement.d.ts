@@ -181,6 +181,7 @@ export declare class NFCAccessManagement extends EventEmitter {
      * This destroys the NFCAccessManagement.
      * It unregisters the SET handler it has associated with the given NFCAccess service.
      * It removes all event handlers which were registered to this object.
+     * It releases the answers the control point holds for its writers.
      */
     destroy(): void;
     private handleControlPointWrite;

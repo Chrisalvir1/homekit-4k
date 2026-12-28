@@ -9,7 +9,9 @@ import { HAPStatus } from '../HAPServer.js';
 import { Service } from '../Service.js';
 import { errorMessage } from '../util/errors.js';
 import { HAPConnectionEvent } from '../util/eventedhttp.js';
+import { guardedEventNotification, guardedUpdate } from '../util/guardedUpdate.js';
 import * as tlv from '../util/tlv.js';
+import { UnreadableWriteError } from '../util/unreadableWriteError.js';
 import { DefaultControllerType, } from './Controller.js';
 const debug = createDebug('HAP-NodeJS:Remote:Controller');
 var TargetControlCommands;
@@ -284,7 +286,7 @@ export class RemoteController extends EventEmitter {
         }
         debug('%d is now the active target', activeIdentifier);
         this.activeIdentifier = activeIdentifier;
-        this.targetControlService.getCharacteristic(Characteristic.ActiveIdentifier).updateValue(activeIdentifier);
+        guardedUpdate(this.targetControlService.getCharacteristic(Characteristic.ActiveIdentifier), activeIdentifier);
         if (this.activeAudioSession) {
             this.handleSiriAudioStop();
         }
@@ -391,14 +393,14 @@ export class RemoteController extends EventEmitter {
         if (this.audioSupported) { // add siri button if this remote supports it
             supportedButtons.push(ButtonType.SIRI);
         }
-        supportedButtons.forEach((button) => {
+        for (const button of supportedButtons) {
             const buttonConfiguration = {
                 buttonID: 100 + button,
                 buttonType: button,
             };
             configuration.supportedButtonConfiguration.push(buttonConfiguration);
             this.buttons[button] = buttonConfiguration.buttonID; // also saving mapping of type to id locally
-        });
+        }
         return configuration;
     }
     constructSupportedAudioConfiguration() {
@@ -420,12 +422,22 @@ export class RemoteController extends EventEmitter {
             callback(HAPStatus.INVALID_VALUE_IN_REQUEST);
             return;
         }
-        const data = Buffer.from(value, 'base64');
-        const objects = tlv.decode(data);
-        const operation = objects[TargetControlList.OPERATION][0];
+        // The value is read whole before anything acts on it: a missing entry, an empty one and one too short for its reader are a write the library could
+        // not read, answered as an invalid value with nothing changed.
+        let operation;
         let targetConfiguration;
-        if (objects[TargetControlList.TARGET_CONFIGURATION]) { // if target configuration was sent, parse it
-            targetConfiguration = this.parseTargetConfigurationTLV(objects[TargetControlList.TARGET_CONFIGURATION]);
+        try {
+            const objects = tlv.decode(Buffer.from(value, 'base64'));
+            const configuration = objects[TargetControlList.TARGET_CONFIGURATION];
+            operation = objects[TargetControlList.OPERATION].readUInt8(0);
+            targetConfiguration = configuration === undefined
+                ? undefined
+                : this.parseTargetConfigurationTLV(configuration);
+        }
+        catch (error) {
+            debug('Received a TargetControl write that cannot be read: %s', errorMessage(error));
+            callback(new UnreadableWriteError());
+            return;
         }
         debug('Received TargetControl write operation %s', Operation[operation]);
         let handler;
@@ -595,7 +607,7 @@ export class RemoteController extends EventEmitter {
         this.activeConnection.removeListener(HAPConnectionEvent.CLOSED, this.activeConnectionDisconnectListener);
         this.activeConnection = undefined;
         this.activeConnectionDisconnectListener = undefined;
-        this.targetControlService.getCharacteristic(Characteristic.Active).updateValue(false);
+        guardedUpdate(this.targetControlService.getCharacteristic(Characteristic.Active), false);
         debug('Remote was set to INACTIVE');
         setTimeout(() => this.emit(RemoteControllerEvents.ACTIVE_CHANGE, false), 0);
     }
@@ -636,7 +648,7 @@ export class RemoteController extends EventEmitter {
             timestampTlv,
             activeIdentifierTlv,
         ]).toString('base64');
-        this.targetControlService.getCharacteristic(Characteristic.ButtonEvent).sendEventNotification(this.lastButtonEvent);
+        guardedEventNotification(this.targetControlService.getCharacteristic(Characteristic.ButtonEvent), this.lastButtonEvent);
     }
     parseTargetConfigurationTLV(data) {
         const configTLV = tlv.decode(data);
@@ -652,8 +664,8 @@ export class RemoteController extends EventEmitter {
         const buttonConfiguration = {};
         if (configTLV[TargetConfigurationTypes.BUTTON_CONFIGURATION]) {
             const buttonConfigurationTLV = tlv.decodeList(configTLV[TargetConfigurationTypes.BUTTON_CONFIGURATION], ButtonConfigurationTypes.BUTTON_ID);
-            buttonConfigurationTLV.forEach((entry) => {
-                const buttonId = entry[ButtonConfigurationTypes.BUTTON_ID][0];
+            for (const entry of buttonConfigurationTLV) {
+                const buttonId = entry[ButtonConfigurationTypes.BUTTON_ID].readUInt8(0);
                 const buttonType = tlv.readUInt16(entry[ButtonConfigurationTypes.BUTTON_TYPE]);
                 let buttonName;
                 if (entry[ButtonConfigurationTypes.BUTTON_NAME]) {
@@ -667,7 +679,7 @@ export class RemoteController extends EventEmitter {
                     buttonType,
                     buttonName,
                 };
-            });
+            }
         }
         return {
             targetIdentifier: identifier,
@@ -712,10 +724,10 @@ export class RemoteController extends EventEmitter {
         const maximumTargets = tlv.encode(TargetControlCommands.MAXIMUM_TARGETS, configuration.maximumTargets);
         const ticksPerSecond = tlv.encode(TargetControlCommands.TICKS_PER_SECOND, tlv.writeVariableUIntLE(configuration.ticksPerSecond));
         const supportedButtonConfigurationBuffers = [];
-        configuration.supportedButtonConfiguration.forEach((value) => {
+        for (const value of configuration.supportedButtonConfiguration) {
             const tlvBuffer = tlv.encode(SupportedButtonConfigurationTypes.BUTTON_ID, value.buttonID, SupportedButtonConfigurationTypes.BUTTON_TYPE, tlv.writeUInt16(value.buttonType));
             supportedButtonConfigurationBuffers.push(tlvBuffer);
-        });
+        }
         const supportedButtonConfiguration = tlv.encode(TargetControlCommands.SUPPORTED_BUTTON_CONFIGURATION, Buffer.concat(supportedButtonConfigurationBuffers));
         const type = tlv.encode(TargetControlCommands.TYPE, configuration.hardwareImplemented ? 1 : 0);
         return Buffer.concat([
@@ -726,6 +738,10 @@ export class RemoteController extends EventEmitter {
         ]).toString('base64');
     }
     // --------------------------------- SIRI/DATA STREAM --------------------------------
+    /* A connection holds the remote's dataSend handler exactly while one of the remote's targets or a Siri session of the remote is on it. A whoami on a
+     * connection that carries neither registers the handler, and a connection whose dataSend another handler holds keeps no target of the remote. A target
+     * that moves to another connection takes the handler off the connection it left once nothing of the remote is left there.
+     */
     handleTargetControlWhoAmI(connection, message) {
         const targetIdentifier = message.identifier;
         if (typeof targetIdentifier !== 'number') {
@@ -733,9 +749,31 @@ export class RemoteController extends EventEmitter {
             debug('Ignoring whoami message without a numeric targetIdentifier: %o', targetIdentifier);
             return;
         }
+        if (!this.usesConnection(connection) && !connection.addProtocolHandler(Protocols.DATA_SEND, this)) {
+            debug('Ignoring whoami message for targetIdentifier %s as another handler holds the dataSend of its HDS connection', targetIdentifier);
+            return;
+        }
+        const left = this.dataStreamConnections.get(targetIdentifier);
         this.dataStreamConnections.set(targetIdentifier, connection);
         debug('Discovered HDS connection for targetIdentifier %s', targetIdentifier);
-        connection.addProtocolHandler(Protocols.DATA_SEND, this);
+        if ((left !== undefined) && (left !== connection)) {
+            this.releaseConnection(left);
+        }
+    }
+    // Whether one of the remote's targets or a Siri session of the remote, the active or the next, is on the connection.
+    usesConnection(connection) {
+        for (const used of this.dataStreamConnections.values()) {
+            if (used === connection) {
+                return true;
+            }
+        }
+        return [this.activeAudioSession, this.nextAudioSession].some(session => session?.connection === connection);
+    }
+    // Takes the remote's dataSend handler off a connection once nothing of the remote is left on it.
+    releaseConnection(connection) {
+        if (!this.usesConnection(connection)) {
+            connection.removeProtocolHandler(Protocols.DATA_SEND, this);
+        }
     }
     handleSiriAudioStart() {
         if (!this.createAudioSession) {
@@ -815,6 +853,8 @@ export class RemoteController extends EventEmitter {
             debug('Received dataSend close event for unknown streamId \'%s\'', streamId);
         }
     }
+    // A session's close reads its connection as a target's move does: a session whose target moved away finishes there with the hub's acknowledgment, and
+    // the handler comes off once nothing of the remote is left on the connection.
     handleSiriAudioSessionClosed(session) {
         if (session === this.activeAudioSession) {
             this.activeAudioSession = this.nextAudioSession;
@@ -823,6 +863,7 @@ export class RemoteController extends EventEmitter {
         else if (session === this.nextAudioSession) {
             this.nextAudioSession = undefined;
         }
+        this.releaseConnection(session.connection);
     }
     handleDataStreamConnectionClosed(connection) {
         for (const [targetIdentifier, connection0] of this.dataStreamConnections) {
@@ -838,14 +879,26 @@ export class RemoteController extends EventEmitter {
             callback(HAPStatus.INVALID_VALUE_IN_REQUEST);
             return;
         }
-        const data = Buffer.from(value, 'base64');
-        const objects = tlv.decode(data);
-        const selectedAudioStreamConfiguration = tlv.decode(objects[SelectedAudioInputStreamConfigurationTypes.SELECTED_AUDIO_INPUT_STREAM_CONFIGURATION]);
-        const codec = selectedAudioStreamConfiguration[AudioCodecConfigurationTypes.CODEC_TYPE][0];
-        const parameters = tlv.decode(selectedAudioStreamConfiguration[AudioCodecConfigurationTypes.CODEC_PARAMETERS]);
-        const channels = parameters[AudioCodecParametersTypes.CHANNEL][0];
-        const bitrate = parameters[AudioCodecParametersTypes.BIT_RATE][0];
-        const samplerate = parameters[AudioCodecParametersTypes.SAMPLE_RATE][0];
+        // The value is read whole before anything acts on it: a missing entry, an empty one and one too short for its reader are a write the library could
+        // not read, answered as an invalid value with the selected configuration left as it stands.
+        let codec;
+        let channels;
+        let bitrate;
+        let samplerate;
+        try {
+            const objects = tlv.decode(Buffer.from(value, 'base64'));
+            const selectedAudioStreamConfiguration = tlv.decode(objects[SelectedAudioInputStreamConfigurationTypes.SELECTED_AUDIO_INPUT_STREAM_CONFIGURATION]);
+            const parameters = tlv.decode(selectedAudioStreamConfiguration[AudioCodecConfigurationTypes.CODEC_PARAMETERS]);
+            codec = selectedAudioStreamConfiguration[AudioCodecConfigurationTypes.CODEC_TYPE].readUInt8(0);
+            channels = parameters[AudioCodecParametersTypes.CHANNEL].readUInt8(0);
+            bitrate = parameters[AudioCodecParametersTypes.BIT_RATE].readUInt8(0);
+            samplerate = parameters[AudioCodecParametersTypes.SAMPLE_RATE].readUInt8(0);
+        }
+        catch (error) {
+            debug('Received a SelectedAudioStreamConfiguration write that cannot be read: %s', errorMessage(error));
+            callback(new UnreadableWriteError());
+            return;
+        }
         this.selectedAudioConfiguration = {
             codecType: codec,
             parameters: {
@@ -991,12 +1044,12 @@ export class RemoteController extends EventEmitter {
             callback(undefined, this.lastButtonEvent);
         });
         if (this.audioSupported) {
-            this.audioStreamManagementService.getCharacteristic(Characteristic.SelectedAudioStreamConfiguration)
+            const selectedAudioConfiguration = this.audioStreamManagementService.getCharacteristic(Characteristic.SelectedAudioStreamConfiguration)
                 .on(CharacteristicEventTypes.GET, (callback) => {
                 callback(null, this.selectedAudioConfigurationString);
             })
-                .on(CharacteristicEventTypes.SET, this.handleSelectedAudioConfigurationWrite.bind(this))
-                .updateValue(this.selectedAudioConfigurationString);
+                .on(CharacteristicEventTypes.SET, this.handleSelectedAudioConfigurationWrite.bind(this));
+            guardedUpdate(selectedAudioConfiguration, this.selectedAudioConfigurationString);
             this.dataStreamManagement
                 .onEventMessage(Protocols.TARGET_CONTROL, Topics.WHOAMI, this.handleTargetControlWhoAmI.bind(this))
                 .onServerEvent(DataStreamServerEvent.CONNECTION_CLOSED, this.handleDataStreamConnectionClosed.bind(this));
@@ -1217,7 +1270,7 @@ export class SiriAudioSession extends EventEmitter {
         // eslint-disable-next-line no-cond-assign
         while ((queued = this.popSome()) !== null) { // send packets
             const packets = [];
-            queued.forEach((frame) => {
+            for (const frame of queued) {
                 const packetData = {
                     data: frame.data,
                     metadata: {
@@ -1226,7 +1279,7 @@ export class SiriAudioSession extends EventEmitter {
                     },
                 };
                 packets.push(packetData);
-            });
+            }
             const lastPacket = this.endOfStream && this.audioFrameQueue.length === 0;
             const message = {
                 packets,

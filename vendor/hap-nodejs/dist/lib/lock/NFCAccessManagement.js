@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Characteristic } from '../Characteristic.js';
 import { Service } from '../Service.js';
+import { guardedUpdate } from '../util/guardedUpdate.js';
 import * as tlv from '../util/tlv.js';
 var NFCAccessSupportedConfigurationTypes;
 (function (NFCAccessSupportedConfigurationTypes) {
@@ -215,10 +216,13 @@ export class NFCAccessManagement extends EventEmitter {
      * This destroys the NFCAccessManagement.
      * It unregisters the SET handler it has associated with the given NFCAccess service.
      * It removes all event handlers which were registered to this object.
+     * It releases the answers the control point holds for its writers.
      */
     destroy() {
         this.removeAllListeners();
-        this.nfcAccessService.getCharacteristic(Characteristic.NFCAccessControlPoint).removeOnSet();
+        this.nfcAccessService.getCharacteristic(Characteristic.NFCAccessControlPoint)
+            .removeOnSet()
+            .releaseTransientAnswers();
     }
     handleControlPointWrite(value) {
         let response = Buffer.alloc(0);
@@ -426,18 +430,16 @@ export class NFCAccessManagement extends EventEmitter {
         }
     }
     setupServiceHandlers() {
-        this.nfcAccessService.getCharacteristic(Characteristic.NFCAccessSupportedConfiguration)
-            .updateValue(Buffer.concat([
+        guardedUpdate(this.nfcAccessService.getCharacteristic(Characteristic.NFCAccessSupportedConfiguration), Buffer.concat([
             tlv.encode(NFCAccessSupportedConfigurationTypes.MAXIMUM_ISSUER_KEYS, this.maximumIssuerKeys),
             tlv.encode(NFCAccessSupportedConfigurationTypes.MAXIMUM_SUSPENDED_DEVICE_CREDENTIAL_KEYS, this.maximumSuspendedDeviceCredentialKeys),
         ]).toString('base64'));
         // Kept at 0, as the plugin homebridge-fake-homekey does, which works with the Home app.
         // AccessCodeManagement counts up instead. Which of the two the Home app needs is not confirmed.
-        this.nfcAccessService.getCharacteristic(Characteristic.ConfigurationState)
-            .updateValue(0);
-        this.nfcAccessService.getCharacteristic(Characteristic.NFCAccessControlPoint)
-            .onSet(value => this.handleControlPointWrite(value))
-            .updateValue('');
+        guardedUpdate(this.nfcAccessService.getCharacteristic(Characteristic.ConfigurationState), 0);
+        const controlPoint = this.nfcAccessService.getCharacteristic(Characteristic.NFCAccessControlPoint)
+            .onSet(value => this.handleControlPointWrite(value));
+        guardedUpdate(controlPoint, '');
     }
 }
 //# sourceMappingURL=NFCAccessManagement.js.map

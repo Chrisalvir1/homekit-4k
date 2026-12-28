@@ -126,6 +126,27 @@ export declare class AudioFeedback extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "AVC Streaming Control"
+ */
+export declare class AVCStreamingControl extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "AVC Stream Negotiation"
+ */
+export declare class AVCStreamNegotiation extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "AVC Viewer Registration"
+ */
+export declare class AVCViewerRegistration extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Battery Level"
  */
 export declare class BatteryLevel extends Characteristic {
@@ -140,9 +161,86 @@ export declare class Brightness extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "Buffer Activity Command"
+ */
+export declare class BufferActivityCommand extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Buffer Event Command"
+ */
+export declare class BufferEventCommand extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Buffer Event Sequence Number"
+ */
+export declare class BufferEventSequenceNumber extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Buffer Upload Command"
+ */
+export declare class BufferUploadCommand extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Button Event"
  */
 export declare class ButtonEvent extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Capabilities"
+ */
+export declare class CameraCapabilitiesData extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Client Certificate"
+ */
+export declare class CameraClientCertificate extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Client Certificate Status"
+ */
+export declare class CameraClientCertificateStatus extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Client CSR"
+ */
+export declare class CameraClientCSR extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera ICE Candidates"
+ */
+export declare class CameraICECandidates extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Key"
+ */
+export declare class CameraKey extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Key ID"
+ */
+export declare class CameraKeyID extends Characteristic {
     static readonly UUID: string;
     constructor();
 }
@@ -153,6 +251,20 @@ export declare class CameraOperatingModeIndicator extends Characteristic {
     static readonly UUID: string;
     static readonly DISABLE = 0;
     static readonly ENABLE = 1;
+    constructor();
+}
+/**
+ * Characteristic "Camera Recording Publishing Point"
+ */
+export declare class CameraRecordingPublishingPoint extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Camera Zones"
+ */
+export declare class CameraZones extends Characteristic {
+    static readonly UUID: string;
     constructor();
 }
 /**
@@ -288,6 +400,13 @@ export declare class ContactSensorState extends Characteristic {
     static readonly UUID: string;
     static readonly CONTACT_DETECTED = 0;
     static readonly CONTACT_NOT_DETECTED = 1;
+    constructor();
+}
+/**
+ * Characteristic "Contributing Sensors"
+ */
+export declare class ContributingSensors extends Characteristic {
+    static readonly UUID: string;
     constructor();
 }
 /**
@@ -470,6 +589,13 @@ export declare class DataStreamHAPTransport extends Characteristic {
  * @since iOS 14
  */
 export declare class DataStreamHAPTransportInterrupt extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Dewarp"
+ */
+export declare class Dewarp extends Characteristic {
     static readonly UUID: string;
     constructor();
 }
@@ -883,6 +1009,13 @@ export declare class MotionDetected extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "Motion Enabled"
+ */
+export declare class MotionEnabled extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Multifunction Button"
  */
 export declare class MultifunctionButton extends Characteristic {
@@ -1270,6 +1403,13 @@ export declare class RouterStatus extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "RTP Streaming Control"
+ */
+export declare class RTPStreamingControl extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Saturation"
  */
 export declare class Saturation extends Characteristic {
@@ -1347,6 +1487,13 @@ export declare class SelectedSessionKeepaliveConfigurationList extends Character
  * Characteristic "Selected Sleep Configuration"
  */
 export declare class SelectedSleepConfiguration extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Sensor UUID"
+ */
+export declare class SensorUUID extends Characteristic {
     static readonly UUID: string;
     constructor();
 }
@@ -1560,6 +1707,13 @@ export declare class StatusTampered extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "Streaming Enabled"
+ */
+export declare class StreamingEnabled extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Streaming Status"
  */
 export declare class StreamingStatus extends Characteristic {
@@ -1591,6 +1745,13 @@ export declare class SupportedAudioRecordingConfiguration extends Characteristic
  * Characteristic "Supported Audio Stream Configuration"
  */
 export declare class SupportedAudioStreamConfiguration extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Supported Audio Stream Tiers"
+ */
+export declare class SupportedAudioStreamTiers extends Characteristic {
     static readonly UUID: string;
     constructor();
 }
@@ -1692,6 +1853,13 @@ export declare class SupportedVideoRecordingConfiguration extends Characteristic
  * Characteristic "Supported Video Stream Configuration"
  */
 export declare class SupportedVideoStreamConfiguration extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "Supported Video Stream Tiers"
+ */
+export declare class SupportedVideoStreamTiers extends Characteristic {
     static readonly UUID: string;
     constructor();
 }
@@ -2043,6 +2211,62 @@ export declare class WaterLevel extends Characteristic {
     constructor();
 }
 /**
+ * Characteristic "WebRTC Number Of Active Sessions"
+ */
+export declare class WebRTCNumberOfActiveSessions extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Provide Answer"
+ */
+export declare class WebRTCProvideAnswer extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Reoffer"
+ */
+export declare class WebRTCReoffer extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Solicit Offer"
+ */
+export declare class WebRTCSolicitOffer extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Streaming Control"
+ */
+export declare class WebRTCStreamingControl extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Supported Audio Stream Tiers"
+ */
+export declare class WebRTCSupportedAudioStreamTiers extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Supported Video Stream Tiers"
+ */
+export declare class WebRTCSupportedVideoStreamTiers extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
+ * Characteristic "WebRTC Update Session"
+ */
+export declare class WebRTCUpdateSession extends Characteristic {
+    static readonly UUID: string;
+    constructor();
+}
+/**
  * Characteristic "Wi-Fi Capabilities"
  * @since iOS 14
  */
@@ -2068,3 +2292,4 @@ export declare class WiFiSatelliteStatus extends Characteristic {
     static readonly NOT_CONNECTED = 2;
     constructor();
 }
+export declare const CameraCapabilitiesConfiguration: typeof CameraCapabilitiesData;

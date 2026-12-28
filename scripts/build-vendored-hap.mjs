@@ -1,6 +1,6 @@
 import { readFile, writeFile, cp, mkdir, rm, lstat, realpath, readdir } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { createRequire } from 'node:module';
+import { createRequire, isBuiltin } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -256,7 +256,137 @@ export declare function layerDecryptWithProvider(packet: Buffer, encryption: HAP
   if (!controllerText.includes('SecureVideoController.js')) throw new Error('SecureVideoController export is missing');
 }
 
-if (/^2\.3\.\d+-homekit4k\./u.test(manifest.version)) await prepare230();
+const secure240Sources = [
+  'lib/camera/CMAFEncryption.ts',
+  'lib/camera/CMAFIngest.ts',
+  'lib/camera/CMAFTracks.ts',
+  'lib/camera/HDSSnapshotTransport.ts',
+  'lib/camera/SecureVideoCredentials.ts',
+  'lib/camera/SecureVideoTypes.ts',
+  'lib/controller/SecureVideoController.ts',
+  'lib/util/hapCrypto.ts',
+];
+
+async function patchOnce(path, target, replacement, label) {
+  const source = await readFile(path, 'utf8');
+  if (source.includes(replacement)) return;
+  if (!source.includes(target)) throw new Error(`Cannot locate patch target for ${label} in ${path}`);
+  await writeFile(path, source.replace(target, replacement));
+}
+
+async function prepare240() {
+  if (manifest.type !== 'module') throw new Error('HAP 2.4.0 compatibility runtime must be an ES module');
+
+  // Transpile only overlay modules that are absent from upstream 2.4.0 (plus hapCrypto native/portable provider).
+  // All 27/27 Secure Video characteristics and 8/8 services already ship natively in 2.4.0 with identical UUIDs.
+  for (const entry of secure240Sources) {
+    const sourcePath = join(overlayPackageRoot, 'src', entry);
+    const outputPath = join(packageRoot, 'dist', entry.replace(/\.ts$/u, '.js'));
+    await transpile(sourcePath, outputPath, ts.ModuleKind.ES2022);
+  }
+
+  for (const entry of secureTypes) {
+    const sourcePath = join(overlayPackageRoot, 'types', entry);
+    const outputPath = join(packageRoot, 'dist', entry);
+    let source = withJsExtensions(await readFile(sourcePath, 'utf8'));
+    source = source.replace(/\/\/# sourceMappingURL=.*$/gmu, '');
+    await mkdir(dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, source);
+  }
+
+  // Alias Characteristic.CameraCapabilitiesConfiguration -> native 2.4.0 Characteristic.CameraCapabilitiesData (same UUID 00008011-...).
+  await appendOnce(
+    join(packageRoot, 'dist/lib/definitions/CharacteristicDefinitions.js'),
+    'CameraCapabilitiesConfiguration',
+    'export const CameraCapabilitiesConfiguration = CameraCapabilitiesData;\nCharacteristic.CameraCapabilitiesConfiguration = CameraCapabilitiesData;',
+  );
+  await appendOnce(
+    join(packageRoot, 'dist/lib/definitions/CharacteristicDefinitions.d.ts'),
+    'CameraCapabilitiesConfiguration',
+    'export declare const CameraCapabilitiesConfiguration: typeof CameraCapabilitiesData;',
+  );
+  await addStaticDefinitionTypes(
+    join(packageRoot, 'dist/lib/Characteristic.d.ts'),
+    'Characteristic',
+    ['CameraCapabilitiesConfiguration'],
+    './definitions/CharacteristicDefinitions.js',
+  );
+
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.js'), 'SecureVideoTypes.js',
+    "export * from './CMAFIngest.js'\nexport * from './HDSSnapshotTransport.js'\nexport * from './SecureVideoCredentials.js'\nexport * from './SecureVideoTypes.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.js'), 'CMAFEncryption.js',
+    "export * from './CMAFEncryption.js'\nexport * from './CMAFTracks.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.d.ts'), 'SecureVideoTypes.js',
+    "export * from './CMAFIngest.js';\nexport * from './HDSSnapshotTransport.js';\nexport * from './SecureVideoCredentials.js';\nexport * from './SecureVideoTypes.js';");
+  await appendOnce(join(packageRoot, 'dist/lib/camera/index.d.ts'), 'CMAFEncryption.js',
+    "export * from './CMAFEncryption.js';\nexport * from './CMAFTracks.js';");
+  await appendOnce(join(packageRoot, 'dist/lib/controller/index.js'), 'SecureVideoController.js',
+    "export * from './SecureVideoController.js'");
+  await appendOnce(join(packageRoot, 'dist/lib/controller/index.d.ts'), 'SecureVideoController.js',
+    "export * from './SecureVideoController.js';");
+
+  // Keep RecordingManagement.serialize() backward-compatible with v2.3.1 state files and rollback.
+  await patchOnce(
+    join(packageRoot, 'dist/lib/camera/RecordingManagement.js'),
+    `        return {\n            configurationHash: {\n                algorithm: 'sha256',\n                hash: this.computeConfigurationHash(supportedConfiguration, 'sha256'),\n            },\n            selectedConfiguration: this.selectedConfiguration?.base64,\n        };`,
+    `        return {\n            configurationHash: {\n                algorithm: 'sha256',\n                hash: this.computeConfigurationHash(supportedConfiguration, 'sha256'),\n            },\n            selectedConfiguration: this.selectedConfiguration?.base64,\n            recordingActive: !!this.recordingManagementService.getCharacteristic(Characteristic.Active).value,\n            recordingAudioActive: !!this.recordingManagementService.getCharacteristic(Characteristic.RecordingAudioActive).value,\n            eventSnapshotsActive: !!this.operatingModeService.getCharacteristic(Characteristic.EventSnapshotsActive).value,\n            homeKitCameraActive: !!this.operatingModeService.getCharacteristic(Characteristic.HomeKitCameraActive).value,\n            periodicSnapshotsActive: !!this.operatingModeService.getCharacteristic(Characteristic.PeriodicSnapshotsActive).value,\n        };`,
+    'RecordingManagement.serialize v2.3.1 compatibility',
+  );
+
+  // Preserve ControllerStorage.cancelPendingSave() on top of 2.4.0's batched microtask storage.
+  await patchOnce(
+    join(packageRoot, 'dist/lib/model/ControllerStorage.js'),
+    '    retire() {',
+    '    cancelPendingSave() {\n        if (this.parent) {\n            this.parent.cancelPendingSave();\n            return;\n        }\n        this.changed = false;\n    }\n    retire() {',
+    'ControllerStorage.cancelPendingSave',
+  );
+  const controllerStorageTypesPath = join(packageRoot, 'dist/lib/model/ControllerStorage.d.ts');
+  let controllerStorageTypes = await readFile(controllerStorageTypesPath, 'utf8');
+  if (!controllerStorageTypes.includes('cancelPendingSave(): void')) {
+    const classMarker = 'export declare class ControllerStorage {';
+    if (!controllerStorageTypes.includes(classMarker)) throw new Error('Cannot locate ControllerStorage declaration');
+    controllerStorageTypes = controllerStorageTypes.replace(classMarker, `${classMarker}\n    cancelPendingSave(): void;`);
+    await writeFile(controllerStorageTypesPath, controllerStorageTypes);
+  }
+
+  // Cancel queued controller saves on Accessory.unpublish() while preserving all 2.4.0 unpublish logic.
+  await patchOnce(
+    join(packageRoot, 'dist/lib/Accessory.js'),
+    '    async unpublish() {\n        this.unpublishCount++; // cancels a publish() which is still checking its advertiser',
+    '    async unpublish() {\n        this.unpublishCount++; // cancels a publish() which is still checking its advertiser\n        this.controllerStorage.cancelPendingSave?.();',
+    'Accessory.unpublish cancelPendingSave',
+  );
+
+  // Skip rewriting byte-identical records in HAPFileStorage.setItemSync (keeps 2.4.0 fsync + atomic rename + rollback).
+  await patchOnce(
+    join(packageRoot, 'dist/lib/model/HAPFileStorage.js'),
+    '    setItemSync(key, value) {\n        HAPFileStorage.assertPlainKey(key);\n        const text = HAPFileStorage.serialize(key, value);',
+    '    setItemSync(key, value) {\n        HAPFileStorage.assertPlainKey(key);\n        const text = HAPFileStorage.serialize(key, value);\n        try {\n            if (fs.readFileSync(path.join(this.dir, key), \'utf8\') === text) {\n                this.data.set(key, text);\n                this.saved.set(key, text);\n                return;\n            }\n        }\n        catch (error) {\n            if (error?.code !== \'ENOENT\') throw error;\n        }',
+    'HAPFileStorage byte-identical skip',
+  );
+
+  const cryptoTypesPath = join(packageRoot, 'dist/lib/util/hapCrypto.d.ts');
+  const cryptoTypes = await readFile(cryptoTypesPath, 'utf8');
+  if (!cryptoTypes.includes('HapCryptoProviderName')) {
+    await writeFile(cryptoTypesPath, `${cryptoTypes.replace(/\s*$/u, '')}
+export type HapCryptoProviderName = 'NATIVE' | 'PORTABLE' | 'UNAVAILABLE';
+export interface HapCryptoProvider { readonly name: 'NATIVE' | 'PORTABLE'; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
+export declare class NativeChaCha20Poly1305Provider implements HapCryptoProvider { readonly name: 'NATIVE'; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
+export declare class PortableChaCha20Poly1305Provider implements HapCryptoProvider { readonly name: 'PORTABLE'; seal(key: Buffer, nonce: Buffer, aad: Buffer | null, plaintext: Buffer): EncryptedData; open(key: Buffer, nonce: Buffer, aad: Buffer | null, ciphertext: Buffer, authTag: Buffer): Buffer; }
+export declare function getCryptoProviderName(): HapCryptoProviderName;
+export declare function layerEncryptWithProvider(data: Buffer, encryption: HAPEncryption, provider: HapCryptoProvider): Buffer;
+export declare function layerDecryptWithProvider(packet: Buffer, encryption: HAPEncryption, provider: HapCryptoProvider): Buffer;
+`);
+  }
+
+  const hapText = await readFile(join(packageRoot, 'dist/hap.js'), 'utf8');
+  if (!hapText.includes('./lib/definitions/index.js')) throw new Error('Unexpected HAP 2.4.0 entry layout');
+  const controllerText = await readFile(join(packageRoot, 'dist/lib/controller/index.js'), 'utf8');
+  if (!controllerText.includes('SecureVideoController.js')) throw new Error('SecureVideoController export is missing');
+}
+
+if (/^2\.4\.\d+-homekit4k\./u.test(manifest.version)) await prepare240();
+else if (/^2\.3\.\d+-homekit4k\./u.test(manifest.version)) await prepare230();
 else if (manifest.version.startsWith('2.2.3-homekit4k.')) await prepareLegacy223();
 else throw new Error(`Unsupported vendored HAP version ${manifest.version}`);
 
@@ -343,7 +473,7 @@ try {
 // the installed package used by TypeScript/runtime checks byte-aligned with the
 // generated vendor runtime. This is build-output synchronization only; no HAP
 // storage, accessory identity or Camera.UI state is touched.
-if (/^2\.3\.\d+-homekit4k\./u.test(manifest.version)) {
+if (/^2\.[34]\.\d+-homekit4k\./u.test(manifest.version)) {
   await rm(join(installedHapRoot, 'dist'), { recursive: true, force: true });
   await cp(join(packageRoot, 'dist'), join(installedHapRoot, 'dist'), { recursive: true });
   await emitCommonJsTestMirror(join(installedHapRoot, 'dist'), join(installedHapRoot, '.compat-cjs'));
@@ -355,6 +485,7 @@ async function copyDependencies(sourceRoot, destinationRoot) {
   const dependencyNames = Object.keys({ ...sourceManifest.dependencies, ...sourceManifest.optionalDependencies });
   const resolver = createRequire(join(sourceRoot, 'package.json'));
   for (const name of dependencyNames) {
+    if (name.startsWith('@types/') || isBuiltin(name)) continue;
     let dependencyEntry;
     try {
       dependencyEntry = resolver.resolve(name);
@@ -388,6 +519,6 @@ async function copyDependencies(sourceRoot, destinationRoot) {
 }
 await copyDependencies(installedHapRoot, bundlePackageRoot);
 console.log('Prepared pinned HAP compatibility runtime:', JSON.stringify({
-  upstream: /^2\.3\.\d+-/u.test(manifest.version) ? `homebridge/HAP-NodeJS@${manifest.version.split('-')[0]} + HomeKit4K Secure Video overlay` : 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
+  upstream: /^2\.[34]\.\d+-/u.test(manifest.version) ? `homebridge/HAP-NodeJS@${manifest.version.split('-')[0]} + HomeKit4K Secure Video overlay` : 'seydx/HAP-NodeJS@f844d293d62d843d7c7d5e9363bb606fd841ee00',
   runtimePackage: manifest.version,
 }));

@@ -2,10 +2,11 @@ import assert from 'node:assert';
 import { Buffer } from 'node:buffer';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import bonjour from '@homebridge/bonjour';
 import ciao from '@homebridge/ciao';
-import bonjour from 'bonjour-hap';
 import dbus, { variantValue } from 'dbus-native';
 import createDebug from 'debug';
+import { CommandQueue } from './util/commandQueue.js';
 import { errorStack } from './util/errors.js';
 import { PromiseTimeout } from './util/promise-utils.js';
 const debug = createDebug('HAP-NodeJS:Advertiser');
@@ -97,9 +98,14 @@ export class CiaoAdvertiser extends EventEmitter {
     async destroyService() {
         // The responder is shared with every other advertiser created with the same options, and its shutdown()
         // only does something for the last one of them. So the service must send its goodbye on its own first.
-        await this.advertisedService.destroy();
-        await this.responder.shutdown();
-        this.removeAllListeners();
+        // A goodbye that fails still releases this advertiser's hold on the responder, and the failure still rejects the destroy.
+        try {
+            await this.advertisedService.destroy();
+        }
+        finally {
+            await this.responder.shutdown();
+            this.removeAllListeners();
+        }
     }
     static createTxt(accessoryInfo, setupHash) {
         const statusFlags = [];
@@ -125,17 +131,21 @@ export class CiaoAdvertiser extends EventEmitter {
     }
     static ff(...flags) {
         let value = 0;
-        flags.forEach(flag => value |= flag);
+        for (const flag of flags) {
+            value |= flag;
+        }
         return value;
     }
     static sf(...flags) {
         let value = 0;
-        flags.forEach(flag => value |= flag);
+        for (const flag of flags) {
+            value |= flag;
+        }
         return value;
     }
 }
 /**
- * Advertiser based on the legacy "bonjour-hap" library.
+ * Advertiser based on the legacy "@homebridge/bonjour" library.
  *
  * @group Advertiser
  */
@@ -154,7 +164,7 @@ export class BonjourHAPAdvertiser extends EventEmitter {
         this.setupHash = CiaoAdvertiser.computeSetupHash(accessoryInfo);
         this.serviceOptions = serviceOptions;
         this.bonjour = bonjour();
-        debug(`Preparing Advertiser for '${this.accessoryInfo.displayName}' using bonjour-hap backend!`);
+        debug(`Preparing Advertiser for '${this.accessoryInfo.displayName}' using bonjour backend!`);
     }
     initPort(port) {
         this.port = port;
@@ -162,9 +172,9 @@ export class BonjourHAPAdvertiser extends EventEmitter {
     startAdvertising() {
         assert(!this.destroyed, 'Can\'t advertise on a destroyed bonjour instance!');
         if (this.port == null) {
-            throw new Error('Tried starting bonjour-hap advertisement without initializing port!');
+            throw new Error('Tried starting bonjour advertisement without initializing port!');
         }
-        debug(`Starting to advertise '${this.accessoryInfo.displayName}' using bonjour-hap backend!`);
+        debug(`Starting to advertise '${this.accessoryInfo.displayName}' using bonjour backend!`);
         if (this.advertisement) {
             // the old advertisement must be gone before the new one is published under the same name
             const port = this.port;
@@ -175,7 +185,7 @@ export class BonjourHAPAdvertiser extends EventEmitter {
     publish(port) {
         assert(!this.destroyed, 'Can\'t advertise on a destroyed bonjour instance!');
         if (this.accessoryInfo.displayName.includes('.')) {
-            // bonjour-hap splits a name at every dot when it builds the packet, so the name announced is not the one given
+            // bonjour splits a name at every dot when it builds the packet, so the name announced is not the one given
             console.warn(`[${this.accessoryInfo.displayName}] The name contains a dot, so Apple devices will not find this accessory `
                 + 'with the "bonjour-hap" advertiser. Remove the dot from the name, or use the "ciao" advertiser.');
         }
@@ -360,10 +370,10 @@ export class AvahiAdvertiser extends EventEmitter {
     }
     async startAdvertising() {
         if (this.port == null) {
-            throw new Error('Tried starting Avahi advertisement without initializing port!');
+            throw new Error('Tried starting avahi advertisement without initializing port!');
         }
         if (!this.bus) {
-            throw new Error('Tried to start Avahi advertisement on a destroyed advertiser!');
+            throw new Error('Tried to start avahi advertisement on a destroyed advertiser!');
         }
         debug(`Starting to advertise '${this.accessoryInfo.displayName}' using Avahi backend!`);
         this.started = true;
@@ -536,7 +546,11 @@ export class ResolvedAdvertiser extends EventEmitter {
     port;
     bus;
     path;
-    queue = Promise.resolve();
+    /**
+     * systemd-resolved can't change a record, so an update is "unregister, then register again".
+     * Every operation waits for the one before it, otherwise two updates at once would both register the service.
+     */
+    queue = new CommandQueue();
     constructor(accessoryInfo) {
         super();
         this.accessoryInfo = accessoryInfo;
@@ -555,15 +569,6 @@ export class ResolvedAdvertiser extends EventEmitter {
     initPort(port) {
         this.port = port;
     }
-    /**
-     * systemd-resolved can't change a record, so an update is "unregister, then register again".
-     * Every operation waits for the one before it, otherwise two updates at once would both register the service.
-     */
-    enqueue(task) {
-        const result = this.queue.then(task);
-        this.queue = result.then(() => undefined, () => undefined);
-        return result;
-    }
     async startAdvertising() {
         if (this.port == null) {
             throw new Error('Tried starting systemd-resolved advertisement without initializing port!');
@@ -572,7 +577,7 @@ export class ResolvedAdvertiser extends EventEmitter {
             throw new Error('Tried to start systemd-resolved advertisement on a destroyed advertiser!');
         }
         debug(`Starting to advertise '${this.accessoryInfo.displayName}' using systemd-resolved backend!`);
-        await this.enqueue(() => this.registerService());
+        await this.queue.run(() => this.registerService());
     }
     async registerService() {
         if (!this.bus) {
@@ -612,7 +617,7 @@ export class ResolvedAdvertiser extends EventEmitter {
         debug('Updating txt record (txt: %o, silent: %d)', CiaoAdvertiser.createTxt(this.accessoryInfo, this.setupHash), silent);
         // Currently, systemd-resolved has no way to update an existing record.
         try {
-            await this.enqueue(async () => {
+            await this.queue.run(async () => {
                 await this.unregisterService();
                 await this.registerService();
             });
@@ -642,7 +647,7 @@ export class ResolvedAdvertiser extends EventEmitter {
         if (!this.bus) {
             throw new Error('Tried to destroy systemd-resolved advertisement on a destroyed advertiser!');
         }
-        await this.enqueue(async () => {
+        await this.queue.run(async () => {
             await this.unregisterService();
             this.bus?.connection.stream.destroy();
             this.bus = undefined;

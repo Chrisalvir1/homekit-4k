@@ -5,12 +5,29 @@ import createDebug from 'debug';
 import { CharacteristicWarningType } from './Accessory.js';
 import { HAPStatus } from './HAPServer.js';
 import { clone } from './util/clone.js';
+import { printDeclarationWarning } from './util/declarationWarning.js';
 import { errorMessage, errorStack } from './util/errors.js';
+import { HAPConnectionEvent } from './util/eventedhttp.js';
+import { lendListenerReport } from './util/guardedUpdate.js';
 import { HapStatusError } from './util/hapStatusError.js';
 import { once } from './util/once.js';
 import { extractHAPStatusFromError, formatOutgoingCharacteristicValue, isIntegerNumericFormat, isNumericFormat, isUnsignedNumericFormat, numericLowerBound, numericUpperBound, } from './util/request-util.js';
+import { UnreadableWriteError } from './util/unreadableWriteError.js';
 import { BASE_UUID, toShortForm } from './util/uuid.js';
+import { lendGuardInstall } from './util/valueGuard.js';
 const debug = createDebug('HAP-NodeJS:Characteristic');
+// The sentence a change listener's throw under a guarded update is reported under, in the words the read and write handlers' failures use.
+const CHANGE_LISTENER_FAILURE = 'Unhandled error thrown inside change listener for characteristic';
+/* The whole steps a range holds. A range that divides into a whole number of steps, every whole range over a step of one among them, is that number as it
+ * stands. Any other has its floating point error rounded away before it is rounded down, because (0.3 - 0) / 0.1 comes out as 2.9999999999999996, which is
+ * three whole steps and not two...that rounding takes a string round trip, the slow part of validating a value, and the common case never needs it.
+ */
+function wholeSteps(range, step) {
+    const steps = range / step;
+    return Number.isInteger(steps)
+        ? steps
+        : Math.floor(Number.parseFloat(steps.toFixed(9)));
+}
 /**
  * @group Characteristic
  */
@@ -198,6 +215,9 @@ export var CharacteristicEventTypes;
     /**
      * Emitted after a new value is set for the characteristic.
      * The new value can be set via a request by a HomeKit controller or via an API call.
+     *
+     * A listener that throws stops the listeners after it. Its throw from an update HAP-NodeJS makes itself is reported as the characteristic's warning
+     * and reaches no caller, and its throw from a plugin's own update reaches that update's caller.
      */
     CharacteristicEventTypes["CHANGE"] = "change";
     /**
@@ -259,7 +279,7 @@ class ValidValuesIterable {
             }
             // Counted in whole steps, and rounded: adding 0.1 again and again drifts (0.30000000000000004, ...)
             // and ends at 0.9999999999999999, one step short of a maximum of 1.
-            const steps = Math.floor(Number.parseFloat(((max - min) / stepValue).toFixed(9)));
+            const steps = wholeSteps(max - min, stepValue);
             for (let i = 0; i <= steps; i++) {
                 yield Number.parseFloat((min + i * stepValue).toFixed(9));
             }
@@ -288,6 +308,18 @@ function minWithUndefined(a, b) {
         return Math.min(a, b);
     }
 }
+/* The types whose value states a camera's configuration, which the hashed representation writes where it writes `null` for every other value: a hub
+ * learns a camera's capabilities and its stream tiers from these values alone. A change to one must raise the configuration number as a change to a
+ * service does. Each is named by its class on `Characteristic` and read at the call, since the generated definitions attach the classes after this module
+ * loads, and the names are held to the class's own: a misspelled one fails the compile.
+ */
+const CONFIGURATION_VALUE_TYPES = [
+    'CameraCapabilitiesData',
+    'SupportedVideoStreamTiers',
+    'SupportedAudioStreamTiers',
+    'WebRTCSupportedVideoStreamTiers',
+    'WebRTCSupportedAudioStreamTiers',
+];
 /**
  * Characteristic represents a particular typed variable that can be assigned to a Service. For instance, a
  * "Hue" Characteristic might store a 'float' value of type 'arcdegrees'. You could add the Hue Characteristic
@@ -370,6 +402,18 @@ export class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static AVCStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
+    static AVCStreamNegotiation;
+    /**
+     * @group Characteristic Definitions
+     */
+    static AVCViewerRegistration;
+    /**
+     * @group Characteristic Definitions
+     */
     static BatteryLevel;
     /**
      * @group Characteristic Definitions
@@ -378,11 +422,63 @@ export class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static BufferActivityCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventCommand;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferEventSequenceNumber;
+    /**
+     * @group Characteristic Definitions
+     */
+    static BufferUploadCommand;
+    /**
+     * @group Characteristic Definitions
+     */
     static ButtonEvent;
     /**
      * @group Characteristic Definitions
      */
+    static CameraCapabilitiesData;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificate;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCertificateStatus;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraClientCSR;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraICECandidates;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKey;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraKeyID;
+    /**
+     * @group Characteristic Definitions
+     */
     static CameraOperatingModeIndicator;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraRecordingPublishingPoint;
+    /**
+     * @group Characteristic Definitions
+     */
+    static CameraZones;
     /**
      * @group Characteristic Definitions
      */
@@ -451,6 +547,10 @@ export class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static ContactSensorState;
+    /**
+     * @group Characteristic Definitions
+     */
+    static ContributingSensors;
     /**
      * @group Characteristic Definitions
      */
@@ -535,6 +635,10 @@ export class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static DataStreamHAPTransportInterrupt;
+    /**
+     * @group Characteristic Definitions
+     */
+    static Dewarp;
     /**
      * @group Characteristic Definitions
      */
@@ -738,6 +842,10 @@ export class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static MotionEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static MultifunctionButton;
     /**
      * @group Characteristic Definitions
@@ -933,6 +1041,10 @@ export class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static RTPStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
     static Saturation;
     /**
      * @group Characteristic Definitions
@@ -970,6 +1082,10 @@ export class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SelectedSleepConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SensorUUID;
     /**
      * @group Characteristic Definitions
      */
@@ -1081,6 +1197,10 @@ export class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static StreamingEnabled;
+    /**
+     * @group Characteristic Definitions
+     */
     static StreamingStatus;
     /**
      * @group Characteristic Definitions
@@ -1098,6 +1218,10 @@ export class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedAudioStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedAudioStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1154,6 +1278,10 @@ export class Characteristic extends EventEmitter {
      * @group Characteristic Definitions
      */
     static SupportedVideoStreamConfiguration;
+    /**
+     * @group Characteristic Definitions
+     */
+    static SupportedVideoStreamTiers;
     /**
      * @group Characteristic Definitions
      */
@@ -1335,6 +1463,38 @@ export class Characteristic extends EventEmitter {
     /**
      * @group Characteristic Definitions
      */
+    static WebRTCNumberOfActiveSessions;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCProvideAnswer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCReoffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSolicitOffer;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCStreamingControl;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedAudioStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCSupportedVideoStreamTiers;
+    /**
+     * @group Characteristic Definitions
+     */
+    static WebRTCUpdateSession;
+    /**
+     * @group Characteristic Definitions
+     */
     static WiFiCapabilities;
     /**
      * @group Characteristic Definitions
@@ -1345,6 +1505,27 @@ export class Characteristic extends EventEmitter {
      */
     static WiFiSatelliteStatus;
     // =-=-=-=-=-=-=-=-=-=-=-=-=-=-=
+    /* The class lends the one way to give a single characteristic a clean-up step of its own, which the library's guards install. Every path that stores
+     * or answers a value a plugin supplies runs the class's step first, through the characteristic itself, which means that characteristic alone runs anything more:
+     * its own step runs the class's and answers the guard's value for the result, and its disposal deletes it. The class's step shows again. An
+     * accessory listing that asks no read handler answers the held value as stored, with no step.
+     */
+    static {
+        lendGuardInstall((characteristic, guard) => {
+            const clean = characteristic.validateUserInput.bind(characteristic);
+            characteristic.validateUserInput = (value, warningType) => guard(clean(value, warningType));
+            return {
+                [Symbol.dispose]: () => {
+                    Reflect.deleteProperty(characteristic, 'validateUserInput');
+                },
+            };
+        });
+        // A change listener's throw under a guarded update is the characteristic's error warning. It prints nothing when no one hears it, because a thrown
+        // value's message can quote a value, as every warning but a declaration's can.
+        lendListenerReport((characteristic, error) => {
+            characteristic.characteristicWarning(`${CHANGE_LISTENER_FAILURE}: ${errorMessage(error)}`, CharacteristicWarningType.ERROR_MESSAGE, errorStack(error));
+        });
+    }
     // NOTICE: when adding/changing properties, remember to possibly adjust the serialize/deserialize functions
     displayName;
     UUID;
@@ -1364,6 +1545,9 @@ export class Characteristic extends EventEmitter {
      */
     setHandler;
     subscriptions = 0;
+    // The answers a transient characteristic holds, by the connection that wrote each. The map is created with the first answer: a characteristic no
+    // connection ever answered, which is nearly every one on a large bridge, allocates none.
+    transientAnswers;
     /**
      * @private
      */
@@ -1597,6 +1781,12 @@ export class Characteristic extends EventEmitter {
         if (props.adminOnlyAccess !== undefined) {
             this.props.adminOnlyAccess = props.adminOnlyAccess ?? undefined;
         }
+        if (props.transient !== undefined) {
+            this.props.transient = props.transient ?? undefined;
+        }
+        if (props.sensitive !== undefined) {
+            this.props.sensitive = props.sensitive ?? undefined;
+        }
         if (this.props.minValue != null && this.props.maxValue != null) { // the eqeq instead of eqeqeq is important here
             if (this.props.minValue > this.props.maxValue) { // see https://github.com/homebridge/HAP-NodeJS/issues/690
                 this.props.minValue = undefined;
@@ -1796,6 +1986,15 @@ export class Characteristic extends EventEmitter {
         if (!this.props.perms.includes(Perms.PAIRED_READ)) { // check if we are allowed to read from this characteristic
             throw HAPStatus.WRITE_ONLY_CHARACTERISTIC;
         }
+        // A transient characteristic answers its writer's plain read with the answer that writer holds, ahead of any read handler, because a plain read is the
+        // only way an answer reaches a writer whose request asked for no write response.
+        const held = this.props.transient && connection
+            ? this.transientAnswers?.get(connection)
+            : undefined;
+        if (held) {
+            this.statusCode = HAPStatus.SUCCESS;
+            return held.value;
+        }
         if (this.UUID === Characteristic.ProgrammableSwitchEvent.UUID) {
             // special workaround for event only programmable switch event, which must always return null
             return null;
@@ -1814,6 +2013,9 @@ export class Characteristic extends EventEmitter {
                     this.characteristicWarning(`An illegal value was supplied by the read handler for characteristic: ${errorMessage(error)}`, CharacteristicWarningType.WARN_MESSAGE, errorStack(error));
                     this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
                     return Promise.reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+                }
+                if (this.props.transient) {
+                    return value;
                 }
                 const oldValue = this.value;
                 this.value = value;
@@ -1844,6 +2046,10 @@ export class Characteristic extends EventEmitter {
             }
         }
         if (this.listenerCount(CharacteristicEventTypes.GET) === 0) {
+            // A transient characteristic answers the default ahead of the status check: a status a refused write left never answers a read.
+            if (this.props.transient) {
+                return this.getDefaultValue();
+            }
             if (this.statusCode) {
                 throw this.statusCode;
             }
@@ -1884,6 +2090,10 @@ export class Characteristic extends EventEmitter {
                         reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                         return;
                     }
+                    if (this.props.transient) {
+                        resolve(value);
+                        return;
+                    }
                     const oldValue = this.value;
                     this.value = value;
                     resolve(value);
@@ -1911,12 +2121,14 @@ export class Characteristic extends EventEmitter {
      * @param value - The updated value
      * @param connection - The connection from which the request originated from
      * @param context - Passed on to the handler and to the listeners of the change event.
+     * @param unreadable - The accessory's report of a write a handler of the library refused as a value it could not read, called before the write is
+     * rejected with the status that refusal carries, and never for a refusal of a plugin's own.
      * @returns Promise resolve to void in normal operation. When characteristic supports write-response, HAP
      * requests a write-response and the set handler returns a write-response value, the respective
      * write response value is resolved.
      * @private
      */
-    async handleSetRequest(value, connection, context) {
+    async handleSetRequest(value, connection, context, unreadable) {
         if (connection !== undefined) {
             // if connection is undefined, the set "request" comes from the setValue method.
             // for setValue a value of "null" is allowed and checked via validateUserInput.
@@ -1925,6 +2137,7 @@ export class Characteristic extends EventEmitter {
             }
             catch (e) {
                 debug(`[${this.displayName}]`, errorMessage(e));
+                this.answerTransientWrite(connection);
                 return Promise.reject(HAPStatus.INVALID_VALUE_IN_REQUEST);
             }
         }
@@ -1935,14 +2148,29 @@ export class Characteristic extends EventEmitter {
             if (this.listenerCount(CharacteristicEventTypes.SET) > 0) {
                 this.characteristicWarning('Ignoring on(\'set\') handler as onSet handler was defined instead');
             }
+            // A transient write's answer is held only while the handler that made it is still installed. A handler taken off or replaced while its write ran
+            // belongs to an owner that has released its answers since, at its destroy among them, and an answer held then would outlive that release. The
+            // write itself is answered either way.
+            const handler = this.setHandler;
             try {
                 const writeResponse = await this.setHandler(value, context, connection);
+                const held = this.setHandler === handler;
                 this.statusCode = HAPStatus.SUCCESS;
                 if (writeResponse != null && this.props.perms.includes(Perms.WRITE_RESPONSE)) {
-                    this.value = this.validateUserInput(writeResponse);
-                    return this.value;
+                    const response = this.validateUserInput(writeResponse);
+                    if (this.props.transient) {
+                        this.answerTransientWrite(connection, held ? response : undefined);
+                    }
+                    else {
+                        this.value = response;
+                    }
+                    return response;
                 }
                 else {
+                    if (this.props.transient) {
+                        this.answerWithoutWriteResponse(connection, held ? writeResponse : undefined);
+                        return;
+                    }
                     if (writeResponse != null) {
                         this.characteristicWarning('SET handler returned write response value, though the characteristic doesn\'t support write response', CharacteristicWarningType.DEBUG_MESSAGE);
                     }
@@ -1958,12 +2186,16 @@ export class Characteristic extends EventEmitter {
                 }
             }
             catch (error) {
+                this.answerTransientWrite(connection);
                 if (typeof error === 'number') {
                     const hapStatusError = new HapStatusError(error);
                     this.statusCode = hapStatusError.hapStatus;
                 }
                 else if (error instanceof HapStatusError) {
                     this.statusCode = error.hapStatus;
+                    if (error instanceof UnreadableWriteError) {
+                        unreadable?.();
+                    }
                 }
                 else {
                     this.characteristicWarning(`Unhandled error thrown inside write handler for characteristic: ${errorMessage(error)}`, CharacteristicWarningType.ERROR_MESSAGE, errorStack(error));
@@ -1973,6 +2205,10 @@ export class Characteristic extends EventEmitter {
             }
         }
         if (this.listenerCount(CharacteristicEventTypes.SET) === 0) {
+            if (this.props.transient) {
+                this.answerTransientWrite(connection);
+                return Promise.resolve();
+            }
             this.value = value;
             this.emit(CharacteristicEventTypes.CHANGE, {
                 originator: connection,
@@ -1988,12 +2224,16 @@ export class Characteristic extends EventEmitter {
                 try {
                     this.emit(CharacteristicEventTypes.SET, value, once((status, writeResponse) => {
                         if (status) {
+                            this.answerTransientWrite(connection);
                             if (typeof status === 'number') {
                                 const hapStatusError = new HapStatusError(status);
                                 this.statusCode = hapStatusError.hapStatus;
                             }
                             else if (status instanceof HapStatusError) {
                                 this.statusCode = status.hapStatus;
+                                if (status instanceof UnreadableWriteError) {
+                                    unreadable?.();
+                                }
                             }
                             else {
                                 debug('[%s] Received error from set handler %s', this.displayName, status.stack);
@@ -2005,19 +2245,32 @@ export class Characteristic extends EventEmitter {
                         this.statusCode = HAPStatus.SUCCESS;
                         if (writeResponse != null && this.props.perms.includes(Perms.WRITE_RESPONSE)) {
                             // support write response simply by letting the implementor pass the response as second argument to the callback
+                            let response;
                             try {
-                                this.value = this.validateUserInput(writeResponse);
+                                response = this.validateUserInput(writeResponse);
                             }
                             catch (error) {
                                 // this runs inside the plugin's callback; a throw would land in the plugin and leave the request unanswered
                                 this.characteristicWarning(`An illegal write response value was supplied by the write handler for characteristic: ${errorMessage(error)}`, CharacteristicWarningType.WARN_MESSAGE, errorStack(error));
                                 this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                                this.answerTransientWrite(connection);
                                 reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                                 return;
                             }
-                            resolve(this.value);
+                            if (this.props.transient) {
+                                this.answerTransientWrite(connection, response);
+                            }
+                            else {
+                                this.value = response;
+                            }
+                            resolve(response);
                         }
                         else {
+                            if (this.props.transient) {
+                                this.answerWithoutWriteResponse(connection, writeResponse);
+                                resolve();
+                                return;
+                            }
                             if (writeResponse != null) {
                                 this.characteristicWarning('SET handler returned write response value, though the characteristic doesn\'t support write response', CharacteristicWarningType.DEBUG_MESSAGE);
                             }
@@ -2036,10 +2289,86 @@ export class Characteristic extends EventEmitter {
                 catch (error) {
                     this.characteristicWarning(`Unhandled error thrown inside write handler for characteristic: ${errorMessage(error)}`, CharacteristicWarningType.ERROR_MESSAGE, errorStack(error));
                     this.statusCode = HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+                    this.answerTransientWrite(connection);
                     reject(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
                 }
             });
         }
+    }
+    /**
+     * Releases the answers a transient characteristic holds for its writers: one connection's, its close listener and its extra max-listener slot with it,
+     * or every connection's when none is given. A connection that holds no answer is left as it was, its listeners and its max listeners untouched. The
+     * owning classes call this at each boundary that ends or bounds an answer, a session's end or the service's reset among them, and the connection's close
+     * and its refused or answerless writes reach it as well.
+     * @param connection - The connection whose answer goes, or `undefined` for every connection's.
+     * @private
+     */
+    releaseTransientAnswers(connection) {
+        const answers = this.transientAnswers;
+        if (!answers) {
+            return;
+        }
+        // The writers are read into an array first, which is why the loop deletes from a map it is not walking.
+        const writers = connection
+            ? [connection]
+            : Array.from(answers.keys());
+        for (const writer of writers) {
+            const answer = answers.get(writer);
+            if (answer) {
+                answers.delete(writer);
+                writer.removeListener(HAPConnectionEvent.CLOSED, answer.listener);
+                writer.setMaxListeners(writer.getMaxListeners() - 1);
+            }
+        }
+    }
+    /* Settles a transient write's answer for its writer: an answer holds, replacing the one the connection held, and a write that is refused or answers
+     * nothing releases it. A write without a connection, which a plugin makes, and a write to a characteristic that is not transient touch nothing.
+     */
+    answerTransientWrite(connection, answer) {
+        if (!this.props.transient || connection === undefined) {
+            return;
+        }
+        if (answer == null) {
+            this.releaseTransientAnswers(connection);
+            return;
+        }
+        // A connection that is not alive is closing or closed, and a closed one would never release an answer, because its close listeners have run and been
+        // removed: it holds nothing.
+        if (!connection.isAlive()) {
+            this.releaseTransientAnswers(connection);
+            return;
+        }
+        this.transientAnswers ??= new Map();
+        const held = this.transientAnswers.get(connection);
+        if (held) {
+            held.value = answer;
+            return;
+        }
+        // The first answer a connection holds adds one close listener and one max-listener slot, as ConnectionSessions does, and its release removes both.
+        const listener = () => this.releaseTransientAnswers(connection);
+        this.transientAnswers.set(connection, { listener, value: answer });
+        connection.setMaxListeners(connection.getMaxListeners() + 1);
+        connection.on(HAPConnectionEvent.CLOSED, listener);
+    }
+    /* A transient write's handler that returns an answer without the Write Response permission, Setup Endpoints' case, holds it once it validates as a write
+     * response would, because a plain read is the only way it reaches its writer. One that fails validation holds nothing and logs the warning any handler
+     * returning a response without the permission logs, and its author still hears of it.
+     */
+    answerWithoutWriteResponse(connection, writeResponse) {
+        if (writeResponse == null) {
+            this.answerTransientWrite(connection);
+            return;
+        }
+        let answer;
+        try {
+            answer = this.validateUserInput(writeResponse);
+        }
+        catch {
+            this.characteristicWarning('SET handler returned write response value, though the characteristic doesn\'t support write response', CharacteristicWarningType.DEBUG_MESSAGE);
+            this.answerTransientWrite(connection);
+            return;
+        }
+        this.answerTransientWrite(connection, answer);
     }
     /**
      * Called once a HomeKit controller subscribes to events of this characteristic.
@@ -2221,8 +2550,11 @@ export class Characteristic extends EventEmitter {
              * As an intermediate step we kept the behavior but added a warning printed to the console.
              * In a future update we will do the breaking change of returning null below!
              */
-            if (this.UUID.endsWith(BASE_UUID)) { // we have an apple defined characteristic (at least assuming nobody else uses the UUID namespace)
-                if (this.UUID === Characteristic.ProgrammableSwitchEvent.UUID) {
+            // The UUID is read once in uppercase, the case Apple's base and its definitions are written in. An Apple characteristic built with its UUID in
+            // lowercase is then read as Apple's, and Programmable Switch Event keeps its exemption whatever the case of its UUID.
+            const uuid = this.UUID.toUpperCase();
+            if (uuid.endsWith(BASE_UUID)) { // we have an apple defined characteristic (at least assuming nobody else uses the UUID namespace)
+                if (uuid === Characteristic.ProgrammableSwitchEvent.UUID) {
                     return value; // null is allowed as a value for ProgrammableSwitchEvent
                 }
                 this.characteristicWarning('characteristic was supplied illegal value: null! Home App will reject null for Apple defined characteristics', warningType);
@@ -2282,9 +2614,7 @@ export class Characteristic extends EventEmitter {
                 if (stepValue != null && stepValue > 0) {
                     const minValue = this.props.minValue ?? 0;
                     if (numericMax != null) {
-                        // (0.3 - 0) / 0.1 comes out as 2.9999999999999996. That is three whole steps, not two,
-                        // so the floating point error is rounded away before the number of steps is rounded down.
-                        const steps = Math.floor(Number.parseFloat(((numericMax - minValue) / stepValue).toFixed(9)));
+                        const steps = wholeSteps(numericMax - minValue, stepValue);
                         numericMax = Math.min(numericMax, stepValue * steps + minValue);
                     }
                     value = stepValue * Math.round((value - minValue) / stepValue) + minValue;
@@ -2386,20 +2716,19 @@ export class Characteristic extends EventEmitter {
      * @param message - what went wrong.
      * @param type - the severity the subscribers see.
      * @param stack - where it was raised.
-     * @param reportWhenUnheard - print to the console if nothing is subscribed. **Only for a message that describes how a characteristic was DECLARED.**
-     * A characteristic that is not part of a service yet has nothing subscribed to its warnings, and a declaration is made in the constructor, which is
-     * exactly where a plugin gets it wrong - so those warnings would otherwise vanish. Every other warning quotes the offending characteristic VALUE
-     * (see {@link validateUserInput}), and on something like {@link Characteristic.PasswordSetting} that value is the secret itself, so those keep the
-     * long-standing behaviour of going nowhere until an accessory is listening.
+     * @param reportWhenUnheard - print to the console if nothing is subscribed, and hand the listeners the warning as a declaration's, which a service on no
+     * accessory prints where nothing subscribes to it. **Only for a message that describes how a characteristic was DECLARED.** A characteristic that is
+     * not part of a service yet has nothing subscribed to its warnings, and a declaration is made in the constructor, which is exactly where a plugin gets
+     * it wrong - so those warnings would otherwise vanish. Every other warning quotes the offending characteristic VALUE (see {@link validateUserInput}),
+     * and on something like {@link Characteristic.PasswordSetting} that value is the secret itself, so those keep the long-standing behavior of going
+     * nowhere until an accessory is listening.
      */
     characteristicWarning(message, type = CharacteristicWarningType.WARN_MESSAGE, 
     // eslint-disable-next-line unicorn/error-message -- only here to capture the stack
     stack = new Error().stack, reportWhenUnheard = false) {
-        const heard = this.emit(CharacteristicEventTypes.CHARACTERISTIC_WARNING, type, message, stack);
+        const heard = this.emit(CharacteristicEventTypes.CHARACTERISTIC_WARNING, type, message, stack, reportWhenUnheard);
         if (!heard && reportWhenUnheard) {
-            // The stack the subscribers would have received goes with it: a characteristic with no service carries no accessory or service name, so it is
-            // the only thing that locates the fault.
-            console.warn(`HAP-NodeJS WARNING: [${this.displayName} (${this.UUID})] ${message}\nThrown at: ${stack ?? 'unknown'}`);
+            printDeclarationWarning(this, message, stack);
         }
     }
     /**
@@ -2431,7 +2760,9 @@ export class Characteristic extends EventEmitter {
         if (getListeners.length) {
             // the callback can only be called once, so we remove all old listeners
             this.removeAllListeners(CharacteristicEventTypes.GET);
-            getListeners.forEach(listener => this.addListener(CharacteristicEventTypes.GET, listener));
+            for (const listener of getListeners) {
+                this.addListener(CharacteristicEventTypes.GET, listener);
+            }
         }
         this.removeOnGet();
         if (characteristic.getHandler) {
@@ -2441,7 +2772,9 @@ export class Characteristic extends EventEmitter {
         if (setListeners.length) {
             // the callback can only be called once, so we remove all old listeners
             this.removeAllListeners(CharacteristicEventTypes.SET);
-            setListeners.forEach(listener => this.addListener(CharacteristicEventTypes.SET, listener));
+            for (const listener of setListeners) {
+                this.addListener(CharacteristicEventTypes.SET, listener);
+            }
         }
         this.removeOnSet();
         if (characteristic.setHandler) {
@@ -2449,10 +2782,11 @@ export class Characteristic extends EventEmitter {
         }
     }
     /**
-     * Returns a JSON representation of this characteristic suitable for delivering to HAP clients.
+     * Returns a JSON representation of this characteristic suitable for delivering to HAP clients. A characteristic the connection may not read, as the
+     * accessory decides, answers its default value without its read handler being called.
      * @private
      */
-    async toHAP(connection, contactGetHandlers = true) {
+    async toHAP(connection, contactGetHandlers = true, readable = true) {
         const object = this.internalHAPRepresentation();
         if (!this.props.perms.includes(Perms.PAIRED_READ)) {
             object.value = undefined;
@@ -2461,6 +2795,9 @@ export class Characteristic extends EventEmitter {
             // special workaround for event only programmable switch event, which must always return null
             object.value = null;
         }
+        else if (!readable) {
+            object.value = formatOutgoingCharacteristicValue(this.getDefaultValue(), this.props);
+        }
         else { // query the current value
             const value = contactGetHandlers
                 ? await this.handleGetRequest(connection).catch(() => {
@@ -2468,22 +2805,27 @@ export class Characteristic extends EventEmitter {
                     debug('[%s] Error getting value for characteristic on /accessories request. Returning default value instead: %s', this.displayName, `${value}`);
                     return value; // use default value
                 })
-                : this.value;
+                : this.props.transient
+                    ? this.getDefaultValue()
+                    : this.value;
             object.value = formatOutgoingCharacteristicValue(value, this.props);
         }
         return object;
     }
     /**
-     * Returns a JSON representation of this characteristic without the value.
+     * Returns the JSON representation of this characteristic the configuration number is hashed from: its value is `null`, but for a type whose value
+     * states a camera's configuration, `CONFIGURATION_VALUE_TYPES`, whose value it holds. A change to that value raises the number.
      * @private
      */
     internalHAPRepresentation() {
         assert(this.iid, `iid cannot be undefined for characteristic '${this.displayName}'`);
-        // TODO include the value for characteristics of the AccessoryInformation service
+        // TODO the values of the AccessoryInformation service's characteristics state the accessory's configuration too, and could join the list.
         return {
             'type': toShortForm(this.UUID),
             'iid': this.iid,
-            'value': null,
+            'value': CONFIGURATION_VALUE_TYPES.some(name => Characteristic[name].UUID === this.UUID)
+                ? this.value
+                : null,
             'perms': this.props.perms,
             'description': this.props.description || this.displayName,
             'format': this.props.format,
@@ -2513,7 +2855,7 @@ export class Characteristic extends EventEmitter {
             UUID: characteristic.UUID,
             eventOnlyCharacteristic: characteristic.UUID === Characteristic.ProgrammableSwitchEvent.UUID, // support downgrades for now
             constructorName,
-            value: characteristic.value,
+            value: characteristic.props.transient ? null : characteristic.value,
             props: clone({}, characteristic.props),
         };
     }
@@ -2538,7 +2880,10 @@ export class Characteristic extends EventEmitter {
         else {
             characteristic = new Characteristic(json.displayName, json.UUID, json.props);
         }
-        characteristic.value = json.value;
+        // A transient characteristic takes no value from the cache, which can predate its flag and hold a value a HAP request carried.
+        if (!characteristic.props.transient) {
+            characteristic.value = json.value;
+        }
         return characteristic;
     }
 }

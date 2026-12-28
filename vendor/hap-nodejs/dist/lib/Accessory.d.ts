@@ -4,6 +4,7 @@ import type { Controller, ControllerConstructor, ControllerIdentifier, Controlle
 import type { SerializedService, ServiceCharacteristicChange, ServiceId } from './Service.js';
 import { EventEmitter } from 'node:events';
 import { Characteristic } from './Characteristic.js';
+import { CameraController } from './controller/CameraController.js';
 import { HAPServer } from './HAPServer.js';
 import { AccessoryInfo } from './model/AccessoryInfo.js';
 import { ControllerStorage } from './model/ControllerStorage.js';
@@ -199,7 +200,7 @@ export declare enum MDNSAdvertiser {
      */
     CIAO = "ciao",
     /**
-     * Use the `bonjour-hap` module as advertiser.
+     * Use the `@homebridge/bonjour` module as advertiser.
      */
     BONJOUR = "bonjour-hap",
     /**
@@ -309,9 +310,27 @@ export declare class Accessory extends EventEmitter {
      * @private
      */
     private initialized;
+    /**
+     * Whether {@link publish} has added the identifying material to {@link displayName}. A publish sets {@link initialized} only at its end, so this is held
+     * apart from it: a publish that fails after the name was tagged and is called again leaves the name with one tag.
+     * @private
+     */
+    private identifyingMaterialAdded;
     private controllers;
     private serializedControllers?;
     private activeCameraController?;
+    /**
+     * How many calls into this accessory's controllers are running, each through {@link callControllers}, and whether one of them is a replacement, which
+     * {@link replaceController}, {@link configureController} and {@link removeController} each refuse inside.
+     */
+    private controllerCalls;
+    private replacing;
+    /**
+     * The UUIDs of the bridged accessories removed while this accessory has no username. The first publish learns the username their recording provisioning
+     * entries are stored under and clears each entry to its marks. A removal after a destroy needs no clear, because the destroy removed that username's
+     * whole record.
+     */
+    private readonly unpublishedRemovals;
     /**
      * @private
      */
@@ -341,6 +360,16 @@ export declare class Accessory extends EventEmitter {
      */
     _setupURI?: string;
     private configurationChangeDebounceTimeout?;
+    /**
+     * The published accessory's wait for the removal of the Camera Capabilities service each camera in {@link statedCameras} keeps, which every answer that
+     * states such a camera to a paired controller starts again.
+     */
+    private capabilityWithdrawalTimeout?;
+    /**
+     * Each camera keeping a Camera Capabilities service that an answer to a paired controller's read of the accessory database stated, by its controller
+     * context, with its accessory: the published accessory or one bridged to it. Held on the published accessory until the wait ends or it unpublishes.
+     */
+    private readonly statedCameras;
     /**
      * Counts the calls of {@link unpublish}, so a {@link publish} which waited for an advertiser check can see that it was cancelled meanwhile.
      */
@@ -430,19 +459,76 @@ export declare class Accessory extends EventEmitter {
      * When called, it will be checked if there are any services and persistent data the Controller (for the given
      * {@link ControllerIdentifier}) can be restored from. Otherwise, the Controller will be created with new services.
      *
+     * A camera whose options change while it runs takes its new options through {@link replaceController}, rather than a removal and a configure. A call
+     * made while HAP-NodeJS is replacing a controller of this accessory, from a listener the replacement reaches, throws.
      *
      * @param controllerConstructor - The Controller instance or constructor to the Controller with no required arguments.
      */
     configureController(controllerConstructor: Controller | ControllerConstructor): void;
+    private configure;
     /**
      * This method will remove a given Controller from this accessory.
-     * The controller object will be restored to its initial state.
+     * The controller object will be restored to its initial state, its saved state is removed and its services leave the accessory.
      * Event handlers which the plugin added to an adaptive lighting or remote controller stay on that object.
-     * The camera controller (and the doorbell controller) removes every event handler set up on it.
+     * The camera controller (and the doorbell controller) removes every event handler set up on it, and a camera ends every tier's stream within the call.
+     *
+     * A camera whose options change while it runs takes its new options through {@link replaceController} instead, which keeps its services and its saved
+     * state. A call made while HAP-NodeJS is replacing a controller of this accessory, from a listener the replacement reaches, throws.
      *
      * @param controller - The controller which should be removed from the accessory.
      */
     removeController(controller: Controller): void;
+    /**
+     * Replaces a camera's controller configured on this accessory with another while the accessory runs, which is how a camera takes options that changed
+     * after it was constructed: build the replacement with the code that built the running camera, its new options given, and hand the accessory both.
+     * The replacement takes the running camera's place as a restart would give it, without the restart.
+     *
+     * ```ts
+     * const replacement = this.buildCamera()
+     *
+     * this.accessory.replaceController(this.camera, replacement)
+     * this.camera = replacement
+     * this.api.updatePlatformAccessories([this.accessory])
+     * ```
+     *
+     * Under Homebridge, as in the example, `this.accessory` is the platform accessory, which passes the call through where its version of Homebridge has the
+     * method.
+     *
+     * It serves a camera's controller alone, whatever the camera's form, a doorbell's among them, and a camera can become a doorbell and a doorbell a camera.
+     * What stays is what a restart keeps: the pairing, every service the replacement still has with its instance IDs, the user's settings, the motion zones
+     * and what a hub provisioned the camera with to upload its clips. What ends is what a restart ends: every open view, each open recording, every clip
+     * still uploading, every hub data stream connection, a snapshot in progress and every tier's stream, each told to the running camera's listeners within
+     * the call, and the running camera then removes every listener of its own. The replacement's listeners hear the restored values with the reason
+     * `restore`, and the replacement starts the streams HAP-NodeJS keeps running within the call, which is why a plugin attaches the replacement's
+     * listeners, and states its source away where the device cannot be reached, before the call. The configuration number moves as a restart would move
+     * it, at the accessory's next configuration pass, and a camera that returns to the legacy form moves it once more when its kept Camera Capabilities
+     * service leaves, once a paired controller has read the accessory's database.
+     *
+     * It throws, changing nothing, for a `controller` that is not the camera's controller configured on this accessory, a `replacement` that is the same
+     * object or no camera's controller, and a call made while HAP-NodeJS is calling a controller of this accessory: inside a configure, a removal or a
+     * replacement, a publish, an unpublish, a link or an unlink, a restore or a reset. Call it on a later turn there. It also throws, changing nothing, where
+     * the replacement would add a service of a type the running camera holds none of while the accessory holds one, a motion sensor of the plugin's own
+     * beside a replacement that builds its own among them: remove that service first or, where the replacement's options take one, hand it to the
+     * replacement. A service the accessory refuses past that check, above all at its limit of 100 services, throws once the running camera has left, which
+     * leaves the accessory with no camera.
+     *
+     * @param controller - The camera's controller configured on this accessory.
+     * @param replacement - The camera's controller to take its place, constructed with the camera's options as they now read.
+     */
+    replaceController(controller: CameraController, replacement: CameraController): void;
+    private detachController;
+    /**
+     * Runs a call into this accessory's controllers, counted while it runs: every configure, removal and replacement, every hand of the accessory's context,
+     * an unpairing's resets, and its controller storage's restores with the reset of one that fails go through here. {@link replaceController} refuses while
+     * the count stands above none, since a replacement made inside one leaves a camera running unregistered, a controller unrestored or the recording
+     * provisioning cleared.
+     * @param call - The call into the controllers.
+     * @private
+     */
+    callControllers(call: () => void): void;
+    private calledInside;
+    private handAccessoryContext;
+    private accessoryContext;
     private handleAccessoryUnpairedForControllers;
     private handleUpdatedControllerServiceMap;
     setupURI(): string;
@@ -492,7 +578,10 @@ export declare class Accessory extends EventEmitter {
      */
     purgeUnusedIDs(): void;
     /**
-     * Returns a JSON representation of this accessory suitable for delivering to HAP clients.
+     * Returns a JSON representation of this accessory suitable for delivering to HAP clients, each characteristic the connection may not read, as the
+     * published accessory decides for its bridged accessories too, answered with its default value. The published accessory reads the bridged accessories it
+     * serves as the build starts, and notes there, in the map its caller hands it, each camera the representation carries that keeps a Camera Capabilities
+     * service.
      */
     private toHAP;
     /**
@@ -517,10 +606,34 @@ export declare class Accessory extends EventEmitter {
      * Removes this Accessory from the local network
      * Accessory object will no longer be valid after invoking this method
      * Trying to invoke publish() on the object will result in undefined behavior
+     *
+     * A bridged accessory first leaves its bridge, as {@link removeBridgedAccessory} takes it off. Its controllers, and those of each accessory bridged to
+     * it, hear that it is not published, and a camera ends its own streams within the call.
+     *
+     * The promise settles once the unpublish has and each removal or clear the destroy made has reached the place the library keeps its records, or has
+     * failed, which the store warns of, and rejects with the unpublish's failure only then.
      */
     destroy(): Promise<void>;
+    /**
+     * Removes this accessory from the network, closing its HAP server and ending its advertisement. Its controllers, and those of each accessory bridged to
+     * it, hear that it is not published before the call's first wait, which means a camera ends its own streams within the call's synchronous part. A controller's
+     * failure there is logged and stops nothing of the unpublish.
+     *
+     * The promise settles once each record stored under the accessory's username is saved, in the library's files or in the store an application gave it,
+     * or its save has failed, which the store warns of, a record whose last save failed being tried once more first. A failed save never rejects it: the
+     * record is saved again at its next save, and the library's files also write it at the process's exit. An application that gave the library a store of
+     * its own through {@link HAPStorage.setStore} awaits it before the process exits, as nothing reaches that store at the exit. An advertisement that fails
+     * to end rejects it once the records have settled.
+     */
     unpublish(): Promise<void>;
+    private static usernameRecords;
+    private static recordsSettled;
+    private requestConfigurationPass;
     private enqueueConfigurationUpdate;
+    private handOverKeptCapabilities;
+    private static keptCapabilityKeys;
+    private awaitCapabilityWithdrawal;
+    private withdrawKeptCapabilities;
     /**
      * Ends the subscriptions of connected clients to characteristics which were removed, with their service or on their own.
      * A client keeps such a registration until it disconnects, and the removed characteristic is never told that nobody listens anymore.
@@ -534,6 +647,8 @@ export declare class Accessory extends EventEmitter {
     private handleInitialPairSetupFinished;
     private handleAddPairing;
     private handleRemovePairing;
+    private answerPairingChange;
+    private advertisePairingChange;
     private handleListPairings;
     private handleAccessories;
     private handleGetCharacteristics;
@@ -549,6 +664,7 @@ export declare class Accessory extends EventEmitter {
      * @param respond - Called exactly once, with the results in the order they settled, or with the error answering the whole request.
      */
     private handleCharacteristicRequests;
+    private mayRead;
     private handleCharacteristicRead;
     private handleSetCharacteristics;
     private handleCharacteristicWrite;

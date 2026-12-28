@@ -1,3 +1,4 @@
+import type { WithUUID } from '../../types.js';
 import type { CameraControllerOptions, CameraControllerServiceMap } from './CameraController.js';
 import type { ControllerServiceMap } from './Controller.js';
 import { EventTriggerOption } from '../camera/index.js';
@@ -70,6 +71,8 @@ export interface DoorbellOptions {
  * As the possibility exists, both the CameraController and DoorbellController are written to support migration
  * from one to another. Meaning a serialized CameraController can be initialized as a DoorbellController
  * (on startup in {@link Controller.initWithServices}) and vice versa.
+ * A doorbell whose options change while it runs is constructed again with the new options and handed to {@link Accessory.replaceController}, which
+ * takes a camera to a doorbell and a doorbell to a camera too.
  *
  * @group Doorbell
  */
@@ -77,9 +80,10 @@ export declare class DoorbellController extends CameraController {
     private doorbellService?;
     private doorbellServiceExternallySupplied;
     /**
-     * Temporary storage. Erased after init.
+     * The doorbell's options, kept for the controller's life, which serve every configure: each builds the Doorbell service under its given name or takes
+     * the external service again, a configure after the controller's removal among them.
      */
-    private doorbellOptions?;
+    private readonly doorbellOptions;
     /**
      * Initializes a new `DoorbellController`.
      * @param options - The {@link CameraControllerOptions} and optional {@link DoorbellOptions}.
@@ -111,7 +115,18 @@ export declare class DoorbellController extends CameraController {
     setOperatingState(state: DoorbellOperatingState, abnormalReasons?: DoorbellOperatingStateAbnormalReason[]): void;
     constructServices(): CameraControllerServiceMap;
     initWithServices(serviceMap: CameraControllerServiceMap): void | CameraControllerServiceMap;
+    /**
+     * The camera's plugin-supplied services and the doorbell service the plugin supplies as its own.
+     * @private
+     */
+    pluginSuppliedServices(): Service[];
+    /**
+     * The camera's types and the Doorbell, which the doorbell builds where the plugin supplies none of its own.
+     * @private
+     */
+    serviceTypesWithoutSubtype(): WithUUID<typeof Service>[];
     protected migrateFromDoorbell(_serviceMap: ControllerServiceMap): boolean;
+    protected motionSensorRequired(): boolean;
     protected retrieveEventTriggerOptions(): Set<EventTriggerOption>;
     handleControllerRemoved(): void;
     configureServices(): void;

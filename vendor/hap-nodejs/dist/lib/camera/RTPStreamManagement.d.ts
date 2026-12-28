@@ -1,7 +1,9 @@
-import type { CameraStreamingDelegate, ResourceRequestReason } from '../controller/CameraController.js';
-import type { StateChangeDelegate } from '../controller/Controller.js';
+import type { CameraStreamingDelegate } from '../controller/CameraController.js';
+import type { ControllerServiceMap, StateChangeDelegate } from '../controller/Controller.js';
 import type { CameraRTPStreamManagement } from '../definitions/index.js';
+import type { ResourceRequestReason } from './StreamingOptions.js';
 import { Buffer } from 'node:buffer';
+import { SRTPCryptoSuites } from './capabilities/setupEndpoints.js';
 import RTPProxy from './RTPProxy.js';
 declare enum StreamingStatus {
     AVAILABLE = 0,
@@ -51,14 +53,7 @@ export declare enum AudioSamplerate {
     KHZ_16 = 1,
     KHZ_24 = 2
 }
-/**
- * @group Camera
- */
-export declare enum SRTPCryptoSuites {
-    AES_CM_128_HMAC_SHA1_80 = 0,
-    AES_CM_256_HMAC_SHA1_80 = 1,
-    NONE = 2
-}
+export { SRTPCryptoSuites } from './capabilities/setupEndpoints.js';
 /**
  * @group Camera
  */
@@ -94,6 +89,12 @@ export interface CameraStreamingOptionsSupportedCryptoSuites {
  */
 export interface VideoStreamingOptions {
     codec: H264CodecParameters;
+    /**
+     * Each size the camera streams, as its width, height and frame rate. Apple's devices read only the first 255 bytes of the list as HAP-NodeJS encodes it,
+     * which hold 14 to 16 sizes as the profiles, the levels and a CVO ID take more or less of them. HAP-NodeJS sends a list that fits as it is given, and a
+     * longer one in this order: each size R15 requires that the list offers, once at its highest frame rate, then 320x240 at 15 fps, which an Apple Watch
+     * selects, then every other size in the list's order. The camera warns of every size no device reads.
+     */
     resolutions: Resolution[];
     cvoId?: number;
 }
@@ -317,21 +318,21 @@ export declare class RTPStreamManagement {
     readonly supportedRTPConfiguration: string;
     readonly supportedVideoStreamConfiguration: string;
     readonly supportedAudioStreamConfiguration: string;
+    /**
+     * Each size of the stream's video list no Apple device reads, in the order the list is sent.
+     * @private
+     */
+    readonly unreadVideoResolutions: readonly Resolution[];
     private activeConnection?;
     private readonly activeConnectionClosedListener;
     sessionIdentifier?: StreamSessionIdentifier;
+    private prepareCut?;
     /**
      * @private
      */
     streamStatus: StreamingStatus;
     private ipVersion?;
     selectedConfiguration: string;
-    setupEndpointsResponse: string;
-    /**
-     * The BUSY answers for the connections which asked for a stream while another session held it.
-     * They are kept apart from {@link setupEndpointsResponse}, which belongs to the session which holds the stream.
-     */
-    private busySetupEndpointsResponses;
     /**
      * @private
      */
@@ -341,15 +342,43 @@ export declare class RTPStreamManagement {
      */
     videoProxy?: RTPProxy;
     /**
-     * A RTPStreamManagement is considered disabled if `HomeKitCameraActive` is set to false.
-     * We use a closure based approach to retrieve the value of this characteristic.
-     * The characteristic is managed by the RecordingManagement.
+     * Answers whether streaming is disabled, when the owner of the operating mode supplies it. Without it, the management reads its own `Active`.
      */
-    private readonly disabledThroughOperatingMode?;
-    constructor(id: number, options: CameraStreamingOptions, delegate: CameraStreamingDelegate, service?: CameraRTPStreamManagement, disabledThroughOperatingMode?: () => boolean);
+    private readonly streamingDisabled?;
+    /**
+     * Every listener the management adds to its service, which it may have adopted, released at its destroy: a management built later over the same service
+     * is the only one that answers it.
+     */
+    private readonly listeners;
+    constructor(id: number, options: CameraStreamingOptions, delegate: CameraStreamingDelegate, service?: CameraRTPStreamManagement, streamingDisabled?: () => boolean);
+    /**
+     * The key a stream's service carries in the camera's service map.
+     * @param index - The stream's index.
+     * @returns `streamManagement` followed by the index.
+     * @private
+     */
+    static serviceKey(index: number): string;
+    /**
+     * Reconciles the stream services of a restored service map: a stream below the count is adopted from its saved service or created and inserted, and
+     * every saved stream whose index is at or past the count is deleted, whatever gaps the saved indexes leave. The map keeps no stream the camera does
+     * not run, none at all for a count of 0.
+     * @param serviceMap - The camera's service map, changed in place.
+     * @param count - The number of streams the camera runs.
+     * @param create - Builds a stream's management over its saved service, or over a new one when it is given none.
+     * @returns Whether the map changed.
+     * @private
+     */
+    static reconcile(serviceMap: ControllerServiceMap, count: number, create: (index: number, service?: CameraRTPStreamManagement) => RTPStreamManagement): boolean;
+    /**
+     * Ends the stream's session: a live session's delegate is told STOP for the stream it prepared, and a stream without one releases what it holds.
+     */
     forceStop(): void;
     getService(): CameraRTPStreamManagement;
     handleFactoryReset(): void;
+    /**
+     * Ends a live session, telling its delegate STOP, releases every answer Setup Endpoints holds and then, the session ended, every listener the management
+     * added to its service, which a later management may adopt.
+     */
     destroy(): void;
     private constructService;
     private setupServiceHandlers;
@@ -359,21 +388,21 @@ export declare class RTPStreamManagement {
     private _handleStartStream;
     private _handleStartStreamInner;
     private handleReconfigureStream;
+    private parseReconfigureStream;
     private _handleStopStream;
+    private forwardStreamRequest;
     private handleSetupEndpoints;
-    private parseSetupEndpointsRequest;
     private generateSetupEndpointResponse;
     private _updateStreamStatus;
-    private static _supportedRTPConfiguration;
     private static _supportedVideoStreamConfiguration;
     private checkForLegacyAudioCodecRepresentation;
     private _supportedAudioStreamConfiguration;
-    private resetSetupEndpointsResponse;
+    private releaseSetupEndpointsAnswers;
     private resetSelectedStreamConfiguration;
     /**
      * @private
      */
-    serialize(): RTPStreamManagementState | undefined;
+    serialize(): RTPStreamManagementState;
     /**
      * @private
      */
@@ -383,4 +412,3 @@ export declare class RTPStreamManagement {
      */
     setupStateChangeDelegate(delegate?: StateChangeDelegate): void;
 }
-export {};

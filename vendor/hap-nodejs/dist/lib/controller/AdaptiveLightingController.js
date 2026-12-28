@@ -7,9 +7,11 @@ import { ChangeReason, Characteristic, CharacteristicEventTypes, } from '../Char
 import { HAPStatus } from '../HAPServer.js';
 import { ColorUtils } from '../util/color-utils.js';
 import { errorMessage, errorStack } from '../util/errors.js';
+import { guardedEventNotification, guardedUpdate } from '../util/guardedUpdate.js';
 import { HapStatusError } from '../util/hapStatusError.js';
 import { epochMillisFromMillisSince2001_01_01Buffer } from '../util/time.js';
 import * as tlv from '../util/tlv.js';
+import { UnreadableWriteError } from '../util/unreadableWriteError.js';
 import * as uuid from '../util/uuid.js';
 import { DefaultControllerType, } from './Controller.js';
 const debug = createDebug('HAP-NodeJS:Controller:TransitionControl');
@@ -130,6 +132,76 @@ export var AdaptiveLightingControllerEvents;
      */
     AdaptiveLightingControllerEvents["DISABLED"] = "disable";
 })(AdaptiveLightingControllerEvents || (AdaptiveLightingControllerEvents = {}));
+/* Reads a transition update whole, changing nothing, and throws for a value it cannot read: a missing entry, an empty one and one too short for its
+ * reader. Whether the characteristic it names is the lightbulb's, and whether its curve has the points a transition needs, are the apply's to refuse.
+ */
+function parseTransitionUpdate(buffer) {
+    const updateTransition = tlv.decode(buffer);
+    const transitionConfiguration = tlv.decode(updateTransition[UpdateValueTransitionConfigurationsTypes.VALUE_TRANSITION_CONFIGURATION]);
+    const iid = tlv.readVariableUIntLE(transitionConfiguration[ValueTransitionConfigurationTypes.CHARACTERISTIC_IID]);
+    const param3 = transitionConfiguration[ValueTransitionConfigurationTypes.UNKNOWN_3]?.readUInt8(0); // when present it is always 1
+    if (!param3) {
+        return { iid };
+    }
+    const parametersTLV = tlv.decode(transitionConfiguration[ValueTransitionConfigurationTypes.TRANSITION_PARAMETERS]);
+    const curveConfiguration = tlv.decodeWithLists(transitionConfiguration[ValueTransitionConfigurationTypes.TRANSITION_CURVE_CONFIGURATION]);
+    // both are integers of variable size (and we answer a read with one): read them by the length which was sent
+    const updateIntervalBuffer = transitionConfiguration[ValueTransitionConfigurationTypes.UPDATE_INTERVAL];
+    const updateInterval = updateIntervalBuffer
+        ? tlv.readVariableUIntLE(updateIntervalBuffer)
+        : undefined;
+    const notifyIntervalThreshold = tlv.readVariableUIntLE(transitionConfiguration[ValueTransitionConfigurationTypes.NOTIFY_INTERVAL_THRESHOLD]);
+    const transitionId = parametersTLV[ValueTransitionParametersTypes.TRANSITION_ID];
+    const startTime = parametersTLV[ValueTransitionParametersTypes.START_TIME];
+    const id3 = parametersTLV[ValueTransitionParametersTypes.UNKNOWN_3]; // this may be undefined
+    const startTimeMillis = epochMillisFromMillisSince2001_01_01Buffer(startTime);
+    const timeMillisOffset = Date.now() - startTimeMillis;
+    const transitionCurve = [];
+    let previous;
+    // decodeWithLists() only returns a list when the type occurred more than once: a curve of one entry is a plain Buffer
+    const transitions = [curveConfiguration[TransitionCurveConfigurationTypes.TRANSITION_ENTRY]].flat();
+    for (const entry of transitions) {
+        const tlvEntry = tlv.decode(entry);
+        const adjustmentFactor = tlvEntry[TransitionEntryTypes.ADJUSTMENT_FACTOR].readFloatLE(0);
+        const value = tlvEntry[TransitionEntryTypes.VALUE].readFloatLE(0);
+        const transitionOffset = tlv.readVariableUIntLE(tlvEntry[TransitionEntryTypes.TRANSITION_OFFSET]);
+        const duration = tlvEntry[TransitionEntryTypes.DURATION]
+            ? tlv.readVariableUIntLE(tlvEntry[TransitionEntryTypes.DURATION])
+            : undefined;
+        if (previous) {
+            previous.duration = duration;
+        }
+        previous = {
+            temperature: value,
+            brightnessAdjustmentFactor: adjustmentFactor,
+            transitionTime: transitionOffset,
+        };
+        transitionCurve.push(previous);
+    }
+    const adjustmentIID = tlv.readVariableUIntLE(curveConfiguration[TransitionCurveConfigurationTypes.ADJUSTMENT_CHARACTERISTIC_IID]);
+    const adjustmentMultiplierRange = tlv.decode(curveConfiguration[TransitionCurveConfigurationTypes.ADJUSTMENT_MULTIPLIER_RANGE]);
+    const minAdjustmentMultiplier = adjustmentMultiplierRange[TransitionAdjustmentMultiplierRange.MINIMUM_ADJUSTMENT_MULTIPLIER].readUInt32LE(0);
+    const maxAdjustmentMultiplier = adjustmentMultiplierRange[TransitionAdjustmentMultiplierRange.MAXIMUM_ADJUSTMENT_MULTIPLIER].readUInt32LE(0);
+    return {
+        iid,
+        transition: {
+            iid,
+            transitionStartMillis: startTimeMillis,
+            timeMillisOffset,
+            transitionId: uuid.unparse(transitionId),
+            transitionStartBuffer: startTime.toString('hex'),
+            id3: id3?.toString('hex'),
+            brightnessCharacteristicIID: adjustmentIID,
+            brightnessAdjustmentRange: {
+                minBrightnessValue: minAdjustmentMultiplier,
+                maxBrightnessValue: maxAdjustmentMultiplier,
+            },
+            transitionCurve,
+            updateInterval: updateInterval ?? 60000,
+            notifyIntervalThreshold,
+        },
+    };
+}
 /**
  * This class allows adding Adaptive Lighting support to Lightbulb services.
  * The Lightbulb service MUST have the {@link Characteristic.ColorTemperature} characteristic AND
@@ -203,14 +275,14 @@ export var AdaptiveLightingControllerEvents;
  *  then get executed ON the lightbulb itself reducing unnecessary network traffic.
  *  Here is a quick overview of what you have to consider to successfully implement AdaptiveLighting support.
  *  The AdaptiveLightingController will also in manual mode do all the setup procedure.
- *  It will also save the transition schedule to disk to keep AdaptiveLighting enabled across reboots.
+ *  It will also save the transition schedule to keep AdaptiveLighting enabled across reboots.
  *  The "only" thing you have to do yourself is handling the actual transitions, check that event notifications
  *  are only sent in the defined interval threshold, adjust the color temperature when brightness is changed
  *  and signal that Adaptive Lighting should be disabled if ColorTemperature, Hue or Saturation is changed manually.
  *
  *  First step is to set up an event handler for the {@link AdaptiveLightingControllerEvents.UPDATE}, which is called
  *  when AdaptiveLighting is enabled, the HomeHub updates the schedule for the next 24 hours or AdaptiveLighting
- *  is restored from disk on startup.
+ *  is restored on startup.
  *  In the event handler you can get the current schedule via {@link AdaptiveLightingController.getAdaptiveLightingTransitionCurve},
  *  retrieve current intervals like {@link AdaptiveLightingController.getAdaptiveLightingUpdateInterval} or
  *  {@link AdaptiveLightingController.getAdaptiveLightingNotifyIntervalThreshold} and get the date in epoch millis
@@ -310,7 +382,9 @@ export class AdaptiveLightingController extends EventEmitter {
         this.lastNotifiedSaturationValue = 0;
         this.lastNotifiedHueValue = 0;
         this.didRunFirstInitializationStep = false;
-        this.activeTransitionCount?.sendEventNotification(0);
+        if (this.activeTransitionCount) {
+            guardedEventNotification(this.activeTransitionCount, 0);
+        }
         debug('[%s] Disabling adaptive lighting', this.lightbulb.displayName);
     }
     /**
@@ -380,7 +454,7 @@ export class AdaptiveLightingController extends EventEmitter {
     handleActiveTransitionUpdated(calledFromDeserializer = false) {
         if (this.activeTransitionCount) {
             if (!calledFromDeserializer) {
-                this.activeTransitionCount.sendEventNotification(1);
+                guardedEventNotification(this.activeTransitionCount, 1);
             }
             else {
                 this.activeTransitionCount.value = 1;
@@ -427,11 +501,19 @@ export class AdaptiveLightingController extends EventEmitter {
                 .on(CharacteristicEventTypes.CHANGE, this.characteristicManualWrittenChangeListener);
         }
     }
+    /* A plugin in MANUAL mode hears the disable, while a transition runs, with that transition still associated, as the DISABLED event's doc promises, which
+     * is why the event comes first. The controller's own disable runs in the finally whatever a listener throws: the throw goes on to the caller, a
+     * factory reset's guard or the transition write's own handler, and adaptive lighting is off by then.
+     */
     handleAdaptiveLightingDisabled() {
-        if (this.mode === AdaptiveLightingControllerMode.MANUAL && this.activeTransition) { // only emit the event if a transition is actually enabled
-            this.emit(AdaptiveLightingControllerEvents.DISABLED);
+        try {
+            if (this.mode === AdaptiveLightingControllerMode.MANUAL && this.activeTransition) {
+                this.emit(AdaptiveLightingControllerEvents.DISABLED);
+            }
         }
-        this.disableAdaptiveLighting();
+        finally {
+            this.disableAdaptiveLighting();
+        }
     }
     handleAdjustmentFactorChanged(change) {
         if (change.newValue === change.oldValue) {
@@ -637,15 +719,17 @@ export class AdaptiveLightingController extends EventEmitter {
                 controller: this,
             };
             if (this.lastNotifiedTemperatureValue !== temperature) {
-                this.colorTemperatureCharacteristic?.sendEventNotification(temperature, eventContext);
+                if (this.colorTemperatureCharacteristic) {
+                    guardedEventNotification(this.colorTemperatureCharacteristic, temperature, eventContext);
+                }
                 this.lastNotifiedTemperatureValue = temperature;
             }
             if (this.saturationCharacteristic && this.lastNotifiedSaturationValue !== color.saturation) {
-                this.saturationCharacteristic.sendEventNotification(color.saturation, eventContext);
+                guardedEventNotification(this.saturationCharacteristic, color.saturation, eventContext);
                 this.lastNotifiedSaturationValue = color.saturation;
             }
             if (this.hueCharacteristic && this.lastNotifiedHueValue !== color.hue) {
-                this.hueCharacteristic.sendEventNotification(color.hue, eventContext);
+                guardedEventNotification(this.hueCharacteristic, color.hue, eventContext);
                 this.lastNotifiedHueValue = color.hue;
             }
         }
@@ -672,10 +756,10 @@ export class AdaptiveLightingController extends EventEmitter {
      */
     configureServices() {
         this.supportedTransitionConfiguration = this.lightbulb.getCharacteristic(Characteristic.SupportedCharacteristicValueTransitionConfiguration);
-        this.transitionControl = this.lightbulb.getCharacteristic(Characteristic.CharacteristicValueTransitionControl)
-            .updateValue('');
-        this.activeTransitionCount = this.lightbulb.getCharacteristic(Characteristic.CharacteristicValueActiveTransitionCount)
-            .updateValue(0);
+        this.transitionControl = this.lightbulb.getCharacteristic(Characteristic.CharacteristicValueTransitionControl);
+        guardedUpdate(this.transitionControl, '');
+        this.activeTransitionCount = this.lightbulb.getCharacteristic(Characteristic.CharacteristicValueActiveTransitionCount);
+        guardedUpdate(this.activeTransitionCount, 0);
         this.supportedTransitionConfiguration
             .onGet(this.handleSupportedTransitionConfigurationRead.bind(this));
         this.transitionControl
@@ -777,31 +861,44 @@ export class AdaptiveLightingController extends EventEmitter {
         const status = tlv.encode(ValueTransitionConfigurationStatusTypes.CHARACTERISTIC_IID, tlv.writeVariableUIntLE(active.iid), ValueTransitionConfigurationStatusTypes.TRANSITION_PARAMETERS, parameters, ValueTransitionConfigurationStatusTypes.TIME_SINCE_START, timeSinceStartBuffer);
         return tlv.encode(ValueTransitionConfigurationResponseTypes.VALUE_CONFIGURATION_STATUS, status);
     }
+    /* The value is read whole before anything acts on it: a missing entry, an empty one and one too short for its reader are a write the library could not
+     * read, answered as an invalid value with adaptive lighting left as it stands. What the value states is then applied, and a request the library read
+     * and refuses for what it says, or a throw of the library's own in that apply step, is answered as it always is.
+     */
     handleTransitionControlWrite(value) {
         if (typeof value !== 'string') {
             throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
         }
-        const tlvData = tlv.decode(Buffer.from(value, 'base64'));
+        let readIID;
+        let update;
+        try {
+            const tlvData = tlv.decode(Buffer.from(value, 'base64'));
+            const readTransition = tlvData[TransitionControlTypes.READ_CURRENT_VALUE_TRANSITION_CONFIGURATION];
+            const updateTransition = tlvData[TransitionControlTypes.UPDATE_VALUE_TRANSITION_CONFIGURATION];
+            readIID = readTransition === undefined
+                ? undefined
+                : tlv.readVariableUIntLE(tlv.decode(readTransition)[ReadValueTransitionConfiguration.CHARACTERISTIC_IID]);
+            update = updateTransition === undefined
+                ? undefined
+                : parseTransitionUpdate(updateTransition);
+        }
+        catch (error) {
+            debug('[%s] Received a CharacteristicValueTransitionControl write that cannot be read: %s', this.lightbulb.displayName, errorMessage(error));
+            throw new UnreadableWriteError();
+        }
         const responseBuffers = [];
-        const readTransition = tlvData[TransitionControlTypes.READ_CURRENT_VALUE_TRANSITION_CONFIGURATION];
-        if (readTransition) {
-            const readTransitionResponse = this.handleTransitionControlReadTransition(readTransition);
+        if (readIID !== undefined) {
+            const readTransitionResponse = this.handleTransitionControlReadTransition(readIID);
             if (readTransitionResponse) {
                 responseBuffers.push(readTransitionResponse);
             }
         }
-        const updateTransition = tlvData[TransitionControlTypes.UPDATE_VALUE_TRANSITION_CONFIGURATION];
-        if (updateTransition) {
-            const updateTransitionResponse = this.handleTransitionControlUpdateTransition(updateTransition);
-            if (updateTransitionResponse) {
-                responseBuffers.push(updateTransitionResponse);
-            }
+        if (update !== undefined) {
+            responseBuffers.push(this.handleTransitionControlUpdateTransition(update));
         }
         return Buffer.concat(responseBuffers).toString('base64');
     }
-    handleTransitionControlReadTransition(buffer) {
-        const readTransition = tlv.decode(buffer);
-        const iid = tlv.readVariableUIntLE(readTransition[ReadValueTransitionConfiguration.CHARACTERISTIC_IID]);
+    handleTransitionControlReadTransition(iid) {
         if (this.activeTransition) {
             if (this.activeTransition.iid !== iid) {
                 console.warn(`[${this.lightbulb.displayName}] iid of current adaptive lighting transition (${this.activeTransition.iid}) doesn't match the requested one ${iid}`);
@@ -823,78 +920,20 @@ export class AdaptiveLightingController extends EventEmitter {
             return undefined; // returns empty string
         }
     }
-    handleTransitionControlUpdateTransition(buffer) {
-        const updateTransition = tlv.decode(buffer);
-        const transitionConfiguration = tlv.decode(updateTransition[UpdateValueTransitionConfigurationsTypes.VALUE_TRANSITION_CONFIGURATION]);
-        const iid = tlv.readVariableUIntLE(transitionConfiguration[ValueTransitionConfigurationTypes.CHARACTERISTIC_IID]);
+    handleTransitionControlUpdateTransition({ iid, transition }) {
         if (!this.lightbulb.getCharacteristicByIID(iid)) {
             throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
         }
-        const param3 = transitionConfiguration[ValueTransitionConfigurationTypes.UNKNOWN_3]?.readUInt8(0); // when present it is always 1
-        if (!param3) { // if HomeKit just sends the iid, we consider that as "disable adaptive lighting" (assumption)
+        if (transition === undefined) { // if HomeKit just sends the iid, we consider that as "disable adaptive lighting" (assumption)
             this.handleAdaptiveLightingDisabled();
             return tlv.encode(TransitionControlTypes.UPDATE_VALUE_TRANSITION_CONFIGURATION, Buffer.alloc(0));
         }
-        const parametersTLV = tlv.decode(transitionConfiguration[ValueTransitionConfigurationTypes.TRANSITION_PARAMETERS]);
-        const curveConfiguration = tlv.decodeWithLists(transitionConfiguration[ValueTransitionConfigurationTypes.TRANSITION_CURVE_CONFIGURATION]);
-        // both are integers of variable size (and we answer a read with one): read them by the length which was sent
-        const updateIntervalBuffer = transitionConfiguration[ValueTransitionConfigurationTypes.UPDATE_INTERVAL];
-        const updateInterval = updateIntervalBuffer
-            ? tlv.readVariableUIntLE(updateIntervalBuffer)
-            : undefined;
-        const notifyIntervalThreshold = tlv.readVariableUIntLE(transitionConfiguration[ValueTransitionConfigurationTypes.NOTIFY_INTERVAL_THRESHOLD]);
-        const transitionId = parametersTLV[ValueTransitionParametersTypes.TRANSITION_ID];
-        const startTime = parametersTLV[ValueTransitionParametersTypes.START_TIME];
-        const id3 = parametersTLV[ValueTransitionParametersTypes.UNKNOWN_3]; // this may be undefined
-        const startTimeMillis = epochMillisFromMillisSince2001_01_01Buffer(startTime);
-        const timeMillisOffset = Date.now() - startTimeMillis;
-        const transitionCurve = [];
-        let previous;
-        // decodeWithLists() only returns a list when the type occurred more than once: a curve of one entry is a plain Buffer
-        const transitions = [curveConfiguration[TransitionCurveConfigurationTypes.TRANSITION_ENTRY]].flat();
-        if (transitions.length < 2) {
+        if (transition.transitionCurve.length < 2) {
             // a curve needs two points to go from one to the next. With one, AUTOMATIC mode would answer the write with success
             // and turn Adaptive Lighting off at once: refuse it and keep the transition which is running
             throw new HapStatusError(HAPStatus.INVALID_VALUE_IN_REQUEST);
         }
-        for (const entry of transitions) {
-            const tlvEntry = tlv.decode(entry);
-            const adjustmentFactor = tlvEntry[TransitionEntryTypes.ADJUSTMENT_FACTOR].readFloatLE(0);
-            const value = tlvEntry[TransitionEntryTypes.VALUE].readFloatLE(0);
-            const transitionOffset = tlv.readVariableUIntLE(tlvEntry[TransitionEntryTypes.TRANSITION_OFFSET]);
-            const duration = tlvEntry[TransitionEntryTypes.DURATION]
-                ? tlv.readVariableUIntLE(tlvEntry[TransitionEntryTypes.DURATION])
-                : undefined;
-            if (previous) {
-                previous.duration = duration;
-            }
-            previous = {
-                temperature: value,
-                brightnessAdjustmentFactor: adjustmentFactor,
-                transitionTime: transitionOffset,
-            };
-            transitionCurve.push(previous);
-        }
-        const adjustmentIID = tlv.readVariableUIntLE(curveConfiguration[TransitionCurveConfigurationTypes.ADJUSTMENT_CHARACTERISTIC_IID]);
-        const adjustmentMultiplierRange = tlv.decode(curveConfiguration[TransitionCurveConfigurationTypes.ADJUSTMENT_MULTIPLIER_RANGE]);
-        const minAdjustmentMultiplier = adjustmentMultiplierRange[TransitionAdjustmentMultiplierRange.MINIMUM_ADJUSTMENT_MULTIPLIER].readUInt32LE(0);
-        const maxAdjustmentMultiplier = adjustmentMultiplierRange[TransitionAdjustmentMultiplierRange.MAXIMUM_ADJUSTMENT_MULTIPLIER].readUInt32LE(0);
-        this.activeTransition = {
-            iid,
-            transitionStartMillis: startTimeMillis,
-            timeMillisOffset,
-            transitionId: uuid.unparse(transitionId),
-            transitionStartBuffer: startTime.toString('hex'),
-            id3: id3?.toString('hex'),
-            brightnessCharacteristicIID: adjustmentIID,
-            brightnessAdjustmentRange: {
-                minBrightnessValue: minAdjustmentMultiplier,
-                maxBrightnessValue: maxAdjustmentMultiplier,
-            },
-            transitionCurve,
-            updateInterval: updateInterval ?? 60000,
-            notifyIntervalThreshold,
-        };
+        this.activeTransition = transition;
         // the saved position belongs to the previous curve
         this.lastTransitionPointInfo = undefined;
         if (this.updateTimeout) {

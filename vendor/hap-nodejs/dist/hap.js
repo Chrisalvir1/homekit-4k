@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import createDebug from 'debug';
-import 'source-map-support/register.js'; // registering node-source-map-support for typescript stack traces
+import { libraryVersion } from './lib/util/libraryVersion.js';
 import './lib/definitions/index.js';
 /**
  * @group Utils
@@ -28,14 +27,13 @@ export * from './lib/util/eventedhttp.js';
 export * from './lib/util/hapStatusError.js';
 export * from './lib/util/once.js';
 export * from './lib/util/time.js';
-export * from './lib/util/tlv.js';
+export { decode, decodeList, decodeWithLists, encode, readUInt16, readUInt32, readUInt64LE, readVariableUIntLE, writeFloat32LE, writeUInt16, writeUInt32, writeVariableUIntLE, } from './lib/util/tlv.js';
 /**
  * @group Utils
  */
 export * as uuid from './lib/util/uuid.js';
 export * from './types.js';
 const debug = createDebug('HAP-NodeJS:Init');
-let libraryVersion;
 /**
  * This method can be used to retrieve the current running library version of the HAP-NodeJS framework.
  * @returns The SemVer version string.
@@ -43,9 +41,7 @@ let libraryVersion;
  * @group Utils
  */
 export function HAPLibraryVersion() {
-    // the version cannot change while the process runs, so the file is read only once
-    libraryVersion ??= JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8')).version;
-    return libraryVersion;
+    return libraryVersion();
 }
 function printInit() {
     debug('Initializing HAP-NodeJS v%s ...', HAPLibraryVersion());

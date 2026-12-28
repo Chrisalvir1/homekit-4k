@@ -439,8 +439,8 @@ test('SecureVideoController.deserialize synchronizes CMAF recording state once p
   const initialIids = snapshotIids();
 
   for (const [active, audio] of [[true, true], [true, false], [false, true], [false, false]] as const) {
-    recService.getCharacteristic(hap.Characteristic.Active).setValue(active);
-    recService.getCharacteristic(hap.Characteristic.RecordingAudioActive).setValue(audio);
+    recService.getCharacteristic(hap.Characteristic.Active).updateValue(active);
+    recService.getCharacteristic(hap.Characteristic.RecordingAudioActive).updateValue(audio);
     const saved = source.ctrl.serialize()!;
 
     calls.length = 0; pubPoints.length = 0; certs.length = 0; stateSaves = 0;

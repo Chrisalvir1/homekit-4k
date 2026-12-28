@@ -1,5 +1,15 @@
 import { Formats } from '../Characteristic.js';
 import { HAPStatus, IsKnownHAPStatusError } from '../HAPServer.js';
+/**
+ * The time a characteristic's handler may take before it is reported as slow, in milliseconds.
+ * @private
+ */
+export const CHARACTERISTIC_TIMEOUT_WARNING = 3000;
+/**
+ * The time after {@link CHARACTERISTIC_TIMEOUT_WARNING} at which a request whose handler is still running is answered as timed out, in milliseconds.
+ * @private
+ */
+export const CHARACTERISTIC_TIMEOUT_AFTER_WARNING = 6000;
 export function formatOutgoingCharacteristicValue(value, props) {
     if (typeof value === 'boolean') {
         return value ? 1 : 0;

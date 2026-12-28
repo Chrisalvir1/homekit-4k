@@ -548,7 +548,19 @@ export class SecureVideoController extends EventEmitter {
             motionEnabled: !!this.motionService?.getCharacteristic(Characteristic.MotionEnabled).value,
             motionZonesActive: Number(this.motionZonesService?.getCharacteristic(Characteristic.Active).value ?? 0),
             zones: this.zones ? encodeCameraZones(this.zones).toString("base64") : undefined,
-            recordingManagement: this.recordingManagement?.serialize(),
+            recordingManagement: (() => {
+                const rec = this.recordingManagement?.serialize();
+                if (!rec)
+                    return undefined;
+                return {
+                    ...rec,
+                    recordingActive: !!this.recordingManagementService?.getCharacteristic(Characteristic.Active).value,
+                    recordingAudioActive: !!this.recordingManagementService?.getCharacteristic(Characteristic.RecordingAudioActive).value,
+                    eventSnapshotsActive: !!this.operatingModeService?.getCharacteristic(Characteristic.EventSnapshotsActive).value,
+                    homeKitCameraActive: !!this.operatingModeService?.getCharacteristic(Characteristic.HomeKitCameraActive).value,
+                    periodicSnapshotsActive: !!this.operatingModeService?.getCharacteristic(Characteristic.PeriodicSnapshotsActive).value,
+                };
+            })(),
             publishingPoint: this.publishingPoint ? encodeCameraRecordingPublishingPoint(this.publishingPoint).toString("base64") : undefined,
             privateKey: this.privateKey?.export({ type: "pkcs8", format: "pem" }).toString(),
             clientCertificate: this.clientCertificate?.toString("base64"),
@@ -593,6 +605,25 @@ export class SecureVideoController extends EventEmitter {
                 }
                 catch (error) {
                     debug("ignoring malformed recordingManagement state during deserialize: %s", error instanceof Error ? error.message : error);
+                }
+                const rm = serialized.recordingManagement;
+                if (rm.recordingActive !== undefined) {
+                    this.recordingManagementService?.updateCharacteristic(Characteristic.Active, rm.recordingActive);
+                }
+                if (rm.recordingAudioActive !== undefined) {
+                    this.recordingManagementService?.updateCharacteristic(Characteristic.RecordingAudioActive, rm.recordingAudioActive);
+                }
+                if (rm.eventSnapshotsActive !== undefined) {
+                    this.operatingModeService?.updateCharacteristic(Characteristic.EventSnapshotsActive, rm.eventSnapshotsActive);
+                }
+                if (rm.homeKitCameraActive !== undefined && serialized.homeKitCameraActive === undefined) {
+                    this.operatingModeService?.updateCharacteristic(Characteristic.HomeKitCameraActive, rm.homeKitCameraActive);
+                }
+                if (rm.periodicSnapshotsActive !== undefined) {
+                    this.operatingModeService?.updateCharacteristic(Characteristic.PeriodicSnapshotsActive, rm.periodicSnapshotsActive);
+                }
+                if (serialized.homeKitCameraActive !== undefined) {
+                    operatingMode?.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);
                 }
             }
             this.zones = serialized.zones ? decodeCameraZones(Buffer.from(serialized.zones, "base64")) : undefined;
@@ -645,7 +676,7 @@ export class SecureVideoController extends EventEmitter {
             }
             : undefined;
         this.stateChangeDelegate = guarded;
-        this.recordingManagement?.setupStateChangeDelegate(delegate);
+        this.recordingManagement?.setupStateChangeDelegate(guarded);
     }
     buildServiceMap(existing) {
         const serviceMap = { ...existing };

@@ -1,8 +1,8 @@
-import type { SrpServer } from 'fast-srp-hap';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import type { PairingStates } from '../../internal-types.js';
 import type { CharacteristicValue, Nullable, SessionIdentifier } from '../../types.js';
+import type { SRPServer } from './srp.js';
 import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
 /**
@@ -228,7 +228,10 @@ export declare class HAPConnection extends EventEmitter {
     private httpResponseEnd?;
     username?: HAPUsername;
     encryption?: HAPEncryption;
-    srpServer?: SrpServer;
+    /**
+     * @private
+     */
+    srpServer?: SRPServer;
     _pairSetupState?: PairingStates;
     _pairVerifyState?: PairingStates;
     private registeredEvents;
@@ -254,6 +257,12 @@ export declare class HAPConnection extends EventEmitter {
      */
     connectionAuthenticated(username: HAPUsername): void;
     isAuthenticated(): boolean;
+    /**
+     * Whether the connection is alive: connecting, set up or authenticated, and not yet to be torn down, closing or closed. It decides no access, which
+     * the server's own checks decide: a connection a server in insecure mode lets through is alive and never authenticated.
+     * @returns Whether the connection is alive.
+     */
+    isAlive(): boolean;
     close(): void;
     closeConnectionAsOfUnpair(initiator: HAPConnection): void;
     sendEvent(aid: number, iid: number, value: Nullable<CharacteristicValue>, immediateDelivery?: boolean): void;

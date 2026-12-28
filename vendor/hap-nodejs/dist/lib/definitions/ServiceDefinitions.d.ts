@@ -78,9 +78,72 @@ export declare class Battery extends Service {
     constructor(displayName?: string, subtype?: string);
 }
 /**
+ * Service "Camera AVC Stream Management"
+ */
+export declare class CameraAVCStreamManagement extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Buffer Management"
+ */
+export declare class CameraBufferManagement extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Capabilities"
+ */
+export declare class CameraCapabilities extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Client Certificate Management"
+ */
+export declare class CameraClientCertificateManagement extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Global Operating Mode"
+ */
+export declare class CameraGlobalOperatingMode extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Key Management"
+ */
+export declare class CameraKeyManagement extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Motion Zones"
+ */
+export declare class CameraMotionZones extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Multi-Tier RTP Stream Management"
+ */
+export declare class CameraMultiTierRTPStreamManagement extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
  * Service "Camera Operating Mode"
  */
 export declare class CameraOperatingMode extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Privacy Zones"
+ */
+export declare class CameraPrivacyZones extends Service {
     static readonly UUID: string;
     constructor(displayName?: string, subtype?: string);
 }
@@ -95,6 +158,20 @@ export declare class CameraRecordingManagement extends Service {
  * Service "Camera RTP Stream Management"
  */
 export declare class CameraRTPStreamManagement extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera Sensor Operating Mode"
+ */
+export declare class CameraSensorOperatingMode extends Service {
+    static readonly UUID: string;
+    constructor(displayName?: string, subtype?: string);
+}
+/**
+ * Service "Camera WebRTC Stream Management"
+ */
+export declare class CameraWebRTCStreamManagement extends Service {
     static readonly UUID: string;
     constructor(displayName?: string, subtype?: string);
 }

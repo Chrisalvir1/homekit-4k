@@ -374,6 +374,9 @@ export class HAPConnection extends EventEmitter {
     httpResponseEnd;
     username; // username is unique to every user in the home, basically identifies an Apple ID
     encryption; // created in handlePairVerifyM1
+    /**
+     * @private
+     */
     srpServer;
     _pairSetupState;
     _pairVerifyState;
@@ -467,6 +470,14 @@ export class HAPConnection extends EventEmitter {
     }
     isAuthenticated() {
         return this.state === HAPConnectionState.AUTHENTICATED;
+    }
+    /**
+     * Whether the connection is alive: connecting, set up or authenticated, and not yet to be torn down, closing or closed. It decides no access, which
+     * the server's own checks decide: a connection a server in insecure mode lets through is alive and never authenticated.
+     * @returns Whether the connection is alive.
+     */
+    isAlive() {
+        return this.state <= HAPConnectionState.AUTHENTICATED;
     }
     close() {
         if (this.state >= HAPConnectionState.CLOSING) {
