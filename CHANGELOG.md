@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.5-beta.14] — Nombres cortos `ConfiguredName` en HomeKit y snapshots frescos H.264/HEVC
+
+- **Nombres cortos en HomeKit (`CameraAccessoryManager.ts`):** los servicios hijos de cada Vimtag (`hk4k-vimtag-privacy-mode`, `hk4k-vimtag-siren`, `hk4k-vimtag-white-light`) ahora configuran `hap.Characteristic.ConfiguredName` y `Name` con etiquetas cortas (`Modo privacidad`, `Sirena`, `Luz blanca`), manteniendo intactos los `subtype` e IIDs. MQTT/Home Assistant conserva los nombres con la cámara.
+- **Snapshots frescos en Camera.UI (`CameraUiAdapter.ts`):** `snapshotJpeg()` ahora solicita primero `source.snapshot(true)` (timeout `4 s`) y solo recurre al caché (`source.snapshot(false)`) si falla o expira, evitando devolver JPEGs antiguos del día anterior.
+- **Timeouts y TTL en H.264 (`H264CameraStreamDelegate.ts`):** timeout de Go2RTC ampliado de `1.5 s` a `6 s` (para cámaras más lentas como `WYZE OG`), fallback Camera.UI a `4.5 s`, FFmpeg a `3.5 s` y TTL de `5 min` para `lastSnapshot`.
+- **Diagnóstico de snapshots HEVC (`CameraAccessoryManager.ts`):** registra eventos `hksv3-snapshot` (`snapshot-served`, `go2rtc-invalid`, `go2rtc-fallback`, `cameraui-failed`, `snapshot-failed`) con `source`, `bytes`, `elapsedMs` y `reason`.
+
 ## [0.8.5-beta.13] — Perfil WebRTC 20 fps para todas las Vimtag, cola AU íntegra y diagnóstico DTLS/ICE
 
 - **Oferta WebRTC a `20 fps` en todas las Vimtag (`CameraAccessoryManager.ts`):** anuncia los `20 fps` nativos reales (medidos con `ffprobe`) para todas las cámaras Vimtag (y permite probar otra cámara vía `HOMEKIT4K_WEBRTC_20FPS_CAMERA_ID`), sin transcodificación ni cambios de resolución 2K.

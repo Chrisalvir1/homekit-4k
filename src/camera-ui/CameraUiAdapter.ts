@@ -196,13 +196,16 @@ export class CameraUiAdapter {
     const camera = this.assigned.get(cameraId);
     const source = camera?.snapshotSource ?? camera?.streamSource;
     if (!source) return undefined;
-    let result = await source.snapshot(false);
+    let result: ArrayBuffer | undefined;
+    try {
+      result = await Promise.race([
+        source.snapshot(true),
+        new Promise<undefined>(resolve => setTimeout(resolve, 4_000)),
+      ]);
+    } catch { /* fall back to cached host snapshot */ }
     if (!result) {
       try {
-        result = await Promise.race([
-          source.snapshot(true),
-          new Promise<undefined>(resolve => setTimeout(resolve, 2_000)),
-        ]);
+        result = await source.snapshot(false);
       } catch { /* ignore fallback errors */ }
     }
     if (!result) return undefined;

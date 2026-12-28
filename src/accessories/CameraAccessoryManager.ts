@@ -1583,9 +1583,11 @@ export class CameraAccessoryManager {
           },
         } : {}),
         snapshot: async request => {
+          const startedAt = Date.now();
           const width = request?.width ?? high.inspection.width!.value;
           const height = request?.height ?? high.inspection.height!.value;
-          // Strategy: go2rtc FIRST (proven ~130ms from active stream keyframe),
+          const reason = request?.reason !== undefined ? String(request.reason) : 'hds';
+          // Strategy: go2rtc FIRST (proven ~80ms from active stream keyframe),
           // Camera.UI SDK as fallback. HAP allows 25 s for snapshot delivery.
           if (go2rtcStreamName) {
             try {
@@ -1599,16 +1601,40 @@ export class CameraAccessoryManager {
                   res.on('error', err => { clearTimeout(timer); reject(err); });
                 }).on('error', err => { clearTimeout(timer); reject(err); });
               });
-              if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) return buffer;
-            } catch { /* try Camera.UI SDK fallback */ }
+              if (buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8) {
+                this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-snapshot', stage: 'snapshot-served',
+                  cameraId, sourceId: high.sourceId, message: 'HEVC snapshot served from go2rtc',
+                  details: { source: 'go2rtc', bytes: buffer.length, elapsedMs: Date.now() - startedAt, reason } });
+                return buffer;
+              }
+              this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-snapshot', stage: 'go2rtc-invalid',
+                cameraId, sourceId: high.sourceId, message: 'go2rtc snapshot returned empty or non-JPEG response',
+                details: { bytes: buffer.length, elapsedMs: Date.now() - startedAt, reason } });
+            } catch (error) {
+              this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-snapshot', stage: 'go2rtc-fallback',
+                cameraId, sourceId: high.sourceId, message: error instanceof Error ? error.message : String(error),
+                details: { elapsedMs: Date.now() - startedAt, reason } });
+            }
           }
           try {
             const image = await Promise.race([
               this.host.snapshotJpeg(cameraId, width, height),
               new Promise<undefined>(resolve => setTimeout(resolve, 5_000)),
             ]);
-            if (image?.length) return image;
-          } catch { /* exhausted */ }
+            if (image?.length) {
+              this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-snapshot', stage: 'snapshot-served',
+                cameraId, sourceId: high.sourceId, message: 'HEVC snapshot served from Camera.UI',
+                details: { source: 'camera-ui', bytes: image.length, elapsedMs: Date.now() - startedAt, reason } });
+              return image;
+            }
+          } catch (error) {
+            this.diagnostics.logger.log({ severity: 'WARN', component: 'hksv3-snapshot', stage: 'cameraui-failed',
+              cameraId, sourceId: high.sourceId, message: error instanceof Error ? error.message : String(error),
+              details: { elapsedMs: Date.now() - startedAt, reason } });
+          }
+          this.diagnostics.logger.log({ severity: 'ERROR', component: 'hksv3-snapshot', stage: 'snapshot-failed',
+            cameraId, sourceId: high.sourceId, message: 'No snapshot available from go2rtc or Camera.UI',
+            details: { elapsedMs: Date.now() - startedAt, reason } });
           throw new Error('No snapshot available from go2rtc or Camera.UI');
         } });
     } else {
@@ -2491,10 +2517,14 @@ export class CameraAccessoryManager {
         }
       }
       if (light.privacyEnabled !== undefined && light.readPrivacy && light.writePrivacy && !live.vimtagPrivacyControl) {
-        const privacyLabel = `Modo privacidad ${camera.name}`;
+        const privacyLabel = 'Modo privacidad';
         const privacyService = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-privacy-mode') ??
           live.accessory.addService(new hap.Service.Switch(privacyLabel, 'hk4k-vimtag-privacy-mode'));
         privacyService.setCharacteristic(hap.Characteristic.Name, privacyLabel);
+        if (!privacyService.testCharacteristic(hap.Characteristic.ConfiguredName)) {
+          privacyService.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
+        }
+        privacyService.updateCharacteristic(hap.Characteristic.ConfiguredName, privacyLabel);
         const privacyOn = privacyService.getCharacteristic(hap.Characteristic.On);
         privacyOn.updateValue(light.privacyEnabled);
         live.vimtagPrivacyControl = {
@@ -2527,10 +2557,14 @@ export class CameraAccessoryManager {
         }
       }
       if (light.sirenSupported && light.writeSiren && !live.vimtagSirenControl) {
-        const sirenLabel = `Sirena ${camera.name}`;
+        const sirenLabel = 'Sirena';
         const sirenService = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-siren') ??
           live.accessory.addService(new hap.Service.Switch(sirenLabel, 'hk4k-vimtag-siren'));
         sirenService.setCharacteristic(hap.Characteristic.Name, sirenLabel);
+        if (!sirenService.testCharacteristic(hap.Characteristic.ConfiguredName)) {
+          sirenService.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
+        }
+        sirenService.updateCharacteristic(hap.Characteristic.ConfiguredName, sirenLabel);
         const sirenOn = sirenService.getCharacteristic(hap.Characteristic.On);
         sirenOn.updateValue(false);
         live.vimtagSirenControl = {
@@ -2552,10 +2586,14 @@ export class CameraAccessoryManager {
         details: { whiteLight: light.enabled !== undefined, privacyMode: light.privacyEnabled !== undefined, siren: Boolean(light.sirenSupported), speakerConfigured: light.speakerConfigured, match: light.match } });
       if (light.enabled === undefined || !light.read || !light.write) return;
       const { read, write } = light;
-      const lightLabel = `Luz blanca ${camera.name}`;
+      const lightLabel = 'Luz blanca';
       const service = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-white-light') ??
         live.accessory.addService(new hap.Service.Lightbulb(lightLabel, 'hk4k-vimtag-white-light'));
       service.setCharacteristic(hap.Characteristic.Name, lightLabel);
+      if (!service.testCharacteristic(hap.Characteristic.ConfiguredName)) {
+        service.addOptionalCharacteristic(hap.Characteristic.ConfiguredName);
+      }
+      service.updateCharacteristic(hap.Characteristic.ConfiguredName, lightLabel);
       const on = service.getCharacteristic(hap.Characteristic.On);
       on.updateValue(light.enabled);
       live.vimtagLightControl = {
