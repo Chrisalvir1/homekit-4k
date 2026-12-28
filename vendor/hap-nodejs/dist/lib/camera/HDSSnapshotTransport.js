@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import createDebug from "debug";
 import { HDSProtocolSpecificErrorReason, HDSStatus, Protocols, Topics, } from "../datastream/index.js";
 const debug = createDebug("HAP-NodeJS:SecureVideo:Snapshot");
@@ -14,12 +15,18 @@ export class HDSSnapshotTransport {
     dataStreamManagement;
     snapshot;
     isActive;
+    routed;
+    diagnostic;
     transfers = new Set();
     captureInFlight;
-    constructor(dataStreamManagement, snapshot, isActive) {
+    constructor(dataStreamManagement, snapshot, isActive, routed = false, diagnostic) {
         this.dataStreamManagement = dataStreamManagement;
         this.snapshot = snapshot;
         this.isActive = isActive;
+        this.routed = routed;
+        this.diagnostic = diagnostic;
+        if (routed)
+            return;
         dataStreamManagement.onRequestMessage(Protocols.DATA_SEND, Topics.OPEN, this.onOpen);
         dataStreamManagement.onEventMessage(Protocols.DATA_SEND, Topics.ACK, this.onAck);
         dataStreamManagement.onEventMessage(Protocols.DATA_SEND, Topics.CLOSE, this.onCloseEvent);
@@ -44,12 +51,14 @@ export class HDSSnapshotTransport {
     onAck = (connection, message) => {
         const transfer = this.find(connection, message?.streamId);
         if (transfer && transfer.sent && message?.endOfStream === true) {
+            this.diagnostic?.("ack", { streamId: transfer.streamId });
             this.finish(transfer);
         }
     };
     onCloseEvent = (connection, message) => {
         const transfer = this.find(connection, message?.streamId);
         if (transfer) {
+            this.diagnostic?.("peer-close", { streamId: transfer.streamId, reason: typeof message.reason === "number" ? message.reason : -1 });
             this.finish(transfer);
         }
     };
@@ -60,7 +69,7 @@ export class HDSSnapshotTransport {
         connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, { status: reason });
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    open(connection, id, message) {
+    open(connection, id, message, register) {
         if (message.target !== "controller" || !Number.isSafeInteger(message.streamId) || message.streamId < 0) {
             this.reject(connection, id, HDSProtocolSpecificErrorReason.UNEXPECTED_FAILURE);
             return;
@@ -73,9 +82,20 @@ export class HDSSnapshotTransport {
             this.reject(connection, id, HDSProtocolSpecificErrorReason.BUSY);
             return;
         }
-        const transfer = { connection, streamId: message.streamId, sent: false, onClose: () => this.finish(transfer) };
+        const transfer = { connection, streamId: message.streamId, sent: false, routedEvents: new EventEmitter(), onClose: () => this.finish(transfer) };
         this.transfers.add(transfer);
-        connection.once("closed", transfer.onClose);
+        if (register) {
+            register({
+                streamId: transfer.streamId,
+                on: transfer.routedEvents.on.bind(transfer.routedEvents),
+                acknowledge: event => this.onAck(connection, event),
+                hubClose: event => this.onCloseEvent(connection, event),
+                connectionClosed: transfer.onClose,
+            });
+        }
+        else {
+            connection.once("closed", transfer.onClose);
+        }
         this.armTimeout(transfer);
         try {
             connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.SUCCESS, { status: 0 });
@@ -84,7 +104,8 @@ export class HDSSnapshotTransport {
             this.finish(transfer);
             return;
         }
-        this.sendImage(transfer);
+        this.diagnostic?.("open", { streamId: transfer.streamId });
+        void this.sendImage(transfer);
     }
     captureSnapshot() {
         if (!this.captureInFlight) {
@@ -132,6 +153,7 @@ export class HDSSnapshotTransport {
                     await new Promise(resolve => setImmediate(resolve));
                 }
             }
+            this.diagnostic?.("sent", { streamId: transfer.streamId, bytes: jpeg.length, chunks: Math.ceil(jpeg.length / CHUNK_SIZE) });
             debug("sent %d bytes (stream %d)", jpeg.length, transfer.streamId);
             if (this.transfers.has(transfer)) {
                 this.armTimeout(transfer);
@@ -154,6 +176,8 @@ export class HDSSnapshotTransport {
         if (!this.transfers.delete(transfer)) {
             return;
         }
+        this.diagnostic?.(reason === HDSProtocolSpecificErrorReason.TIMEOUT ? "timeout" : "close", { streamId: transfer.streamId, reason: reason ?? -1 });
+        transfer.routedEvents.emit("closed");
         clearTimeout(transfer.timer);
         transfer.connection.removeListener("closed", transfer.onClose);
         if (reason !== undefined) {

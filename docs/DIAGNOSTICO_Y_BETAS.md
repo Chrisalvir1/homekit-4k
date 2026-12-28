@@ -266,3 +266,7 @@ Prueba en paralelo, 17:27 CR. El Mac mini ejecutó en memoria ProducerMonitor y 
 ## WebRTC móvil de Jardín y Cochera en 0.8.5-beta.12
 
 La auditoría de solo lectura confirmó cierres antes de completar DTLS y, por separado, sesiones con video que duraron menos de un segundo. Los controles también negocian con cero candidatos TLV. La reconstrucción desde los perfiles de arranque mostró tasas anunciadas distintas de la cadencia medida y bitrates de ventana altos en ambas afectadas. La [auditoría de WebRTC móvil](AUDITORIA_WEBRTC_MOVIL_BETA12.md) conserva las líneas de evidencia y el orden de prueba de la futura beta.
+
+## Snapshots HDS congelados en 0.8.5-beta.15
+
+La migración a HAP 2.4.0 introdujo doble respuesta al OPEN del snapshot y un conflicto con el router por conexión de grabaciones. También se reprodujo la persistencia incorrecta de los permisos de snapshot. La [auditoría de snapshots HDS](AUDITORIA_SNAPSHOTS_HDS_BETA15.md) reúne evidencia de producción, pruebas locales y el parche propuesto para beta.16.

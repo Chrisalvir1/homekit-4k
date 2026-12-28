@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.8.5-beta.16] — Snapshots HDS
+
+- HDS comparte la ruta por conexión para grabación y snapshots, con una respuesta por solicitud y confirmaciones asociadas a su stream.
+- El controlador conserva el estado real de los permisos de snapshots al guardarlo y restaurarlo.
+
 ## [0.8.5-beta.15] — Nombres cortos `ConfiguredName` en HomeKit y snapshots frescos H.264/HEVC
 
 - **Corrección de compatibilidad HAP (`CameraAccessoryManager.ts`):** `applyShortServiceName()` comprueba de forma segura los métodos opcionales de `ConfiguredName` (`testCharacteristic`, `addOptionalCharacteristic`, `updateCharacteristic`) antes de invocarlos.

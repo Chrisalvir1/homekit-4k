@@ -171,8 +171,8 @@ test('HAP SecureVideoController.deserialize restores HEVC CMAF recording with re
   }));
   const first = buildGraph(noopCmaf);
   (first.accessory as unknown as { _assignIDs: (cache: unknown) => void })._assignIDs(idCache);
-  first.controller.recordingManagementService!.getCharacteristic(hap.Characteristic.Active).setValue(true);
-  first.controller.recordingManagementService!.getCharacteristic(hap.Characteristic.RecordingAudioActive).setValue(true);
+  await first.controller.recordingManagementService!.getCharacteristic(hap.Characteristic.Active).handleSetRequest(true);
+  await first.controller.recordingManagementService!.getCharacteristic(hap.Characteristic.RecordingAudioActive).handleSetRequest(true);
   const persisted = first.controller.serialize()!;
   const beforeIids = first.accessory.services.map(s => `${s.UUID}:${s.iid}:${s.characteristics.map(c => c.iid).join(',')}`);
   await noopCmaf.close();

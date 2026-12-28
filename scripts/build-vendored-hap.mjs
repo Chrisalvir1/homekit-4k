@@ -333,6 +333,28 @@ async function prepare240() {
     'RecordingManagement.serialize v2.3.1 compatibility',
   );
 
+  await patchOnce(
+    join(packageRoot, 'dist/lib/camera/RecordingManagement.js'),
+    '        if (this.snapshot && target',
+    `        if (this.openOverlaySnapshot && target === 'controller' && type === 'ipcamera.snapshot') {
+            const route = this.routeOf(connection);
+            if (!route) {
+                this.refuseUnrouted(connection, id, streamId);
+                return;
+            }
+            if (route.holds(streamId)) {
+                connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+                    status: HDSProtocolSpecificErrorReason.BUSY,
+                });
+                return;
+            }
+            this.openOverlaySnapshot(connection, id, message, stream => route.add(stream));
+            return;
+        }
+        if (this.snapshot && target`,
+    'Dispatch overlay snapshots through the shared dataSend route',
+  );
+
   // Preserve ControllerStorage.cancelPendingSave() on top of 2.4.0's batched microtask storage.
   await patchOnce(
     join(packageRoot, 'dist/lib/model/ControllerStorage.js'),

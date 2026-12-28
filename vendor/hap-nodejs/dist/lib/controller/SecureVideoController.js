@@ -288,7 +288,10 @@ export class SecureVideoController extends EventEmitter {
         }
         if (this.options.snapshot) {
             // iOS 27 fetches snapshots for the secure video services over HDS instead of the legacy image resource
-            this.snapshotTransport = new HDSSnapshotTransport(this.dataStreamManagement, this.options.snapshot, () => this.homeKitCameraActive);
+            const snapshot = new HDSSnapshotTransport(this.dataStreamManagement, this.options.snapshot, () => this.homeKitCameraActive, true, (stage, details) => this.options.ingest?.diagnostic?.(`snapshot-hds-${stage}`, details));
+            this.snapshotTransport = snapshot;
+            const routing = recordingManagement;
+            routing.openOverlaySnapshot = snapshot.open.bind(snapshot);
         }
         const recording = recordingManagement.recordingManagementService;
         if (!this.options.ingest) {
@@ -549,16 +552,13 @@ export class SecureVideoController extends EventEmitter {
             motionZonesActive: Number(this.motionZonesService?.getCharacteristic(Characteristic.Active).value ?? 0),
             zones: this.zones ? encodeCameraZones(this.zones).toString("base64") : undefined,
             recordingManagement: (() => {
-                const rec = this.recordingManagement?.serialize();
-                if (!rec)
+                const recording = this.recordingManagement?.serialize();
+                if (!recording)
                     return undefined;
                 return {
-                    ...rec,
-                    recordingActive: !!this.recordingManagementService?.getCharacteristic(Characteristic.Active).value,
-                    recordingAudioActive: !!this.recordingManagementService?.getCharacteristic(Characteristic.RecordingAudioActive).value,
-                    eventSnapshotsActive: !!this.operatingModeService?.getCharacteristic(Characteristic.EventSnapshotsActive).value,
-                    homeKitCameraActive: !!this.operatingModeService?.getCharacteristic(Characteristic.HomeKitCameraActive).value,
-                    periodicSnapshotsActive: !!this.operatingModeService?.getCharacteristic(Characteristic.PeriodicSnapshotsActive).value,
+                    ...recording,
+                    recordingActive: this.recordingActive,
+                    recordingAudioActive: this.recordingAudioActive,
                 };
             })(),
             publishingPoint: this.publishingPoint ? encodeCameraRecordingPublishingPoint(this.publishingPoint).toString("base64") : undefined,
@@ -614,13 +614,13 @@ export class SecureVideoController extends EventEmitter {
                     this.recordingManagementService?.updateCharacteristic(Characteristic.RecordingAudioActive, rm.recordingAudioActive);
                 }
                 if (rm.eventSnapshotsActive !== undefined) {
-                    this.operatingModeService?.updateCharacteristic(Characteristic.EventSnapshotsActive, rm.eventSnapshotsActive);
+                    this.recordingManagement?.operatingModeService.updateCharacteristic(Characteristic.EventSnapshotsActive, rm.eventSnapshotsActive);
                 }
                 if (rm.homeKitCameraActive !== undefined && serialized.homeKitCameraActive === undefined) {
-                    this.operatingModeService?.updateCharacteristic(Characteristic.HomeKitCameraActive, rm.homeKitCameraActive);
+                    this.recordingManagement?.operatingModeService.updateCharacteristic(Characteristic.HomeKitCameraActive, rm.homeKitCameraActive);
                 }
                 if (rm.periodicSnapshotsActive !== undefined) {
-                    this.operatingModeService?.updateCharacteristic(Characteristic.PeriodicSnapshotsActive, rm.periodicSnapshotsActive);
+                    this.recordingManagement?.operatingModeService.updateCharacteristic(Characteristic.PeriodicSnapshotsActive, rm.periodicSnapshotsActive);
                 }
                 if (serialized.homeKitCameraActive !== undefined) {
                     operatingMode?.updateCharacteristic(Characteristic.HomeKitCameraActive, serialized.homeKitCameraActive);

@@ -419,6 +419,21 @@ export class RecordingManagement {
             });
             return;
         }
+        if (this.openOverlaySnapshot && target === 'controller' && type === 'ipcamera.snapshot') {
+            const route = this.routeOf(connection);
+            if (!route) {
+                this.refuseUnrouted(connection, id, streamId);
+                return;
+            }
+            if (route.holds(streamId)) {
+                connection.sendResponse(Protocols.DATA_SEND, Topics.OPEN, id, HDSStatus.PROTOCOL_SPECIFIC_ERROR, {
+                    status: HDSProtocolSpecificErrorReason.BUSY,
+                });
+                return;
+            }
+            this.openOverlaySnapshot(connection, id, message, stream => route.add(stream));
+            return;
+        }
         if (this.snapshot && target === 'controller' && type === 'ipcamera.snapshot') {
             this.handleSnapshotOpen(connection, id, message, this.snapshot, this.reporter);
             return;
