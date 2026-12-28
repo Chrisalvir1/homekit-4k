@@ -3,14 +3,23 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.5-beta.5** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.5-beta.11** · [Tag beta.11](../../tree/v0.8.5-beta.11) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **HOMEKIT 4K** exporta las cámaras configuradas en **Camera.UI** hacia **Apple Home (HomeKit)** como accesorios IP independientes, conservando el códec nativo de cada cámara (**H.264** clásico mediante HDS o **HEVC/H.265** 2K/4K mediante **HKSV3 + CMAF** preparado para **tvOS 27.3 / iOS 26.x+**).
 
 ---
 
-## PTZ experimental en beta.13
+## Novedades de v0.8.5-beta.11 (canal beta)
+
+- **Vimtag:** modo privacidad y sirena disponibles desde Apple Casa y Home Assistant (MQTT), sin cambiar las identidades ni los IIDs existentes.
+- **Sirena continua:** encendido y apagado manual, estado inmediato con reversión si falla el comando y coordinación con TTS y avisos de movimiento.
+- **MQTT:** luces y sirenas siguen disponibles aun con `speakerAlertsOnly: true`; los controles de patrulla PTZ ya no se publican por MQTT.
+- **Dependencias del canal beta:** `@camera.ui/sdk@1.5.8`, `mqtt@5.18.1` y runtime HAP vendorizado `2.4.0-homekit4k.1`.
+
+Consulta el [changelog de la beta.11](https://github.com/Chrisalvir1/homekit-4k/blob/v0.8.5-beta.11/CHANGELOG.md) para conocer los cambios y la validación correspondiente. La beta no sustituye al canal estable v0.8.4.
+
+## PTZ experimental (introducido en v0.8.4-beta.13)
 
 En los ajustes de cada cámara, **Diagnóstico PTZ** muestra lo que comunica el proveedor. Activa los comandos y escribe los dos extremos medidos de cada eje separados por coma. Usa punto decimal para el zoom óptico. Deja vacíos los ejes sin calibrar. Confirma la telemetría, guarda y activa la opción experimental. La configuración anterior se conserva.
 
@@ -117,4 +126,4 @@ Las pruebas automatizadas (`pnpm check`, `smoke:bundle`) complementan, pero no s
 
 ## Licencia y canal de publicación
 
-El paquete es público en npm bajo licencia propietaria: los usuarios pueden descargar, instalar y ejecutar una copia sin modificar; no se permite modificar ni redistribuir sin autorización expresa del autor. La versión pública actual se encuentra en [Releases](../../releases/latest). Usa el instalador de plugins de Camera.UI para instalar o actualizar.
+El paquete es público en npm bajo licencia propietaria: los usuarios pueden descargar, instalar y ejecutar una copia sin modificar; no se permite modificar ni redistribuir sin autorización expresa del autor. La versión estable se encuentra en [Releases](../../releases/latest); para la versión beta, consulta su [tag](../../tree/v0.8.5-beta.11). Usa el instalador de plugins de Camera.UI para instalar o actualizar.
