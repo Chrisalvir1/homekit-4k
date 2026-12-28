@@ -118,17 +118,10 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
     await bridge.configure({ host: '127.0.0.1' });
     await new Promise(resolve => setTimeout(resolve, 0));
     const discovery = client.published.filter(item => item.topic.startsWith('homeassistant/switch/') && item.topic.endsWith('/patrol/config') && item.payload);
-    assert.equal(discovery.length, 1);
-    assert.equal(discovery[0]!.retain, true);
-    const payload = JSON.parse(discovery[0]!.payload) as { name: string; unique_id: string; command_topic: string; state_topic: string };
-    assert.equal(payload.name, 'PTZ Patrol — Synthetic camera');
-    assert.equal(payload.unique_id.startsWith('homekit4k_'), true);
-    assert.match(payload.command_topic, /^homekit4k\/.+\/patrol\/set$/u);
-    assert.match(payload.state_topic, /^homekit4k\/.+\/patrol\/state$/u);
+    assert.equal(discovery.length, 0, 'PTZ patrol must never be exported to MQTT');
     assert.ok(client.published.some(item => item.topic === 'homeassistant/switch/lab-camera/ptz_enabled/config' && item.payload === ''),
       'migration must remove the former Camera.UI native-preset switch');
-    assert.ok(client.published.some(item => item.topic === payload.state_topic && item.payload === 'OFF' && item.retain));
-    assert.ok(client.subscriptions.includes('homekit4k/+/patrol/set'));
+    assert.ok(!client.subscriptions.includes('homekit4k/+/patrol/set'), 'must not subscribe to PTZ patrol commands');
     assert.ok(client.subscriptions.includes('homekit4k/entities/+/set'));
     assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config')).length, 1);
     assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config')).length, 1);
@@ -152,13 +145,9 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
     client.emit('message', alert.command_topic, Buffer.from('PRESS'), { retain: false });
     assert.deepEqual(speakerCommands, ['lab-camera']);
 
-    client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: true });
-    await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal(patrolEnabled, false, 'retained commands must never replay as a PTZ action');
-    client.emit('message', payload.command_topic, Buffer.from('ON'), { retain: false });
-    await new Promise(resolve => setTimeout(resolve, 100));
-    assert.equal(patrolEnabled, true);
-    assert.ok(client.published.some(item => item.topic === payload.state_topic && item.payload === 'ON' && item.retain));
+    client.emit('message', 'homekit4k/lab-camera/patrol/set', Buffer.from('ON'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(patrolEnabled, false, 'PTZ patrol commands over MQTT must be ignored');
 
     const lightDiscovery = client.published.find(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config'))!;
     const lightConfig = JSON.parse(lightDiscovery.payload) as { command_topic: string };
@@ -172,7 +161,7 @@ test('MQTT bridge exports Camera.UI entities and one PTZ patrol switch per camer
     await new Promise(resolve => setTimeout(resolve, 100));
     assert.deepEqual(sirenWrites, [{ property: 'active', value: true }, { property: 'volume', value: 50 }]);
     assert.deepEqual(await bridge.snapshot(), { configured: true, connected: true, discoveryPrefix: 'homeassistant',
-      baseTopic: 'homekit4k', entities: 6, ptzSwitches: 1 });
+      baseTopic: 'homekit4k', entities: 6, ptzSwitches: 0 });
     await bridge.close(); await bridge.close();
     assert.equal(client.ended, true);
   } finally { await t.close(); }
@@ -299,6 +288,51 @@ test('MQTT bridge still exports camera light entities and Vimtag white lights wh
     assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/light/') && item.topic.endsWith('/config')).length, 2);
     assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/binary_sensor/') && item.topic.endsWith('/config')).length, 0);
     assert.equal((await bridge.snapshot()).entities, 2);
+    await bridge.close();
+  } finally { await t.close(); }
+});
+
+test('MQTT bridge exports Vimtag privacy mode switch and camera sirens even when speakerAlertsOnly is enabled', async () => {
+  const t = await temporary();
+  try {
+    const client = new FakeMqttClient();
+    let privacyEnabled = false;
+    const privacyCommands: boolean[] = [];
+    const siren = fakeSensor('cam-siren', 'siren', { active: false }, ['active']);
+    const accessoryManager = {
+      snapshot: async () => [],
+      onPtzPatrolStateChanged: () => () => undefined,
+      vimtagPrivacyCameras: () => [{ cameraId: 'vimtag-1', enabled: privacyEnabled }],
+      onVimtagPrivacyChanged: () => () => undefined,
+      onVimtagPrivacyStateChanged: () => () => undefined,
+      setVimtagPrivacy: async (_cameraId: string, enabled: boolean) => {
+        privacyEnabled = enabled;
+        privacyCommands.push(enabled);
+      },
+    } as unknown as CameraAccessoryManager;
+    const cameraUi = {
+      allSensors: () => [siren],
+      cameraDevice: () => ({ id: 'vimtag-1', name: 'VIMTAG OFICINA' }),
+    } as unknown as CameraUiAdapter;
+    const injectedConnect = ((_options: unknown) => {
+      queueMicrotask(() => { client.setConnected(true); client.emit('connect'); });
+      return client;
+    }) as unknown as typeof mqttConnect;
+    const bridge = new MqttPtzBridge(cameraUi, accessoryManager, new Diagnostics(), t.root, injectedConnect);
+    await bridge.configure({ host: '127.0.0.1', speakerAlertsOnly: true });
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    assert.equal(client.published.filter(item => item.topic.startsWith('homeassistant/siren/') && item.topic.endsWith('/config')).length, 1);
+    const privacyConfig = client.published.find(item => item.topic.startsWith('homeassistant/switch/') && item.topic.endsWith('/config') && item.payload);
+    assert.ok(privacyConfig, 'Vimtag privacy mode must be published as a Home Assistant switch');
+    const parsed = JSON.parse(privacyConfig.payload) as { name: string; icon: string; command_topic: string; state_topic: string };
+    assert.equal(parsed.name, 'Modo privacidad Vimtag');
+    assert.equal(parsed.icon, 'mdi:eye-off');
+    client.emit('message', parsed.command_topic, Buffer.from('ON'), { retain: false });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(privacyCommands, [true]);
+    assert.ok(client.published.some(item => item.topic === parsed.state_topic && item.payload === 'ON' && item.retain));
+    assert.equal((await bridge.snapshot()).ptzSwitches, 0);
     await bridge.close();
   } finally { await t.close(); }
 });

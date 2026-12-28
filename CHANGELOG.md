@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.8.5-beta.10] — MQTT sin PTZ, sirenas siempre activas y Modo privacidad Vimtag
+
+- **Eliminado PTZ de MQTT (`MqttPtzBridge.ts`):** `ptzSwitches: 0`, sin publicar `ptz-patrol--*`, sin suscribirse a `+/patrol/set` y limpiando cualquier discovery previo retenido.
+- **Luces y sirenas siempre exportadas (`MqttPtzBridge.ts`):** `light` y `siren` se exportan hacia Home Assistant incluso con `speakerAlertsOnly: true`.
+- **Modo privacidad Vimtag verificado (`VimtagClient.ts`, `VimtagLights.ts`, `CameraAccessoryManager.ts`, `MqttPtzBridge.ts`):** usa `ccm_sleep_get` y `ccm_sleep_set` (validado en vivo en cámara real `OFICINA`: `0 → 1 → 0`) con verificación posterior y se publica en Home Assistant por MQTT como `switch` (`Modo privacidad Vimtag`, `mdi:eye-off`) sin tocar servicios ni IIDs de HomeKit.
+
 ## [0.8.5-beta.9] — Actualización de parches `@camera.ui/sdk` y `mqtt`
 
 - **`@camera.ui/sdk`:** `1.5.6 → 1.5.8` (parche).

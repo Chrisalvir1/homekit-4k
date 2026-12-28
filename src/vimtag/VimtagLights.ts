@@ -41,11 +41,14 @@ export function matchVimtagCamera(camera: CameraDevice, devices: ReadonlyArray<P
 
 export interface VimtagCameraFeatures {
   enabled?: boolean;
+  privacyEnabled?: boolean;
   speakerConfigured?: boolean;
   match: 'override' | 'serial' | 'alias';
   requestTalkUrl?: () => Promise<{ protocol: string; endpoint: string; publisherUrl: string }>;
   read?: () => Promise<boolean>;
   write?: (value: boolean) => Promise<void>;
+  readPrivacy?: () => Promise<boolean>;
+  writePrivacy?: (value: boolean) => Promise<void>;
 }
 
 export class VimtagLights {
@@ -93,8 +96,9 @@ export class VimtagLights {
       return undefined;
     }
     const { client, id, match } = active;
-    const [enabled, speakerConfigured] = await Promise.all([
+    const [enabled, privacyEnabled, speakerConfigured] = await Promise.all([
       client.getWhiteLight(id),
+      client.getSleepMode(id).catch(() => undefined),
       client.hasSpeakerConfiguration(id).catch(() => undefined),
     ]);
     const withSession = async <T>(run: (active: VimtagMipcClient, serial: string) => Promise<T>) => {
@@ -113,7 +117,36 @@ export class VimtagLights {
     const requestTalkUrl = speakerConfigured !== false
       ? () => withSession((active, serial) => active.requestTalkStream(serial))
       : undefined;
-    if (enabled === undefined) return { speakerConfigured, match, ...(requestTalkUrl ? { requestTalkUrl } : {}) };
+
+    let privacyFields: Pick<VimtagCameraFeatures, 'privacyEnabled' | 'readPrivacy' | 'writePrivacy'> = {};
+    if (privacyEnabled !== undefined) {
+      let cachedPrivacy = privacyEnabled;
+      let privacyCacheTime = Date.now();
+      let privacyWrites: Promise<unknown> = Promise.resolve();
+      privacyFields = {
+        privacyEnabled,
+        readPrivacy: async () => {
+          await privacyWrites;
+          if (Date.now() - privacyCacheTime < 10_000) return cachedPrivacy;
+          const value = await withSession((active, serial) => active.getSleepMode(serial));
+          if (value === undefined) throw new Error('Vimtag privacy mode is unavailable');
+          cachedPrivacy = value;
+          privacyCacheTime = Date.now();
+          return value;
+        },
+        writePrivacy: async (value: boolean) => {
+          cachedPrivacy = value;
+          privacyCacheTime = Date.now();
+          const result = privacyWrites.then(() => withSession((active, serial) => active.setSleepMode(serial, value)));
+          privacyWrites = result.catch(() => undefined);
+          await result;
+          cachedPrivacy = value;
+          privacyCacheTime = Date.now();
+        },
+      };
+    }
+
+    if (enabled === undefined) return { speakerConfigured, match, ...privacyFields, ...(requestTalkUrl ? { requestTalkUrl } : {}) };
 
     let cachedValue = enabled;
     let cacheTime = Date.now();
@@ -121,7 +154,7 @@ export class VimtagLights {
 
     let writes: Promise<unknown> = Promise.resolve();
     return {
-      enabled, speakerConfigured, match, ...(requestTalkUrl ? { requestTalkUrl } : {}),
+      enabled, speakerConfigured, match, ...privacyFields, ...(requestTalkUrl ? { requestTalkUrl } : {}),
       read: async () => {
         await writes;
         if (Date.now() - cacheTime < CACHE_TTL_MS) return cachedValue;

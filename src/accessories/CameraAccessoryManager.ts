@@ -120,6 +120,11 @@ interface LiveAccessory {
     write: (value: boolean) => Promise<void>;
     updateHomeKit: (value: boolean) => void;
   };
+  vimtagPrivacyControl?: {
+    enabled: boolean;
+    read: () => Promise<boolean>;
+    write: (value: boolean) => Promise<void>;
+  };
   vimtagSpeaker?: VimtagSpeaker;
   vimtagRetryTimer?: ReturnType<typeof setTimeout>;
   ringSpeaker?: RingMediaSpeaker;
@@ -377,6 +382,8 @@ export class CameraAccessoryManager {
   private readonly speakerListeners = new Set<() => void>();
   private readonly vimtagLightListeners = new Set<() => void>();
   private readonly vimtagLightStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
+  private readonly vimtagPrivacyListeners = new Set<() => void>();
+  private readonly vimtagPrivacyStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   private readonly ptzStateListeners = new Set<(cameraId: string, enabled: boolean) => void>();
   constructor(private readonly host: CameraUiAdapter, private readonly hapAdapter: InspectableHapAdapter,
     private readonly identities: IdentityStore, private readonly video: NativeVideoEngine,
@@ -1093,6 +1100,31 @@ export class CameraAccessoryManager {
     control.enabled = enabled;
     control.updateHomeKit(enabled);
     for (const listener of this.vimtagLightStateListeners) listener(cameraId, enabled);
+  }
+
+  vimtagPrivacyCameras(): Array<{ cameraId: string; enabled: boolean }> {
+    return [...this.live.values()]
+      .filter(live => live.vimtagPrivacyControl && this.statuses.get(live.cameraId)?.published)
+      .map(live => ({ cameraId: live.cameraId, enabled: live.vimtagPrivacyControl!.enabled }));
+  }
+
+  onVimtagPrivacyChanged(listener: () => void): () => void {
+    this.vimtagPrivacyListeners.add(listener);
+    return () => { this.vimtagPrivacyListeners.delete(listener); };
+  }
+
+  onVimtagPrivacyStateChanged(listener: (cameraId: string, enabled: boolean) => void): () => void {
+    this.vimtagPrivacyStateListeners.add(listener);
+    return () => { this.vimtagPrivacyStateListeners.delete(listener); };
+  }
+
+  async setVimtagPrivacy(cameraId: string, enabled: boolean): Promise<void> {
+    const live = this.live.get(cameraId);
+    const control = live?.vimtagPrivacyControl;
+    if (!live || !control) throw new Error('Vimtag privacy mode is unavailable');
+    await control.write(enabled);
+    control.enabled = enabled;
+    for (const listener of this.vimtagPrivacyStateListeners) listener(cameraId, enabled);
   }
 
   speakerMediaCameras(): string[] {
@@ -2385,9 +2417,19 @@ export class CameraAccessoryManager {
           for (const listener of this.speakerListeners) listener();
         }
       }
+      if (light.privacyEnabled !== undefined && light.readPrivacy && light.writePrivacy && !live.vimtagPrivacyControl) {
+        live.vimtagPrivacyControl = {
+          enabled: light.privacyEnabled,
+          read: light.readPrivacy,
+          write: light.writePrivacy,
+        };
+        if (this.statuses.get(live.cameraId)?.published) {
+          for (const listener of this.vimtagPrivacyListeners) listener();
+        }
+      }
       this.diagnostics.logger.log({ severity: 'INFO', component: 'vimtag', stage: 'cloud-capabilities',
         cameraId: live.cameraId, message: 'Vimtag cloud capabilities read',
-        details: { whiteLight: light.enabled !== undefined, speakerConfigured: light.speakerConfigured, match: light.match } });
+        details: { whiteLight: light.enabled !== undefined, privacyMode: light.privacyEnabled !== undefined, speakerConfigured: light.speakerConfigured, match: light.match } });
       if (light.enabled === undefined || !light.read || !light.write) return;
       const { read, write } = light;
       const service = live.accessory.services.find(s => (s as { subtype?: string }).subtype === 'hk4k-vimtag-white-light') ??

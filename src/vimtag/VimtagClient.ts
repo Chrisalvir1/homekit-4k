@@ -39,6 +39,7 @@ interface SessionState {
 export class VimtagMipcClient {
   private session?: SessionState;
   private readonly whiteLightSupported = new Map<string, boolean>();
+  private readonly sleepSupported = new Map<string, boolean>();
 
   constructor(private readonly username: string, private readonly password: string) {}
 
@@ -210,6 +211,45 @@ export class VimtagMipcClient {
     const verified = firstConfig(verifyResponse);
     const current = safeSummary(verified?.light_mode ?? '', 24).toLowerCase();
     if (current !== desired) throw new Error(`Vimtag respondió al cambio, pero la lectura sigue en modo ${current || 'desconocido'}.`);
+  }
+
+  public async getSleepMode(serialNumber: string): Promise<boolean | undefined> {
+    let supported = this.sleepSupported.get(serialNumber);
+    if (supported === undefined) {
+      try {
+        const info = dataOf(await this.sessionRpc('ccm_dev_info_get', {
+          sess: { nid: this.nextNid(), sn: serialNumber },
+        }));
+        const props = Array.isArray(info.p) ? info.p : [];
+        const support = props.find((item: any) => item?.n === 'new_sleep_support')?.v;
+        supported = /^(1|true|yes)$/i.test(String(support ?? ''));
+      } catch {
+        supported = false;
+      }
+      this.sleepSupported.set(serialNumber, supported);
+    }
+    if (!supported) return undefined;
+    const response = dataOf(await this.sessionRpc('ccm_sleep_get', {
+      sess: { nid: this.nextNid(), sn: serialNumber },
+    }));
+    const error = rpcError(response);
+    if (error) throw new Error(`No se pudo leer el modo de privacidad (${error}).`);
+    if (response.sleep_enable === undefined) return undefined;
+    return Number(response.sleep_enable) === 1;
+  }
+
+  public async setSleepMode(serialNumber: string, enabled: boolean): Promise<void> {
+    const desired = enabled ? 1 : 0;
+    const setResponse = dataOf(await this.sessionRpc('ccm_sleep_set', {
+      sess: { nid: this.nextNid(), sn: serialNumber },
+      sleep_enable: desired,
+    }));
+    const setError = rpcError(setResponse);
+    if (setError) throw new Error(`Vimtag rechazó cambiar privacidad (${setError}).`);
+    const verify = await this.getSleepMode(serialNumber);
+    if (verify !== enabled) {
+      throw new Error(`Vimtag respondió al cambio de privacidad, pero la lectura sigue en ${String(verify)}.`);
+    }
   }
   private async discoverServer(): Promise<URL> {
     let lastError: unknown;
