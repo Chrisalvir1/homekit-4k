@@ -193,7 +193,8 @@ function isPrivateLanUrl(urlStr: string): boolean {
   } catch { return false; }
 }
 
-async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string, onProfile?: (url: URL) => void): Promise<string | undefined> {
+async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath?: string,
+  options: { onProfile?: (url: URL) => void; configuredOnly?: boolean } = {}): Promise<string | undefined> {
   if (!go2rtcStreamName) return undefined;
   try {
     const candidates = [
@@ -210,7 +211,7 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
     let creds = '';
     if (yaml) {
       const profile = configuredOnvif(yaml, go2rtcStreamName);
-      if (profile && onProfile) onProfile(profile);
+      if (profile) options.onProfile?.(profile);
       const streamsSection = yaml.split(/(?:^|\n)streams:\s*\n/)[1] || '';
       const entryMatch = streamsSection.match(new RegExp(`(?:^|\\n)\\s{2}${go2rtcStreamName}:\\s*\\n([\\s\\S]*?)(?:(?:\\n\\s{2}[a-zA-Z0-9_-]+:)|$)`));
       if (entryMatch?.[1]) {
@@ -221,6 +222,7 @@ async function resolveDirectCameraRtspUrl(go2rtcStreamName?: string, storagePath
         if (m) creds = `${m[1]}:${m[2]}`;
       }
     }
+    if (options.configuredOnly) return undefined;
     if (!creds) creds = 'admin:admin';
     return await new Promise<string | undefined>(resolve => {
       const req = httpsGet('https://127.0.0.1:2100/api/streams', {
@@ -1415,7 +1417,7 @@ export class CameraAccessoryManager {
       // Resolve direct camera RTSP URL with authentic credentials so both recording
       // and live streaming have real unmuted audio without relying on go2rtc's silent ONVIF forward audio.
       let profile: URL | undefined;
-      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath, url => { profile = url; });
+      const directCameraRtspUrl = await resolveDirectCameraRtspUrl(go2rtcStreamName, this.storagePath, { onProfile: url => { profile = url; } });
       this.diagnostics.logger.log({ severity: 'INFO', component: 'hksv3-direct-rtsp', stage: 'resolve',
         cameraId, sourceId: high.sourceId,
         message: `Direct camera RTSP: ${directCameraRtspUrl ? 'RESOLVED' : 'UNAVAILABLE'}` });
@@ -1761,6 +1763,10 @@ export class CameraAccessoryManager {
       const recordingVideoPlan = isRing
         ? { ...h264VideoPlan, outputWidth: recordingResolution[0], outputHeight: recordingResolution[1] }
         : h264VideoPlan;
+      // Visita's main RTSP profile delivers native 1080p when SETUP requests only video.
+      const directVideoRecovery = h264Go2rtcStreamName === 'cui_ezviz_visita_ezviz' && h264VideoPlan.mode === 'passthrough'
+        ? () => resolveDirectCameraRtspUrl(h264Go2rtcStreamName, this.storagePath, { configuredOnly: true })
+        : undefined;
       recordingDelegate = new H264HksvRecordingDelegate(source, (stage, error) => this.diagnostics.logger.log({
         severity: 'ERROR', component: 'hksv-recording', stage, cameraId, sourceId,
         message: error.message, errorCode: 'HKSV_HDS_FAILED' }),
@@ -1768,7 +1774,7 @@ export class CameraAccessoryManager {
           message: `H264 HKSV ${stage}`, details }), h264DirectRtspUrl, recordingVideoPlan,
         () => this.host.cameraSource(cameraId, sourceId) ?? source,
         isRing && (h264VideoPlan.sourceWidth !== recordingResolution[0] ||
-          h264VideoPlan.sourceHeight !== recordingResolution[1]), isRing);
+          h264VideoPlan.sourceHeight !== recordingResolution[1]), isRing, directVideoRecovery);
       controller = makeCameraController(runtime, delegate, true, recordingDelegate,
         buildH264RecordingResolutions(recordingResolution[0], recordingResolution[1]));
       if (typeof (delegate as unknown as { setController?: unknown }).setController === 'function') {
@@ -1778,6 +1784,11 @@ export class CameraAccessoryManager {
     const username = accessoryUsername(identity.accessoryId);
     const hapUuid = runtime.uuid.generate(identity.accessoryId);
     const accessory = new runtime.Accessory(`${camera.name} - HomeKit 4K`, hapUuid);
+    if (controller) Object.assign(accessory, {
+      hk4kMotionEventDiagnostic: (details: Record<string, string | number | boolean>) =>
+        this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-hap-delivery',
+          cameraId, message: 'HomeKit motion notification transport', details }),
+    });
     // Keep service/characteristic IDs reserved when a media graph temporarily omits them.
     accessory.disableUnusedIDPurge?.();
     accessory.category = 17; // HAP Categories.IP_CAMERA
@@ -2348,13 +2359,14 @@ export class CameraAccessoryManager {
       clearTimeout(live.motionRefreshTimer);
       live.motionRefreshTimer = undefined;
     }
+    const wasMotion = live.motionActive;
     live.motionActive = isMotion;
     if (isMotion) {
       live.motionStartedAt = Date.now();
       live.recordingDelegate?.resumeMotionRecording();
     } else {
       live.motionInactiveAt = Date.now();
-      live.recordingDelegate?.finishMotionRecording(4_000);
+      if (wasMotion) live.recordingDelegate?.finishMotionRecording(4_000);
     }
     live.controller.motionService.updateCharacteristic(hap.Characteristic.MotionDetected, isMotion);
     this.diagnostics.logger.log({ severity: 'INFO', component: 'hap-motion', stage: 'motion-state', cameraId,

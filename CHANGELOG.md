@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.5-beta.17] — Grabación y avisos de movimiento
+
+- HDS conserva el final del episodio en aperturas tardías y aísla la limpieza de cada intento aunque el controlador reutilice el ID.
+- Las grabaciones que envían EOS esperan hasta 30 s por el ACK. El cierre indica su origen y cuántos fragmentos se enviaron.
+- HAP registra suscripciones y escrituras de eventos de movimiento por conexión. Conserva los permisos de snapshots y los identificadores de servicios.
+- EZVIZ Visita puede recuperar video por su perfil RTSP principal ya configurado cuando Go2RTC falla. Conserva H.264 en copia directa y, durante el respaldo, mantiene el AAC negociado con silencio hasta volver a disponer de la ruta normal con audio.
+
 ## [0.8.5-beta.16] — Snapshots HDS
 
 - HDS comparte la ruta por conexión para grabación y snapshots, con una respuesta por solicitud y confirmaciones asociadas a su stream.

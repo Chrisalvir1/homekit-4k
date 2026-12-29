@@ -1058,6 +1058,11 @@ class DataSendRoute {
  * @group Camera
  */
 class CameraRecordingStream extends EventEmitter {
+    static nextAttemptId = 0;
+    attemptId = ++CameraRecordingStream.nextAttemptId;
+    initSent = false;
+    mediaFragmentsSent = 0;
+    eosSent = false;
     connection;
     delegate;
     hdsRequestId;
@@ -1127,7 +1132,7 @@ class CameraRecordingStream extends EventEmitter {
         }
         catch (error) {
             debug('[HDS %s] Could not answer the open of recording stream %d: %s', this.connection.remoteAddress, this.streamId, errorMessage(error));
-            this.handleClosed();
+            this.handleClosed(undefined, 'open-response-failed');
             return;
         }
         // The first buffer which we receive from the generator is always the `mediaInitialization` packet (mp4 `moov` box).
@@ -1142,7 +1147,7 @@ class CameraRecordingStream extends EventEmitter {
             const { signal } = this.loop;
             const recording = holdRecording(this.admission
                 ? this.admission.serve(signal)
-                : this.delegate.handleRecordingStreamRequest(this.streamId, signal));
+                : this.delegate.handleRecordingStreamRequest(this.streamId, signal, this.attemptId));
             this.iterator = recording.iterator;
             // The wall clock each packet's first picture is stamped at, which the writer anchors the recording at: on the serve path the time the recorder's own
             // packet says its first picture was taken, and the moment a delegate's packet is written, whatever members a plugin's own object carries.
@@ -1210,9 +1215,13 @@ class CameraRecordingStream extends EventEmitter {
                     // A full socket holds the next chunk until it drains, which leaves the backlog of a hub that reads slowly in the recording the loop reads, a
                     // delegate's or the recorder's, rather than in the socket's memory. The wait lasts the close wait at most, and any close during it settles it,
                     // the stream's own close at that bound among them, after which the loop's head reads the stream closed.
-                    if (!this.connection.sendEvent(Protocols.DATA_SEND, Topics.DATA, event)) {
-                        await this.drained(signal);
+                    const writable = this.connection.sendEvent(Protocols.DATA_SEND, Topics.DATA, event);
+                    if (offset >= fragment.length) {
+                        if (initialization) this.initSent = true;
+                        else if (fragment.length) this.mediaFragmentsSent++;
+                        this.eosSent ||= event.endOfStream === true;
                     }
+                    if (!writable) await this.drained(signal);
                     dataChunkSequenceNumber++;
                 } while (offset < fragment.length);
                 // Every chunk of the first packet is labeled as initialization, an initialization segment past one chunk's size among them.
@@ -1254,7 +1263,7 @@ class CameraRecordingStream extends EventEmitter {
                     console.error(`[HDS ${this.connection.remoteAddress}] Encountered unexpected error for recording stream ${this.streamId}: ${errorStack(error) ?? errorMessage(error)}`);
                 }
                 // call close to go through standard close routine!
-                this.close(closeReason);
+                this.close(closeReason, 'recording-error');
             }
             return;
         }
@@ -1279,7 +1288,8 @@ class CameraRecordingStream extends EventEmitter {
         // HAP has the hub acknowledge a data event marked as the end of the stream, though hubs have been seen to send none, closing such a stream with the
         // reason TIMEOUT instead or leaving it open until the close wait closes it.
         debug('[HDS %s] Received DATA_SEND ACK packet for streamId %s. Acknowledged %s.', this.connection.remoteAddress, streamId, endOfStream);
-        this.handleClosed(() => this.delegate.acknowledgeStream?.(this.streamId));
+        if (!this.eosSent || endOfStream !== true) return;
+        this.handleClosed(() => this.delegate.acknowledgeStream?.(this.streamId, this.attemptId), 'hub-ack');
     }
     // The hub's close, which its route hands the stream it names.
     hubClose(message) {
@@ -1296,13 +1306,13 @@ class CameraRecordingStream extends EventEmitter {
         // closes and the connection's reach the delegate's closeRecordingStream as on every other path.
         const { admission } = this;
         this.handleClosed(admission === undefined
-            ? () => this.delegate.closeRecordingStream(this.streamId, reason)
-            : () => admission.hubClosed(reason));
+            ? () => this.delegate.closeRecordingStream(this.streamId, reason, this.attemptId)
+            : () => admission.hubClosed(reason), 'hub-close', reason);
     }
     // The close of the stream's connection, which its route hands each stream it holds.
     connectionClosed() {
         debug('[HDS %s] The HDS connection of the stream %d closed.', this.connection.remoteAddress, this.streamId);
-        this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, undefined));
+        this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, undefined, this.attemptId), 'socket-closed');
     }
     /* Hands a video level's packet to the writer's level stamp and the served recording, as the loop and the close do, never to the hub. A packet the stamp
      * refuses is dropped with one library-failure naming its tier and is never thrown into the loop, whose catch would close the hub's stream: nothing a level
@@ -1329,7 +1339,7 @@ class CameraRecordingStream extends EventEmitter {
      * runs, the delegate hears the close, unless the stream ends before the delegate was asked for anything, and the route and the management let the
      * stream go.
      */
-    handleClosed(closure) {
+    handleClosed(closure, origin, reason) {
         if (this.closed) {
             return;
         }
@@ -1351,13 +1361,17 @@ class CameraRecordingStream extends EventEmitter {
         if (closure) {
             callDelegate(closure, `[HDS ${this.connection.remoteAddress}] CameraRecordingDelegate failed to handle closing the stream ${this.streamId}`, this.report);
         }
+        callDelegate(() => this.delegate.recordingTransportClosed?.({
+            attemptId: this.attemptId, streamId: this.streamId, origin, reason: reason ?? 'none',
+            initSent: this.initSent, mediaFragmentsSent: this.mediaFragmentsSent, eosSent: this.eosSent,
+        }), 'HDS recording transport diagnostic', this.report);
         this.emit(CameraRecordingStreamEvents.CLOSED);
     }
     /**
      * This method can be used to close a recording session from the outside.
      * @param reason - The reason to close the stream with.
      */
-    close(reason) {
+    close(reason, origin = 'local-close') {
         if (this.closed) {
             return;
         }
@@ -1369,15 +1383,15 @@ class CameraRecordingStream extends EventEmitter {
                 reason,
             });
         }
-        this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, reason));
+        this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, reason, this.attemptId), origin, reason);
     }
     // Once the loop has exited, the hub has the close wait to acknowledge or close the stream before the stream closes itself as cancelled, and an exchange
     // that fails still frees the camera. Its clear is on the stack: the timer never fires after a close.
     kickOffCloseTimeout() {
         const closingTimeout = setTimeout(() => {
             debug('[HDS %s] Recording stream %d took longer than expected to fully close. Force closing now!', this.connection.remoteAddress, this.streamId);
-            this.close(HDSProtocolSpecificErrorReason.CANCELLED);
-        }, CLOSE_WAIT);
+            this.close(HDSProtocolSpecificErrorReason.CANCELLED, this.eosSent ? 'ack-timeout' : 'incomplete-stream-timeout');
+        }, this.eosSent ? 30000 : CLOSE_WAIT);
         // The wait only frees a stream the hub left open, which is no reason to keep the process alive.
         closingTimeout.unref();
         this.stack.defer(() => clearTimeout(closingTimeout));
@@ -1389,7 +1403,7 @@ class CameraRecordingStream extends EventEmitter {
     async drained(signal) {
         const limit = setTimeout(() => {
             debug('[HDS %s] Recording stream %d waited the close wait on a full connection. Force closing now!', this.connection.remoteAddress, this.streamId);
-            this.close(HDSProtocolSpecificErrorReason.CANCELLED);
+            this.close(HDSProtocolSpecificErrorReason.CANCELLED, 'backpressure-timeout');
         }, CLOSE_WAIT);
         // The limit only frees a stream whose hub reads nothing, which is no reason to keep the process alive.
         limit.unref();

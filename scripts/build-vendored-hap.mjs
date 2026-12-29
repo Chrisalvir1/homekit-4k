@@ -274,6 +274,62 @@ async function patchOnce(path, target, replacement, label) {
   await writeFile(path, source.replace(target, replacement));
 }
 
+async function patchRecordingCompletion(path) {
+  const source = await readFile(path, 'utf8');
+  const start = source.indexOf('class CameraRecordingStream extends EventEmitter {');
+  const end = source.indexOf('class CameraSnapshotStream', start);
+  if (start < 0 || end < 0) throw new Error('Missing native recording stream in HAP 2.4.0');
+  let stream = source.slice(start, end);
+  if (stream.includes('recordingTransportClosed')) return;
+  const replace = (target, replacement) => {
+    if (!stream.includes(target)) throw new Error(`Missing HDS completion patch target: ${target}`);
+    stream = stream.replace(target, replacement);
+  };
+  replace(`    connection;
+    delegate;`, `    static nextAttemptId = 0;
+    attemptId = ++CameraRecordingStream.nextAttemptId;
+    initSent = false;
+    mediaFragmentsSent = 0;
+    eosSent = false;
+    connection;
+    delegate;`);
+  replace('this.handleClosed();', "this.handleClosed(undefined, 'open-response-failed');");
+  replace('handleRecordingStreamRequest(this.streamId, signal)', 'handleRecordingStreamRequest(this.streamId, signal, this.attemptId)');
+  replace(`                    if (!this.connection.sendEvent(Protocols.DATA_SEND, Topics.DATA, event)) {
+                        await this.drained(signal);
+                    }`, `                    const writable = this.connection.sendEvent(Protocols.DATA_SEND, Topics.DATA, event);
+                    if (offset >= fragment.length) {
+                        if (initialization) this.initSent = true;
+                        else if (fragment.length) this.mediaFragmentsSent++;
+                        this.eosSent ||= event.endOfStream === true;
+                    }
+                    if (!writable) await this.drained(signal);`);
+  replace('this.close(closeReason);', "this.close(closeReason, 'recording-error');");
+  replace('        this.handleClosed(() => this.delegate.acknowledgeStream?.(this.streamId));', `        if (!this.eosSent || endOfStream !== true) return;
+        this.handleClosed(() => this.delegate.acknowledgeStream?.(this.streamId, this.attemptId), 'hub-ack');`);
+  replace(`            ? () => this.delegate.closeRecordingStream(this.streamId, reason)
+            : () => admission.hubClosed(reason));`, `            ? () => this.delegate.closeRecordingStream(this.streamId, reason, this.attemptId)
+            : () => admission.hubClosed(reason), 'hub-close', reason);`);
+  replace('this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, undefined));',
+    "this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, undefined, this.attemptId), 'socket-closed');");
+  replace('    handleClosed(closure) {', "    handleClosed(closure, origin, reason) {");
+  replace('        this.emit(CameraRecordingStreamEvents.CLOSED);', `        callDelegate(() => this.delegate.recordingTransportClosed?.({
+            attemptId: this.attemptId, streamId: this.streamId, origin, reason: reason ?? 'none',
+            initSent: this.initSent, mediaFragmentsSent: this.mediaFragmentsSent, eosSent: this.eosSent,
+        }), 'HDS recording transport diagnostic', this.report);
+        this.emit(CameraRecordingStreamEvents.CLOSED);`);
+  replace('    close(reason) {', "    close(reason, origin = 'local-close') {");
+  replace('this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, reason));',
+    'this.handleClosed(() => this.delegate.closeRecordingStream(this.streamId, reason, this.attemptId), origin, reason);');
+  replace(`            this.close(HDSProtocolSpecificErrorReason.CANCELLED);
+        }, CLOSE_WAIT);`, `            this.close(HDSProtocolSpecificErrorReason.CANCELLED, this.eosSent ? 'ack-timeout' : 'incomplete-stream-timeout');
+        }, this.eosSent ? 30000 : CLOSE_WAIT);`);
+  replace(`            this.close(HDSProtocolSpecificErrorReason.CANCELLED);
+        }, CLOSE_WAIT);`, `            this.close(HDSProtocolSpecificErrorReason.CANCELLED, 'backpressure-timeout');
+        }, CLOSE_WAIT);`);
+  await writeFile(path, source.slice(0, start) + stream + source.slice(end));
+}
+
 async function prepare240() {
   if (manifest.type !== 'module') throw new Error('HAP 2.4.0 compatibility runtime must be an ES module');
 
@@ -354,6 +410,66 @@ async function prepare240() {
         if (this.snapshot && target`,
     'Dispatch overlay snapshots through the shared dataSend route',
   );
+
+  await patchRecordingCompletion(join(packageRoot, 'dist/lib/camera/RecordingManagement.js'));
+
+  const accessoryPath = join(packageRoot, 'dist/lib/Accessory.js');
+  await patchOnce(accessoryPath, 'connection.enableEventNotifications(data.aid, data.iid);',
+    `connection.enableEventNotifications(data.aid, data.iid,
+                    characteristic.UUID === Characteristic.MotionDetected.UUID ? this.hk4kMotionEventDiagnostic : undefined);`,
+    'Observe MotionDetected subscriptions');
+  const eventedHttpPath = join(packageRoot, 'dist/lib/util/eventedhttp.js');
+  await patchOnce(eventedHttpPath, 'export class HAPConnection extends EventEmitter {',
+    `export class HAPConnection extends EventEmitter {
+    static nextMotionConnectionId = 0;
+    motionConnectionId;
+    motionObservers;`, 'Allocate ephemeral motion connection IDs');
+  await patchOnce(eventedHttpPath, `    enableEventNotifications(aid, iid) {
+        this.registeredEvents.add(\`\${aid}.\${iid}\`);
+    }
+    disableEventNotifications(aid, iid) {
+        this.registeredEvents.delete(\`\${aid}.\${iid}\`);
+    }`, `    enableEventNotifications(aid, iid, observeMotion) {
+        const event = \`\${aid}.\${iid}\`;
+        this.registeredEvents.add(event);
+        if (observeMotion) {
+            this.motionConnectionId ??= ++HAPConnection.nextMotionConnectionId;
+            this.motionObservers ??= new Map();
+            this.motionObservers.set(event, observeMotion);
+            this.reportMotionEvent(event, 'subscribed');
+        }
+    }
+    disableEventNotifications(aid, iid) {
+        const event = \`\${aid}.\${iid}\`;
+        this.registeredEvents.delete(event);
+        this.reportMotionEvent(event, 'unsubscribed');
+        this.motionObservers?.delete(event);
+    }
+    reportMotionEvent(event, state, value) {
+        const observer = this.motionObservers?.get(event);
+        if (!observer) return;
+        const [aid, iid] = event.split('.').map(Number);
+        try {
+            observer({ aid, iid, connectionId: this.motionConnectionId, state,
+                ...(value === undefined ? {} : { active: Boolean(value) }) });
+        } catch { /* Diagnostics must not affect HomeKit notifications. */ }
+    }`, 'Trace MotionDetected registration');
+  await patchOnce(eventedHttpPath, `        this.tcpSocket.write(this.encrypt(buffer), this.handleTCPSocketWriteFulfilled.bind(this));
+    }
+    enableEventNotifications`, `        this.tcpSocket.write(this.encrypt(buffer), this.handleTCPSocketWriteFulfilled.bind(this));
+        if (this.motionObservers?.size) {
+            for (const { aid, iid, value } of notification.characteristics) {
+                this.reportMotionEvent(\`\${aid}.\${iid}\`, 'socket-write', value);
+            }
+        }
+    }
+    enableEventNotifications`, 'Trace MotionDetected socket writes');
+  await patchOnce(eventedHttpPath, '        this.emit(HAPConnectionEvent.CLOSED); // sending final closed event',
+    `        if (this.motionObservers) {
+            for (const event of this.motionObservers.keys()) this.reportMotionEvent(event, 'connection-closed');
+            this.motionObservers.clear();
+        }
+        this.emit(HAPConnectionEvent.CLOSED); // sending final closed event`, 'Trace MotionDetected disconnects');
 
   // Preserve ControllerStorage.cancelPendingSave() on top of 2.4.0's batched microtask storage.
   await patchOnce(

@@ -324,6 +324,9 @@ export var HAPConnectionEvent;
  * @group HAP Accessory Server
  */
 export class HAPConnection extends EventEmitter {
+    static nextMotionConnectionId = 0;
+    motionConnectionId;
+    motionObservers;
     /**
      * Delay in milliseconds before queued (non-immediate) characteristic event notifications are coalesced and flushed on
      * the connection. HAP batches regular events so a burst of value changes produces a single notification rather than one
@@ -593,12 +596,36 @@ export class HAPConnection extends EventEmitter {
             + '\r\n', 'utf8');
         const buffer = Buffer.concat([header, dataBuffer]);
         this.tcpSocket.write(this.encrypt(buffer), this.handleTCPSocketWriteFulfilled.bind(this));
+        if (this.motionObservers?.size) {
+            for (const { aid, iid, value } of notification.characteristics) {
+                this.reportMotionEvent(`${aid}.${iid}`, 'socket-write', value);
+            }
+        }
     }
-    enableEventNotifications(aid, iid) {
-        this.registeredEvents.add(`${aid}.${iid}`);
+    enableEventNotifications(aid, iid, observeMotion) {
+        const event = `${aid}.${iid}`;
+        this.registeredEvents.add(event);
+        if (observeMotion) {
+            this.motionConnectionId ??= ++HAPConnection.nextMotionConnectionId;
+            this.motionObservers ??= new Map();
+            this.motionObservers.set(event, observeMotion);
+            this.reportMotionEvent(event, 'subscribed');
+        }
     }
     disableEventNotifications(aid, iid) {
-        this.registeredEvents.delete(`${aid}.${iid}`);
+        const event = `${aid}.${iid}`;
+        this.registeredEvents.delete(event);
+        this.reportMotionEvent(event, 'unsubscribed');
+        this.motionObservers?.delete(event);
+    }
+    reportMotionEvent(event, state, value) {
+        const observer = this.motionObservers?.get(event);
+        if (!observer) return;
+        const [aid, iid] = event.split('.').map(Number);
+        try {
+            observer({ aid, iid, connectionId: this.motionConnectionId, state,
+                ...(value === undefined ? {} : { active: Boolean(value) }) });
+        } catch { /* Diagnostics must not affect HomeKit notifications. */ }
     }
     /**
      * Removes all event registrations of this connection for the accessory with the given aid.
@@ -849,6 +876,10 @@ export class HAPConnection extends EventEmitter {
             this.httpSocket.destroy();
         }
         this.internalHttpServer.close();
+        if (this.motionObservers) {
+            for (const event of this.motionObservers.keys()) this.reportMotionEvent(event, 'connection-closed');
+            this.motionObservers.clear();
+        }
         this.emit(HAPConnectionEvent.CLOSED); // sending final closed event
         this.removeAllListeners(); // cleanup listeners, we are officially dead now
     }

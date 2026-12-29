@@ -6,6 +6,12 @@ import { Fmp4Inspector } from '../media/Fmp4Inspector.ts';
 
 interface RecordingConsumer { queue: Buffer[]; wake?: (value: Buffer | null) => void; closed: boolean; error?: Error }
 interface TimedFragment { data: Buffer; at: number }
+interface RecordingAttempt {
+  streamId: number;
+  attemptId: number;
+  endAt?: number;
+  consumer?: RecordingConsumer;
+}
 
 /** HAP HDS event recording backed by Camera.UI's fragmented-MP4 source. */
 export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
@@ -21,8 +27,9 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   private readonly prebuffer: TimedFragment[] = [];
   private readonly receivedAt = new WeakMap<Buffer, number>();
   private readonly consumers = new Set<RecordingConsumer>();
-  private activeStreamId?: number;
-  private motionRecordingEndedAt?: number;
+  private activeAttempt?: RecordingAttempt;
+  private attemptSequence = 0;
+  private motionEndAt?: number;
   private recoveryTimer?: ReturnType<typeof setTimeout>;
   private recoveryAttempts = 0;
   private recoveryProbe?: Promise<unknown>;
@@ -37,7 +44,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
 
   constructor(private readonly source: CameraDeviceSource, protected readonly report: (stage: string, error: Error) => void = () => undefined,
     private readonly maxPrebufferMs = 8_000, private readonly maxQueue = 8,
-    private readonly options: { recoveryInput?: () => Promise<string | undefined>; sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; normalizeTiming?: boolean; silentAudioRetryMs?: number; sessionFactory?: (audioEnabled: boolean, inputOverride?: string, diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void) => RecordingFmp4Session } = {},
+    private readonly options: { recoveryInput?: () => Promise<string | undefined>; sourceProvider?: () => CameraDeviceSource; audioSourceProvider?: () => CameraDeviceSource | undefined; videoCodec?: 'h264' | 'hevc'; inputAudioCodec?: CameraUiRtspAudioCodec; audioSource?: CameraDeviceSource; inputOverride?: string; audioFilter?: string; normalizeTiming?: boolean; silentAudioRetryMs?: number; beforeSilentAudioRetry?: () => void; sessionFactory?: (audioEnabled: boolean, inputOverride?: string, diagnostic?: (stage: string, details: Record<string, string | number | boolean>) => void) => RecordingFmp4Session } = {},
     private readonly diagnostic: (stage: string, details: Record<string, string | number | boolean>) => void = () => undefined) {
     if (!Number.isSafeInteger(maxPrebufferMs) || maxPrebufferMs < 0 || maxPrebufferMs > 30_000 ||
       !Number.isSafeInteger(maxQueue) || maxQueue < 1 || maxQueue > 32) throw new RangeError('Invalid HDS recording buffer limits');
@@ -61,6 +68,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.diagnostic('recording-active', { active });
     if (active) void this.ensureSession().catch(error => this.report('start', asError(error)));
     else {
+      this.motionEndAt = undefined;
       this.collectorAbort?.abort();
       void this.enqueue(() => this.stopSession());
     }
@@ -81,30 +89,37 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
   }
 
   finishMotionRecording(postrollMs: number): void {
-    if (this.activeStreamId !== undefined) this.motionRecordingEndedAt ??= Date.now() + postrollMs;
+    if (!this.active || this.stopped) return;
+    const endAt = this.motionEndAt ??= Date.now() + postrollMs;
+    if (this.activeAttempt) this.activeAttempt.endAt ??= endAt;
   }
 
   resumeMotionRecording(): void {
-    if (this.motionRecordingEndedAt !== undefined && Date.now() < this.motionRecordingEndedAt) {
-      this.motionRecordingEndedAt = undefined;
-    }
+    this.motionEndAt = undefined;
+    const attempt = this.activeAttempt;
+    if (attempt?.endAt !== undefined && Date.now() < attempt.endAt) attempt.endAt = undefined;
   }
 
-  async *handleRecordingStreamRequest(streamId: number, signal?: AbortSignal): AsyncGenerator<RecordingPacket> {
+  async *handleRecordingStreamRequest(streamId: number, signal?: AbortSignal,
+    attemptId = --this.attemptSequence): AsyncGenerator<RecordingPacket> {
     if (this.stopped || !this.active || !this.configuration) throw new Error('HKSV recording is not active or configured');
-    if (this.activeStreamId !== undefined) throw new Error(`HDS stream ${this.activeStreamId} is already active`);
-    this.activeStreamId = streamId;
-    this.motionRecordingEndedAt = undefined;
+    if (signal?.aborted) return;
+    if (this.activeAttempt) throw new Error(`HDS stream ${this.activeAttempt.streamId} is already active`);
+    const attempt: RecordingAttempt = { streamId, attemptId };
+    if (this.motionEndAt !== undefined && Date.now() <= this.motionEndAt + this.maxPrebufferMs) {
+      attempt.endAt = this.motionEndAt;
+    }
+    this.activeAttempt = attempt;
+    const isCurrent = () => this.activeAttempt === attempt && !signal?.aborted;
     let finalized = false;
     let emittedFragments = 0;
     let emittedBytes = 0;
-    let consumer: RecordingConsumer | undefined;
     try {
       // A failed restart can replace the retry timer while the same hub request waits.
       const deadline = Date.now() + 15_000;
       let waiting = false;
       while (true) {
-        if (signal?.aborted || this.activeStreamId !== streamId || this.stopped || !this.active || !this.configuration) return;
+        if (!isCurrent() || this.stopped || !this.active || !this.configuration) return;
         if (!this.recoveryTimer) {
           try {
             await this.ensureSession();
@@ -114,17 +129,17 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
           }
         }
         if (Date.now() >= deadline) throw new Error('Recording source recovery timed out');
-        if (!waiting) this.diagnostic('hds-waiting-for-recovery', { streamId });
+        if (!waiting) this.diagnostic('hds-waiting-for-recovery', { streamId, attemptId });
         waiting = true;
         await new Promise<void>(resolve => setTimeout(resolve, 100));
       }
-      if (!this.configuration || this.stopped || !this.active || this.activeStreamId !== streamId) return;
+      if (!this.configuration || this.stopped || !this.active || !isCurrent()) return;
       const current = this.session;
       const maxGap = Math.max(20_000, 5 * this.configuration.mediaContainerConfiguration.fragmentLength);
-      if (current && !signal?.aborted && Date.now() - this.lastFragmentAt >= maxGap) {
+      if (current && isCurrent() && Date.now() - this.lastFragmentAt >= maxGap) {
         await this.enqueue(async () => {
-          if (this.session !== current || this.consumers.size || signal?.aborted ||
-            this.activeStreamId !== streamId || Date.now() - this.lastFragmentAt < maxGap) return;
+          if (this.session !== current || this.consumers.size ||
+            !isCurrent() || Date.now() - this.lastFragmentAt < maxGap) return;
           const hevc = this.options.videoCodec === 'hevc';
           this.diagnostic(hevc ? 'hevc-stalled-on-request' : 'h264-stalled-on-request', { gapMs: Date.now() - this.lastFragmentAt });
           await this.stopSession();
@@ -133,16 +148,19 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
           await this.startSession();
         });
       }
-      if (signal?.aborted || this.activeStreamId !== streamId) return;
+      if (!isCurrent()) return;
       const session = this.session;
       if (!session) throw new Error('Camera.UI FMP4 recording session is unavailable');
       const initial = await waitFor(session.initSegment, signal, 35_000, 'Init segment timeout');
+      if (!isCurrent()) return;
       if (!initial.length) throw new Error('Camera.UI returned an empty FMP4 initialization segment');
-      this.diagnostic('hds-stream-start', { streamId, initBytes: initial.length, videoCodec: this.options.videoCodec ?? 'h264',
+      this.diagnostic('hds-stream-start', { streamId, attemptId, initBytes: initial.length, videoCodec: this.options.videoCodec ?? 'h264',
         audioCodec: this.audioEnabled ? 'aac-lc' : 'none', bufferedFragments: this.prebuffer.length });
       const now = Date.now();
       const buffered = this.prebuffer.filter(f => now - f.at <= this.prebufferDuration());
-      consumer = { queue: [], closed: false }; this.consumers.add(consumer);
+      const consumer: RecordingConsumer = { queue: [], closed: false };
+      attempt.consumer = consumer;
+      this.consumers.add(consumer);
       const offsets = new Map<number, bigint>();
       const video = this.options.videoCodec === 'hevc' || this.options.normalizeTiming ? Fmp4Inspector.inspectInit(initial) : undefined;
       const prepare = (data: Buffer) => {
@@ -152,42 +170,49 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
         const duration = samples.durations.reduce((sum, value) => sum + value, 0) / video.timescale * 1000;
         return prependProducerReferenceTime(normalizeFragmentTfdt(data, offsets), (this.receivedAt.get(data) ?? Date.now()) - duration);
       };
-      yield { data: Buffer.from(initial), isLast: false };
       emittedBytes += initial.length;
-      for (const fragment of buffered) {
-        if (signal?.aborted) return;
-        const data = prepare(fragment.data); emittedFragments++; emittedBytes += data.length;
-        yield { data, isLast: false };
-      }
-      while (!signal?.aborted && !consumer.closed) {
-        const fragment = await this.nextFragment(consumer, signal);
-        if (!fragment) return;
-        const data = prepare(fragment); emittedFragments++; emittedBytes += data.length;
-        const endedAt = this.motionRecordingEndedAt;
-        finalized = endedAt !== undefined && (this.receivedAt.get(fragment) ?? 0) >= endedAt;
+      yield { data: Buffer.from(initial), isLast: false };
+      let prebufferIndex = 0;
+      while (isCurrent() && !consumer.closed) {
+        const fragment = prebufferIndex < buffered.length
+          ? buffered[prebufferIndex++]!.data : await this.nextFragment(consumer, signal);
+        if (!fragment || !isCurrent()) return;
+        const data = prepare(fragment);
+        emittedFragments++;
+        emittedBytes += data.length;
+        finalized = attempt.endAt !== undefined && (this.receivedAt.get(fragment) ?? 0) >= attempt.endAt;
         yield { data, isLast: finalized };
         if (finalized) return;
       }
     } catch (error) {
-      if (signal?.aborted) return;
+      if (!isCurrent()) return;
       throw error;
     } finally {
-      this.diagnostic('hds-stream-end', { streamId, emittedFragments, emittedBytes, finalized, aborted: signal?.aborted ?? false });
-      if (consumer) this.closeConsumer(consumer);
-      if (this.activeStreamId === streamId) this.activeStreamId = undefined;
+      this.diagnostic('hds-stream-end', { streamId, attemptId, emittedFragments, emittedBytes, finalized, aborted: signal?.aborted ?? false });
+      if (attempt.consumer) this.closeConsumer(attempt.consumer);
+      if (this.activeAttempt === attempt) this.activeAttempt = undefined;
     }
   }
 
-  acknowledgeStream(streamId: number): void {
-    this.diagnostic('hds-stream-acknowledged', { streamId });
-    if (this.activeStreamId === streamId) this.activeStreamId = undefined;
+  acknowledgeStream(streamId: number, attemptId?: number): void {
+    this.diagnostic('hds-stream-acknowledged', { streamId, attemptId: attemptId ?? this.activeAttempt?.attemptId ?? 0 });
+    this.releaseAttempt(streamId, attemptId);
   }
 
-  closeRecordingStream(streamId: number, reason?: number): void {
-    this.diagnostic('hds-stream-closed', { streamId, reason: reason ?? 'connection-closed' });
-    if (this.activeStreamId !== streamId) return;
-    this.activeStreamId = undefined;
-    for (const consumer of [...this.consumers]) this.closeConsumer(consumer);
+  closeRecordingStream(streamId: number, reason?: number, attemptId?: number): void {
+    this.diagnostic('hds-stream-closed', { streamId, attemptId: attemptId ?? this.activeAttempt?.attemptId ?? 0, reason: reason ?? 'connection-closed' });
+    this.releaseAttempt(streamId, attemptId);
+  }
+
+  recordingTransportClosed(details: { [key: string]: string | number | boolean }): void {
+    this.diagnostic('hds-transport-closed', details);
+  }
+
+  private releaseAttempt(streamId: number, attemptId?: number): void {
+    const attempt = this.activeAttempt;
+    if (!attempt || attempt.streamId !== streamId || (attemptId !== undefined && attempt.attemptId !== attemptId)) return;
+    this.activeAttempt = undefined;
+    if (attempt.consumer) this.closeConsumer(attempt.consumer);
   }
 
   close(): Promise<void> {
@@ -300,7 +325,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
       this.collectorAbort = undefined;
       await session.stop().catch(stopError => this.report('failed-start-cleanup', asError(stopError)));
       if (collector.signal.aborted) return;
-      if (asError(error).name === 'ProducerChangedError') this.skipRecoveryProbe = true;
+      if (isTransientVideoStartFailure(asError(error))) this.skipRecoveryProbe = true;
       if (canSwitchInput && inputOverride) {
         this.switchRecordingInput();
         return await this.startSession();
@@ -338,11 +363,12 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     this.silentAudioRetryTimer = setTimeout(() => {
       this.silentAudioRetryTimer = undefined;
       if (this.stopped || !this.active || !this.audioEnabled || !this.silentAudioFallbackActive || !this.session) return;
-      if (this.consumers.size > 0 || this.activeStreamId !== undefined) {
+      if (this.consumers.size > 0 || this.activeAttempt !== undefined) {
         this.scheduleSilentAudioRecovery(15_000);
         return;
       }
       this.diagnostic('silent-audio-recovery-restart', {});
+      this.options.beforeSilentAudioRetry?.();
       void this.restartSession().catch(error => {
         this.report('silent-audio-recovery', asError(error));
         this.scheduleRecovery();
@@ -390,7 +416,7 @@ export class CameraUiHdsRecordingDelegate implements CameraRecordingDelegate {
     } catch (error) {
       if (!abort.signal.aborted) {
         const failure = asError(error);
-        this.skipRecoveryProbe = failure.name === 'ProducerChangedError';
+        this.skipRecoveryProbe = isTransientVideoStartFailure(failure);
         this.report('fragment-stream', failure);
         for (const consumer of this.consumers) { consumer.error = failure; consumer.wake?.(null); consumer.wake = undefined; }
       }
@@ -458,6 +484,10 @@ function containsBoxType(buffer: Buffer, type: string): boolean {
   for (let i = 4; i <= buffer.length - needle.length; i++) if (buffer.subarray(i, i + needle.length).equals(needle)) return true;
   return false;
 }
+function isTransientVideoStartFailure(error: Error): boolean {
+  return error.name === 'ProducerChangedError' || error.name === 'H264VideoBootstrapError';
+}
+
 function asError(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)); }
 async function waitFor<T>(promise: Promise<T>, signal: AbortSignal | undefined, timeoutMs: number, label: string): Promise<T> {
   if (signal?.aborted) throw new Error(`${label}: aborted`);

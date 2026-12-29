@@ -263,7 +263,8 @@ test('HEVC falls back from a dead direct input and delivers managed recording fr
   }
 });
 
-test('motion end finalizes a live media fragment and the hub can acknowledge the clip', { timeout: 2000 }, async () => {
+test('motion end finalizes a live media fragment and the hub can acknowledge the clip', { timeout: 2000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'] });
   let emit!: (data: Buffer) => void;
   const source = { createFmp4Session: () => ({
     async startStream() {},
@@ -300,6 +301,7 @@ test('motion end finalizes a live media fragment and the hub can acknowledge the
     emit(Buffer.from('postroll'));
     assert.equal((await postroll).value?.isLast, false);
     delegate.resumeMotionRecording();
+    context.mock.timers.tick(1);
     delegate.finishMotionRecording(0);
     const last = firstStream.next();
     emit(Buffer.from('last'));
@@ -308,11 +310,57 @@ test('motion end finalizes a live media fragment and the hub can acknowledge the
     delegate.acknowledgeStream(1);
     assert.ok(stages.includes('hds-stream-acknowledged'));
 
+    // A reopen for the same completed episode retains its boundary.
+    const lateStream = delegate.handleRecordingStreamRequest(2);
+    await lateStream.next();
+    let replay = await lateStream.next();
+    while (!replay.done && !replay.value.isLast) replay = await lateStream.next();
+    assert.deepEqual(replay.value, { data: Buffer.from('last'), isLast: true });
+    await lateStream.return(undefined);
+
+    delegate.resumeMotionRecording();
     const nextStream = delegate.handleRecordingStreamRequest(2);
     assert.equal((await nextStream.next()).value?.isLast, false);
     assert.equal((await nextStream.next()).value?.isLast, false);
     await nextStream.return(undefined);
   } finally { await delegate.close(); }
+});
+
+test('a delayed HDS close and generator cleanup cannot release an attempt that reused the same stream ID', async () => {
+  const { source } = fakeSource();
+  const recorder = new CameraUiHdsRecordingDelegate(source);
+  const controller = new AbortController();
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    const previous = recorder.handleRecordingStreamRequest(1, controller.signal, 101);
+    assert.ok((await previous.next()).value);
+    controller.abort();
+    recorder.closeRecordingStream(1, 0, 101);
+
+    const current = recorder.handleRecordingStreamRequest(1, undefined, 102);
+    assert.ok((await current.next()).value);
+    await previous.return(undefined);
+    recorder.closeRecordingStream(1, 0, 101);
+    recorder.acknowledgeStream(1, 101);
+    await assert.rejects(recorder.handleRecordingStreamRequest(1).next(), /already active/u);
+    assert.ok((await current.next()).value);
+    await current.return(undefined);
+  } finally { await recorder.close(); }
+});
+
+test('an OFF before the first HDS open defines the end of its first valid fragment', async () => {
+  const fake = fakeSource();
+  const recorder = new CameraUiHdsRecordingDelegate(fake.source);
+  try {
+    recorder.updateRecordingConfiguration(configuration);
+    recorder.updateRecordingActive(true);
+    recorder.finishMotionRecording(0);
+    const lateStream = recorder.handleRecordingStreamRequest(1);
+    assert.equal((await lateStream.next()).value?.isLast, false);
+    assert.equal((await lateStream.next()).value?.isLast, true);
+    assert.equal((await lateStream.next()).done, true);
+  } finally { await recorder.close(); }
 });
 
 test('recording resumes when the source probe fails after an outage', async context => {

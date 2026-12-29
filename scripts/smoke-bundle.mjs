@@ -66,7 +66,8 @@ try {
   const { ControllerStorage } = require(join(bundledHap, 'dist/lib/model/ControllerStorage.js'));
   assert.equal(typeof ControllerStorage.prototype.cancelPendingSave, 'function',
     'the extracted runtime must include controller storage recovery and cancellation');
-  for (const file of ['Accessory.js', 'model/AccessoryInfo.js', 'model/ControllerStorage.js', 'model/HAPFileStorage.js']) {
+  for (const file of ['Accessory.js', 'model/AccessoryInfo.js', 'model/ControllerStorage.js', 'model/HAPFileStorage.js',
+    'camera/RecordingManagement.js', 'util/eventedhttp.js']) {
     assert.equal(await readFile(join(bundledHap, 'dist/lib', file), 'utf8'),
       await readFile(new URL(`../vendor/hap-nodejs/dist/lib/${file}`, import.meta.url), 'utf8'),
       `the archive must ship the exact verified persistence patch: ${file}`);

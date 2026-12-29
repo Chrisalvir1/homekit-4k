@@ -1985,7 +1985,8 @@ export class Accessory extends EventEmitter {
             }
             const notificationsEnabled = connection.hasEventNotifications(data.aid, data.iid);
             if (data.ev && !notificationsEnabled) {
-                connection.enableEventNotifications(data.aid, data.iid);
+                connection.enableEventNotifications(data.aid, data.iid,
+                    characteristic.UUID === Characteristic.MotionDetected.UUID ? this.hk4kMotionEventDiagnostic : undefined);
                 characteristic.subscribe();
                 debug('[%s] Registered Characteristic "%s" on "%s" for events', connection.remoteAddress, characteristic.displayName, this.displayName);
             }

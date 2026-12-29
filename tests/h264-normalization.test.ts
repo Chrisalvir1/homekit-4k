@@ -36,6 +36,19 @@ test('H264 profiles copy video, negotiate audio bitrate and never force an inter
   assert.ok(!recording.includes('anullsrc')); assert.ok(!h264RecordingArgs('local', false, 96, 1000).includes('-map:a'));
 });
 
+test('the verified EZVIZ recovery input selects only RTSP video and preserves the negotiated AAC track', () => {
+  const input = 'rtsp://192.168.0.10/Streaming/Channels/101';
+  const args = h264RecordingArgs(input, true, 32, 4_000_000, undefined, undefined, undefined, true);
+  assert.equal(args[args.indexOf('-allowed_media_types') + 1], 'video');
+  assert.equal(args[args.indexOf('-c:v') + 1], 'copy');
+  assert.ok(args.includes('1:a:0'));
+  assert.ok(args.includes('anullsrc=r=48000:cl=mono'));
+  assert.ok(args.includes('-shortest'));
+  const muted = h264RecordingArgs(input, false, 32, 4_000_000, undefined, undefined, undefined, true);
+  assert.ok(muted.includes('-an'));
+  assert.ok(!muted.some(arg => arg.startsWith('anullsrc')));
+});
+
 test('H264 liveArgs always copies video and clamps MTU packet size to 1188', () => {
   const iphoneProfile: H264LiveProfile = { ...profile, mtu: 1378 };
   const args = liveArgs('rtsp://127.0.0.1/native', iphoneProfile, 3000, 3002);

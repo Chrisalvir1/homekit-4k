@@ -270,3 +270,15 @@ La auditoría de solo lectura confirmó cierres antes de completar DTLS y, por s
 ## Snapshots HDS congelados en 0.8.5-beta.15
 
 La migración a HAP 2.4.0 introdujo doble respuesta al OPEN del snapshot y un conflicto con el router por conexión de grabaciones. También se reprodujo la persistencia incorrecta de los permisos de snapshot. La [auditoría de snapshots HDS](AUDITORIA_SNAPSHOTS_HDS_BETA15.md) reúne evidencia de producción, pruebas locales y el parche propuesto para beta.16.
+
+## Avisos de Casa y cierres HDS en 0.8.5-beta.16
+
+La [auditoría de avisos y HDS](AUDITORIA_AVISOS_HDS_BETA16.md) documenta los cierres normales antes de EOS, el postroll perdido tras una apertura tardía, la carrera al reutilizar el ID y el plazo de ACK reducido en HAP 2.4.0. Contiene la revisión de las 16 cámaras y el plan para beta.17.
+
+## Candidata local 0.8.5-beta.17
+
+- El delegado HDS conserva la fecha de fin del episodio para aperturas tardías durante el postroll y hasta un máximo de 8 s después. Cada solicitud tiene su propia identidad para evitar que el cierre previo libere una grabación nueva con el mismo ID de protocolo.
+- HAP concede 30 s tras enviar EOS. Antes de EOS y durante la espera de escritura usa los plazos anteriores. En los logs, correlacionar `hds-stream-start` y `hds-transport-closed` por `attemptId`. La última etapa indica origen del cierre, código, init enviado, fragmentos y EOS.
+- Visita devolvió `dimensions not set` por Go2RTC y fallos de SETUP con la ruta directa que negociaba ambas pistas. Su perfil RTSP principal sí produjo video al solicitar solo la pista de video. La prueba independiente en el Mac mini produjo 12 s de H.264 1080p y decodificó ambas pistas. El inspector del plugin validó 150 cuadros en tres fragmentos que empiezan en un fotograma clave, con AAC-LC mono continuo a 48 kHz. El audio de continuidad es silencio. El grabador reintenta la fuente normal con audio cuando no hay un stream activo. La ruta de respaldo está limitada al alias `cui_ezviz_visita_ezviz` y utiliza la URL RTSP ya configurada. Los resultados son compatibles con problemas de conexión y no establecen la causa del enlace Wi-Fi.
+- `motion-hap-delivery` registra suscripción, escritura al socket y cierre de conexión con AID/IID e ID efímero, sin escribir datos HAP persistentes. La prueba local verificó `EVENT/1.0` con flancos ON/OFF. La entrega al televisor y a Casa queda por validar con la candidata instalada.
+- Las verificaciones de campo deben excluir Ring Bodega mientras esté físicamente desconectada. En una ventana con actividad observada, comprobar un clip nuevo H.264 y otro HEVC, reproducir dos clips anteriores y cotejar la hora del aviso en Casa y Apple TV con `motion-state`, `motion-hap-delivery` y el cierre HDS o la subida CMAF. Verificar además un clip nuevo de Visita y registrar si usó la ruta con silencio.
