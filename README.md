@@ -6,6 +6,8 @@
 **Versión actual:** **v0.8.5** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
+**Última beta:** **v0.8.5-beta.11** · [Tag beta.11](../../tree/v0.8.5-beta.11) · [Changelog beta](../../blob/v0.8.5-beta.11/CHANGELOG.md)
+
 **HOMEKIT 4K** exporta las cámaras configuradas en **Camera.UI** hacia **Apple Home (HomeKit)** como accesorios IP independientes, conservando el códec nativo de cada cámara (**H.264** clásico mediante HDS o **HEVC/H.265** 2K/4K mediante **HKSV3 + CMAF** preparado para **tvOS 27.3 / iOS 26.x+**).
 
 ---
