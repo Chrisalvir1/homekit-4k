@@ -47,8 +47,8 @@ importers:
         version: 0.29.4
     devDependencies:
       '@camera.ui/cli':
-        specifier: 0.2.9
-        version: 0.2.9
+        specifier: 0.2.12
+        version: 0.2.12(typescript@6.0.3)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -77,9 +77,12 @@ packages:
   '@cacheable/utils@2.5.0':
     resolution: {integrity: sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA==}
 
-  '@camera.ui/cli@0.2.9':
-    resolution: {integrity: sha512-Pzk6PAn94W1fvcfR2pLIgEBBKI5Y17dDWHVX3VaOiuwbjppDzElu1Exp/eqiPNb+NUP5lqnBx3AjjvHss3TxNQ==}
+  '@camera.ui/cli@0.2.12':
+    resolution: {integrity: sha512-P7CXSjyumjNr8/mwWn9YvJTadBKAxr/Q8jjEyivqvbHECr0PGmGwKsaseg7kdq1vhdG5CCAlhumBKOvIY11ZYQ==}
     hasBin: true
+
+  '@camera.ui/sdk@1.5.8':
+    resolution: {integrity: sha512-rq0PYjVVQP9+6nn24M8nPpjGJTmn9nwfiCp5s3dq9muqSVs8F4u4Fq1oF2BNrRmWGo3xiDZuU8EdROTM/2TBRA==}
 
   '@camera.ui/sdk@1.5.9':
     resolution: {integrity: sha512-4lOxOwmddKsSxXSGB6vFydht8vs6qPfGBW3wD6dmtLPo26vh4Fy7EevnO6M1e1z7OPbwEtxgPrIM8z9rQSuWRQ==}
@@ -995,11 +998,6 @@ packages:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
       typescript: '>=4.8.4 <6.1.0'
 
-  typescript@5.9.3:
-    resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
-    engines: {node: '>=14.17'}
-    hasBin: true
-
   typescript@6.0.3:
     resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
     engines: {node: '>=14.17'}
@@ -1105,9 +1103,9 @@ snapshots:
       hashery: 1.5.1
       keyv: 5.6.0
 
-  '@camera.ui/cli@0.2.9':
+  '@camera.ui/cli@0.2.12(typescript@6.0.3)':
     dependencies:
-      '@camera.ui/sdk': 1.5.9
+      '@camera.ui/sdk': 1.5.8
       '@clack/prompts': 1.9.0
       adm-zip: 0.6.1
       commander: 15.1.0
@@ -1117,12 +1115,14 @@ snapshots:
       semver: 7.8.6
       socket.io-client: 4.8.4
       tar: 8.1.10
-      ts-import: 5.0.0-beta.1(typescript@5.9.3)
-      typescript: 5.9.3
+      ts-import: 5.0.0-beta.1(typescript@6.0.3)
     transitivePeerDependencies:
       - bufferutil
       - supports-color
+      - typescript
       - utf-8-validate
+
+  '@camera.ui/sdk@1.5.8': {}
 
   '@camera.ui/sdk@1.5.9': {}
 
@@ -2004,12 +2004,12 @@ snapshots:
     dependencies:
       typescript: 6.0.3
 
-  ts-import@5.0.0-beta.1(typescript@5.9.3):
+  ts-import@5.0.0-beta.1(typescript@6.0.3):
     dependencies:
       comment-parser: 1.3.1
       options-defaults: 2.0.40
       tslib: 2.5.0
-      typescript: 5.9.3
+      typescript: 6.0.3
 
   tslib@2.5.0: {}
 
@@ -2033,8 +2033,6 @@ snapshots:
       - '@typescript/native'
       - supports-color
       - tsrs
-
-  typescript@5.9.3: {}
 
   typescript@6.0.3: {}
 
