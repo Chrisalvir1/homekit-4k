@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.8.5] — Estabilidad total en todas las cámaras: HAP 2.4.0, snapshots HDS, grabación de 30 s, WebRTC y controles HomeKit/MQTT
+
+- **Migración a `HAP-NodeJS 2.4.0` (`2.4.0-homekit4k.1`):** actualización completa del runtime HAP vendorizado conservando identidades, emparejamientos, grabaciones e IIDs existentes en todas las cámaras.
+- **Snapshots siempre frescos (H.264 y HEVC/HKSV3):**
+  - Enrutador HDS único por conexión para `ipcamera.snapshot` (corrige la doble respuesta `OPEN` y la pérdida de `ACK`/`CLOSE`).
+  - Persistencia correcta de `EventSnapshotsActive` y `PeriodicSnapshotsActive` al guardar y restaurar estado.
+  - Solicitud de frame fresco primero en Camera.UI, timeout de Go2RTC ampliado a `6 s` en H.264, TTL de `5 min` para caché en memoria y telemetría completa de entrega (`open`/`sent`/`ack`/`close`/`timeout`).
+- **Grabación HDS y CMAF confiable en todas las cámaras:**
+  - Restaurada la espera de `ACK` de cierre HDS de `12 s` a **`30 s`** para evitar cancelaciones prematuras.
+  - Propiedad estricta por sesión HDS al reutilizar `streamId` y preservación del postroll en aperturas tardías.
+  - Respaldo automático solo-video + AAC silencioso cuando una fuente H.264 falla al abrir video y audio juntos.
+  - Limpieza segura de registros HAP huérfanos sin afectar accesorios activos.
+- **Streaming remoto WebRTC sin transcodificación:**
+  - Pacing RTP y cola segura por cuadros completos (AU) con resincronización limpia por keyframe.
+  - Perfil nativo a `20 fps` en WebRTC sin recodificar video y diagnóstico detallado de `ICE`/`DTLS` y origen de cierre.
+- **Controles e integración en HomeKit y Home Assistant (MQTT):**
+  - Soporte bidireccional de **luz**, **modo privacidad** y **sirena continua** (sin auto-apagado y coordinada con TTS/avisos) en todas las cámaras compatibles.
+  - Nombres cortos y claros en HomeKit mediante `ConfiguredName` (`Luz blanca`, `Modo privacidad`, `Sirena`) y nombres identificables en Home Assistant/MQTT.
+  - Eliminación de switches PTZ redundantes en MQTT y limpieza de configuraciones retenidas previas.
+- **Detección y rearmado más estable:**
+  - Expiración individual por sensor, margen de `5 s` desde el flanco `OFF`, liberación controlada de eventos continuos obsoletos y diagnóstico de suscripciones/escrituras de `MotionDetected` en HAP.
+- **Dependencias:**
+  - Actualizado `@camera.ui/sdk` a **`1.5.9`** (manteniendo `typescript@6.0.3` y dependencias de desarrollo sin cambios).
+
 ## [0.8.5-beta.17] — Grabación y avisos de movimiento
 
 - HDS conserva el final del episodio en aperturas tardías y aísla la limpieza de cada intento aunque el controlador reutilice el ID.

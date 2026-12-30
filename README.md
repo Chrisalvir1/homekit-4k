@@ -3,14 +3,36 @@
 ![HOMEKIT 4K — by Chrisalvir](logo.png)
 
 <!-- github-release-version:start -->
-**Versión actual:** **v0.8.5-beta.17** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
+**Versión actual:** **v0.8.5** · [Último Release](../../releases/latest) · [Changelog](CHANGELOG.md)
 <!-- github-release-version:end -->
 
 **HOMEKIT 4K** exporta las cámaras configuradas en **Camera.UI** hacia **Apple Home (HomeKit)** como accesorios IP independientes, conservando el códec nativo de cada cámara (**H.264** clásico mediante HDS o **HEVC/H.265** 2K/4K mediante **HKSV3 + CMAF** preparado para **tvOS 27.3 / iOS 26.x+**).
 
 ---
 
-## PTZ experimental en beta.15
+## Novedades clave de v0.8.5 (estable)
+
+- **Migración a `HAP-NodeJS 2.4.0` (`2.4.0-homekit4k.1`):** mayor estabilidad y compatibilidad moderna con Apple Home, tvOS e iOS en **todas las cámaras**, conservando identidades, emparejamientos, grabaciones e IIDs existentes.
+- **Snapshots siempre frescos en todas las cámaras (H.264 y HEVC/HKSV3):**
+  - Enrutador HDS único por conexión para `ipcamera.snapshot` y preservación real de `EventSnapshotsActive` y `PeriodicSnapshotsActive` al guardar y restaurar estado.
+  - Prioridad a frames frescos en Camera.UI, mayor margen de espera en Go2RTC (`6 s`) para H.264, expiración (`5 min`) del caché en memoria y confirmación `ACK` en diagnóstico.
+- **Grabación HDS y CMAF más confiable en todas las cámaras:**
+  - Espera de `ACK` de cierre HDS restaurada a **`30 s`** para evitar cancelaciones prematuras (`CANCELLED`).
+  - Propiedad estricta por sesión HDS al reutilizar `streamId`, conservación del postroll en aperturas tardías y respaldo solo-video + audio silencioso cuando una fuente H.264 falla al abrir ambos tracks juntos.
+  - Limpieza segura de cachés/registros HAP huérfanos sin afectar accesorios emparejados.
+- **Streaming remoto WebRTC y datos móviles sin transcodificación:**
+  - Pacing de paquetes RTP y cola por cuadros completos (AU) que evita enviar fotogramas rotos bajo saturación.
+  - Perfil nativo a `20 fps` en WebRTC sin recodificar video y diagnóstico detallado de `ICE`/`DTLS` y origen de cierre.
+- **Controles e integración HomeKit / Home Assistant (MQTT) para todas las cámaras compatibles:**
+  - Exposición bidireccional de **luz**, **modo privacidad** y **sirena continua** (sin auto-apagado y con coordinación automática frente a TTS/avisos).
+  - Nombres cortos y claros en HomeKit mediante `ConfiguredName` (`Luz blanca`, `Modo privacidad`, `Sirena`) y nombres identificables en Home Assistant/MQTT.
+  - Limpieza de entidades PTZ innecesarias en MQTT y de registros previos retenidos.
+- **Detección y rearmado más estable en todas las cámaras:**
+  - Expiración individual por sensor, enfriamiento de `5 s` desde el flanco `OFF`, liberación segura de eventos continuos obsoletos y diagnóstico de suscripciones/escrituras de `MotionDetected`.
+- **Dependencias:**
+  - `@camera.ui/sdk` actualizado a **`1.5.9`** (manteniendo `typescript@6.0.3` y dependencias de desarrollo intactas).
+
+## PTZ experimental en v0.8.5
 
 En los ajustes de cada cámara, **Diagnóstico PTZ** muestra lo que comunica el proveedor. Activa los comandos y escribe los dos extremos medidos de cada eje separados por coma. Usa punto decimal para el zoom óptico. Deja vacíos los ejes sin calibrar. Confirma la telemetría, guarda y activa la opción experimental. La configuración anterior se conserva.
 
